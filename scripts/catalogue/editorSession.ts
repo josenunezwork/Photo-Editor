@@ -28,6 +28,7 @@ export interface CatalogueEditorSession {
     readonly bytes: Uint8Array;
     readonly fileName: string;
     readonly cacheKey: string;
+    readonly hardwareTone?: true;
   }): Promise<AnalyzeSourceResponse>;
   renderCandidate(input: {
     readonly bytes: Uint8Array;
@@ -174,7 +175,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
         return await page.evaluate(async req => {
           const mod = await (0, eval)('import("/scripts/catalogue/editorRuntime.ts")') as typeof import('./editorRuntime');
           return mod.analyzeSourceInBrowser(req);
-        }, { blobUrl, fileName: input.fileName, cacheKey: input.cacheKey });
+        }, { blobUrl, fileName: input.fileName, cacheKey: input.cacheKey, hardwareTone: input.hardwareTone });
       } finally {
         sourceBlobs.delete(token);
       }

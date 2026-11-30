@@ -44,6 +44,7 @@ export interface ToneCorrection {
 export interface ImageToneAdjustment extends ToneCorrection {
   readonly id: string;
   readonly regional?: true;
+  readonly hardwareAnchors?: true;
   readonly backdrop?: ToneCorrection;
   readonly notes?: readonly string[];
 }

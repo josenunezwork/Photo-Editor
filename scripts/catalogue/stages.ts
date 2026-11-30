@@ -1,3 +1,5 @@
+import { cutout, measure } from './consistency';
+import { renderHardwareTone } from './hardwareTone';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -22,7 +24,7 @@ import {
 import { hash } from './identity';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
-import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
+import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, countNewClipping, isHardwareAdjustment, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
 import { renderPresentationMark } from './presentationMarkProgram';
 import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 
@@ -216,8 +218,15 @@ export const builtinStages: StageRegistry = {
           });
           if (!decoded.ok) throw new StageFailure('tone', decoded.reason, null);
           const { source: image } = decoded;
-          const pixels = image.rgba.slice();
-          if (adj.regional) {
+          let pixels: Uint8Array;
+          if (isHardwareAdjustment(adj)) {
+            const matte = cutout(image);
+            pixels = renderHardwareTone(image, matte, measure(image, matte), adj);
+            if (countNewClipping(image.rgba, pixels)) throw new StageFailure('tone', 'Hardware tone introduced clipping', null);
+          } else {
+            pixels = image.rgba.slice();
+          }
+          if (!isHardwareAdjustment(adj) && adj.regional) {
             const scale = Math.min(1, 768 / Math.max(image.width, image.height));
             const width = Math.max(1, Math.round(scale * image.width)), height = Math.max(1, Math.round(scale * image.height));
             const photo = image.alphaInput ? null : studioSweepCutout({
@@ -228,7 +237,7 @@ export const builtinStages: StageRegistry = {
             const masks = toneRegionMasks(image.width, image.height, photo?.sweep ?? null, adj, alpha);
             if (masks.subject) blendToneRegion(pixels, masks.subject, buildToneChannelLuts(adj));
             if (masks.backdrop && adj.backdrop) blendToneRegion(pixels, masks.backdrop, buildToneChannelLuts(adj.backdrop));
-          } else {
+          } else if (!isHardwareAdjustment(adj)) {
             applyToneChannelLutsInPlace(pixels, buildToneChannelLuts(adj));
           }
           const tonedPath = join(context.directory, 'toned-source.png');

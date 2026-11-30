@@ -1,0 +1,4905 @@
+{
+  "verdict": "Hold promotion for white-background catalogue use",
+  "code": "d99795cc7",
+  "protocol": "Named 1000 px development sets and preceding drift SHA-256 bindings. A and B clipped. C unclipped.",
+  "preceding": "9d8e506a3",
+  "mainBaseline": "9eeaea790",
+  "planPrototype": "f285f1a21",
+  "providerRequests": 0,
+  "providerSpendMicros": 0,
+  "browser": [
+    {
+      "set": "A",
+      "photos": 11,
+      "decodedNativeTiles": 44,
+      "nativeDimensions": [
+        1000,
+        1000
+      ],
+      "viewport": [
+        1440,
+        900
+      ],
+      "mouseOpenedOutline": true,
+      "keyboardOpenedReference": true,
+      "reportArticles": 11,
+      "nativeChecks": [
+        "A-01",
+        "A-08",
+        "A-30"
+      ]
+    },
+    {
+      "set": "B",
+      "photos": 10,
+      "decodedNativeTiles": 40,
+      "nativeDimensions": [
+        1000,
+        1000
+      ],
+      "viewport": [
+        1440,
+        900
+      ],
+      "mouseOpenedOutline": true,
+      "keyboardOpenedReference": true,
+      "reportArticles": 10,
+      "nativeChecks": [
+        "B-28",
+        "B-30",
+        "B-33"
+      ]
+    }
+  ],
+  "sets": {
+    "A": {
+      "metrics": {
+        "mainDefault": {
+          "evMae": 0.28,
+          "evMax": 0.56,
+          "deP50": 5.784584,
+          "deP90": 9.447799,
+          "lightnessMae": 5.01537,
+          "lightnessMax": 10.254061,
+          "hueMax": 3.423446,
+          "newClippedPixels": 907,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 10823.299125,
+          "fixMs": 24592.97575
+        },
+        "mainWholeSet": {
+          "evMae": 0.318182,
+          "evMax": 0.96,
+          "deP50": 6.363004,
+          "deP90": 7.67098,
+          "lightnessMae": 4.38242,
+          "lightnessMax": 8.636673,
+          "hueMax": 3.802016,
+          "newClippedPixels": 2045,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 18734.085625,
+          "fixMs": 21904.671542
+        },
+        "precedingHardware": {
+          "evMae": 0.203967,
+          "evMax": 0.519148,
+          "deP50": 2.50391,
+          "deP90": 7.904987,
+          "lightnessMae": 3.511584,
+          "lightnessMax": 8.700604,
+          "hueMax": 1.944154,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 1,
+          "exposureAbstained": 6,
+          "wbAbstained": 1,
+          "anchorMsP50": 108.155208,
+          "anchorMsP90": 130.188875,
+          "reportMs": 15723.311917,
+          "fixMs": 28387.60575
+        },
+        "candidate": {
+          "evMae": 0.203967,
+          "evMax": 0.519148,
+          "deP50": 2.50391,
+          "deP90": 7.904987,
+          "lightnessMae": 3.511584,
+          "lightnessMax": 8.700604,
+          "hueMax": 1.944154,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "alphaChanged": 0,
+          "nativeClippingReceipt": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 1,
+          "exposureAbstained": 6,
+          "wbAbstained": 1,
+          "anchorMsP50": 155.264875,
+          "anchorMsP90": 168.361625,
+          "reportMs": 13018.483667,
+          "fixMs": 12793.689958
+        },
+        "planPrototype": {
+          "evMae": 0.175,
+          "evMax": 0.441,
+          "deP50": 1.63,
+          "deP90": 6.39,
+          "lightnessMae": 3.52,
+          "lightnessMax": 7.07,
+          "hueMax": 1.82,
+          "newClippedPixels": 0,
+          "controlsFullAbstained": 0,
+          "unexpectedAbstained": 0
+        },
+        "compactWbOnly": {
+          "evMae": 0.203967,
+          "deP90": 7.904987,
+          "distances": [
+            0.529327,
+            0.775873,
+            0.967181,
+            1.402098,
+            1.524433,
+            2.50391,
+            3.539128,
+            4.821253,
+            7.579209,
+            7.904987,
+            9.964533
+          ]
+        }
+      },
+      "identicalPrecedingOutputs": 11,
+      "photos": [
+        {
+          "photo": "01-61362GY-A_f1.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.45,
+            "wb": [
+              0.91,
+              1,
+              1.09
+            ],
+            "sha256": "1ba64f47936efd04f7bbbd5924c7306d126eaf58368ff35fc8d9ddb62b584bf6"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 21081,
+                "luminance": 0.298145,
+                "neutralRgb": [
+                  0.941487,
+                  0.999326,
+                  1.059187
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 204567,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              8360.04
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              21081,
+              300,
+              30653.48
+            ],
+            "glintSupport": [
+              771,
+              150,
+              20900.1
+            ],
+            "correction": {
+              "id": "01-61362GY-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1.081723,
+                0.985477,
+                0.903218
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.45,
+            "wbResidual": [
+              -0.000423,
+              0.000704,
+              -0.000281
+            ],
+            "outputSha256": "7a645701b477dd2903e78eb550371f20e5e84bcce49f1388e8015df8b50fed16",
+            "bodyLightnessError": 8.700604
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 21081,
+                "luminance": 0.298145,
+                "neutralRgb": [
+                  0.941487,
+                  0.999326,
+                  1.059187
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "01-61362GY-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1.081723,
+                0.985477,
+                0.903218
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.45,
+            "wbResidual": [
+              -0.000423,
+              0.000704,
+              -0.000281
+            ],
+            "outputSha256": "7a645701b477dd2903e78eb550371f20e5e84bcce49f1388e8015df8b50fed16",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 8.700604,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 8.700604,
+              "exposureOnlyLightnessError": 8.636673,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 8.636673,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "Recessed handles and broad neutral door structure pass white-balance admission. A neutral diffuse body with this support has no independent exposure witness."
+        },
+        {
+          "photo": "02-62362TN-A_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.44,
+            "wb": [
+              1.09,
+              1,
+              0.91
+            ],
+            "sha256": "33c06ad97cd742eec2121c0b2158ebc3782fdcabd7b75ad6fc27d32b25b094e7"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 1780,
+                "luminance": 0.318009,
+                "neutralRgb": [
+                  1.087348,
+                  0.998539,
+                  0.914112
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 204639,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              25039.98
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              1780,
+              300,
+              30604.42
+            ],
+            "glintSupport": [
+              85,
+              150,
+              20866.65
+            ],
+            "correction": {
+              "id": "02-62362TN-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.342981,
+              "wbGains": [
+                0.955677,
+                1.006325,
+                1.067862
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.985,
+                  0.97
+                ]
+              ]
+            },
+            "evResidual": 0.097019,
+            "wbResidual": [
+              0.034869,
+              -0.000263,
+              -0.034607
+            ],
+            "outputSha256": "7993f7172a074fe0f52c6de3815ce8612bbc40c27c983b8f0e4663153bf035c2",
+            "bodyLightnessError": 2.491101
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 1780,
+                "luminance": 0.318009,
+                "neutralRgb": [
+                  1.087348,
+                  0.998539,
+                  0.914112
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "02-62362TN-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.342981,
+              "wbGains": [
+                0.955677,
+                1.006325,
+                1.067862
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.985,
+                  0.97
+                ]
+              ]
+            },
+            "evResidual": 0.097019,
+            "wbResidual": [
+              0.034869,
+              -0.000263,
+              -0.034607
+            ],
+            "outputSha256": "7993f7172a074fe0f52c6de3815ce8612bbc40c27c983b8f0e4663153bf035c2",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 2.491101,
+            "hueErrorDegrees": 1.579261,
+            "channelAblation": {
+              "wbOnlyLightnessError": 10.232001,
+              "exposureOnlyLightnessError": 2.608115,
+              "wbOnlyHueError": 1.271389,
+              "exposureOnlyHueError": 3.945476
+            }
+          },
+          "driftLightnessError": 10.345635,
+          "driftHueErrorDegrees": 3.465212,
+          "diagnosis": "Recessed chrome and the smaller tags supply hardware evidence. The clipped sweep cannot vote, and hardware meets the reflectance floor."
+        },
+        {
+          "photo": "03-63362BL-A_f1.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.31,
+            "wb": [
+              1.05,
+              1,
+              0.95
+            ],
+            "sha256": "a85ba83e9faa6beb0f36af4c13c5210f5508526d2d66777e7b5adf453a57ceb4"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4336,
+                "luminance": 0.199576,
+                "neutralRgb": [
+                  1.052788,
+                  0.999463,
+                  0.947749
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 204564,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              25065.36
+            ],
+            "componentsRejectedByArea": {
+              "under": 26,
+              "over": 0
+            },
+            "hardwareSupport": [
+              4336,
+              300,
+              30635.44
+            ],
+            "glintSupport": [
+              1199,
+              150,
+              20887.8
+            ],
+            "correction": {
+              "id": "03-63362BL-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.329148,
+              "wbGains": [
+                0.983834,
+                1.002119,
+                1.026607
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.019148,
+            "wbResidual": [
+              0.02945,
+              -0.00135,
+              -0.0281
+            ],
+            "outputSha256": "edb72982b187b17be65dc21cd6f3af5f46447b41846c346ab8a5b1f68eff1bac",
+            "bodyLightnessError": 0.048963
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4336,
+                "luminance": 0.199576,
+                "neutralRgb": [
+                  1.052788,
+                  0.999463,
+                  0.947749
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "03-63362BL-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.329148,
+              "wbGains": [
+                0.983834,
+                1.002119,
+                1.026607
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.019148,
+            "wbResidual": [
+              0.02945,
+              -0.00135,
+              -0.0281
+            ],
+            "outputSha256": "edb72982b187b17be65dc21cd6f3af5f46447b41846c346ab8a5b1f68eff1bac",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 0.048963,
+            "hueErrorDegrees": 1.069541,
+            "channelAblation": {
+              "wbOnlyLightnessError": 4.033649,
+              "exposureOnlyLightnessError": 0.145773,
+              "wbOnlyHueError": 1.905285,
+              "exposureOnlyHueError": 3.290124
+            }
+          },
+          "driftLightnessError": 4.082848,
+          "driftHueErrorDegrees": 3.133831,
+          "diagnosis": "Recessed chrome supplies both channels. Glints share the same evidence and cast no second vote."
+        },
+        {
+          "photo": "07-51365GY-A_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.34,
+            "wb": [
+              0.94,
+              1,
+              1.06
+            ],
+            "sha256": "5e6d3925027a20ef1a1cdca1178bbe5e23a586c644d1868ca65e70c7026e6bc7"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 15846,
+                "luminance": 0.530272,
+                "neutralRgb": [
+                  0.969154,
+                  1.003708,
+                  1.027137
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 204736,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              8339.04
+            ],
+            "componentsRejectedByArea": {
+              "under": 1,
+              "over": 1
+            },
+            "hardwareSupport": [
+              15846,
+              300,
+              30576.48
+            ],
+            "glintSupport": [
+              1047,
+              150,
+              20847.6
+            ],
+            "correction": {
+              "id": "07-51365GY-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1.058898,
+                0.988696,
+                0.938541
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.34,
+            "wbResidual": [
+              0.00241,
+              -0.004305,
+              0.001896
+            ],
+            "outputSha256": "aec9ede1c1988d6d0ab9ae9bf61e9fc1f917c76fb349f00b12cb6f96b8e55ce2",
+            "bodyLightnessError": 6.739558
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 15846,
+                "luminance": 0.530272,
+                "neutralRgb": [
+                  0.969154,
+                  1.003708,
+                  1.027137
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "07-51365GY-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1.058898,
+                0.988696,
+                0.938541
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.34,
+            "wbResidual": [
+              0.00241,
+              -0.004305,
+              0.001896
+            ],
+            "outputSha256": "aec9ede1c1988d6d0ab9ae9bf61e9fc1f917c76fb349f00b12cb6f96b8e55ce2",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 6.739558,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 6.739558,
+              "exposureOnlyLightnessError": 6.741441,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 6.741441,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "The largest neutral panel component exceeds the area cap. Smaller components provide white balance only against the neutral body."
+        },
+        {
+          "photo": "08-52365TN-A_f1.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.07,
+            "wb": [
+              1.02,
+              1,
+              0.98
+            ],
+            "sha256": "ca1fe7ed9e9e455d37bf54d3b21f18a5836b4aca63cc045b710020d0d76a2529"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 3082,
+                "luminance": 0.250722,
+                "neutralRgb": [
+                  1.015915,
+                  0.999951,
+                  0.984134
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 191807,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              27334.08
+            ],
+            "componentsRejectedByArea": {
+              "under": 1,
+              "over": 0
+            },
+            "hardwareSupport": [
+              3082,
+              300,
+              33408.32
+            ],
+            "glintSupport": [
+              178,
+              150,
+              22778.4
+            ],
+            "correction": {
+              "id": "08-52365TN-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1.014973,
+                0.997142,
+                0.984221
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.07,
+            "wbResidual": [
+              0.036326,
+              -0.001844,
+              -0.034482
+            ],
+            "outputSha256": "c949320c0a858445ce0eb730e716bec57b982419368758d5af854f1a2987e3c2",
+            "bodyLightnessError": 1.68525
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 3082,
+                "luminance": 0.250722,
+                "neutralRgb": [
+                  1.015915,
+                  0.999951,
+                  0.984134
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "08-52365TN-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1.014973,
+                0.997142,
+                0.984221
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.07,
+            "wbResidual": [
+              0.036326,
+              -0.001844,
+              -0.034482
+            ],
+            "outputSha256": "c949320c0a858445ce0eb730e716bec57b982419368758d5af854f1a2987e3c2",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.68525,
+            "hueErrorDegrees": 0.648313,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.68525,
+              "exposureOnlyLightnessError": 1.612263,
+              "wbOnlyHueError": 0.648313,
+              "exposureOnlyHueError": 0.417531
+            }
+          },
+          "driftLightnessError": 1.612263,
+          "driftHueErrorDegrees": 0.417531,
+          "diagnosis": "Recessed hardware passes admission and its luminance equals the existing paired target. Zero EV is the solved correction."
+        },
+        {
+          "photo": "09-53365BL-A_f1.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.12,
+            "wb": [
+              0.97,
+              1,
+              1.03
+            ],
+            "sha256": "707a4abd69b74bd8ffd9aa2d22de4bb213ba83137e337098fab4ef249401d498"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4511,
+                "luminance": 0.230491,
+                "neutralRgb": [
+                  0.978156,
+                  0.994421,
+                  1.027423
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 191799,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              27344.34
+            ],
+            "componentsRejectedByArea": {
+              "under": 23,
+              "over": 0
+            },
+            "hardwareSupport": [
+              4511,
+              300,
+              33420.86
+            ],
+            "glintSupport": [
+              1663,
+              150,
+              22786.95
+            ],
+            "correction": {
+              "id": "09-53365BL-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.121379,
+              "wbGains": [
+                1.039058,
+                0.99424,
+                0.942049
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [
+                "paint-hue-guard"
+              ],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.001379,
+            "wbResidual": [
+              0.017232,
+              0.003459,
+              -0.020692
+            ],
+            "outputSha256": "d206df0a4eb8af65c042a9fb719100c9e1bd9a8aa053dd7b1679207850adea50",
+            "bodyLightnessError": 0.048983
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4511,
+                "luminance": 0.230491,
+                "neutralRgb": [
+                  0.978156,
+                  0.994421,
+                  1.027423
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "09-53365BL-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.121379,
+              "wbGains": [
+                1.039058,
+                0.99424,
+                0.942049
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [
+                "paint-hue-guard"
+              ],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.001379,
+            "wbResidual": [
+              0.017232,
+              0.003459,
+              -0.020692
+            ],
+            "outputSha256": "d206df0a4eb8af65c042a9fb719100c9e1bd9a8aa053dd7b1679207850adea50",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 0.048983,
+            "hueErrorDegrees": 1.070351,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.656164,
+              "exposureOnlyLightnessError": 0.099076,
+              "wbOnlyHueError": 1.866686,
+              "exposureOnlyHueError": 2.061367
+            }
+          },
+          "driftLightnessError": 1.457484,
+          "driftHueErrorDegrees": 2.479348,
+          "diagnosis": "Recessed chrome supplies both channels and suppresses a duplicate glint vote. The existing hue limit is reached."
+        },
+        {
+          "photo": "10-54368TN-A_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.25,
+            "wb": [
+              1.08,
+              1,
+              0.92
+            ],
+            "sha256": "1f72de43f242632feb5cb674a09ff7fc80512328990cb87141abe5c177205834"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 837,
+                "luminance": 0.325823,
+                "neutralRgb": [
+                  1.057418,
+                  0.999366,
+                  0.943216
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 179825,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              29513.16
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              837,
+              300,
+              36071.64
+            ],
+            "glintSupport": [
+              7,
+              150,
+              24594.3
+            ],
+            "correction": {
+              "id": "10-54368TN-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.378002,
+              "wbGains": [
+                0.980006,
+                1.002708,
+                1.032046
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.128002,
+            "wbResidual": [
+              0.054681,
+              -0.000821,
+              -0.05386
+            ],
+            "outputSha256": "48de0b984cc51dfaf4a1556d453002911e14c97493d9e501608534078a83da91",
+            "bodyLightnessError": 1.979571
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 837,
+                "luminance": 0.325823,
+                "neutralRgb": [
+                  1.057418,
+                  0.999366,
+                  0.943216
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "10-54368TN-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.378002,
+              "wbGains": [
+                0.980006,
+                1.002708,
+                1.032046
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.128002,
+            "wbResidual": [
+              0.054681,
+              -0.000821,
+              -0.05386
+            ],
+            "outputSha256": "48de0b984cc51dfaf4a1556d453002911e14c97493d9e501608534078a83da91",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.979571,
+            "hueErrorDegrees": 0.643107,
+            "channelAblation": {
+              "wbOnlyLightnessError": 5.734404,
+              "exposureOnlyLightnessError": 1.804997,
+              "wbOnlyHueError": 2.13164,
+              "exposureOnlyHueError": 1.562335
+            }
+          },
+          "driftLightnessError": 5.887919,
+          "driftHueErrorDegrees": 2.351186,
+          "diagnosis": "Small tags and hardware clear aggregate support on a chromatic body. The swept white field fails the highlight ceiling."
+        },
+        {
+          "photo": "30-42368RO_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.5,
+            "wb": [
+              0.9,
+              1,
+              1.1
+            ],
+            "sha256": "9fdaf8db5180a1b29ecc1484e44eec6bb1b1b8812001c6fb83226abca581a7d1"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 359,
+                "luminance": 0.14374,
+                "neutralRgb": [
+                  1.019712,
+                  0.960576,
+                  1.019712
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 182792,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              29386.44
+            ],
+            "componentsRejectedByArea": {
+              "under": 5,
+              "over": 0
+            },
+            "hardwareSupport": [
+              359,
+              300,
+              35916.76
+            ],
+            "glintSupport": [
+              12,
+              150,
+              24488.7
+            ],
+            "correction": {
+              "id": "30-42368RO_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.992079,
+                1.006477,
+                0.959163
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [
+                "paint-hue-guard"
+              ],
+              "excludedRegions": [
+                [
+                  0.783333,
+                  0.925,
+                  0.988333,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.5,
+            "wbResidual": [
+              -0.093357,
+              0.022002,
+              0.071354
+            ],
+            "outputSha256": "0b1b8ee203cb38f50a090d760f6e649cc02e1878b1db35b092e15f8a5f02ed4e",
+            "bodyLightnessError": 8.138035
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 359,
+                "luminance": 0.14374,
+                "neutralRgb": [
+                  1.019712,
+                  0.960576,
+                  1.019712
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "30-42368RO_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.992079,
+                1.006477,
+                0.959163
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [
+                "paint-hue-guard"
+              ],
+              "excludedRegions": [
+                [
+                  0.783333,
+                  0.925,
+                  0.988333,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.5,
+            "wbResidual": [
+              -0.093357,
+              0.022002,
+              0.071354
+            ],
+            "outputSha256": "0b1b8ee203cb38f50a090d760f6e649cc02e1878b1db35b092e15f8a5f02ed4e",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 8.138035,
+            "hueErrorDegrees": 1.944154,
+            "channelAblation": {
+              "wbOnlyLightnessError": 8.138035,
+              "exposureOnlyLightnessError": 8.118441,
+              "wbOnlyHueError": 1.944154,
+              "exposureOnlyHueError": 0.855372
+            }
+          },
+          "driftLightnessError": 8.118441,
+          "driftHueErrorDegrees": 0.855372,
+          "diagnosis": "Matte black latches are near neutral but weak reflectors. The hardware remains white-balance-only and the paint-hue limit is reached."
+        },
+        {
+          "photo": "34-46368WF_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.4,
+            "wb": [
+              0.93,
+              1,
+              1.07
+            ],
+            "sha256": "70be6bf8f49cb3646f544a3f4ec77e25b7444c568ec25c3582f43a430feb22fe"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 295946,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              2963.7
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              3622.3
+            ],
+            "glintSupport": [
+              0,
+              150,
+              2469.75
+            ],
+            "correction": {
+              "id": "34-46368WF_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.776667,
+                  0.918333,
+                  0.995,
+                  0.98
+                ],
+                [
+                  0.785,
+                  0.925,
+                  0.986667,
+                  0.973333
+                ],
+                [
+                  0.798333,
+                  0.978333,
+                  0.831667,
+                  0.995
+                ],
+                [
+                  0.828333,
+                  0.978333,
+                  0.881667,
+                  0.995
+                ],
+                [
+                  0.888333,
+                  0.978333,
+                  0.925,
+                  0.995
+                ],
+                [
+                  0.92,
+                  0.978333,
+                  0.95,
+                  0.995
+                ]
+              ]
+            },
+            "evResidual": 0.4,
+            "wbResidual": [
+              -0.07,
+              0,
+              0.07
+            ],
+            "outputSha256": "70be6bf8f49cb3646f544a3f4ec77e25b7444c568ec25c3582f43a430feb22fe",
+            "bodyLightnessError": 5.552822
+          },
+          "candidate": {
+            "anchors": [],
+            "correction": {
+              "id": "34-46368WF_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.776667,
+                  0.918333,
+                  0.995,
+                  0.98
+                ],
+                [
+                  0.785,
+                  0.925,
+                  0.986667,
+                  0.973333
+                ],
+                [
+                  0.798333,
+                  0.978333,
+                  0.831667,
+                  0.995
+                ],
+                [
+                  0.828333,
+                  0.978333,
+                  0.881667,
+                  0.995
+                ],
+                [
+                  0.888333,
+                  0.978333,
+                  0.925,
+                  0.995
+                ],
+                [
+                  0.92,
+                  0.978333,
+                  0.95,
+                  0.995
+                ]
+              ]
+            },
+            "evResidual": 0.4,
+            "wbResidual": [
+              -0.07,
+              0,
+              0.07
+            ],
+            "outputSha256": "70be6bf8f49cb3646f544a3f4ec77e25b7444c568ec25c3582f43a430feb22fe",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 5.552822,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 5.552822,
+              "exposureOnlyLightnessError": 5.552822,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 5.552822,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "The clipped sweep and white face provide no separable neutral hardware with local contrast. Both channels abstain."
+        },
+        {
+          "photo": "64-18-23364BLU_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.2,
+            "wb": [
+              1.06,
+              1,
+              0.94
+            ],
+            "sha256": "47c6779f3fe97d2b1d62ed6f741e7b16facce57ba2a75f094b4724f7a834be80"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 328,
+                "luminance": 0.192957,
+                "neutralRgb": [
+                  1.077608,
+                  1.004689,
+                  0.917703
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 108738,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              39933.72
+            ],
+            "componentsRejectedByArea": {
+              "under": 18,
+              "over": 0
+            },
+            "hardwareSupport": [
+              328,
+              300,
+              48807.88
+            ],
+            "glintSupport": [
+              55,
+              150,
+              33278.1
+            ],
+            "correction": {
+              "id": "64-18-23364BLU_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.967092,
+                1.003044,
+                1.066746
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.03,
+                  0.89,
+                  0.268333,
+                  0.945
+                ]
+              ]
+            },
+            "evResidual": -0.2,
+            "wbResidual": [
+              0.014665,
+              -0.007183,
+              -0.007483
+            ],
+            "outputSha256": "97795a13b296c4c2191c0b414b7841359b13904a865b5b846f93056bc6391039",
+            "bodyLightnessError": 2.123561
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 328,
+                "luminance": 0.192957,
+                "neutralRgb": [
+                  1.077608,
+                  1.004689,
+                  0.917703
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "64-18-23364BLU_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.967092,
+                1.003044,
+                1.066746
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.03,
+                  0.89,
+                  0.268333,
+                  0.945
+                ]
+              ]
+            },
+            "evResidual": -0.2,
+            "wbResidual": [
+              0.014665,
+              -0.007183,
+              -0.007483
+            ],
+            "outputSha256": "97795a13b296c4c2191c0b414b7841359b13904a865b5b846f93056bc6391039",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 2.123561,
+            "hueErrorDegrees": 0.633539,
+            "channelAblation": {
+              "wbOnlyLightnessError": 2.123561,
+              "exposureOnlyLightnessError": 2.170825,
+              "wbOnlyHueError": 0.633539,
+              "exposureOnlyHueError": 0.833734
+            }
+          },
+          "driftLightnessError": 2.170825,
+          "driftHueErrorDegrees": 0.833734,
+          "diagnosis": "Dark recessed thumb latches supply enough white-balance evidence but lack bright reflectance for exposure."
+        },
+        {
+          "photo": "74-61368gy-u_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.06,
+            "wb": [
+              1.01,
+              1,
+              0.99
+            ],
+            "sha256": "efa30be51ab7a758347d4c77d72fdcb66e29cd889e585d2f86631f016d2684fe"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 9694,
+                "luminance": 0.421365,
+                "neutralRgb": [
+                  1.047202,
+                  0.995344,
+                  0.957455
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 197683,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              8771.1
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 2
+            },
+            "hardwareSupport": [
+              9694,
+              300,
+              32160.7
+            ],
+            "glintSupport": [
+              1128,
+              150,
+              21927.75
+            ],
+            "correction": {
+              "id": "74-61368gy-u_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.985799,
+                1.002927,
+                1.012827
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.06,
+            "wbResidual": [
+              -0.004769,
+              0.002498,
+              0.00227
+            ],
+            "outputSha256": "1d9475456b978b2b09ae1df80901da70383bf137488786548d7524858ae10d14",
+            "bodyLightnessError": 1.118977
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 9694,
+                "luminance": 0.421365,
+                "neutralRgb": [
+                  1.047202,
+                  0.995344,
+                  0.957455
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "74-61368gy-u_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.985799,
+                1.002927,
+                1.012827
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.06,
+            "wbResidual": [
+              -0.004769,
+              0.002498,
+              0.00227
+            ],
+            "outputSha256": "1d9475456b978b2b09ae1df80901da70383bf137488786548d7524858ae10d14",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.118977,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.118977,
+              "exposureOnlyLightnessError": 1.173927,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 1.173927,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "Oversized panel structure is excluded. Small handles and seams support white balance against the neutral body only."
+        }
+      ]
+    },
+    "B": {
+      "metrics": {
+        "mainDefault": {
+          "evMae": 0.288333,
+          "evMax": 0.465,
+          "deP50": 5.630996,
+          "deP90": 8.431932,
+          "lightnessMae": 2.954058,
+          "lightnessMax": 6.369805,
+          "hueMax": 4.62018,
+          "newClippedPixels": 1,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 10269.908416,
+          "fixMs": 14258.806709
+        },
+        "mainWholeSet": {
+          "evMae": 0.320792,
+          "evMax": 0.658611,
+          "deP50": 5.530292,
+          "deP90": 8.693587,
+          "lightnessMae": 3.174807,
+          "lightnessMax": 14.547778,
+          "hueMax": 5.507236,
+          "newClippedPixels": 37,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 10127.532833,
+          "fixMs": 14396.42675
+        },
+        "precedingHardware": {
+          "evMae": 0.287905,
+          "evMax": 0.515659,
+          "deP50": 5.346977,
+          "deP90": 8.516176,
+          "lightnessMae": 2.93322,
+          "lightnessMax": 6.309022,
+          "hueMax": 2.921174,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 4,
+          "controlsExposureAbstained": 4,
+          "unexpectedAbstained": 3,
+          "exposureAbstained": 8,
+          "wbAbstained": 7,
+          "anchorMsP50": 102.043834,
+          "anchorMsP90": 119.361946,
+          "reportMs": 11205.558375,
+          "fixMs": 12624.454833
+        },
+        "candidate": {
+          "evMae": 0.171598,
+          "evMax": 0.478725,
+          "deP50": 1.957599,
+          "deP90": 6.03389,
+          "lightnessMae": 2.565242,
+          "lightnessMax": 6.47324,
+          "hueMax": 2.921174,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "alphaChanged": 0,
+          "nativeClippingReceipt": 0,
+          "controlsFullAbstained": 4,
+          "controlsExposureAbstained": 4,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 6,
+          "wbAbstained": 4,
+          "anchorMsP50": 155.36527,
+          "anchorMsP90": 183.633633,
+          "reportMs": 11701.717541,
+          "fixMs": 10900.392334
+        },
+        "planPrototype": {
+          "evMae": 0.184,
+          "evMax": 0.482,
+          "deP50": 2.33,
+          "deP90": 6.11,
+          "lightnessMae": 2.72,
+          "lightnessMax": 7.1,
+          "hueMax": 3.57,
+          "newClippedPixels": 0,
+          "controlsFullAbstained": 3,
+          "controlsExposureAbstained": 4,
+          "unexpectedAbstained": 0
+        },
+        "compactWbOnly": {
+          "evMae": 0.288333,
+          "deP90": 7.489942,
+          "distances": [
+            1.799207,
+            1.83471,
+            4.319473,
+            5.5124,
+            7.425698,
+            7.554186
+          ]
+        }
+      },
+      "identicalPrecedingOutputs": 4,
+      "photos": [
+        {
+          "photo": "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.45,
+            "wb": [
+              0.91,
+              1,
+              1.09
+            ],
+            "sha256": "b9113d71343beb0692288b1b6380de75132e2de632e1629a3f858cc22708ba7d"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 424,
+                "luminance": 0.60868,
+                "neutralRgb": [
+                  0.906402,
+                  1.001964,
+                  1.091634
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 281908,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              11897.82
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              424,
+              300,
+              14541.78
+            ],
+            "glintSupport": [
+              323,
+              150,
+              9914.85
+            ],
+            "correction": {
+              "id": "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.059583,
+              "wbGains": [
+                1.040364,
+                0.99344,
+                0.946123
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.925,
+                  0.825,
+                  0.955
+                ],
+                [
+                  0.865,
+                  0.925,
+                  0.971667,
+                  0.955
+                ],
+                [
+                  0.75,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": -0.509583,
+            "wbResidual": [
+              -0.044171,
+              0.002987,
+              0.041184
+            ],
+            "outputSha256": "c26eaa5dac2030cfc9f9d7d3b89b5188f8b769b64dcd54c7dcbd2e2e84ba3955",
+            "bodyLightnessError": 4.194252
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "compact-hardware",
+                "pixels": 728,
+                "luminance": 0.365974,
+                "neutralRgb": [
+                  0.893501,
+                  0.997743,
+                  1.108755
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.6,
+              "wbGains": [
+                1.070301,
+                0.988031,
+                0.911557
+              ],
+              "identity": false,
+              "expSources": [
+                "compact-hardware"
+              ],
+              "wbSource": [
+                "compact-hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [
+                "paint-hue-guard"
+              ],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.925,
+                  0.825,
+                  0.955
+                ],
+                [
+                  0.865,
+                  0.925,
+                  0.971667,
+                  0.955
+                ],
+                [
+                  0.75,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": 0.15,
+            "wbResidual": [
+              -0.011396,
+              0.002873,
+              0.008523
+            ],
+            "outputSha256": "03a49a5927c0a61c0e90e498c26d4bfbbf1d7ac50fd11740f37453d7046d9369",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.21106,
+            "hueErrorDegrees": 0.887124,
+            "channelAblation": {
+              "wbOnlyLightnessError": 3.780654,
+              "exposureOnlyLightnessError": 1.27518,
+              "wbOnlyHueError": 0.105395,
+              "exposureOnlyHueError": 4.761562
+            }
+          },
+          "driftLightnessError": 3.743727,
+          "driftHueErrorDegrees": 4.62018,
+          "diagnosis": "The pooled legacy hardware mask included bright engraving strokes. The rounded component accepts the chrome lock only and samples its middle luminance band; the 234 strokes do not enter the estimate."
+        },
+        {
+          "photo": "29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.44,
+            "wb": [
+              1.09,
+              1,
+              0.91
+            ],
+            "sha256": "8e1f9e887adc7e9b65c826efbddb67ed01f5c44c5fe3e03ce17f8901d6cb8664"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 139267,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              37420.02
+            ],
+            "componentsRejectedByArea": {
+              "under": 1,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              45735.58
+            ],
+            "glintSupport": [
+              1,
+              150,
+              31183.35
+            ],
+            "correction": {
+              "id": "29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": 0.44,
+            "wbResidual": [
+              0.09,
+              0,
+              -0.09
+            ],
+            "outputSha256": "8e1f9e887adc7e9b65c826efbddb67ed01f5c44c5fe3e03ce17f8901d6cb8664",
+            "bodyLightnessError": 4.632147
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "compact-hardware",
+                "pixels": 752,
+                "luminance": 0.610658,
+                "neutralRgb": [
+                  1.077551,
+                  0.998847,
+                  0.923603
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.109258,
+              "wbGains": [
+                0.920032,
+                1.012654,
+                1.110131
+              ],
+              "identity": false,
+              "expSources": [
+                "compact-hardware"
+              ],
+              "wbSource": [
+                "compact-hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": 0.330742,
+            "wbResidual": [
+              -0.005686,
+              0.00405,
+              0.001636
+            ],
+            "outputSha256": "26495fdc98189ebd869083852abdec1f9e2afeb532034287dcbf4679d373ac14",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 3.327827,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 4.326297,
+              "exposureOnlyLightnessError": 3.634528,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 4.632147,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "Only one 13-pixel legacy contrast blob survives the clipped-reflection inset, below the 30-pixel component minimum. The compact sampler finds both locks."
+        },
+        {
+          "photo": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.31,
+            "wb": [
+              1.05,
+              1,
+              0.95
+            ],
+            "sha256": "f641aa1b2e10d931ae654d3c00a6d4dbcf510ed08554e287881c320a27ac7797"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4037,
+                "luminance": 0.451985,
+                "neutralRgb": [
+                  1.029112,
+                  1.003965,
+                  0.966923
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 169674,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              10667.52
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              4037,
+              300,
+              39114.24
+            ],
+            "glintSupport": [
+              216,
+              150,
+              26668.8
+            ],
+            "correction": {
+              "id": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.934039,
+                1.010642,
+                1.088816
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": -0.31,
+            "wbResidual": [
+              -0.027608,
+              0.002038,
+              0.02557
+            ],
+            "outputSha256": "37d58e0620d5c222079758a884c9815ada977cb25674de98cc96c2ae1aa66fd8",
+            "bodyLightnessError": 6.309022
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4037,
+                "luminance": 0.451985,
+                "neutralRgb": [
+                  1.029112,
+                  1.003965,
+                  0.966923
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                0.961487,
+                1.005557,
+                1.058359
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": -0.31,
+            "wbResidual": [
+              0.00269,
+              -0.001287,
+              -0.001402
+            ],
+            "outputSha256": "87a3df8840364c2b207683645b99ec33f2d7989a40306a68e143995329327aa0",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 6.47324,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 6.47324,
+              "exposureOnlyLightnessError": 6.369805,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 6.369805,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "The silver panel and chrome have similar diffuse levels. Legacy hardware has white-balance support, but the neutral-body guard declines exposure; no compact witness separates from the body."
+        },
+        {
+          "photo": "31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.34,
+            "wb": [
+              0.94,
+              1,
+              1.06
+            ],
+            "sha256": "6d6ccb0de5925051db487e878fa9f82b161e9dcdf6473150928e53c8045fb47a"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 282161,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              11675.7
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              14270.3
+            ],
+            "glintSupport": [
+              0,
+              150,
+              9729.75
+            ],
+            "correction": {
+              "id": "31-custom-door-engraving-regular-for-black-cluster-box-unit-and.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": 0.34,
+            "wbResidual": [
+              -0.06,
+              0,
+              0.06
+            ],
+            "outputSha256": "6d6ccb0de5925051db487e878fa9f82b161e9dcdf6473150928e53c8045fb47a",
+            "bodyLightnessError": 2.661007
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "compact-hardware",
+                "pixels": 746,
+                "luminance": 0.610382,
+                "neutralRgb": [
+                  0.9278,
+                  1.002661,
+                  1.069539
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "31-custom-door-engraving-regular-for-black-cluster-box-unit-and.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.108605,
+              "wbGains": [
+                1.04976,
+                0.991082,
+                0.941817
+              ],
+              "identity": false,
+              "expSources": [
+                "compact-hardware"
+              ],
+              "wbSource": [
+                "compact-hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": 0.231395,
+            "wbResidual": [
+              -0.005329,
+              -0.000986,
+              0.006315
+            ],
+            "outputSha256": "9dbb73934459509a95dfefacf79c791c7f80371d0767bf9553ca4db933a0ad0b",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.765092,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 2.687927,
+              "exposureOnlyLightnessError": 1.738148,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 2.661007,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "Clipped artwork and lock reflections excavated holes in the legacy inset. No legacy contrast blob or glint clears admission. The compact sampler outlines the lock and leaves the engraving out."
+        },
+        {
+          "photo": "33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.07,
+            "wb": [
+              1.02,
+              1,
+              0.98
+            ],
+            "sha256": "ce0c44a5e34754825399b75411961931fb0c3f27d8a87a384529edd5a4061169"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 246601,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              18256.14
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              8,
+              300,
+              22313.06
+            ],
+            "glintSupport": [
+              0,
+              150,
+              15213.45
+            ],
+            "correction": {
+              "id": "33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": 0.07,
+            "wbResidual": [
+              0.02,
+              0,
+              -0.02
+            ],
+            "outputSha256": "ce0c44a5e34754825399b75411961931fb0c3f27d8a87a384529edd5a4061169",
+            "bodyLightnessError": 0.568252
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "compact-hardware",
+                "pixels": 762,
+                "luminance": 0.521858,
+                "neutralRgb": [
+                  1.011719,
+                  0.999973,
+                  0.988308
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.117451,
+              "wbGains": [
+                0.973411,
+                1.004817,
+                1.030582
+              ],
+              "identity": false,
+              "expSources": [
+                "compact-hardware"
+              ],
+              "wbSource": [
+                "compact-hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": 0.187451,
+            "wbResidual": [
+              -0.009652,
+              0.002256,
+              0.007396
+            ],
+            "outputSha256": "c0f1a6c8edf84b46aaeb962671d5e4d9be139792ad58719657a40f336381a36f",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.433135,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 0.502089,
+              "exposureOnlyLightnessError": 1.498841,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 0.568252,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "One legacy component clears the component minimum, but only 8 sampled hardware pixels remain against the 300-pixel aggregate minimum. The recovered lock votes for +0.117 EV, moving the door farther from the clean reference."
+        },
+        {
+          "photo": "34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.12,
+            "wb": [
+              0.97,
+              1,
+              1.03
+            ],
+            "sha256": "fb760c1a3c688b70ef07b7d5d61999a3dd76ec137aa2d707ecbd978b07fc4a8d"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4625,
+                "luminance": 0.559427,
+                "neutralRgb": [
+                  0.951109,
+                  1.007175,
+                  1.041716
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 118961,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              41041.08
+            ],
+            "componentsRejectedByArea": {
+              "under": 5,
+              "over": 0
+            },
+            "hardwareSupport": [
+              4625,
+              300,
+              50161.32
+            ],
+            "glintSupport": [
+              897,
+              150,
+              34200.9
+            ],
+            "correction": {
+              "id": "34-replacement-door-with-resettable-combination-lock-standard-a.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.062151,
+              "wbGains": [
+                1.002284,
+                0.99909,
+                1.002284
+              ],
+              "identity": false,
+              "expSources": [
+                "hardware"
+              ],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": -0.057849,
+            "wbResidual": [
+              -0.028969,
+              -0.002127,
+              0.031095
+            ],
+            "outputSha256": "361ed026724e7ffa829b8e552a396e1af07bf114be8a3a1d1e782ed249ea2b2f",
+            "bodyLightnessError": 0.547539
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "hardware",
+                "pixels": 4625,
+                "luminance": 0.559427,
+                "neutralRgb": [
+                  0.951109,
+                  1.007175,
+                  1.041716
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "34-replacement-door-with-resettable-combination-lock-standard-a.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1.031075,
+                0.993426,
+                0.973622
+              ],
+              "identity": false,
+              "expSources": [],
+              "wbSource": [
+                "hardware"
+              ],
+              "exposureStatus": "abstained",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": "no-invariant-exposure-anchor",
+              "conflictFlags": [],
+              "excludedRegions": []
+            },
+            "evResidual": -0.12,
+            "wbResidual": [
+              0.001345,
+              -0.005381,
+              0.004036
+            ],
+            "outputSha256": "f411e82bd2d2e43adbf975214c53e2910874dd99aaa4eeeee5584a6f0f5b6ae9",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.022087,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.022087,
+              "exposureOnlyLightnessError": 1.121699,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 1.121699,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "A large dial and rectangular tag supply legacy white balance. After the round lock is measured separately, the larger hardware has no second comparable exposure witness."
+        },
+        {
+          "photo": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+          "isControl": true,
+          "drift": {
+            "ev": 0.25,
+            "wb": [
+              1.08,
+              1,
+              0.92
+            ],
+            "sha256": "a2916f1951be395683272be545d8a64439ffe46f4cb598225f040b1bdfe0db28"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 297888,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              8540.82
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              10438.78
+            ],
+            "glintSupport": [
+              0,
+              150,
+              7117.35
+            ],
+            "correction": {
+              "id": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.25,
+            "wbResidual": [
+              0.08,
+              0,
+              -0.08
+            ],
+            "outputSha256": "a2916f1951be395683272be545d8a64439ffe46f4cb598225f040b1bdfe0db28",
+            "bodyLightnessError": 2.691783
+          },
+          "candidate": {
+            "anchors": [],
+            "correction": {
+              "id": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": 0.25,
+            "wbResidual": [
+              0.08,
+              0,
+              -0.08
+            ],
+            "outputSha256": "a2916f1951be395683272be545d8a64439ffe46f4cb598225f040b1bdfe0db28",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 2.691783,
+            "hueErrorDegrees": 2.921174,
+            "channelAblation": {
+              "wbOnlyLightnessError": 2.691783,
+              "exposureOnlyLightnessError": 2.691783,
+              "wbOnlyHueError": 2.921174,
+              "exposureOnlyHueError": 2.921174
+            }
+          },
+          "driftLightnessError": 2.691783,
+          "driftHueErrorDegrees": 2.921174,
+          "diagnosis": "The bronze spreader presents no qualifying deep-interior compact or legacy contrast support."
+        },
+        {
+          "photo": "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+          "isControl": true,
+          "drift": {
+            "ev": -0.5,
+            "wb": [
+              0.9,
+              1,
+              1.1
+            ],
+            "sha256": "a6265e2d80be6cf2845eafa3914a434bc9e9247952ff4c4b60f5877462c425a6"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 314467,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              5882.22
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              7189.38
+            ],
+            "glintSupport": [
+              0,
+              150,
+              4901.85
+            ],
+            "correction": {
+              "id": "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.925,
+                  0.825,
+                  0.955
+                ],
+                [
+                  0.82,
+                  0.925,
+                  0.87,
+                  0.955
+                ],
+                [
+                  0.865,
+                  0.925,
+                  0.971667,
+                  0.955
+                ],
+                [
+                  0.75,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": -0.5,
+            "wbResidual": [
+              -0.1,
+              0,
+              0.1
+            ],
+            "outputSha256": "a6265e2d80be6cf2845eafa3914a434bc9e9247952ff4c4b60f5877462c425a6",
+            "bodyLightnessError": 3.581873
+          },
+          "candidate": {
+            "anchors": [],
+            "correction": {
+              "id": "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.925,
+                  0.825,
+                  0.955
+                ],
+                [
+                  0.82,
+                  0.925,
+                  0.87,
+                  0.955
+                ],
+                [
+                  0.865,
+                  0.925,
+                  0.971667,
+                  0.955
+                ],
+                [
+                  0.75,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": -0.5,
+            "wbResidual": [
+              -0.1,
+              0,
+              0.1
+            ],
+            "outputSha256": "a6265e2d80be6cf2845eafa3914a434bc9e9247952ff4c4b60f5877462c425a6",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 3.581873,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 3.581873,
+              "exposureOnlyLightnessError": 3.581873,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 3.581873,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "The black spreader has a pale silhouette rim and no qualifying deep-interior support."
+        },
+        {
+          "photo": "42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+          "isControl": true,
+          "drift": {
+            "ev": 0.4,
+            "wb": [
+              0.93,
+              1,
+              1.07
+            ],
+            "sha256": "f3f9c4ae618033c13b05bdfd5da72c337b5cbfe4f962661dae3c1af8de410711"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 272916,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              13314.24
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              16272.96
+            ],
+            "glintSupport": [
+              0,
+              150,
+              11095.2
+            ],
+            "correction": {
+              "id": "42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": 0.4,
+            "wbResidual": [
+              -0.07,
+              0,
+              0.07
+            ],
+            "outputSha256": "f3f9c4ae618033c13b05bdfd5da72c337b5cbfe4f962661dae3c1af8de410711",
+            "bodyLightnessError": 2.757611
+          },
+          "candidate": {
+            "anchors": [],
+            "correction": {
+              "id": "42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": 0.4,
+            "wbResidual": [
+              -0.07,
+              0,
+              0.07
+            ],
+            "outputSha256": "f3f9c4ae618033c13b05bdfd5da72c337b5cbfe4f962661dae3c1af8de410711",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 2.757611,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 2.757611,
+              "exposureOnlyLightnessError": 2.757611,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 2.757611,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "The curved arm has a bright rim at its silhouette. No compact or legacy hardware qualifies within the inset."
+        },
+        {
+          "photo": "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+          "isControl": true,
+          "drift": {
+            "ev": -0.2,
+            "wb": [
+              1.06,
+              1,
+              0.94
+            ],
+            "sha256": "8207f9e749e9d3339208cf795847890dc8cf04bffbf0b9488481a7cba00a1a91"
+          },
+          "preceding": {
+            "anchors": [],
+            "clippedSweep": true,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 277042,
+              "low": 255,
+              "high": 255
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              12442.32
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              15207.28
+            ],
+            "glintSupport": [
+              0,
+              150,
+              10368.6
+            ],
+            "correction": {
+              "id": "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.925,
+                  0.825,
+                  0.955
+                ],
+                [
+                  0.751667,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": -0.2,
+            "wbResidual": [
+              0.06,
+              0,
+              -0.06
+            ],
+            "outputSha256": "8207f9e749e9d3339208cf795847890dc8cf04bffbf0b9488481a7cba00a1a91",
+            "bodyLightnessError": 1.388716
+          },
+          "candidate": {
+            "anchors": [],
+            "correction": {
+              "id": "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0,
+              "wbGains": [
+                1,
+                1,
+                1
+              ],
+              "identity": true,
+              "expSources": [],
+              "wbSource": [],
+              "exposureStatus": "abstained",
+              "wbStatus": "abstained",
+              "abstained": true,
+              "abstainReason": "no-trustworthy-anchor",
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.751667,
+                  0.925,
+                  0.825,
+                  0.955
+                ],
+                [
+                  0.751667,
+                  0.955,
+                  0.971667,
+                  0.966667
+                ]
+              ]
+            },
+            "evResidual": -0.2,
+            "wbResidual": [
+              0.06,
+              0,
+              -0.06
+            ],
+            "outputSha256": "8207f9e749e9d3339208cf795847890dc8cf04bffbf0b9488481a7cba00a1a91",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.388716,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.388716,
+              "exposureOnlyLightnessError": 1.388716,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 1.388716,
+          "driftHueErrorDegrees": null,
+          "diagnosis": "The dark pedestal has no qualifying deep-interior compact or legacy contrast support."
+        }
+      ]
+    },
+    "C": {
+      "metrics": {
+        "mainDefault": {
+          "evMae": 0.186483,
+          "evMax": 0.422159,
+          "deP50": 4.69646,
+          "deP90": 6.795988,
+          "lightnessMae": 3.067159,
+          "lightnessMax": 5.482067,
+          "hueMax": 3.423446,
+          "newClippedPixels": 105169,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 8707.416208,
+          "fixMs": 12094.124
+        },
+        "mainWholeSet": {
+          "evMae": 0.48685,
+          "evMax": 0.84729,
+          "deP50": 6.263324,
+          "deP90": 11.721773,
+          "lightnessMae": 6.460613,
+          "lightnessMax": 11.370381,
+          "hueMax": 1.077462,
+          "newClippedPixels": 174847,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 7210.648625,
+          "fixMs": 10651.983166
+        },
+        "precedingHardware": {
+          "evMae": 0.020018,
+          "evMax": 0.057384,
+          "deP50": 0.591633,
+          "deP90": 1.105524,
+          "lightnessMae": 0.650126,
+          "lightnessMax": 1.18187,
+          "hueMax": 1.06674,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "anchorMsP50": 92.943438,
+          "anchorMsP90": 102.140416,
+          "reportMs": 7194.568292,
+          "fixMs": 7018.244958
+        },
+        "candidate": {
+          "evMae": 0.020018,
+          "evMax": 0.057384,
+          "deP50": 0.591633,
+          "deP90": 1.105524,
+          "lightnessMae": 0.650126,
+          "lightnessMax": 1.18187,
+          "hueMax": 1.06674,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "alphaChanged": 0,
+          "nativeClippingReceipt": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "anchorMsP50": 91.43873,
+          "anchorMsP90": 94.905,
+          "reportMs": 6575.920583,
+          "fixMs": 7320.562625
+        },
+        "planPrototype": {
+          "evMae": 0.136,
+          "evMax": 0.216,
+          "deP50": 2.21,
+          "deP90": 3.21,
+          "lightnessMae": 2.11,
+          "lightnessMax": 3.41,
+          "hueMax": 3.21,
+          "newClippedPixels": 0,
+          "controlsFullAbstained": 0,
+          "unexpectedAbstained": 0
+        },
+        "compactWbOnly": {
+          "evMae": 0.020018,
+          "deP90": 1.105524,
+          "distances": [
+            0.527406,
+            0.58336,
+            0.587155,
+            0.596111,
+            0.834499,
+            1.37655
+          ]
+        }
+      },
+      "identicalPrecedingOutputs": 6,
+      "photos": [
+        {
+          "photo": "01-61362GY-A_f1.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.45,
+            "wb": [
+              0.91,
+              1,
+              1.09
+            ],
+            "sha256": "f91b275ba2e274811f72b8b219ea888ae8efa263598016973163c03c40fdfeca"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 204780,
+                "luminance": 0.60868,
+                "neutralRgb": [
+                  0.906402,
+                  1.001964,
+                  1.091634
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 20559,
+                "luminance": 0.298145,
+                "neutralRgb": [
+                  0.941487,
+                  0.999326,
+                  1.059187
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": false,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 204780,
+              "low": 197,
+              "high": 214
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              8348.22
+            ],
+            "componentsRejectedByArea": {
+              "under": 1,
+              "over": 0
+            },
+            "hardwareSupport": [
+              20559,
+              300,
+              30610.14
+            ],
+            "glintSupport": [
+              760,
+              150,
+              20870.55
+            ],
+            "correction": {
+              "id": "01-61362GY-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.43605,
+              "wbGains": [
+                1.071559,
+                0.987195,
+                0.916126
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.01395,
+            "wbResidual": [
+              -0.012001,
+              0.000235,
+              0.011767
+            ],
+            "outputSha256": "52b4568c42f99c97d3d631349c3823c5b665376b3b1d9f0d32058df210cb4952",
+            "bodyLightnessError": 0.720989
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 204780,
+                "luminance": 0.60868,
+                "neutralRgb": [
+                  0.906402,
+                  1.001964,
+                  1.091634
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 20559,
+                "luminance": 0.298145,
+                "neutralRgb": [
+                  0.941487,
+                  0.999326,
+                  1.059187
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "01-61362GY-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.43605,
+              "wbGains": [
+                1.071559,
+                0.987195,
+                0.916126
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.01395,
+            "wbResidual": [
+              -0.012001,
+              0.000235,
+              0.011767
+            ],
+            "outputSha256": "52b4568c42f99c97d3d631349c3823c5b665376b3b1d9f0d32058df210cb4952",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 0.720989,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 8.673591,
+              "exposureOnlyLightnessError": 0.657618,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 8.636673,
+          "driftHueErrorDegrees": null
+        },
+        {
+          "photo": "02-62362TN-A_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.064317,
+            "wb": [
+              1.09,
+              1,
+              0.91
+            ],
+            "sha256": "58f5fd23c34e79ddca6c1dfb5ec83490018d74490b94a326e96af13fc1324621"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 204743,
+                "luminance": 0.890041,
+                "neutralRgb": [
+                  1.088519,
+                  1.001582,
+                  0.909899
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 2919,
+                "luminance": 0.244019,
+                "neutralRgb": [
+                  1.075777,
+                  1.009518,
+                  0.914705
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": false,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 204743,
+              "low": 231,
+              "high": 250
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              25046.1
+            ],
+            "componentsRejectedByArea": {
+              "under": 2,
+              "over": 0
+            },
+            "hardwareSupport": [
+              2919,
+              300,
+              30611.9
+            ],
+            "glintSupport": [
+              132,
+              150,
+              20871.75
+            ],
+            "correction": {
+              "id": "02-62362TN-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.119849,
+              "wbGains": [
+                0.932854,
+                1.008655,
+                1.111987
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop",
+                "hardware"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.055531,
+            "wbResidual": [
+              0.0043,
+              -0.003757,
+              -0.000543
+            ],
+            "outputSha256": "eafe950489cf140798726713ff635c3c19f4ae286b5c1ac69b84d0b3bb50cc2a",
+            "bodyLightnessError": 0.712219
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 204743,
+                "luminance": 0.890041,
+                "neutralRgb": [
+                  1.088519,
+                  1.001582,
+                  0.909899
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 2919,
+                "luminance": 0.244019,
+                "neutralRgb": [
+                  1.075777,
+                  1.009518,
+                  0.914705
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "02-62362TN-A_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.119849,
+              "wbGains": [
+                0.932854,
+                1.008655,
+                1.111987
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop",
+                "hardware"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.055531,
+            "wbResidual": [
+              0.0043,
+              -0.003757,
+              -0.000543
+            ],
+            "outputSha256": "eafe950489cf140798726713ff635c3c19f4ae286b5c1ac69b84d0b3bb50cc2a",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 0.712219,
+            "hueErrorDegrees": 0.744676,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.804493,
+              "exposureOnlyLightnessError": 0.548003,
+              "wbOnlyHueError": 0.761839,
+              "exposureOnlyHueError": 2.990071
+            }
+          },
+          "driftLightnessError": 2.058259,
+          "driftHueErrorDegrees": 2.452683
+        },
+        {
+          "photo": "03-63362BL-A_f1.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.31,
+            "wb": [
+              1.05,
+              1,
+              0.95
+            ],
+            "sha256": "89cc4f5f62e82cc118ac22794bcdbe834174e937da3e7360ca444a8bbfee5813"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 204717,
+                "luminance": 0.683141,
+                "neutralRgb": [
+                  1.045626,
+                  1.003065,
+                  0.951309
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 4068,
+                "luminance": 0.20034,
+                "neutralRgb": [
+                  1.064488,
+                  0.993458,
+                  0.942054
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": false,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 204717,
+              "low": 210,
+              "high": 219
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              25029.72
+            ],
+            "componentsRejectedByArea": {
+              "under": 27,
+              "over": 0
+            },
+            "hardwareSupport": [
+              4068,
+              300,
+              30591.88
+            ],
+            "glintSupport": [
+              1164,
+              150,
+              20858.1
+            ],
+            "correction": {
+              "id": "03-63362BL-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.229458,
+              "wbGains": [
+                0.958537,
+                1.00663,
+                1.056417
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop",
+                "hardware"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [
+                "paint-hue-guard"
+              ],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.080542,
+            "wbResidual": [
+              0.000895,
+              0.001061,
+              -0.001956
+            ],
+            "outputSha256": "94e0eebf8fcfeaa1b97ce64589742baf95367a0c22ed3a1d19fb3cafae4c8cd6",
+            "bodyLightnessError": 1.18187
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 204717,
+                "luminance": 0.683141,
+                "neutralRgb": [
+                  1.045626,
+                  1.003065,
+                  0.951309
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 4068,
+                "luminance": 0.20034,
+                "neutralRgb": [
+                  1.064488,
+                  0.993458,
+                  0.942054
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "03-63362BL-A_f1.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.229458,
+              "wbGains": [
+                0.958537,
+                1.00663,
+                1.056417
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop",
+                "hardware"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [
+                "paint-hue-guard"
+              ],
+              "excludedRegions": [
+                [
+                  0.74,
+                  0.908333,
+                  0.993333,
+                  0.978333
+                ],
+                [
+                  0.748333,
+                  0.916667,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.080542,
+            "wbResidual": [
+              0.000895,
+              0.001061,
+              -0.001956
+            ],
+            "outputSha256": "94e0eebf8fcfeaa1b97ce64589742baf95367a0c22ed3a1d19fb3cafae4c8cd6",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 1.18187,
+            "hueErrorDegrees": 0.019208,
+            "channelAblation": {
+              "wbOnlyLightnessError": 3.934002,
+              "exposureOnlyLightnessError": 1.328434,
+              "wbOnlyHueError": 0.453464,
+              "exposureOnlyHueError": 3.402704
+            }
+          },
+          "driftLightnessError": 4.082848,
+          "driftHueErrorDegrees": 3.133831
+        },
+        {
+          "photo": "30-42368RO_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.104581,
+            "wb": [
+              0.94,
+              1,
+              1.06
+            ],
+            "sha256": "e69e6e7f2082e6697580c8b33d0236abf41b23018a9ffb9e16425995cb480ccc"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 183467,
+                "luminance": 0.89608,
+                "neutralRgb": [
+                  0.938361,
+                  1.002392,
+                  1.059247
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 1127,
+                "luminance": 0.114272,
+                "neutralRgb": [
+                  0.970775,
+                  0.992483,
+                  1.036741
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": false,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 183467,
+              "low": 237,
+              "high": 250
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              29351.52
+            ],
+            "componentsRejectedByArea": {
+              "under": 2,
+              "over": 0
+            },
+            "hardwareSupport": [
+              1127,
+              300,
+              35874.08
+            ],
+            "glintSupport": [
+              23,
+              150,
+              24459.6
+            ],
+            "correction": {
+              "id": "30-42368RO_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.121895,
+              "wbGains": [
+                1.040798,
+                0.993449,
+                0.944754
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.785,
+                  0.925,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.017314,
+            "wbResidual": [
+              -0.012844,
+              0.002391,
+              0.010453
+            ],
+            "outputSha256": "b653ae9b7d4a91c035adbc28162f31c5a200b73728da6acdcddb14833df3a459",
+            "bodyLightnessError": 0.506712
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 183467,
+                "luminance": 0.89608,
+                "neutralRgb": [
+                  0.938361,
+                  1.002392,
+                  1.059247
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 1127,
+                "luminance": 0.114272,
+                "neutralRgb": [
+                  0.970775,
+                  0.992483,
+                  1.036741
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "30-42368RO_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.121895,
+              "wbGains": [
+                1.040798,
+                0.993449,
+                0.944754
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.785,
+                  0.925,
+                  0.986667,
+                  0.971667
+                ]
+              ]
+            },
+            "evResidual": -0.017314,
+            "wbResidual": [
+              -0.012844,
+              0.002391,
+              0.010453
+            ],
+            "outputSha256": "b653ae9b7d4a91c035adbc28162f31c5a200b73728da6acdcddb14833df3a459",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 0.506712,
+            "hueErrorDegrees": 0.49551,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.52923,
+              "exposureOnlyLightnessError": 0.568417,
+              "wbOnlyHueError": 0.870612,
+              "exposureOnlyHueError": 1.89777
+            }
+          },
+          "driftLightnessError": 1.216519,
+          "driftHueErrorDegrees": 0.836868
+        },
+        {
+          "photo": "34-46368WF_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": 0.07,
+            "wb": [
+              1.02,
+              1,
+              0.98
+            ],
+            "sha256": "d16c43ea78e962377be9bb4b035e322dfda72cd8879fc8d3b1e50617a6607f35"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 277373,
+                "luminance": 0.881973,
+                "neutralRgb": [
+                  1.018855,
+                  0.999931,
+                  0.981214
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": false,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 277373,
+              "low": 239,
+              "high": 243
+            },
+            "saturationLimit": 0.18,
+            "componentAreaBounds": [
+              30,
+              2826
+            ],
+            "componentsRejectedByArea": {
+              "under": 0,
+              "over": 0
+            },
+            "hardwareSupport": [
+              0,
+              300,
+              3454
+            ],
+            "glintSupport": [
+              0,
+              150,
+              2355
+            ],
+            "correction": {
+              "id": "34-46368WF_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.099001,
+              "wbGains": [
+                0.982021,
+                1.003052,
+                1.022712
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.776667,
+                  0.918333,
+                  0.995,
+                  0.98
+                ],
+                [
+                  0.783333,
+                  0.925,
+                  0.988333,
+                  0.973333
+                ]
+              ]
+            },
+            "evResidual": -0.029001,
+            "wbResidual": [
+              -0.000661,
+              0.000727,
+              -0.000066
+            ],
+            "outputSha256": "aceac0edbff09534e90ba0c3fd181b31651e24be042f763b9464c10e9f52b5da",
+            "bodyLightnessError": 0.698965
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 277373,
+                "luminance": 0.881973,
+                "neutralRgb": [
+                  1.018855,
+                  0.999931,
+                  0.981214
+                ],
+                "canExp": true,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "34-46368WF_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": -0.099001,
+              "wbGains": [
+                0.982021,
+                1.003052,
+                1.022712
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.776667,
+                  0.918333,
+                  0.995,
+                  0.98
+                ],
+                [
+                  0.783333,
+                  0.925,
+                  0.988333,
+                  0.973333
+                ]
+              ]
+            },
+            "evResidual": -0.029001,
+            "wbResidual": [
+              -0.000661,
+              0.000727,
+              -0.000066
+            ],
+            "outputSha256": "aceac0edbff09534e90ba0c3fd181b31651e24be042f763b9464c10e9f52b5da",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 0.698965,
+            "hueErrorDegrees": null,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.692644,
+              "exposureOnlyLightnessError": 0.599662,
+              "wbOnlyHueError": null,
+              "exposureOnlyHueError": null
+            }
+          },
+          "driftLightnessError": 1.841335,
+          "driftHueErrorDegrees": null
+        },
+        {
+          "photo": "64-18-23364BLU_f.jpg",
+          "isControl": false,
+          "drift": {
+            "ev": -0.12,
+            "wb": [
+              0.97,
+              1,
+              1.03
+            ],
+            "sha256": "62ba691be7a49ccd1e8f6015e8e6144477255479e53f888433f3370fa7652660"
+          },
+          "preceding": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 109852,
+                "luminance": 0.764986,
+                "neutralRgb": [
+                  0.970219,
+                  0.999827,
+                  1.029954
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 401,
+                "luminance": 0.193892,
+                "neutralRgb": [
+                  0.988229,
+                  1.005885,
+                  1.005885
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "clippedSweep": false,
+            "sweep": {
+              "uniformFraction": 1,
+              "count": 109852,
+              "low": 224,
+              "high": 230
+            },
+            "saturationLimit": 0.26,
+            "componentAreaBounds": [
+              30,
+              39923.28
+            ],
+            "componentsRejectedByArea": {
+              "under": 20,
+              "over": 0
+            },
+            "hardwareSupport": [
+              401,
+              300,
+              48795.12
+            ],
+            "glintSupport": [
+              82,
+              150,
+              33269.4
+            ],
+            "correction": {
+              "id": "64-18-23364BLU_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.106299,
+              "wbGains": [
+                1.019389,
+                0.996378,
+                0.978783
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.03,
+                  0.89,
+                  0.268333,
+                  0.945
+                ]
+              ]
+            },
+            "evResidual": -0.013701,
+            "wbResidual": [
+              -0.00899,
+              -0.001403,
+              0.010393
+            ],
+            "outputSha256": "52501ef023cd0c192067d116e4d0db5b96c08006ddb910f0b869231ae4ab1d13",
+            "bodyLightnessError": 0.080001
+          },
+          "candidate": {
+            "anchors": [
+              {
+                "kind": "backdrop",
+                "pixels": 109852,
+                "luminance": 0.764986,
+                "neutralRgb": [
+                  0.970219,
+                  0.999827,
+                  1.029954
+                ],
+                "canExp": true,
+                "canWb": true
+              },
+              {
+                "kind": "hardware",
+                "pixels": 401,
+                "luminance": 0.193892,
+                "neutralRgb": [
+                  0.988229,
+                  1.005885,
+                  1.005885
+                ],
+                "canExp": false,
+                "canWb": true
+              }
+            ],
+            "correction": {
+              "id": "64-18-23364BLU_f.png",
+              "regional": true,
+              "hardwareAnchors": true,
+              "exposureEv": 0.106299,
+              "wbGains": [
+                1.019389,
+                0.996378,
+                0.978783
+              ],
+              "identity": false,
+              "expSources": [
+                "backdrop"
+              ],
+              "wbSource": [
+                "backdrop",
+                "hardware"
+              ],
+              "exposureStatus": "matched",
+              "wbStatus": "matched",
+              "abstained": false,
+              "abstainReason": null,
+              "conflictFlags": [],
+              "excludedRegions": [
+                [
+                  0.03,
+                  0.89,
+                  0.268333,
+                  0.945
+                ]
+              ]
+            },
+            "evResidual": -0.013701,
+            "wbResidual": [
+              -0.00899,
+              -0.001403,
+              0.010393
+            ],
+            "outputSha256": "52501ef023cd0c192067d116e4d0db5b96c08006ddb910f0b869231ae4ab1d13",
+            "nativeClippingReceipt": 0,
+            "exteriorChanged": 0,
+            "alphaChanged": 0,
+            "bodyLightnessError": 0.080001,
+            "hueErrorDegrees": 1.06674,
+            "channelAblation": {
+              "wbOnlyLightnessError": 1.311376,
+              "exposureOnlyLightnessError": 0.035701,
+              "wbOnlyHueError": 0.229185,
+              "exposureOnlyHueError": 0.685149
+            }
+          },
+          "driftLightnessError": 1.347083,
+          "driftHueErrorDegrees": 0.926341
+        }
+      ]
+    }
+  },
+  "verification": {
+    "catalogueAndAnchorTestFiles": 28,
+    "testsPassed": 211,
+    "savedLookDigests": "30/30",
+    "roleProgramDigests": "30/30",
+    "noFlagCliDigests": "pass",
+    "typecheck": "pass",
+    "scriptsTypecheck": "pass",
+    "freshQualification": "open",
+    "ordinarySize": "1000 × 1000 px supplied development inputs"
+  },
+  "visualReview": {
+    "A": "Tan 02 and 10 and blue 03 and 09 are closer to their clean references. Grey 01 and oak 30 remain dark. A01 and A08 show lightness regressions below 0.08 L* with little visual consequence. Oak A30 shifts slightly warmer and farther from its reference hue.",
+    "B": "Green 28 brightens while the chrome and engraved digits stay defined. Bronze 29 and black engraved 31 move closer to the reference; silver 30 turns cooler and stays too dark. Black B33 is slightly too light. The four controls preserve exact input bytes."
+  }
+}

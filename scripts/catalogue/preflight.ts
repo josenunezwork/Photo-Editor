@@ -13,6 +13,7 @@ export async function preflight(
   specFile: string,
   log: (line: string) => void,
   registry: StageRegistry = builtinStages,
+  hardwareTone = false,
 ): Promise<{ rows: PreflightRow[]; markFile: string | null; markSize: { width: number; height: number } | null }> {
   const rows: PreflightRow[] = [];
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -29,7 +30,7 @@ export async function preflight(
       if (!stage || stage.localOnly !== true) {
         throw new Error(`backend ${spec.stages[slot]} is unavailable; installed: ${[...registry[slot].keys()].join(', ')}`);
       }
-      await stage.preflight();
+      if (slot !== 'tone' || !hardwareTone) await stage.preflight();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -67,7 +68,7 @@ export async function preflight(
     rows.push({ stage: 'marketplace', status: 'unused', requirement: 'Not required when stages.separation is editor', remedy: 'None' });
   }
 
-  if (spec.stages.separation === 'editor' || spec.stages.tone === 'match') {
+  if (spec.stages.separation === 'editor' || (spec.stages.tone === 'match' && !hardwareTone)) {
     try {
       await verifyHeadlessEditorAvailable();
       rows.push({

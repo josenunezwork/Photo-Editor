@@ -1,10 +1,11 @@
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
-export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set]
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG, no symlinks.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
+Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be new and separate from originals; rerun into a fresh directory.
 No network or model calls. Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
 async function main() {
@@ -17,23 +18,31 @@ async function main() {
   }
   const options = new Map<string, string>();
   let wholeSet = false;
+  let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
+    if (key.startsWith('--tone-anchors=')) {
+      const mode = key.slice('--tone-anchors='.length);
+      if (toneAnchors || (mode !== 'off' && mode !== 'hardware')) throw new Error('Invalid or repeated --tone-anchors');
+      toneAnchors = mode;
+      continue;
+    }
     const value = argv[++i];
     if (!['--input', '--report', '--out', '--width', '--height', '--margin'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
+  if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
   if (options.has('--report')) {
-    if (options.size !== 2 || wholeSet) throw new Error('Fix accepts only --report and --out; target policy comes from report');
+    if (options.size !== 2 || wholeSet || toneAnchors) throw new Error('Fix accepts only --report and --out; target policy comes from report');
     const result = await fixCatalogue(options.get('--report')!, out);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (result.withheld || result.partial) process.exitCode = 2;
   } else {
     if (!options.has('--input')) throw new Error('--input required');
-    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups');
+    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups', toneAnchors === 'hardware');
     process.stdout.write(JSON.stringify(result) + '\n');
     if (result.errors) process.exitCode = 2;
   }
