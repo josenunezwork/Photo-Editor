@@ -69,3 +69,24 @@ Some changes were large. One pixel changed from RGB (203, 173, 77) to
 (255, 255, 255) despite a fitted matte value of 5/255. The engine consumes the
 binary support and keeps its own exterior exact. This case shows why that
 audit cannot establish exact exterior preservation against independent truth.
+
+### Diagonal CUSTOM draft replay
+
+All 12 plants produced a draft in each arm with the local toolkit worker.
+The fitted mask captured **121.06%** of the exact-support arm's reduction in
+ink MAE against ordinary grounding. The exact-support arm scored 5.41 and
+the fitted arm scored 1.89. The wider mask can edit JPEG spill and the
+competition can select a different winner, so the physical-support oracle
+does not bound the replay's loss.
+
+| Grounding | Ink MAE | Ghost | Writes outside physical truth | Writes in known clean exterior |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary | 22.16576 | 0.35246 | 890,706 | 689,960 |
+| Registration only | 6.50418 | 0.25774 | 665 | 3 |
+| Fitted cohort | 1.88510 | 0.18423 | 52,016 | 571 |
+| Oracle ink and shadow | 5.41285 | 0.21886 | 0 | 0 |
+
+There are 10,571,733 known clean-exterior pixels in this comparison. The
+fitted arm's 27 audited candidates had zero writes outside its supplied
+mask. Its draft changes at the 571 independently known clean pixels fail
+exact clean-exterior preservation.
