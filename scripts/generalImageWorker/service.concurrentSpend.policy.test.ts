@@ -1,4 +1,7 @@
 import { createServer } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY as policy, generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -23,9 +26,17 @@ const payload: GeneralImageModelRequest = {
 };
 
 let service: GeneralImageWorkerService | undefined;
-afterEach(async () => { await service?.close(); service = undefined; });
+let ledgerDirectory: string | undefined;
+afterEach(async () => {
+  await service?.close();
+  service = undefined;
+  if (ledgerDirectory) await rm(ledgerDirectory, { recursive: true, force: true });
+  ledgerDirectory = undefined;
+});
 
-async function fixture(modelRouting: GeneralImageModelRoutingPolicy, propose: GeneralImageWorkerBackend['propose']) {
+async function fixture(
+  modelRouting: GeneralImageModelRoutingPolicy, propose: GeneralImageWorkerBackend['propose'], reservationLedgerPath?: string,
+) {
   const port = await new Promise<number>((resolve, reject) => {
     const probe = createServer();
     probe.once('error', reject);
@@ -43,7 +54,7 @@ async function fixture(modelRouting: GeneralImageModelRoutingPolicy, propose: Ge
     imageEdit: async () => { throw Error('Image dispatch was unexpected'); },
   };
   const runner = { available: async () => true, experiment: async () => { throw Error('Sandbox dispatch was unexpected'); }, cancel: async () => {} };
-  service = createGeneralImageWorkerService({ backend, runner, port, origin, token });
+  service = createGeneralImageWorkerService({ backend, runner, port, origin, token, reservationLedgerPath });
   await service.listen();
   return {
     service,
@@ -56,6 +67,32 @@ async function fixture(modelRouting: GeneralImageModelRoutingPolicy, propose: Ge
 }
 
 describe('shared assignment model spend', () => {
+ it('checks the rolling spend cap across fresh assignments and worker restarts', async () => {
+  ledgerDirectory = await mkdtemp(join(tmpdir(), 'gimpshop-cross-assignment-spend-'));
+  const ledgerPath = join(ledgerDirectory, 'ledger.json');
+  const ceiling = 3_000_000;
+  const routing = { ...policy, routine: { ...policy.routine, maxCostMicrosPerCall: ceiling } };
+  const charges: string[] = [];
+  const propose: GeneralImageWorkerBackend['propose'] = async request => {
+   charges.push(request.taskId);
+   const answer = generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: [] });
+   return { ...answer, receipt: { ...answer.receipt, reservedMicros: ceiling, usage: { ...answer.receipt.usage!, estimatedCostMicros: ceiling } } };
+  };
+  const assignment = (taskId: string) => ({
+   ...payload, taskId, assignmentId: taskId, maxModelCostMicros: ceiling,
+   assignmentAllowanceMicros: 0, assignmentModelAllowanceMicros: ceiling, assignmentTotalAllowanceMicros: ceiling,
+  });
+  const first = await fixture(routing, propose, ledgerPath);
+  expect((await first.call(assignment('first'))).status).toBe(200);
+  expect(first.service.spendLedgerSnapshot!('first').settledMicros).toBe(ceiling);
+  await first.service.close();
+
+  const reopened = await fixture(routing, propose, ledgerPath);
+  expect((await reopened.call(assignment('second'))).status).toBe(409);
+  expect(reopened.service.spendLedgerSnapshot!('second').calls).toHaveLength(0);
+  expect(charges).toEqual(['first']);
+ });
+
  it('releases a Codex setup refusal before dispatch so a sibling can use the same allowance', async () => {
   const routing = createCodexCliRoutingPolicy();
   const cap = routing.routine.maxCostMicrosPerCall;
