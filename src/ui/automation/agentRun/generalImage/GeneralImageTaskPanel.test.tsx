@@ -1046,10 +1046,15 @@ describe('GeneralImageTaskPanel', () => {
     }
   });
 
-  it('leaves the current tool selected if a partial Keep fails', async () => {
+  it.each(['cancelled', 'published'] as const)('leaves the current tool selected when Keep returns %s without a History command', async status => {
     const before = useEditorStore.getState();
-    act(() => useEditorStore.setState({ document: createBlankDocument(32, 24, 'Photo'), activeTool: 'move' }));
+    const photo = createBlankDocument(32, 24, 'Photo');
+    act(() => useEditorStore.setState({ document: photo, activeTool: 'move' }));
     const task = controller({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id });
+    if (status === 'published') vi.mocked(task.keep).mockResolvedValue({
+      status, layerId: 'missing-kept-layer', sourceKey: null, form: 'overlay',
+      binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, historyEntryId: 'missing-history-command',
+    });
     try {
       await pairTask(task);
       await act(async () => fireEvent.click(screen.getByRole('button', { name: FAILURE_COPY.keepAndHeal })));
