@@ -347,7 +347,7 @@ it('reports model and image balances separately before and after a follow-up', a
 it('retains the source-changed cause when keeping a strength-adjusted follow-up fails', async () => {
   const { controller, session, input, canvas } = fixture();
   await controller.start(input);
-  session.strength(0.5);
+  await session.strength(0.5);
   vi.mocked(canvas.publish).mockResolvedValue({ status: 'stale' });
   await expect(controller.keep('human')).resolves.toEqual({ status: 'stale' });
   expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'source-changed' });
