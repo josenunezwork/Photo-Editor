@@ -59,7 +59,11 @@ export function detectRecolorHardware(image: Raster, alpha: Uint8Array): Uint8Ar
           const ownChroma = Math.max(data[o]!, data[o + 1]!, data[o + 2]!) - Math.min(data[o]!, data[o + 1]!, data[o + 2]!);
           // Chromaticity changes catch brass and coloured trim. A compact achromatic
           // component also has evidence when its boundary jumps in luminance.
-          if (rg * rg + bg * bg > 0.018 || (ownChroma <= 12 && Math.abs((dr + dg + db) / 3) >= 24)) material++;
+          const luminanceJump = (dr + dg + db) / 3;
+          // A modest brightening on achromatic paint is often a bevel catching
+          // the light. A dark inset or a strongly contrasting neutral part has
+          // better material evidence than that highlight alone.
+          if (rg * rg + bg * bg > 0.018 || (ownChroma <= 12 && (luminanceJump <= -24 || luminanceJump >= 64))) material++;
         }
       }
     }

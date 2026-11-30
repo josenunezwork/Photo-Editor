@@ -66,6 +66,16 @@ describe('named paint recolour regressions', () => {
       expect(hardware?.[(y + h / 2 | 0) * width + (x + w / 2 | 0)]).toBe(255);
     }
   });
+
+  it('does not protect a modest neutral bevel highlight as a separate fitting', () => {
+    const image = crop();
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const shade = x >= 32 && x <= 47 && y >= 30 && y <= 37 ? 171 : 138;
+      image.data.set([shade, shade, shade, 255], (y * width + x) * 4);
+    }
+    const hardware = extractAutoHardwareMask(image, alpha, 'material');
+    expect(hardware?.[34 * width + 35] ?? 0).toBe(0);
+  });
 });
 
 it('keeps a same-colour neighbour, a grounded label, and a native-only person pixel byte-identical', async () => {
