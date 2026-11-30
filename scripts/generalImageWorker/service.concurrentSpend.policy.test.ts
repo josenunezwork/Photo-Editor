@@ -94,6 +94,30 @@ it('durably counts ordinary planner and critic calls against the rolling cap', a
   expect(propose).toHaveBeenCalledTimes(2);
 });
 
+it('reads and changes worker caps only through the authenticated connection', async () => {
+  ledgerDirectory = await mkdtemp(join(tmpdir(), 'gimpshop-worker-caps-'));
+  const ledgerPath = join(ledgerDirectory, 'ledger.json');
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>();
+  const first = await fixture(policy, propose, ledgerPath);
+  const call = (base: string, proof?: string, body?: unknown, requestOrigin = origin) => fetch(`${base}/spend/caps`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { Origin: requestOrigin, ...(proof ? { Authorization: `Bearer ${proof}` } : {}), 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const changed = { sessionMicros: 6_000_000, dailyMicros: 7_000_000 };
+  expect((await call(first.base, undefined, changed)).status).toBe(403);
+  expect((await call(first.base, token, changed, 'http://127.0.0.1:38480')).status).toBe(403);
+  const initial = await call(first.base, token);
+  expect(initial.status).toBe(200);
+  expect(await initial.json()).toEqual({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
+  expect((await call(first.base, token, { ...changed, sessionMicros: -1 })).status).toBe(400);
+  expect((await call(first.base, token, changed)).status).toBe(200);
+  await first.service.close();
+  const reopened = await fixture(policy, propose, ledgerPath);
+  expect(await (await call(reopened.base, token)).json()).toEqual(changed);
+  expect(propose).not.toHaveBeenCalled();
+});
+
 describe('shared assignment model spend', () => {
  it('checks the rolling spend cap across fresh assignments and worker restarts', async () => {
   ledgerDirectory = await mkdtemp(join(tmpdir(), 'gimpshop-cross-assignment-spend-'));

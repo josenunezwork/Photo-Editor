@@ -56,6 +56,18 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   exceeds: 'This request’s estimated cost exceeds your spending limit. Change the limit in Engine Options before sending.',
 });
 
+export const ENGINE_SPENDING_COPY = Object.freeze({
+  limits: 'Engine Spending Limits',
+  help: 'These limits cover planning, review and image edits. The session starts when the engine starts. The daily limit covers the last 24 hours.',
+  session: 'Session limit (USD)',
+  daily: '24-hour limit (USD)',
+  save: 'Save Spending Limits',
+  loading: 'Reading spending limits…',
+  saved: 'Spending limits saved.',
+  unavailable: 'Could not read the engine’s spending limits.',
+  saveFailed: 'Could not confirm the change. Close and reopen Spending Limits to check the current limits.',
+});
+
 /** The single engine state model: what the indicator says and which next step it offers. */
 export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'model-missing' | 'runtime-unavailable' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
 export type EngineNextStep = 'connect' | 'setup' | 'check' | null;

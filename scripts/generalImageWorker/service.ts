@@ -48,6 +48,7 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
+  parseGeneralImageWorkerSpendCaps,
   serializeGeneralImageClearUnconfirmedHoldResponse,
   serializeGeneralImageResetUnreadableLedgerResponse,
   serializeGeneralImageSetAllowanceResponse,
@@ -1530,7 +1531,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const capabilityAuthorReceiptId = request.method === 'GET' && path.startsWith(capabilityAuthorReceiptPrefix) ? path.slice(capabilityAuthorReceiptPrefix.length) : null;
       const capabilityAuthorStatus = request.method === 'GET' && path === capabilityAuthorPath;
       const capabilityAuthorRun = request.method === 'POST' && path === capabilityAuthorPath;
-      const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
+      const spendCapsRoute = path === '/v1/spend/caps' && (request.method === 'GET' || request.method === 'POST');
+      const isSpendControl = spendCapsRoute || (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'));
       const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
@@ -1613,6 +1615,19 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         } else {
           const status = samSelectionStatus(options.sam31 ? await options.sam31.status(controller.signal) : null);
           if (beforeDeadline()) send(response, 200, status, origin);
+        }
+        return;
+      }
+      if (spendCapsRoute) {
+        if (request.method === 'POST') {
+          const caps = parseGeneralImageWorkerSpendCaps(await readBody(request, 512, controller.signal, imageCache));
+          if (!caps) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+          if (!beforeDeadline() || controller.signal.aborted) return;
+          if (!await reservationLedger.setSpendCaps(caps)) { send(response, 409, { code: 'spend-caps-unavailable' }, origin); return; }
+          send(response, 200, caps, origin);
+        } else {
+          if (reservationLedger.health() !== 'ready') { send(response, 409, { code: 'spend-caps-unavailable' }, origin); return; }
+          send(response, 200, reservationLedger.spendCaps(), origin);
         }
         return;
       }
