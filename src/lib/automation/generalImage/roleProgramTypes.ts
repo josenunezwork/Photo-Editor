@@ -1,3 +1,4 @@
+import type { BrandMarkFinding } from '@/lib/marketplace/brandMarks';
 import type { BrandMarkPlacementKind } from './logoPlacement';
 import type {
   AdjustmentNodeValue,
@@ -415,6 +416,7 @@ export interface LayerProgramCataloguePorts {
   readonly tier: RoleProgramRuntimeTier;
   readonly buildAtlas: (source: Raster, sourceSha256: string, options?: {
     readonly learnedMarkMask?: Uint8Array | null;
+    readonly learnedBrandMark?: BrandMarkFinding | null;
     readonly subjectMask?: Uint8Array | null;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;

@@ -33,9 +33,9 @@ function resolvedCornerAsset(crop: RgbCrop, alpha: Uint8Array, ctx: SourceExecut
     if (!mark) return false;
     const { box, grid } = mark;
     const w = photo.width / grid.width, h = photo.height / grid.height;
-    return roi.x <= box.x * w && roi.y <= box.y * h
-      && roi.x + roi.width >= (box.x + box.width) * w && roi.y + roi.height >= (box.y + box.height) * h
-      && roi.width * roi.height <= 4 * box.width * box.height * w * h;
+    const overlapWidth = Math.min(roi.x + roi.width, (box.x + box.width) * w) - Math.max(roi.x, box.x * w);
+    const overlapHeight = Math.min(roi.y + roi.height, (box.y + box.height) * h) - Math.max(roi.y, box.y * h);
+    return overlapWidth > 0 && overlapHeight > 0 && overlapWidth * overlapHeight >= roi.width * roi.height * 0.25;
   });
   const repair = matches.length === 1 ? matches[0] : null;
   if (!repair?.mark) return null;
