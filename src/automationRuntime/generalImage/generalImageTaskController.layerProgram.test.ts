@@ -8,6 +8,8 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/gener
 import { REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { runSourceWithContext } from '@/lib/automation/generalImage/sources';
+import { renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -108,6 +110,65 @@ describe('generalImageTaskController LayerProgram integration', () => {
       expect(decoded.data[(50 * 128 + 50) * 4]).toBe(220);
       expect(decoded.data[(50 * 128 + 64 + 50) * 4]).toBe(240);
     }
+  });
+
+  it('selects the cached local draft and uses its source-bound replay for one Keep', async () => {
+    const size = { width: 96, height: 80 };
+    const alpha = makeBoxMask(size.width, size.height, 36, 28, 56, 48);
+    const data = new Uint8Array(alpha.length * 4);
+    alpha.forEach((coverage, pixel) => {
+      const grey = Math.floor(pixel / size.width) % 10 < 4 ? 195 : 85;
+      data.set(coverage ? [225, 24, 30, 255] : [grey, grey, grey, 255], pixel * 4);
+    });
+    const raster = { ...size, data };
+    const asset = { ...encodeGeneralImagePixels(size.width, size.height, data)!, id: 'source', name: 'Striped panel', role: 'source' as const };
+    const binding = { documentId: 'doc', revision: 1, generation: 1 };
+    const scene: LayerProgramWireScene = {
+      native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false,
+      inpaintDonorAvailable: true, parts: [{ pick: 1, id: 'mark', kind: 'mark', label: 'Marked patch',
+        box: { left: 3750, top: 3500, right: 5833, bottom: 6000 }, reliable: true }],
+    };
+    const atlas: PartAtlas = { workingSize: size, nativeSize: size, getMask: () => alpha,
+      isReliable: () => true, listPicks: () => [1], listParts: () => ['mark'] };
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, {
+      kind: 'layer-program-plan', queries: [],
+      intent: [{ id: 'edit-intent', layerId: 'patch', say: 'Remove the red mark.' }],
+      pre: [{ id: 'patch', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null, post: [], summary: 'Remove the red mark.',
+    }));
+    const imageEdit = vi.fn();
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published', historyEntryId: 'keep', layerId: 'patch', form: 'overlay', binding, sourceKey: 'kept',
+    }));
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true, imageService: null }), propose,
+      experiment: vi.fn(), imageEdit, cancel: vi.fn(),
+    }, { capture: vi.fn(), publish }, { includeLocalVariants: true, layerProgramHooks: {
+      buildSceneAndAtlas: () => ({ scene, atlas }),
+      runSource: (src, crop, matte, band) => runSourceWithContext(src, crop, matte, band, { fullPhoto: raster }),
+    } });
+    onTestFinished(() => controller.dispose());
+    await controller.start({ goal: 'Remove the red mark.', requireInitialPlan: true, assets: [asset], binding, sourceKey: 'striped',
+      sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000 });
+    const initial = controller.getSnapshot();
+    const option = initial.candidates.find(candidate => candidate.localVariant);
+    expect(option, initial.summary).toBeDefined();
+    expect(option?.localVariant?.winnerId).toBe(initial.selectedCandidateId);
+    controller.selectCandidate(option!.id);
+    const selected = controller.getSnapshot();
+    expect(selected).toMatchObject({ selectedCandidateId: option!.id, delivery: { candidateId: option!.id },
+      layerProgram: { pre: [{ source: { fill: 'match-ring' } }] } });
+    expect(selected.layerProgramVerdict).not.toBeNull();
+    expect(propose).toHaveBeenCalledOnce();
+    expect(imageEdit).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published', historyEntryId: 'keep' });
+    expect(publish).toHaveBeenCalledTimes(1);
+    const receipt = publish.mock.calls[0]![0];
+    expect(receipt.pixels.rgbaBase64).toBe(option!.pixels.rgbaBase64);
+    expect(receipt.frameKeep?.operationRaster?.programSteps).toHaveLength(1);
+    const kept = renderLayerProgramPublication(raster, receipt.frameKeep!.operationRaster!.programSteps!).after.data;
+    expect(kept).toEqual(decodeGeneralImagePixels(option!.pixels));
   });
 
   it.each(['stop', 'cannot-meet'] as const)('retains the reviewed draft after %s', async ending => {

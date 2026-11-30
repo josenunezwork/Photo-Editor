@@ -481,7 +481,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   useLayoutEffect(() => {
     if (swapPending) setRevealState('settled');
   }, [swapPending]);
-  const canReview = presented && !swapPending && controlsOnPhoto;
+  const showControls = presented && controlsOnPhoto;
+  const canReview = showControls && !swapPending;
   useImperativeHandle(reviewRef, () => canReview && layerRef.current
     ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held) }
     : null);
@@ -489,7 +490,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   usePresentedReport(swapPending, false, onSwapPendingChange);
   useDraftPresence(presented);
   useLayoutEffect(() => {
-    if (!host || !canReview) return undefined;
+    if (!host || !showControls) return undefined;
     const measure = () => {
       const bar = barRef.current;
       if (!bar) return;
@@ -502,7 +503,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     observer.observe(host);
     if (barRef.current) observer.observe(barRef.current);
     return () => observer.disconnect();
-  }, [host, canReview]);
+  }, [host, showControls]);
   if (!host || !openDocument || (!canPrepare && !shown)) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument);
   const isDownscaledDraft = scaledPhoto !== null
@@ -545,7 +546,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
-    {canReview ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
+    {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
       <div className="flex items-center gap-1">
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
@@ -553,7 +554,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
           onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || before || !!keepBlockedReason} onClick={onKeep}
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}

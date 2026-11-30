@@ -1328,10 +1328,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     state.controller?.setPace(nextPace);
   }
   const view = state.view;
-  const selectOption = selected && view?.humanCandidates && view.candidates.length > 1 ? (step: 1 | -1) => {
-    const { candidates } = view;
-    const index = candidates.findIndex(candidate => candidate.id === selected.id);
-    state.controller?.selectCandidate(candidates[(index + step + candidates.length) % candidates.length]!.id);
+  const optionGroup = selected?.localVariant?.winnerId ?? selected?.id;
+  const localOptions = optionGroup ? view?.candidates.filter(candidate => candidate.reviewRevision === view.intentRevision
+    && (candidate.id === optionGroup || candidate.localVariant?.winnerId === optionGroup)) ?? [] : [];
+  const options = view?.humanCandidates ? view.candidates : localOptions;
+  const selectOption = selected && options.length > 1 ? (step: 1 | -1) => {
+    const index = options.findIndex(candidate => candidate.id === selected.id);
+    state.controller?.selectCandidate(options[(index + step + options.length) % options.length]!.id);
   } : undefined;
   useEffect(() => {
     generalImageConnection.setWorking(ACTIVE.has(view?.phase ?? 'idle'));
@@ -2122,7 +2125,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onPickGrounding={view.phase === 'needs-input' && !view.transitionPending ? pick => void answer(String(pick)) : undefined} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
-        options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
+        options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}
+          selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending || ACTIVE.has(view.phase)}
+          onSelect={id => state.controller?.selectCandidate(id)} /> : undefined}
         candidateId={selected.id} framed={selected.frame !== undefined} pixels={selected.upscale || selected.frame ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}

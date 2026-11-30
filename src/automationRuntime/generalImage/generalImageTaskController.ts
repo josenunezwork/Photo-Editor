@@ -457,7 +457,9 @@ export function createGeneralImageTaskController(
     if (!session || session.taskId !== view.taskId) return null;
     const eligible = (entry: GeneralImageCandidate) => entry.hardChecks === 'passed' && session.drafts?.has(entry.pixels)
       && deliveryGateDisposition(entry, settledGate(entry)) === 'pass';
-    const candidate = orderLayerProgramDrafts(session, view.candidates, view.intentRevision).find(eligible);
+    const selectedVariant = view.candidates.find(entry => entry.id === view.selectedCandidateId
+      && entry.localVariant && entry.reviewRevision === view.intentRevision && eligible(entry));
+    const candidate = selectedVariant ?? orderLayerProgramDrafts(session, view.candidates, view.intentRevision).find(eligible);
     return candidate ? { candidate, session } : null;
   };
 
@@ -1493,8 +1495,28 @@ export function createGeneralImageTaskController(
     selectCandidate(id) {
       if (lifecycle.running || lifecycle.keeping || view.transitionPending) return;
       const candidate = view.candidates.find(entry => entry.id === id);
-      if (candidate === undefined || candidate.hardChecks !== 'passed') return;
-      if (deliveryGate && gateVetoesAccept && deliveryGateDisposition(candidate, settledGate(candidate)) === 'fail') return;
+      if (candidate === undefined || candidate.hardChecks !== 'passed' || id === view.selectedCandidateId
+        || (candidate.localVariant && candidate.reviewRevision !== view.intentRevision)) return;
+      const gate = deliveryGate && gateVetoesAccept ? settledGate(candidate) : null;
+      if (gate && deliveryGateDisposition(candidate, gate) === 'fail') return;
+      const restored = layerProgramSession?.taskId === view.taskId
+        ? restoreLayerProgramDraft(layerProgramSession, candidate) : {};
+      if (restored.layerProgram) {
+        const verdict = restored.layerProgramVerdict;
+        const accepted = candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision;
+        if (view.taskId !== null && (view.phase === 'ready' || view.phase === 'partial')) {
+          deadlineDelivery = { taskId: view.taskId, candidateId: candidate.id };
+        }
+        set({
+          ...restored,
+          selectedCandidateId: id,
+          summary: verdict?.doubts[0]?.note ?? candidate.reviewSummary,
+          unmet: Object.freeze(verdict?.doubts.map(doubt => doubt.note) ?? []),
+          delivery: deliveryOf(candidate, accepted ? 'accepted' : 'best-effort', accepted ? null : 'look',
+            { rank: [], gate: gate ?? settledGate(candidate) }),
+        });
+        return;
+      }
       set({
         selectedCandidateId: id,
         requirements: candidateRequirements(
