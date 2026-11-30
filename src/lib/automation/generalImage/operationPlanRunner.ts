@@ -19,6 +19,7 @@ import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type Gene
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
 import { constrainMatteWrites } from './matteWriteScope';
+import { renderPhysicalRecolor } from './recolorLayer';
 
 export interface GeneralImageMaskedPatchStep {
   readonly sourceSize: Size;
@@ -207,6 +208,19 @@ export function applyRetainedMaskedPatch(
   const constrain = (result: RgbaImage) => limit
     ? constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha) : result;
   const replay = sameGrid ? undefined : step.nativeReplay;
+  if (replay?.kind === 'recolor') {
+    const alpha = project(replay.allowed);
+    if ((limit && limit.length !== alpha.length) || (permission && permission.length !== current.width * current.height)) return current;
+    for (let y = 0; y < nativeRoi.height; y++) {
+      for (let x = 0; x < nativeRoi.width; x++) {
+        const i = y * nativeRoi.width + x;
+        const p = (nativeRoi.y + y) * current.width + nativeRoi.x + x;
+        alpha[i] = Math.min(alpha[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
+      }
+    }
+    const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
+    return renderPhysicalRecolor(current, crop, alpha, replay.settings).raster;
+  }
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {
       ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay, nativeWriteLimit: undefined,
@@ -291,14 +305,14 @@ export function applyRetainedMaskedPatch(
     excludeDetailMask: step.excludeDetailMask ? project(step.excludeDetailMask) : undefined,
     patch,
     workingSource: step.workingSource ?? null,
-    detail: step.detail,
+    detail: step.nativeReplay?.kind === 'recolor' ? 'none' : step.detail,
     ...(mapping ? { patchCoordinates: {
       x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
         mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
       y: (y: number) => expansionPatchSample(mapping.toPreviewY(nativeRoi.y + y + 0.5),
         mapping.top, mapping.bottom, workingRoi.y, workingRoi.height, patch.height),
     } } : {}),
-    inwardFeatherPx: sameGrid && step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
+    inwardFeatherPx: sameGrid && (step.nativeReplay?.kind === 'silhouette' || step.nativeReplay?.kind === 'recolor') ? 0 : step.featherPx,
   }).raster;
   if (openEdge && fitAlpha && nativeAlpha && nativeBand) {
     const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;

@@ -218,6 +218,7 @@ export interface LayerProgramFlowInput {
   readonly resolvePersonMask?: () => Uint8Array | null;
   /** Optional existing program when resuming from grounding or applying a follow-up steer. */
   readonly existingProgram?: LayerProgram | null;
+  readonly retainedRecolorGoals?: ReadonlyMap<string, string>;
   /** Optional exact-match program retrieved from program memory at Open (0 plan tokens; falls back to Plan if checks fail). */
   readonly openProgram?: LayerProgram | null;
   readonly openRecipeChecks?: readonly string[];
@@ -414,6 +415,7 @@ function resolveVerificationMattes(
   resolveVerificationMatte: ResolveMatteFn,
   userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
   writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'],
+  recolorGoal?: LayerProgramRunnerDeps['recolorGoal'],
 ): readonly ProgramMeasuredLayerInput[] {
   const personPartIds = new Set<string>(
     scene.parts.filter(part => part.kind === 'person').map(part => part.id),
@@ -439,7 +441,7 @@ function resolveVerificationMattes(
       rawMatte = { ...rawMatte, alpha };
     }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
-    const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped) : clamped;
+    const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped, recolorGoal?.(layer.id)) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
     entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson }));
   }
@@ -449,6 +451,7 @@ function resolveVerificationMattes(
 export function measureLayerProgramExecution(input: Readonly<{
   program: LayerProgram;
   goal?: string;
+  recolorGoal?: LayerProgramRunnerDeps['recolorGoal'];
   execution: LayerProgramExecutionResult;
   workingSource: Raster;
   scene: LayerProgramWireScene;
@@ -462,7 +465,8 @@ export function measureLayerProgramExecution(input: Readonly<{
 }>) {
   const { program, execution, workingSource, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask } = input;
   const preLayers = program.reframe ? program.pre : [...program.pre, ...program.post];
-  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask);
+  const recolorGoal = input.recolorGoal ?? (() => input.goal);
+  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorGoal);
   const postFrame = execution.reframeFrame;
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
@@ -494,7 +498,7 @@ export function measureLayerProgramExecution(input: Readonly<{
   const postAtlas = postFrame && postSize && program.post.length > 0
     ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
   const postMattes = postAtlas
-    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission)
+    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission, recolorGoal)
     : Object.freeze([]);
   const personMask = resolveEffectivePersonMask(program, scene, atlas, input.personMask, input.resolvePersonMask);
   const measured = evaluateProgramMeasuredChecks({
@@ -512,7 +516,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     subjectBoxAfter,
     requireCenteredFrame: input.requireCenteredFrame,
     resolveProductReview: (layer, before, matte, post) =>
-      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal),
+      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal, recolorGoal(layer.id) ?? ''),
     personMask,
     postPersonMask: postFrame && postSize && personMask
       ? warpGeneralImageFrameMaskOnto(personMask, postFrame.transform, atlas.workingSize, postSize)
@@ -801,6 +805,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     ?? (input.steerDirection ? [...(input.existingProgram?.pre ?? []), ...(input.existingProgram?.post ?? [])].map(layer => layer.id) : []));
   const retainedQueryIds = new Set((input.existingProgram?.queries ?? []).map(entry => entry.id));
   const steeredLayerIds = new Set<string>();
+  const recolorGoal = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
+    : input.retainedRecolorGoals?.get(id) ?? input.goal;
   if (program && input.steerDirection) {
     // Try 0-token parametric follow-up first (§3.1).
     const parametric = tryParametricFollowupDiff(program, input.steerDirection, steerEpoch);
@@ -1367,6 +1373,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     intent: layerIntent,
                     intents: activeProgram.intent,
                     goal: input.goal,
+                    recolorGoal: recolorGoal(layer.id) ?? '',
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
@@ -1481,6 +1488,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   cache,
                   target: 'preview',
                   goal: input.goal,
+                  recolorGoal,
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
@@ -1525,6 +1533,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 cache,
                 target: 'preview',
                 goal: input.goal,
+                recolorGoal,
                 workingSource,
                 nativeSource,
                 resolveMatte,
@@ -1568,6 +1577,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           cache,
           target: 'preview',
           goal: input.goal,
+          recolorGoal,
           workingSource,
           nativeSource,
           resolveMatte,
@@ -1688,6 +1698,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const { measured, mattes, postMattes } = measureLayerProgramExecution({
           program: activeProgram,
           goal: input.goal,
+          recolorGoal,
           execution,
           workingSource,
           scene,

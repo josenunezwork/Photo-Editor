@@ -11,6 +11,8 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
+import { physicalRecolorSettings, physicalRecolorWriteScope } from './recolorLayer';
+import { requestedRecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
@@ -147,6 +149,7 @@ export interface LayerProgramRunnerDeps {
   readonly runSource: RunSourceFn;
   readonly requireGenerativeProtection?: boolean;
   readonly goal?: string;
+  readonly recolorGoal?: (layerId: string) => string | undefined;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
@@ -952,6 +955,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
       // Edge fitting must never grow an extension into the photo.
       if (extension) matte = { ...matte, edge: undefined, silhouetteProtection: undefined };
+      const recolorGoal = input.recolorGoal ? input.recolorGoal(layer.id) : input.goal;
+      const recolor = layer.kind === 'patch'
+        ? physicalRecolorSettings(layer.source, requestedRecolorTarget(recolorGoal), Boolean(matte.edge)) : null;
+      if (recolor) matte = { ...matte, writeScope: physicalRecolorWriteScope(layer, sectionAtlas, recolor.protectHardware, matte.writeScope) };
       const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
         const nativeFrame = frame?.nativeExpansion
           ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
@@ -974,7 +981,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
-      const effectiveMatte = (generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
+      const effectiveMatte = (generative || measuredCollar || markTarget || recolor || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
@@ -985,7 +992,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const nativePermission = reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true);
         const nativeMatte = measuredCollar
           ? resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi')
-          : { writeScope: matteWriteScope(layer.where, nativeAtlas) };
+          : { writeScope: recolor
+            ? physicalRecolorWriteScope(layer, nativeAtlas, recolor.protectHardware, matteWriteScope(layer.where, nativeAtlas))
+            : matteWriteScope(layer.where, nativeAtlas) };
         return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission, markTarget)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
@@ -1002,7 +1011,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           : nativeWriteLimit;
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
-      const layerHash = computeLayerHash(layer, matteDigest, target);
+      const baseHash = computeLayerHash(layer, matteDigest, target);
+      const layerHash = recolor ? `${baseHash}|${JSON.stringify(recolor)}` : baseHash;
 
       if (layer.kind === 'adjust') {
         retainedAdjustments.push(Object.freeze({
@@ -1079,7 +1089,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         let composited: CompositedLayerSource;
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
-            raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, goal: recolorGoal,
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
