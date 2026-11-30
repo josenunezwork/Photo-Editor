@@ -10,7 +10,8 @@
  * and the shared benchmark scheduler. Use --require-ties for a same-revision smoke.
  * See interleavedAb.md for inputs, evidence and the pre-live procedure.
  */
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { assertDevPath } from './calibrationData';
@@ -206,16 +207,19 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   const selected = chooseTasks(available, values.only);
   const tasks = new Map(selected.map(task => [task.id, task]));
   if (!tasks.size) throw new Error('No DEV requests selected.');
-  if (live) {
+  if (live || (values['verify-workers'] && values.only)) {
     for (const task of selected) {
       for (const path of [...task.photoPaths, ...(task.referencePhotoPaths ?? [])]) {
         if (/holdout|heldout|held[-_]out/i.test(path)) throw new Error('The development evaluator accepts development photos only.');
-        await developmentPath(resolveEvalPhotoPath(path, selection.defaultPhotoRoot));
+        const file = await developmentPath(resolveEvalPhotoPath(path, selection.defaultPhotoRoot));
+        if (values['census-dev'] && path !== createHash('sha256').update(await readFile(file)).digest('hex') + '.jpg') {
+          throw new Error('Census development original does not match its pinned digest.');
+        }
       }
       const prior = nearMissPath(task, nearMiss);
       if (prior) await developmentPath(prior);
     }
-    await verifyEvalTaskFixtures(selected, selection.defaultPhotoRoot, nearMiss);
+    if (live) await verifyEvalTaskFixtures(selected, selection.defaultPhotoRoot, nearMiss);
   }
   await mkdir(dirname(out), { recursive: true, mode: 0o700 });
   if (await realpath(dirname(out)) !== dirname(out)) throw new Error('Expected a non-symlink output parent.');
