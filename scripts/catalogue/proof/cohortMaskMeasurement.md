@@ -131,3 +131,37 @@ arm averaged 50.92 s. These are separate attempts. Routing to a fitted
 fallback after an ordinary refusal adds the fitted attempt's time. The
 stacked replay packed up to 30,829 characters, leaving 1,939. The timeout
 control packed 30,830. [Per-plant and per-arm receipt](cohortMaskPlantMeasurements.json)
+
+## Saved drafts 02, 04 and 39
+
+The three exact source rasters matched their stored source digests. All were
+1,000 × 1,000. Each toolkit replay made an ordinary draft and a fitted-mask
+draft. All three cohort arms substituted their mask and reached measured
+removal. I compared the four whole images and six native crops for each.
+The native images, four-way overviews and crop sheets are under
+`.tmp/p32measure/saved-review/`.
+
+| Photo | Ordinary vs input | Cohort vs input | Cohort vs ordinary | Cohort vs stored draft |
+| --- | --- | --- | --- | --- |
+| 02 | Worse | Better | Better | Better |
+| 04 | Worse | Worse | Better | Worse |
+| 39 | Better | Better | Same visually | Same visually |
+
+- **02.** Ordinary donor fill replaced the locks, number plates and horizontal
+  trim with white bands and repeating streaks. The cohort draft kept those
+  details and removed the stacked lettering. The stored draft kept the
+  hardware and showed stronger scalloped outlines on the cabinet faces.
+- **04.** Ordinary ring fill replaced most of the unit's middle with a flat
+  pale block and softened the reference caption. The narrower cohort fill
+  preserved more of the unit and caption, but painted white letter shapes
+  over dark doors, trim and hardware. Both replays were worse than keeping
+  the original for this photo. The stored draft preserved the unit and left
+  a faint outline on white.
+- **39.** Both replays lowered the diagonal lettering to a faint outline and
+  kept the cabinet seams and hardware. Small residuals near the slot and
+  on white were also visible in the stored draft.
+
+The ordinary and cohort engine hard checks passed on all six replay drafts,
+including the collateral writes in 02 and 04. The engine hard-check verdict
+and this visual review are separate from the catalogue's per-photo acceptance
+test. [Source-bound replay receipt](cohortMaskSavedMeasurements.json)
