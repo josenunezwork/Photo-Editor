@@ -95,13 +95,15 @@ export function measureGenerativeHallucination(
   }
   const inside = mask.length === count ? mask : Uint8Array.from({ length: count }, (_, i) => mask[i * 4 + 3]!);
   const nearInside = dilateSquare(inside, width, height, RING_RADIUS);
+  const immediateOutside = dilateSquare(inside, width, height, 1);
   const outside = Uint8Array.from(inside, alpha => alpha ? 0 : 1);
   const nearOutside = dilateSquare(outside, width, height, 2);
   const a = luminance(before), b = luminance(after);
   const ring = new Uint32Array(362);
+  const cleanRing = new Uint32Array(ring.length);
   const ringLuma = new Uint32Array(256);
   const strength = new Float32Array(count);
-  let ringPixels = 0, interiorPixels = 0, deepInterior = 0;
+  let ringPixels = 0, cleanRingPixels = 0, interiorPixels = 0, deepInterior = 0;
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     const at = y * width + x;
     if (!nearInside[at]) continue;
@@ -111,8 +113,12 @@ export function measureGenerativeHallucination(
       const sx = gradientX(a, at, width), sy = gradientY(a, at, width);
       const bin = Math.floor(Math.hypot(sx, sy));
       ring[bin] = ring[bin]! + 1;
-      const level = Math.round(a[at]!);
-      ringLuma[level] = ringLuma[level]! + 1;
+      if (!immediateOutside[at]) {
+        cleanRing[bin] = cleanRing[bin]! + 1;
+        const level = Math.round(a[at]!);
+        ringLuma[level] = ringLuma[level]! + 1;
+        cleanRingPixels++;
+      }
       ringPixels++;
     } else {
       interiorPixels++;
@@ -120,19 +126,28 @@ export function measureGenerativeHallucination(
     }
   }
 
-  let ringP90 = 0, below = 0;
-  while (below < ringPixels * 0.9 && ringP90 < ring.length - 1) below += ring[ringP90++]!;
-  const threshold = Math.max(MIN_EDGE_STRENGTH, 1.5 * ringP90);
-  let ringEdges = 0;
-  for (let bin = Math.ceil(threshold); bin < ring.length; bin++) ringEdges += ring[bin]!;
-  let flatSamples = 0, localSum = 0;
+  const percentile90 = (bins: Uint32Array, pixels: number) => {
+    let bin = 0, subtotal = 0;
+    while (subtotal < pixels * 0.9 && bin < bins.length - 1) subtotal += bins[bin++]!;
+    return bin;
+  };
+  const cleanRingP90 = percentile90(cleanRing, cleanRingPixels);
+  let flatSamples = 0, flatLevel = 0, localSum = 0;
   const lumaSpan = 2 * SURROUND_LUMA_TOLERANCE + 1;
   for (let level = 0; level < ringLuma.length; level++) {
     localSum += ringLuma[level]! - (ringLuma[level - lumaSpan] ?? 0);
-    flatSamples = Math.max(flatSamples, localSum);
+    if (localSum <= flatSamples) continue;
+    flatSamples = localSum;
+    flatLevel = level - SURROUND_LUMA_TOLERANCE;
   }
-  // A textured or multi-surface surround cannot establish which small structures belong under an opaque mark.
-  const simpleSurround = ringPixels >= 64 && flatSamples >= ringPixels * MIN_FLAT_SURROUND_FRACTION && ringP90 < MIN_EDGE_STRENGTH / 2;
+  // The Sobel stencil at the mask edge sees the original mark. Calibrate trusted surround away from that stencil.
+  const simpleSurround = cleanRingPixels >= 64 && flatSamples >= cleanRingPixels * MIN_FLAT_SURROUND_FRACTION
+    && cleanRingP90 < MIN_EDGE_STRENGTH / 2;
+  const ringP90 = simpleSurround ? cleanRingP90 : percentile90(ring, ringPixels);
+  const threshold = Math.max(MIN_EDGE_STRENGTH, 1.5 * ringP90);
+  const referenceRing = simpleSurround ? cleanRing : ring;
+  let ringEdges = 0;
+  for (let bin = Math.ceil(threshold); bin < referenceRing.length; bin++) ringEdges += referenceRing[bin]!;
   const edges = Uint8Array.from(strength, value => value >= threshold ? 1 : 0);
   const supported = new Uint8Array(count);
   const directionMatches = (i: number, sx: number, sy: number, originalStrength: number) =>
@@ -142,6 +157,15 @@ export function measureGenerativeHallucination(
     if (!edges[i]) continue;
     const sx = gradientX(a, i, width), sy = gradientY(a, i, width);
     const originalStrength = Math.hypot(sx, sy);
+    // Cleaned pixels touching an unchanged exterior object can reveal its edge without inventing one.
+    if (inside[i] && nearOutside[i] && Math.abs(b[i]! - flatLevel) <= SURROUND_LUMA_TOLERANCE) {
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const neighbor = i + dy * width + dx;
+        if (!inside[neighbor] && Math.abs(a[neighbor]! - flatLevel) >= MIN_EDGE_STRENGTH
+          && Math.abs(a[neighbor]! - b[neighbor]!) <= SURROUND_LUMA_TOLERANCE) supported[i] = 1;
+      }
+      if (supported[i]) continue;
+    }
     if (originalStrength < threshold * 0.6 || !directionMatches(i, sx, sy, originalStrength)) continue;
     supported[i] = 1;
     if (inside[i]) continue;
@@ -216,7 +240,7 @@ export function measureGenerativeHallucination(
   }
   const checkedInterior = simpleSurround ? interiorPixels : deepInterior;
   const density = isolatedEdgePixels / Math.max(1, checkedInterior);
-  const ringDensity = ringEdges / Math.max(1, ringPixels);
+  const ringDensity = ringEdges / Math.max(1, simpleSurround ? cleanRingPixels : ringPixels);
   return {
     interiorPixels: checkedInterior, isolatedEdgePixels, isolatedEdgeComponents,
     // Scattered print texture can supply several islands on a large photo. A text burst is aligned.

@@ -773,7 +773,12 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
             ? geminiRegionalLowCostBound(imageModel, fullPlan.canvas.width, fullPlan.canvas.height, Buffer.byteLength(paidPatchPrompt(request.prompt)))
             : geminiImageCostBound(imageModel, effectiveImageSize);
           const publishedImagePriceMicros = geminiImagePublishedPrice(imageModel, effectiveImageSize);
-          if (boundMicros === null || publishedImagePriceMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', boundMicros === null || publishedImagePriceMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`);
+          if (boundMicros === null || publishedImagePriceMicros === null) {
+            throw new ImageServiceFailure('billing', 'notSent', 'This image model has no reviewed price bound.');
+          }
+          if (boundMicros > reservedMicros) {
+            throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`, undefined, 'allowance-insufficient');
+          }
           const canvas = fullPlan ? fullPlan.canvas : fullFrame ? null : canvasFor(width, height, effectiveImageSize, lite);
           if (!canvas) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
           const focus = fullPlan ? fullPlan.focus : null;

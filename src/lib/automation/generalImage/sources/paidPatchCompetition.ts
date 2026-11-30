@@ -72,7 +72,9 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
   const { before, incumbent, paid, core, layerId, intent, landmarks, rank, signal } = input;
   const { roi, alpha } = input.matte;
   // The grounded band's cells may all be editable once the measured mark footprint is completed.
-  const band = computeRing(alpha, roi.width, roi.height, DEFAULT_MATTE_BAND_PX);
+  const adjacent = computeRing(alpha, roi.width, roi.height, 1);
+  const band = computeRing(alpha, roi.width, roi.height, DEFAULT_MATTE_BAND_PX)
+    .map((coverage, index) => adjacent[index] ? 0 : coverage);
   const matte = { ...input.matte, band };
   const localScore = scoreLayerCandidate({ kind: 'removal', before, after: incumbent, matte });
   const paidScore = scoreLayerCandidate({ kind: 'removal', before, after: paid, matte });

@@ -138,7 +138,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     expect(ledger.assignmentSnapshot('asg-pricing').settledMicros).toBe(795_456);
   });
 
-  it('OpenAI single and native 3-image HTTP 500 and negative-usage replies settle at the trusted request quote (never the hold) and flag invalidUsageFlag', async () => {
+  it('OpenAI settles only a delivered image when failed or invalid replies lack valid usage', async () => {
     const inputSpy = vi.spyOn(imagePrices, 'openAIImageInputTokenBound').mockReturnValue(1000);
     try {
     expect(splitQuoteMicros(100, 3)).toEqual([34, 33, 33]);
@@ -153,7 +153,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     };
     const badUsage = { input_tokens: 1500, output_tokens: -1, total_tokens: 1499, input_tokens_details: { text_tokens: 500, image_tokens: 1000 } };
 
-    // 1. OpenAI single HTTP 500 without usage -> settles at quote ($0.221435), not $0.25 hold.
+    // A provider error with no image or usage supplies no charge evidence.
     {
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-oai-500', 2_000_000);
@@ -173,11 +173,11 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
         dispatch: sig => backend.imageEdit(req, sig),
       });
       expect(outcome.kind).toBe('failed-settled');
-      expect(ledger.assignmentSnapshot('asg-oai-500').settledMicros).toBe(221_435);
-      expect(ledger.get(resId)?.estimated).toBe(true);
+      expect(ledger.assignmentSnapshot('asg-oai-500')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+      expect(ledger.get(resId)).toMatchObject({ estimated: false, usageStatus: 'no-charge-reported' });
     }
 
-    // 2. OpenAI single HTTP 200 with negative usage and invalid data -> settles at quote ($0.221435) AND sets invalidUsageFlag.
+    // Invalid usage remains visible even when the malformed reply produces no charge.
     {
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-oai-neg', 2_000_000);
@@ -197,9 +197,8 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
         dispatch: sig => backend.imageEdit(req, sig),
       });
       expect(outcome.kind).toBe('failed-settled');
-      expect(ledger.assignmentSnapshot('asg-oai-neg').settledMicros).toBe(221_435);
-      expect(ledger.get(resId)?.invalidUsageFlag).toBe(true);
-      expect(ledger.get(resId)?.estimated).toBe(true);
+      expect(ledger.assignmentSnapshot('asg-oai-neg')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+      expect(ledger.get(resId)).toMatchObject({ invalidUsageFlag: true, estimated: false, usageStatus: 'no-charge-reported' });
     }
 
     // 3. OpenAI native 3-image HTTP 200 with negative usage -> settles at total quote ($0.664305) across 3 calls AND flags invalidUsageFlag.

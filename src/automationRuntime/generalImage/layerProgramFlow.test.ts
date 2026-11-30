@@ -2518,7 +2518,7 @@ describe('measured late paid removal', () => {
           return { winner, ranking: winner === 'B' ? ['B', 'A'] : ['A', 'B'], reason: 'The surface has a continuous finish.', defectBox: null };
         },
       });
-      const wins = mode === 'rescue' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || competed;
+      const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || competed;
       const triesPaid = wins || mode === 'review split' || mode === 'invented detail' || mode === 'redrawn plaque';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
@@ -2569,7 +2569,8 @@ describe('measured late paid removal', () => {
           expect(outside).toBe(0);
         }
       }
-      if (mode === 'review split' || mode === 'invented detail' || mode === 'redrawn plaque') expect(drafts.every(draft => current(draft) === 65)).toBe(true);
+      if (mode === 'redrawn plaque') expect(outcome.execution.raster.data[(36 * 64 + 44) * 4]).toBe(32);
+      if (mode === 'review split' || mode === 'invented detail') expect(drafts.every(draft => current(draft) === 65)).toBe(true);
     },
   );
 });
