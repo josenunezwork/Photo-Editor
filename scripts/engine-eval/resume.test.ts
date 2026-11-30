@@ -78,6 +78,16 @@ vi.mock('@/lib/automation/generalImage/client', () => ({
   }),
 }));
 
+// The stubbed worker client answers status() without HTTP, so the loopback router never sees a
+// /v1/status response header. Feed the real identity check the stamp a matching worker would send.
+vi.mock('./hostPythonIdentity', async importOriginal => {
+  const actual = await importOriginal<typeof import('./hostPythonIdentity')>();
+  return {
+    assertEvalHostPythonIdentity: (_header: string | null, expected: Readonly<Record<string, string>>) =>
+      actual.assertEvalHostPythonIdentity(JSON.stringify(expected), expected),
+  };
+});
+
 vi.mock('@/automationRuntime/generalImage/generalImageTaskController', () => ({
   createGeneralImageTaskController: (worker: GeneralImageWorkerPort) => {
     const cancellation = new AbortController();
