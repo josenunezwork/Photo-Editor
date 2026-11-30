@@ -62,11 +62,6 @@ export function registerOverlayCrop(source: RgbaImage, crop: RgbaImage): EvalBox
   return match;
 }
 
-const linear = Float64Array.from({ length: 256 }, (_, byte) => {
-  const value = byte / 255;
-  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-});
-
 export function overlayGradientStrip(fit: OverlayFit, left: RgbaImage, right: RgbaImage, box: EvalBox) {
   const source = fit.crop;
   const draft = [cropRgba(left, box), cropRgba(right, box)];
@@ -96,7 +91,8 @@ export function overlayGradientStrip(fit: OverlayFit, left: RgbaImage, right: Rg
           supported = true;
           comparedEdges++;
           for (let channel = 0; channel < 3; channel++) {
-            const delta = (image: RgbaImage) => linear[image.data[next + channel]!]! - linear[image.data[i + channel]!]!;
+            // The fitted worker alpha describes RGB code values, so applying linear-light conversion here would change the model.
+            const delta = (image: RgbaImage) => image.data[next + channel]! - image.data[i + channel]!;
             const expected = delta(source);
             magnitude[0] = Math.max(magnitude[0]!, Math.abs(expected));
             for (let arm = 0; arm < draft.length; arm++) {
@@ -108,7 +104,7 @@ export function overlayGradientStrip(fit: OverlayFit, left: RgbaImage, right: Rg
         }
       }
       planes.forEach(({ data }, column) => {
-        const intensity = supported ? Math.min(255, Math.round(8 * 255 * magnitude[column]!)) : 32;
+        const intensity = supported ? Math.min(255, Math.round(8 * magnitude[column]!)) : 32;
         data.fill(intensity, i, i + 3);
       });
     }

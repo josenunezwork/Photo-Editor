@@ -1,0 +1,28 @@
+# Interleaved engine comparison
+
+Run this before a live development comparison. The saved-draft command reads receipts and creates a report entirely offline. Add `--verify-workers` to export the revisions and verify two separate loopback workers. The offline workers use a fixture backend. A supplied Docker image is inspected locally and is never pulled in this mode.
+
+```sh
+npx vite-node --script scripts/engine-eval/runInterleavedAb.ts \
+  --arm A=e68f9b9f3 --arm B=e68f9b9f3 --passes 1 \
+  --dry-run --verify-workers --require-ties --only R01 \
+  --removal-dev "$DEV_REMOVAL_FIXTURES" --out .tmp/r01-ab-offline \
+  --saved "A1=$ARCHIVE_A/r01-pass#r1" --saved "B1=$ARCHIVE_B/r01-pass#r1"
+```
+
+Use one `--saved` per arm and pass, with the optional `#rN` selecting a specific repeat in an archive. Omit `--only` to match the requests present in all supplied saved passes. Use `--arm C=<revision>` to include a third arm. Passes alternate direction, for example `A1 B1 B2 A2 A3 B3` or `A1 B1 C1 C2 B2 A2 A3 B3 C3`. The output directory must be fresh. R01 is shorthand for `R01-grey-grille-price-tag`. As a standard development comparator, the command accepts only DEV tasks and needs a fixture directory for the generated removal cases.
+
+## Fresh runs
+
+After live evaluation is authorized, replace the saved archive flags, `--dry-run` and `--verify-workers` with `--live`. Supply `--image A=<tag or sha256 ID>` for every arm and the three absolute SAM paths `--sam-python`, `--sam-checkpoint` and `--sam-code-root`. Use `--image A=build` to build the base Dockerfile in that arm's export. Select an already installed LaMa image when the cohort needs it. Use the same image ID for a same-revision tie smoke. `--docker-socket` overrides the local image-worker Colima socket.
+
+The live evaluator uses the installed Neon Low planner and critic, and one installed Neon Medium judge for the absolute and pairwise rubric. Model calls send development evidence to those routes. Image service is off by default. To enable OpenAI image edits under a hard cap, pass `--budget-micros <cap>` and submit the entire command once through the shared benchmark scheduler. Each pass uses a distinct scope in the same evaluator ledger. The existing evaluator reserves 500000 micros per image edit and stops after an over-reservation settlement. The tool never reads or writes workstation engine settings.
+
+`--require-ties` fails the run on a missing or different draft with zero judge calls. A one-pass two-arm R01 run at the same revision enables that check automatically. A one-source result has no photo-cluster confidence interval.
+
+## Evidence
+
+- `arm-A.json` and the corresponding receipts for other arms bind the detached Git revision, worker PID and loopback port, Git-verified host Python sources, packed program SHA-256 hashes, baked Python hashes, immutable image ID, and selected fixture digests. The packing receipt comes from the same process that serves the arm. The authenticated status check confirms its runtime and routes without changing the worker's status schema.
+- Fresh pass directories retain the chosen result, candidate and round drafts, effective and removal masks, routes and timings. Saved mode references the original receipt directories and records their checkpoint revisions separately from the requested worker revisions.
+- `report.md` and its JSON counterpart show the 90% photo-cluster interval for the rubric difference and the signed pairwise preference, delivered counts, first-draft and terminal timings, and a blank cause column. Failed or unscored comparisons remain visible in the denominators. Identical rasters receive zero paired delta without model calls. The absolute level is left unknown for those drafts.
+- Review evidence includes AB and BA sheets, the fitted-overlay source gradient and attenuation round-trip residual when available, and 1:1 PNG crops. The round trip compares gradients over the grounding mask interior. A constant ink term cancels when subtracting two pixels, so older receipts with an opacity but no ink color still supply evidence. The strip identifies structure loss for review and does not establish which draft best satisfies the full request. An unregistered fitted crop blocks that pair's live preference.

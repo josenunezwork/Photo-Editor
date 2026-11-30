@@ -1,0 +1,295 @@
+// Internal arm lifecycle for runInterleavedAb.ts. Each arm owns its checkout, worker, port and scratch directory.
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { copyFile, cp, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
+import { isRecord } from '@/lib/guards';
+import type { probeArmPrograms, sealAbInputs } from './interleavedAbWorkerEntry';
+
+const exec = promisify(execFile);
+const ENTRY = 'scripts/engine-eval/interleavedAbWorkerHarness.entry.ts';
+const PROBE = 'scripts/engine-eval/interleavedAbWorkerEntry.ts';
+const WORKER = 'scripts/generalImageWorker/';
+const RUNTIME = 'runtime/general-image-worker';
+const SHA256 = /^[a-f0-9]{64}$/;
+const DEFAULT_SOCKET = join(homedir(), '.colima/gimpshop-image-agent/docker.sock');
+export const AB_ORIGIN = 'http://127.0.0.1:5173';
+export const AB_IMAGE_HOLD = 500_000;
+export const AB_PLANNER = 'gemini-4-neon-low';
+
+export type ArmName = 'A' | 'B' | 'C';
+export type PackingProbe = Awaited<ReturnType<typeof probeArmPrograms>>;
+
+export function verifyArmSources(expected: Readonly<Record<string, string>>, receipt: PackingProbe) {
+  const observed = Object.fromEntries(Object.entries(receipt.sources).map(([path, info]) => [path, info.blob]));
+  if (!isDeepStrictEqual(expected, observed)) {
+    const files = [...new Set([...Object.keys(expected), ...Object.keys(observed)])].filter(path => expected[path] !== observed[path]);
+    throw new Error(`Arm host Python differs from its pinned revision: ${files.join(', ')}.`);
+  }
+  if (!Object.keys(receipt.programs).length || Object.values(receipt.programs).some(({ sha256, characters }) =>
+    !SHA256.test(sha256) || !Number.isInteger(characters) || characters <= 0)) throw new Error('Invalid packed program receipt.');
+}
+
+export async function armRevision(revision: string, signal: AbortSignal) {
+  const { stdout } = await exec('git', ['rev-parse', '--verify', '--end-of-options', `${revision}^{commit}`], { signal });
+  const sha = stdout.trim();
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Expected a SHA-1 Git revision.');
+  return sha;
+}
+
+async function expectedPython(revision: string, signal: AbortSignal) {
+  const { stdout } = await exec('git', ['ls-tree', '-rz', revision, '--', WORKER], { signal });
+  return Object.fromEntries(stdout.split('\0').filter(line => line.endsWith('.py')).map(line => {
+    const match = /^100(?:644|755) blob ([a-f0-9]{40})\tscripts\/generalImageWorker\/(.+)$/.exec(line);
+    if (!match) throw new Error('Expected tracked regular host Python source.');
+    return [match[2]!, match[1]!];
+  }));
+}
+
+async function copyTree(source: string, target: string, signal: AbortSignal) {
+  const options = process.platform === 'darwin' ? ['-Rc'] : ['-a', '--reflink=auto'];
+  await exec('cp', [...options, source, target], { signal });
+}
+
+async function snapshot(root: string, name: ArmName, revision: string, signal: AbortSignal) {
+  const checkout = join(root, 'arms', name);
+  await exec('git', ['clone', '--quiet', '--shared', '--no-checkout', process.cwd(), checkout], { signal });
+  await exec('git', ['-c', 'core.hooksPath=/dev/null', 'switch', '--detach', '--quiet', revision], { cwd: checkout, signal });
+  const dependencies = resolve('node_modules');
+  if (await realpath(dependencies) !== dependencies) throw new Error('The evaluator needs a local node_modules directory.');
+  const [engineLock, evalLock] = await Promise.all([readFile(join(checkout, 'package-lock.json')), readFile('package-lock.json')]);
+  if (!engineLock.equals(evalLock)) throw new Error(`Arm ${name} needs dependencies from a different lockfile.`);
+  await copyTree(dependencies, join(checkout, 'node_modules'), signal);
+  await copyFile(PROBE, join(checkout, ENTRY));
+  const scratch = join(checkout, '.tmp');
+  await mkdir(scratch, { mode: 0o700 });
+  return { checkout, scratch };
+}
+
+async function localPort() {
+  const server = createServer();
+  return new Promise<number>((answer, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const bound = server.address();
+      server.close(error => error || !bound || typeof bound === 'string' ? reject(error ?? new Error('No loopback port.')) : answer(bound.port));
+    });
+  });
+}
+
+function launch(checkout: string, env: NodeJS.ProcessEnv, args: readonly string[]) {
+  return spawn(process.execPath, [join(checkout, 'node_modules/vite-node/vite-node.mjs'), '--script', join(checkout, ENTRY), ...args], {
+    cwd: checkout, env, stdio: ['ignore', 'pipe', 'ignore', 'ipc'], detached: true,
+  });
+}
+
+function completion(child: ChildProcess) {
+  return new Promise<number | null>(answer => {
+    child.once('error', () => answer(null));
+    child.once('exit', code => answer(code));
+  });
+}
+
+function groupSignal(child: ChildProcess, signal: NodeJS.Signals) {
+  if (child.pid === undefined) return;
+  try { process.kill(-child.pid, signal); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
+}
+
+async function stopChild(child: ChildProcess, exited: Promise<number | null>, graceMs: number) {
+  groupSignal(child, 'SIGTERM');
+  await Promise.race([exited, delay(graceMs, undefined, { ref: false })]);
+  groupSignal(child, 'SIGKILL');
+  await exited;
+}
+
+function docker(socket: string, args: string[], signal: AbortSignal, cwd?: string) {
+  return exec('docker', ['--host', `unix://${socket}`, ...args], {
+    env: { PATH: process.env.PATH, DOCKER_CONFIG: '/dev/null' }, cwd, signal, maxBuffer: 2 * 1024 * 1024,
+  });
+}
+
+async function prepareImage(checkout: string, image: string, revision: string, socket: string, signal: AbortSignal) {
+  const context = join(checkout, RUNTIME);
+  const tag = image === 'build' ? `gimpshop/interleaved-ab:${revision.slice(0, 12)}-${randomBytes(4).toString('hex')}` : image;
+  if (image === 'build') {
+    await docker(socket, ['build', '--label', `org.opencontainers.image.revision=${revision}`, '-t', tag, '.'], signal, context)
+      .catch(() => { throw new Error('Unable to build the arm sandbox image.'); });
+  }
+  const inspected = await docker(socket, ['image', 'inspect', '--format', '{{.Id}}', tag], signal)
+    .catch(() => { throw new Error(`Sandbox image ${tag} is unavailable in the selected local daemon.`); });
+  const id = inspected.stdout.trim();
+  if (!/^sha256:[a-f0-9]{64}$/.test(id)) throw new Error('Docker did not resolve an immutable image ID.');
+  const name = `gimpshop-ab-check-${randomBytes(8).toString('hex')}`;
+  const readImage = [
+    'import hashlib,json,pathlib',
+    'root=pathlib.Path("/opt/gimpshop")',
+    'print(json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.glob("*.py")}))',
+  ].join('\n');
+  let baked: Record<string, string>;
+  try {
+    const inspectedFiles = await docker(socket, ['run', '--rm', '--name', name, '--pull=never', '--network', 'none',
+      '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--memory', '128m', '--pids-limit', '32', '--read-only',
+      '--entrypoint', 'python', id, '-I', '-c', readImage], AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+    baked = JSON.parse(inspectedFiles.stdout) as Record<string, string>;
+  } catch {
+    throw new Error(`Could not read baked Python hashes from image ${id}.`);
+  } finally {
+    await docker(socket, ['rm', '--force', name], AbortSignal.timeout(5000)).catch(() => undefined);
+  }
+  if (!isRecord(baked)) throw new Error('Invalid sandbox Python receipt.');
+  // Match the built-in runtime files and any host helpers duplicated into a historical image.
+  const runtime = new Set(await readdir(context));
+  const host = new Set(await readdir(join(checkout, WORKER)));
+  for (const file of ['bootstrap.py', 'matting.py', 'compositing.py', 'perspective.py', 'appearance.py']) {
+    if (!Object.hasOwn(baked, file)) throw new Error(`Sandbox image lacks ${file}.`);
+  }
+  for (const [file, digest] of Object.entries(baked)) {
+    if (!/^[\w-]+\.py$/.test(file) || !SHA256.test(digest)) throw new Error('Invalid baked Python digest.');
+    const directory = runtime.has(file) ? RUNTIME : host.has(file) ? WORKER : null;
+    if (!directory) throw new Error(`Sandbox has unaccounted Python source ${file}.`);
+    const available = createHash('sha256').update(await readFile(join(checkout, directory, file))).digest('hex');
+    if (available !== digest) throw new Error(`Sandbox ${file} differs from arm ${revision.slice(0, 12)}.`);
+  }
+  return { id, baked };
+}
+
+export interface AbWorkerOptions {
+  readonly root: string;
+  readonly name: ArmName;
+  readonly revision: string;
+  readonly image?: string;
+  readonly socket?: string;
+  readonly live: boolean;
+  readonly paid: boolean;
+  readonly sam?: { python: string; checkpoint: string; code: string };
+  readonly inputPlan?: string;
+  readonly expectedInputs?: Awaited<ReturnType<typeof sealAbInputs>>;
+  readonly signal: AbortSignal;
+}
+
+export async function startAbArm(options: AbWorkerOptions) {
+  const { name, root, revision, signal, live, paid, sam } = options;
+  const { checkout, scratch } = await snapshot(root, name, revision, signal);
+  const sourceBlobs = await expectedPython(revision, signal);
+  const socket = options.socket ?? DEFAULT_SOCKET;
+  const image = options.image ? await prepareImage(checkout, options.image, revision, socket, signal) : null;
+  const port = await localPort();
+  const env: NodeJS.ProcessEnv = {
+    ...(live ? process.env : { PATH: process.env.PATH }),
+    TMPDIR: scratch, GIMPSHOP_ENGINE_SETTINGS: join(scratch, 'empty-engine-settings.json'), VITE_AGENTIC_BUILD: 'true',
+  };
+  const args = ['worker', '--port', String(port), '--origin', AB_ORIGIN, '--max-active-tasks', '1'];
+  if (options.inputPlan) args.push('--ab-inputs', options.inputPlan);
+  if (live && image && sam) {
+    const code = join(scratch, 'sam-code');
+    await mkdir(code);
+    await cp(join(sam.code, 'muggled_sam'), join(code, 'muggled_sam'), { recursive: true, dereference: true });
+    args.push('--docker-socket', socket, '--docker-image', image.id, '--qualified-python-tools', 'installed',
+      '--planner-provider', 'agy-cli', '--planner-model', AB_PLANNER, '--planner-executable-profile', 'installed',
+      '--critic-provider', 'agy-cli', '--critic-model', AB_PLANNER, '--critic-executable-profile', 'installed',
+      '--image-provider', paid ? 'openai' : 'none',
+      '--sam31-python', sam.python, '--sam31-checkpoint', sam.checkpoint, '--sam31-code-root', code);
+    if (paid) args.push('--image-cost-micros', String(AB_IMAGE_HOLD));
+  } else if (!live) args.push('--bench-dry-run');
+  else throw new Error('Live arms require an image and explicit SAM runtime paths.');
+
+  const child = launch(checkout, env, args);
+  const exited = completion(child);
+  const close = () => stopChild(child, exited, live ? 125_000 : 10_000);
+  const lines = createInterface({ input: child.stdout! });
+  let probe: PackingProbe | undefined;
+  let inputs: unknown;
+  try {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
+    const pair = await new Promise<string>((answer, reject) => {
+      const abort = () => reject(deadline.reason);
+      let uri: string | undefined;
+      const ready = () => {
+        if (probe && uri) {
+          deadline.removeEventListener('abort', abort);
+          answer(uri);
+        }
+      };
+      deadline.throwIfAborted();
+      deadline.addEventListener('abort', abort, { once: true });
+      child.on('message', message => {
+        if (!isRecord(message)) return;
+        if (typeof message.probeError === 'string') reject(new Error(message.probeError));
+        if (isRecord(message.probe)) {
+          probe = message.probe as PackingProbe;
+          inputs = message.inputs;
+          ready();
+        }
+      });
+      lines.on('line', line => {
+        const match = /^General Image worker paired at (http:\/\/127\.0\.0\.1:(\d+)#[a-f0-9]{64})$/.exec(line);
+        if (match && Number(match[2]) === port) {
+          uri = match[1]!;
+          ready();
+        }
+      });
+      void exited.then(code => reject(new Error(`Arm ${name} worker exited before pairing (code ${code ?? 'unknown'}).`)));
+    });
+    if (!probe) throw new Error(`Arm ${name} did not report packed Python.`);
+    verifyArmSources(sourceBlobs, probe);
+    if (options.expectedInputs && !isDeepStrictEqual(options.expectedInputs, inputs)) {
+      throw new Error(`Arm ${name} selected incompatible DEV requests or fixture bytes.`);
+    }
+    const uri = new URL(pair);
+    const statusResponse = await fetch(`${uri.origin}/v1/status`, {
+      headers: { origin: AB_ORIGIN, authorization: `Bearer ${uri.hash.slice(1)}` },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]), redirect: 'error',
+    });
+    const status: unknown = await statusResponse.json();
+    if (!statusResponse.ok || !isRecord(status) || status.runtime !== 'ready' || status.providerReady !== true
+      || (live ? status.provider !== 'agy-cli' || status.model !== AB_PLANNER : status.model !== 'offline-eval')
+      || (paid ? !isRecord(status.imageService) || status.imageService.provider !== 'openai' : status.imageService !== null)) {
+      throw new Error(`Arm ${name} did not advertise the expected runtime and provider routes.`);
+    }
+    if (live && !statusResponse.headers.get('x-gimpshop-layer-sources')) throw new Error(`Arm ${name} did not qualify the Python toolkit.`);
+    const receipt = {
+      name, revision, checkout, port, pid: child.pid, image, probe, inputs,
+      worker: { id: status.workerId, model: status.model, routing: status.modelRouting, imageService: status.imageService },
+    };
+    await writeFile(join(root, `arm-${name}.json`), JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
+    return { receipt, pair, env, close, isAlive: () => child.exitCode === null && child.signalCode === null };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+type StartedArm = Awaited<ReturnType<typeof startAbArm>>;
+
+export async function dispatchAbPass(arm: StartedArm, args: readonly string[], signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!arm.isAlive()) throw new Error(`Arm ${arm.receipt.name} worker exited before dispatch.`);
+  const child = launch(arm.receipt.checkout, arm.env, ['trial', ...args]);
+  child.stdout!.resume();
+  const exited = completion(child);
+  let abort!: () => void;
+  const interrupted = new Promise<never>((_resolve, reject) => {
+    abort = () => { reject(signal.reason); };
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  child.once('message', () => {
+    if (child.connected && !signal.aborted) child.send(arm.pair, () => undefined);
+  });
+  try {
+    signal.throwIfAborted();
+    const code = await Promise.race([exited, interrupted]);
+    signal.throwIfAborted();
+    if (code !== 0 || !arm.isAlive()) throw new Error(`Arm ${arm.receipt.name} pass failed (code ${code ?? 'unknown'}).`);
+  } finally {
+    signal.removeEventListener('abort', abort);
+    await stopChild(child, exited, 10_000);
+  }
+}

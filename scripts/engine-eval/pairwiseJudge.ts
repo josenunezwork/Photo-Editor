@@ -1,6 +1,6 @@
 import { PNG } from 'pngjs';
 import { isRecord } from '@/lib/guards';
-import { cropRgba, resizeRgbaBilinear, type RgbaImage } from './imageIo';
+import { cropRgba, encodePngBytes, resizeRgbaBilinear, type RgbaImage } from './imageIo';
 import type { EvalBox, RecordedModelUsage } from './types';
 
 export type PairOrder = 'AB' | 'BA';
@@ -116,11 +116,13 @@ export function preparePairwise(input: {
   request: string; source: RgbaImage; left: RgbaImage; right: RgbaImage; overviewOnly?: boolean; focus?: EvalBox;
   structure?: readonly { source: RgbaImage; left: RgbaImage; right: RgbaImage }[];
   original?: RgbaImage;
+  allowUnaligned?: boolean;
 }) {
   const { request, overviewOnly, focus } = input;
   if (identicalPairPixels(input.left, input.right)) return { kind: 'identical' } as const;
   // Without shared coordinates the difference map would mix real edits with resampling or crop shifts.
-  if (!sameSize(input.left, input.right)) return { kind: 'unaligned' } as const;
+  const aligned = sameSize(input.left, input.right) && (!input.allowUnaligned || sameSize(input.source, input.left));
+  if (!aligned && !input.allowUnaligned) return { kind: 'unaligned' } as const;
 
   const focused = (image: RgbaImage) => {
     if (!focus) return image;
@@ -143,7 +145,7 @@ export function preparePairwise(input: {
   const sourceView = overview(source);
   const leftView = overview(left);
   const rightView = overview(right);
-  const diff = overviewOnly ? null : difference(left, right, width, height);
+  const diff = overviewOnly || !aligned ? null : difference(left, right, width, height);
   const zoom = (image: RgbaImage, peak: EvalBox) => {
     const crop = cropRgba(image, peak);
     return nearest(crop, ...fit(crop, width, height));
@@ -159,6 +161,7 @@ export function preparePairwise(input: {
       'Bottom row, left to right: 6× amplified absolute pixel difference, zoom of A, zoom of B.',
       'The cyan rectangle locates both zooms. Bright differences show where to inspect. Judge the actual drafts, including small visible residue and unintended edits.',
     ] : []),
+    ...(!aligned ? ['The drafts use different pixel grids. Compare their framing and contents using the overview.'] : []),
     ...(input.original ? ['The separately attached original is the photograph before the first edit. Keep unchanged details through the correction.'] : []),
     ...(structure.length ? [
       'Each structural strip shows source gradients under a fitted translucent mark at left. Center and right show how far each draft’s gradients miss the source after reapplying the fitted overlay attenuation.',
@@ -184,7 +187,7 @@ export function preparePairwise(input: {
         strip.source.width, strip.source.height),
     })), ...(input.original ? [{
       name: 'original.png', caption: 'Original before the first edit',
-      bytes: PNG.sync.write({ ...input.original, data: Buffer.from(input.original.data) }),
+      bytes: encodePngBytes(overview(input.original)),
     }] : [])],
   });
   return { kind: 'compare', peak: diff?.peak ?? null, AB: evidence('AB'), BA: evidence('BA') } as const;

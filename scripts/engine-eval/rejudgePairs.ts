@@ -81,7 +81,7 @@ async function readDraft(archive: string, key: string, tasks: ReadonlyMap<string
   return { source, result, original, task, judge: (raw as unknown as EvalTaskRunRecord).judge };
 }
 
-function archivedRubric(task: EvalTaskDefinition, judge: JudgeResult | null) {
+export function archivedRubric(task: EvalTaskDefinition, judge: JudgeResult | null) {
   if (!judge || judge.error !== null) return null;
   const checks = task.rubric.map(({ id }) => judge.checks.find(check => check.id === id)?.pass);
   if (checks.some(check => typeof check !== 'boolean')) return null;
@@ -93,7 +93,7 @@ export function rubricPreference(left: { passed: number } | null, right: { passe
   return left.passed === right.passed ? 'tie' : left.passed > right.passed ? 'left' : 'right';
 }
 
-async function freshRubric(judge: CalibrationJudge, evidence: ReturnType<typeof calibrationEvidence>,
+export async function freshRubric(judge: CalibrationJudge, evidence: ReturnType<typeof calibrationEvidence>,
   ids: readonly string[], signal: AbortSignal) {
   const start = performance.now();
   let usage: RecordedModelUsage | null = null;
