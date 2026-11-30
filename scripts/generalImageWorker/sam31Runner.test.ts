@@ -94,6 +94,24 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const input = request('text'); const segment = runner.segment(input, new AbortController().signal); await turn(); child.stdout.write(JSON.stringify(response(input)) + '\n'); await expect(segment).resolves.toMatchObject({ mode: 'text', masks: [{ scoreKind: 'detector-confidence' }] });
     const close = runner.close(); child.emit('close', null); await close;
   });
+  it('writes one source and receives one source-bound answer per batched prompt', async () => {
+    const { runner, child } = fixture();
+    const warming = runner.warmup(new AbortController().signal);
+    await turn(); ready(child); await warming;
+    const person = request('text');
+    if (person.mode !== 'text') throw new Error('Expected a text request');
+    const face = { ...person, text: 'face', requestId: 'sam31_2' };
+    const sent: unknown[] = [];
+    child.stdin.on('data', (chunk: Buffer) => { sent.push(JSON.parse(chunk.toString())); });
+    const batched = runner.segmentTextBatch([person, face], new AbortController().signal);
+    await turn();
+    expect(sent).toEqual([{ mode: 'text-batch', source: person.source, prompts: [
+      { requestId: person.requestId, text: person.text }, { requestId: face.requestId, text: face.text },
+    ] }]);
+    child.stdout.write(JSON.stringify(response(person)) + '\n' + JSON.stringify(response(face)) + '\n');
+    await expect(batched).resolves.toMatchObject([{ requestId: person.requestId }, { requestId: face.requestId }]);
+    child.emit('close', null); await runner.close();
+  });
   it('kills its only child after a malformed source-bound result', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
   });

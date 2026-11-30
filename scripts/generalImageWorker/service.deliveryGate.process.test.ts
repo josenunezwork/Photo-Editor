@@ -1,4 +1,5 @@
 import { createServer } from 'node:net';
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import type { Layer } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -29,7 +30,9 @@ async function fixture(withSam = true, propose?: GeneralImageWorkerBackend['prop
     status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'unavailable', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: null, capabilities: ['interactive', 'text'] })),
     segment: vi.fn<Sam31WorkerRunner['segment']>(async input => ({ version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: input.source.width, height: input.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 } })),
     close: vi.fn(async () => undefined),
+    segmentTextBatch: vi.fn<NonNullable<Sam31WorkerRunner['segmentTextBatch']>>(),
   };
+  sam31.segmentTextBatch.mockImplementation(inputs => Promise.all(inputs.map(input => sam31.segment(input, signal))));
   const backend: GeneralImageWorkerBackend = {
     status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fake', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: propose ?? (async request => generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn(),
@@ -62,6 +65,18 @@ async function admitTask(f: Awaited<ReturnType<typeof fixture>>) {
   expect((await f.call('turn', turn)).status).toBe(200); return turn;
 }
 afterEach(async () => { await Promise.all(services.splice(0).map(service => service.close())); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('reuses grounding detections and batches only the remaining delivery prompts', async () => {
+  const f = await fixture();
+  const sourceSha256 = createHash('sha256').update(bytes).digest('hex');
+  const query = { version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source, sourceSha256, text: 'person' };
+  expect((await f.call('sam/scene-query', query)).status).toBe(200);
+  expect((await f.call('delivery-gate/prepare', { ...prepare, layerProgram: true })).status).toBe(200);
+  expect(f.sam31.segmentTextBatch).toHaveBeenCalledOnce();
+  expect(f.sam31.segmentTextBatch.mock.calls[0]![0].map(input => input.text)).toEqual(['text', 'face', 'hand']);
+  expect((await f.call('sam/scene-query', { ...query, text: 'face' })).status).toBe(200);
+  expect(f.sam31.segment.mock.calls.map(([input]) => input.mode === 'text' ? input.text : '')).toEqual(['person', 'text', 'face', 'hand']);
+});
 
 describe('engine wire parity', () => {
   it('reports the manifest from the real status endpoint and refuses a different Python source', async () => {

@@ -64,6 +64,7 @@ import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } fro
 import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
   generalImageDeliveryGateVetoCopy,
+  setLayerProgramDeliveryPrompts,
 } from './generalImageWorkerDeliveryGate';
 import {
   ordinaryGeneralImageReferenceCapability,
@@ -1481,6 +1482,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             ])
           : ports.view().attempts;
       drafts.set(pixels, { program: prog, verdict, groundedLayerIds: new Set(execution.traces.map(trace => trace.layerId)) });
+      setLayerProgramDeliveryPrompts(candidate.pixels, ports.view().goal, activeSession.scene, prog);
       ports.set({
         candidates: Object.freeze(nextCandidates),
         attempts: nextAttempts,

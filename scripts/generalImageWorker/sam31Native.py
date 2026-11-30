@@ -349,6 +349,17 @@ def refine_adaptive_text_detections(
 def ready():
     return {'kind': 'ready', 'version': VERSION, 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'capabilities': ['interactive', 'text']}
 
+def requests(lines):
+    for line in lines:
+        request = json.loads(line)
+        source = request['source']
+        image = source_image(source)
+        if request['mode'] == 'text-batch':
+            for prompt in request['prompts']:
+                yield {'mode': 'text', **prompt}, source, image
+        else:
+            yield request, source, image
+
 def main():
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--checkpoint', required=True)
@@ -364,10 +375,7 @@ def main():
     cache = {}
     warm(detector, interactive)
     print(json.dumps(ready(), separators=(',', ':')), flush=True)
-    for line in sys.stdin:
-        request = json.loads(line)
-        source = request['source']
-        image = source_image(source)
+    for request, source, image in requests(sys.stdin):
         cache_key = source['sha256'] + ':' + str(source['width']) + 'x' + str(source['height'])
         if request['mode'] == 'interactive':
             encoded, encode_ms = encode(interactive, image, cache, cache_key)

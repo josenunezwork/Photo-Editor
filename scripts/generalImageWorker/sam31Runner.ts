@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { access, lstat, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 import { SamCleanupUncertainError } from './samCleanup';
 
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
@@ -12,7 +12,12 @@ const MUGGLED_SAM31_BPE_SHA256 = '0a2832453002b600dbf349ffed3ac7ed43b404da059b92
 const SCRIPT = resolve(import.meta.dirname, 'sam31Native.py');
 export type Sam31Spawn = (command: string, args: readonly string[], options: Readonly<{ env: NodeJS.ProcessEnv }>) => ChildProcessWithoutNullStreams;
 export interface Sam31RunnerOptions { readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void>; readonly onChildStarted?: (pid: number) => void }
-interface Pending { readonly request: Sam31Request; resolve(value: Sam31Response): void; reject(error: Error): void }
+interface Pending {
+  readonly requests: readonly Sam31Request[];
+  readonly responses: Sam31Response[];
+  resolve(value: readonly Sam31Response[]): void;
+  reject(error: Error): void;
+}
 interface Ready { resolve(): void; reject(error: Error): void }
 
 /** The fixed SAM 3.1 child accepts data only; a failed exit keeps its broker admission closed. */
@@ -67,18 +72,42 @@ export class Sam31Runner {
   }
 
   async segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
-    const request = parseSam31Request(value);
-    if (!request) throw new Error('sam31-invalid-request');
-    if (createHash('sha256').update(Buffer.from(request.source.rgbaBase64, 'base64')).digest('hex') !== request.source.sha256) throw new Error('sam31-source-digest');
+    return (await this.send([value], signal))[0]!;
+  }
+
+  async segmentTextBatch(values: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]> {
+    if (values.length < 1 || values.length > 24) throw new Error('sam31-invalid-request');
+    return this.send(values, signal);
+  }
+
+  private async send(values: readonly Sam31Request[], signal: AbortSignal): Promise<readonly Sam31Response[]> {
+    const first = parseSam31Request(values[0]);
+    if (!first) throw new Error('sam31-invalid-request');
+    const source = first.source;
+    const requests = [first];
+    for (const value of values.slice(1)) {
+      if (value.source !== values[0]!.source || value.mode !== 'text' || first.mode !== 'text') throw new Error('sam31-invalid-request');
+      const parsed = parseSam31Request(value);
+      if (!parsed || requests.some(request => request.requestId === parsed.requestId)) throw new Error('sam31-invalid-request');
+      requests.push(parsed);
+    }
+    if (createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex') !== source.sha256) throw new Error('sam31-source-digest');
+    const wire = requests.length === 1 ? first : {
+      mode: 'text-batch', source,
+      prompts: requests.map(request => {
+        if (request.mode !== 'text') throw new Error('sam31-invalid-request');
+        return { requestId: request.requestId, text: request.text };
+      }),
+    };
     if (!(await this.available(signal)) || !this.child || this.pending) throw new Error('sam31-unavailable');
     if (signal.aborted) throw new Error('sam31-cancelled');
-    return await new Promise<Sam31Response>((resolveResult, rejectResult) => {
+    return await new Promise<readonly Sam31Response[]>((resolveResult, rejectResult) => {
       const cancel = () => { this.fail(new Error('sam31-cancelled')); };
       const timer = setTimeout(() => this.fail(new Error('sam31-timeout')), 90_000);
       const clear = () => { clearTimeout(timer); signal.removeEventListener('abort', cancel); };
       signal.addEventListener('abort', cancel, { once: true });
-      this.pending = { request, resolve: result => { clear(); resolveResult(result); }, reject: error => { clear(); rejectResult(error); } };
-      this.child!.stdin.write(JSON.stringify(request) + '\n', error => { if (error) this.fail(new Error('sam31-input-failed')); });
+      this.pending = { requests, responses: [], resolve: result => { clear(); resolveResult(result); }, reject: error => { clear(); rejectResult(error); } };
+      this.child!.stdin.write(JSON.stringify(wire) + '\n', error => { if (error) this.fail(new Error('sam31-input-failed')); });
     });
   }
   async close(): Promise<void> { await this.stop(new Error('sam31-closed')); }
@@ -147,10 +176,16 @@ export class Sam31Runner {
         if (JSON.stringify(value) !== JSON.stringify(expected)) { this.fail(new Error('sam31-child-not-ready')); return; }
         const ready = this.ready; this.ready = null; ready.resolve(); continue;
       }
-      const parsed = parseSam31Response(value); const pending = this.pending;
-      if (!parsed || !pending || parsed.requestId !== pending.request.requestId || parsed.sourceSha256 !== pending.request.source.sha256 || parsed.width !== pending.request.source.width || parsed.height !== pending.request.source.height || parsed.mode !== pending.request.mode) { this.fail(new Error('sam31-invalid-output')); return; }
-      this.encodedSourceKey = `${pending.request.source.sha256}:${pending.request.source.width}x${pending.request.source.height}`;
-      this.pending = null; pending.resolve(parsed);
+      const parsed = parseSam31Response(value);
+      const pending = this.pending;
+      const request = pending?.requests[pending.responses.length];
+      if (!parsed || !pending || !request || parsed.requestId !== request.requestId || parsed.sourceSha256 !== request.source.sha256 || parsed.width !== request.source.width || parsed.height !== request.source.height || parsed.mode !== request.mode) { this.fail(new Error('sam31-invalid-output')); return; }
+      pending.responses.push(parsed);
+      if (pending.responses.length === pending.requests.length) {
+        this.encodedSourceKey = `${request.source.sha256}:${request.source.width}x${request.source.height}`;
+        this.pending = null;
+        pending.resolve(pending.responses);
+      }
     }
   }
   private fail(error: Error): void { void this.stop(error).catch(() => undefined); }
