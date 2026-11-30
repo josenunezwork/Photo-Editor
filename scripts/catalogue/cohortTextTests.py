@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from cohortText import digest, safe
-from cohortTextPhotoFit import evaluate_photo, prepare_photo_prior
+from cohortTextPhotoFit import evaluate_photo, prepare_photo_prior, work_chip
 from cohortTextModel import (
     Placement, TextModel, alignment_taps, cast_shadow, evaluate_and_render, fit_model, model_planes,
     raster_coefficients, register,
@@ -131,6 +131,12 @@ class CohortTest(unittest.TestCase):
         self.assertIsNone(output)
         self.assertTrue(stats["enteredInversion"])
         self.assertEqual(stats["reason"], "visible-core-ghost")
+
+    def test_photo_fit_reads_exact_native_samples_after_small_scale_change(self):
+        image = np.random.default_rng(16).integers(0, 256, size=(40, 40, 4), dtype=np.uint8)
+        chip, local = work_chip(image, Placement(2.3, 3.4, 1.005), (30, 30))
+        self.assertEqual(local.scale, 1.005)
+        np.testing.assert_array_equal(chip, image[3:3 + chip.shape[0], 2:2 + chip.shape[1], :3])
 
     def test_fits_shift_blur_and_opacity_on_independent_raster(self):
         glyph, colour, opacity, shadow = fixture()
