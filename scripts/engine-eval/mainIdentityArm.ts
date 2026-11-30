@@ -10,22 +10,17 @@ import { runCatalogue } from '../catalogue/run';
 import hardTasks from './tasks.json';
 import { ADDITIONAL_EVAL_TASKS } from './taskSets';
 import { loadRemovalRouteTasks } from './removalTasks';
-import { offlineWorker, rehearseCase, startOfflineRunner, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+import { offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+import { readPhysicsCases } from './removalPhysicsBank';
 
 export interface IdentityArm {
   readonly removals: Record<string, RemovalIdentity>;
   readonly catalogue: Record<string, string>;
 }
 
-const [prepared, registered, photos, fixtures, image, context, output] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string];
+const [prepared, registered, photos, fixtures, image, context, output, physics, samV2] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
-const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
-  ...ADDITIONAL_EVAL_TASKS.filter(task => task.id.startsWith('L-mailbox-'))];
-const plantedTasks = (await loadRemovalRouteTasks(registered)).filter(task => /^R(0[1-4]|12)-/.test(task.id));
-const liveTasks = [...registeredTasks, ...plantedTasks];
-if (registeredTasks.length !== 9 || plantedTasks.length !== 5) throw new Error('The required retained removal corpus is incomplete.');
-
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
 const retainedSourceSha256: Readonly<Record<string, string>> = {
@@ -51,78 +46,101 @@ function retainedPath(id: string, path: string) {
     : fileURLToPath(new URL(`${id}/source.png`, trackedLive));
 }
 
-const cases = JSON.parse(await readFile(join(prepared, 'cases.json'), 'utf8')) as RehearsalCase[];
-if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52) throw new Error('Expected all 52 distinct real-SAM cases.');
 const removals: Record<string, RemovalIdentity> = {};
-// Retained photos include full-resolution donor requests. Give them a fresh sandbox
-// with room for the entire input, independent of the fixed working-grid rehearsal.
-const retained = startOfflineRunner(image, context, '1024m');
-try {
-  const worker = offlineWorker(retained.runner);
-  for (const task of liveTasks) {
-    const { id } = task;
-    const box = task.evaluationTargetBoxes?.[0] ?? (typeof task.approvedArea === 'object' ? task.approvedArea.boxes[0] : null);
-    if (!box || task.photoPaths.length !== 1) throw new Error(`Missing retained input or target for ${id}.`);
-    const sourcePath = /^R0[1-4]-/.test(id) ? task.photoPaths[0]! : retainedPath(id, task.photoPaths[0]!);
-    const noun = /^T[3-5]-|L-mailbox-(medium|hard)/.test(id) ? 'red promotional overlay text' : undefined;
-    const item: RehearsalCase = {
-      id, group: 'retained', erodedSam: false, grounding: noun ? 'find' : 'mark-stroke', noun,
-      seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
-    };
-    const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath };
-    await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture);
-    if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
-    retained.assertHealthy();
-    removals[id] = capture.result!;
-    console.log(id, capture.result!.removalMethod ?? capture.result!.outcome);
+
+async function replayHistoricalBanks() {
+  const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
+    ...ADDITIONAL_EVAL_TASKS.filter(task => task.id.startsWith('L-mailbox-'))];
+  const plantedTasks = (await loadRemovalRouteTasks(registered)).filter(task => /^R(0[1-4]|12)-/.test(task.id));
+  const liveTasks = [...registeredTasks, ...plantedTasks];
+  if (registeredTasks.length !== 9 || plantedTasks.length !== 5) throw new Error('The required retained removal corpus is incomplete.');
+
+  const cases = JSON.parse(await readFile(join(prepared, 'cases.json'), 'utf8')) as RehearsalCase[];
+  if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52) throw new Error('Expected all 52 distinct real-SAM cases.');
+  // Retained photos include full-resolution donor requests. Give them a fresh sandbox
+  // with room for the entire input, independent of the fixed working-grid rehearsal.
+  const retained = startOfflineRunner(image, context, '1024m');
+  try {
+    const worker = offlineWorker(retained.runner);
+    for (const task of liveTasks) {
+      const { id } = task;
+      const box = task.evaluationTargetBoxes?.[0] ?? (typeof task.approvedArea === 'object' ? task.approvedArea.boxes[0] : null);
+      if (!box || task.photoPaths.length !== 1) throw new Error(`Missing retained input or target for ${id}.`);
+      const sourcePath = /^R0[1-4]-/.test(id) ? task.photoPaths[0]! : retainedPath(id, task.photoPaths[0]!);
+      const noun = /^T[3-5]-|L-mailbox-(medium|hard)/.test(id) ? 'red promotional overlay text' : undefined;
+      const item: RehearsalCase = {
+        id, group: 'retained', erodedSam: false, grounding: noun ? 'find' : 'mark-stroke', noun,
+        seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
+      };
+      const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath };
+      await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture);
+      if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
+      retained.assertHealthy();
+      removals[id] = capture.result!;
+      console.log(id, capture.result!.removalMethod ?? capture.result!.outcome);
+    }
+  } finally {
+    await retained.close();
   }
-} finally {
-  await retained.close();
+
+  await replayBank(prepared, fixtures, cases);
 }
 
-const backend = startOfflineRunner(image, context);
-try {
-  const worker = offlineWorker(backend.runner);
-  for (const item of cases) {
-    const capture: { result?: RemovalIdentity } = {};
-    await rehearseCase(item, join(prepared, item.id), worker, { kind: 'fixture', directory: fixtures }, capture);
-    backend.assertHealthy();
-    removals[item.id] = capture.result!;
-    console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
+async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], memory?: string) {
+  const backend = startOfflineRunner(image, context, memory);
+  try {
+    const worker = offlineWorker(backend.runner);
+    for (const item of bank) {
+      const capture: { result?: RemovalIdentity } = {};
+      await rehearseCase(item, join(directory, item.id), worker, rehearsalMaskMode(item, sam), capture);
+      backend.assertHealthy();
+      removals[item.id] = capture.result!;
+      console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
+    }
+  } finally {
+    await backend.close();
   }
-} finally {
-  await backend.close();
 }
 
-const e15 = ADDITIONAL_EVAL_TASKS.find(task => task.id === 'E15-ten-photo-catalogue');
-if (!e15 || e15.photoPaths.length !== 10) throw new Error('The E15 catalogue fixture is incomplete.');
-const input = join(photos, 'smb', dirname(e15.photoPaths[0]!));
-const sources = e15.photoPaths.map(path => basename(path));
-const savedLook = await handBuiltMethodVersion({
-  name: 'E15 Catalogue Framing', request: e15.prompt, size: { width: 1000, height: 1000 },
-  margin: 0.08, background: '#ffffff', shadow: 'remove', logos: { policy: 'remove' },
-});
-const roleProgram = compileMethodV6ToRoleProgram(savedLook.definition, { sourceMethodDigest: savedLook.contentDigest });
-const programPath = join(dirname(output), 'catalogue-program.json');
-await writeFile(programPath, JSON.stringify(roleProgram), { flag: 'wx' });
-const catalogue: Record<string, string> = {};
-for (let repeat = 1; repeat <= 3; repeat++) {
-  const out = join(dirname(output), `saved-look-${repeat}`);
-  const result = await runMethodFiles({ method: savedLook.definition, input, out, sources, jobs: 1 });
-  if (result.providerRequests || result.providerSpend || result.rows.length !== 10) throw new Error('Invalid saved-look receipt.');
-  for (const row of result.rows) {
-    const png = row.outputs.find(file => file.path.endsWith('-result.png'));
-    if (row.status !== 'written' || !png) throw new Error(`Saved look did not render ${row.source}.`);
-    catalogue[`saved-look/${repeat}/${row.source}`] = png.sha256;
-  }
-  const roleOut = join(dirname(output), `role-program-${repeat}`);
-  const role = repeat === 3
-    ? await runRoleProgramMethodFiles({ method: savedLook.definition, input, out: roleOut, sources })
-    : await runCatalogue(parseRoleCatalogueArgs(['--program', programPath, '--assets', input, '--out', roleOut, '--local-only',
-      ...sources.flatMap(source => ['--photo', source])]), () => {});
-  if (!role || role.tokensUsed || role.providerCalls || role.spendMicros || role.failedInputs.length ||
-    role.photos.length !== 10 || role.summary.cleanCount !== 10) throw new Error('Invalid role-program receipt.');
-  for (const photo of role.photos) catalogue[`role-program/${repeat}/${basename(photo.photoId)}`] = photo.outputSha256;
+if (prepared) await replayHistoricalBanks();
+if (physics && samV2) {
+  await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics), '1024m');
 }
-if (Object.keys(catalogue).length !== 60) throw new Error('Expected 30 saved-look and 30 role-program digests.');
+
+async function replayCatalogue() {
+  const e15 = ADDITIONAL_EVAL_TASKS.find(task => task.id === 'E15-ten-photo-catalogue');
+  if (!e15 || e15.photoPaths.length !== 10) throw new Error('The E15 catalogue fixture is incomplete.');
+  const input = join(photos, 'smb', dirname(e15.photoPaths[0]!));
+  const sources = e15.photoPaths.map(path => basename(path));
+  const savedLook = await handBuiltMethodVersion({
+    name: 'E15 Catalogue Framing', request: e15.prompt, size: { width: 1000, height: 1000 },
+    margin: 0.08, background: '#ffffff', shadow: 'remove', logos: { policy: 'remove' },
+  });
+  const roleProgram = compileMethodV6ToRoleProgram(savedLook.definition, { sourceMethodDigest: savedLook.contentDigest });
+  const programPath = join(dirname(output), 'catalogue-program.json');
+  await writeFile(programPath, JSON.stringify(roleProgram), { flag: 'wx' });
+  const catalogue: Record<string, string> = {};
+  for (let repeat = 1; repeat <= 3; repeat++) {
+    const out = join(dirname(output), `saved-look-${repeat}`);
+    const result = await runMethodFiles({ method: savedLook.definition, input, out, sources, jobs: 1 });
+    if (result.providerRequests || result.providerSpend || result.rows.length !== 10) throw new Error('Invalid saved-look receipt.');
+    for (const row of result.rows) {
+      const png = row.outputs.find(file => file.path.endsWith('-result.png'));
+      if (row.status !== 'written' || !png) throw new Error(`Saved look did not render ${row.source}.`);
+      catalogue[`saved-look/${repeat}/${row.source}`] = png.sha256;
+    }
+    const roleOut = join(dirname(output), `role-program-${repeat}`);
+    const role = repeat === 3
+      ? await runRoleProgramMethodFiles({ method: savedLook.definition, input, out: roleOut, sources })
+      : await runCatalogue(parseRoleCatalogueArgs(['--program', programPath, '--assets', input, '--out', roleOut, '--local-only',
+        ...sources.flatMap(source => ['--photo', source])]), () => {});
+    if (!role || role.tokensUsed || role.providerCalls || role.spendMicros || role.failedInputs.length ||
+      role.photos.length !== 10 || role.summary.cleanCount !== 10) throw new Error('Invalid role-program receipt.');
+    for (const photo of role.photos) catalogue[`role-program/${repeat}/${basename(photo.photoId)}`] = photo.outputSha256;
+  }
+  if (Object.keys(catalogue).length !== 60) throw new Error('Expected 30 saved-look and 30 role-program digests.');
+  return catalogue;
+}
+
+const catalogue = prepared ? await replayCatalogue() : {};
 await writeFile(output, JSON.stringify({ removals, catalogue } satisfies IdentityArm, null, 2) + '\n');

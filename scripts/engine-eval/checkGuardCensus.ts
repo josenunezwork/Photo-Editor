@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { installGuardTrace } from './guardCensusProbe';
+import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 
-type Bank = 'replay' | 'retained' | 'oracle' | 'adversarial';
+type Bank = 'replay' | 'physics-v2' | 'retained' | 'oracle' | 'adversarial';
 export interface GuardCase {
   readonly id: string;
   readonly bank: Bank;
@@ -18,7 +19,7 @@ export interface GuardCase {
 
 const { values } = parseArgs({ options: {
   'replay-dir': { type: 'string' }, out: { type: 'string' }, baseline: { type: 'string' },
-  'sam-fixtures': { type: 'string' }, 'controls-only': { type: 'boolean' },
+  'sam-fixtures': { type: 'string' }, 'physics-v2-dir': { type: 'string' }, 'sam-fixtures-v2': { type: 'string' }, 'controls-only': { type: 'boolean' },
   'reconstruct': { type: 'string' }, only: { type: 'string' }, 'retained-t4-dir': { type: 'string' },
 } });
 if (!values['replay-dir'] && !values['controls-only']) throw new Error('Supply --replay-dir for the full census.');
@@ -26,7 +27,7 @@ if (values.reconstruct && values.reconstruct !== 'r03-miss' && values.reconstruc
   throw new Error('Valid historical reconstructions are r03-miss and zero-hit.');
 }
 const trace = installGuardTrace();
-const [{ groundCase }, { groundingFixture, groundingRecipes, runGrounding },
+const [{ groundCase, rehearsalMaskMode }, { groundingFixture, groundingRecipes, runGrounding },
   { retainedPositiveIds, replayRetainedPositive, replayNoOp, replayOverlayCompletion }, { replayDeliveryGate }, { auditNeighbourPixels }, { replayWorkerInput, censusWorkerRows }] = await Promise.all([
   import('./rehearseStructuredRemoval'), import('./neighbourAttackGrounding'), import('./retainedGuardReplays'),
   import('./guardCensusDelivery'), import('./neighbourAttackHarness'), import('./guardCensusWorker'),
@@ -63,6 +64,26 @@ try {
       // All 52 pinned SAM inputs admitted on the main reference revision.
       await observe(id, 'replay', baseline?.[id] === false ? null : true, async () => {
         const { grounded, working, scene } = await groundCase(item, join(directory, item.id), { kind: 'fixture', directory: samDirectory });
+        if (grounded.status === 'resolved') {
+          const input = replayWorkerInput(id, working, scene.toPartAtlas());
+          if (input) workerInputs.push(input);
+        }
+        return { allowed: grounded.status === 'resolved', status: grounded.status,
+          provenance: grounded.status === 'resolved' ? grounded.parts.map(part => part.provenance) : [], admission: 'grounding' };
+      });
+    }
+  }
+
+  if (values['physics-v2-dir']) {
+    const directory = await developmentPath(values['physics-v2-dir']);
+    const sam = await developmentPath(values['sam-fixtures-v2']
+      ?? fileURLToPath(new URL('./physics-v2-sam-fixtures', import.meta.url)));
+    const physicsCases = await readPhysicsCases<RehearsalCase>(directory);
+    for (const item of physicsCases) {
+      const id = `physics-v2/${item.id}`;
+      // All pinned v2 inputs ground on the reference revision, including cases whose draft fails quality.
+      await observe(id, 'physics-v2', baseline?.[id] ?? true, async () => {
+        const { grounded, working, scene } = await groundCase(item, join(directory, item.id), rehearsalMaskMode(item, sam));
         if (grounded.status === 'resolved') {
           const input = replayWorkerInput(id, working, scene.toPartAtlas());
           if (input) workerInputs.push(input);
@@ -123,14 +144,14 @@ try {
   if (!cases.length) throw new Error('No census cases match --only.');
   if (!trace.descriptors.size) throw new Error('No probes loaded. Use the guardCensus.vite.ts configuration.');
   const predicates = [...trace.descriptors.values()].map(descriptor => {
-    const counts = Object.fromEntries((['replay', 'retained', 'oracle', 'adversarial'] as const).map(bank => {
+    const counts = Object.fromEntries((['replay', 'physics-v2', 'retained', 'oracle', 'adversarial'] as const).map(bank => {
       const observations = cases.filter(item => item.bank === bank).map(item => trace.cases.get(item.id)?.get(descriptor.id));
       return [bank, { cases: observations.length, reached: observations.filter(Boolean).length,
         evaluated: observations.reduce((total, observation) => total + (observation?.evaluated ?? 0), 0),
         fired: observations.reduce((total, observation) => total + (observation?.fired ?? 0), 0),
         casesFired: observations.filter(observation => observation?.fired).length }];
     }));
-    const ordinary = counts.replay.casesFired + counts.retained.casesFired + counts.oracle.casesFired;
+    const ordinary = counts.replay.casesFired + counts['physics-v2'].casesFired + counts.retained.casesFired + counts.oracle.casesFired;
     const fired = ordinary + counts.adversarial.casesFired;
     return { ...descriptor, counts, ordinary: ordinary > 0, neverFired: fired === 0,
       unexercised: Object.values(counts).every(count => count.reached === 0) };
@@ -140,7 +161,8 @@ try {
   const failures = { unexpected: unexpected.length, targetPositiveHits,
     missingTargetHits: cases.filter(item => item.targetHit === false).map(item => item.id) };
   const report = { reference: values.baseline ?? 'e68f9b9f3', failures, predicates, cases, replayWorkerRows, observations: Object.fromEntries([...trace.cases].map(([id, counts]) => [id, Object.fromEntries(counts)])) };
-  if (values.out) await writeFile(values.out, JSON.stringify(report) + '\n');
+  if (values.out) await writeFile(values['physics-v2-dir'] ? await developmentPath(values.out, true) : values.out,
+    JSON.stringify(report) + '\n');
   else process.stdout.write(JSON.stringify(report) + '\n');
   for (const item of unexpected) process.stderr.write(JSON.stringify(item) + '\n');
   process.stderr.write(`Guard census: ${cases.length} cases, ${predicates.length} predicates, ${predicates.filter(item => item.ordinary).length} fire on ordinary inputs, ${predicates.filter(item => item.neverFired).length} never fire (${predicates.filter(item => item.unexercised).length} unexercised), ${targetPositiveHits} retained target hits.\n`);

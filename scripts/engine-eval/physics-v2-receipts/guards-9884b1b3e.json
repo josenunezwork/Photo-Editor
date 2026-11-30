@@ -1,0 +1,154 @@
+{
+  "reference": "9884b1b3e4bc0bef34868d55f2dafc7fe34ab977",
+  "v1Preparation": {
+    "cases": 52,
+    "pngFiles": 260,
+    "exact": true,
+    "casesSha256": "772c5f4b01f2f99156ae4e0e75991333163381e4389a36f132d80619448a6273"
+  },
+  "catalogue": {
+    "savedLookDigests": 30,
+    "roleProgramDigests": 30
+  },
+  "workerPacking": {
+    "files": 2,
+    "passed": 11,
+    "filteredOut": 10
+  },
+  "neighbours": {
+    "executedCells": 429,
+    "failingCellsOnBothRevisions": 29,
+    "failureObservationsOnBothRevisions": 39,
+    "exact": true,
+    "receiptSha256": "6826e28de4f60447bc85b2243cbe7ddeae2cac788f020e3c1fa11f5878a4c4bc"
+  },
+  "worker": {
+    "executedCells": 447,
+    "failingCellsOnBothRevisions": 60,
+    "failureRowsExact": true
+  },
+  "census": {
+    "commonCases": 117,
+    "commonRowsExact": true,
+    "existingFindingsOnBothRevisions": 14,
+    "newCases": [
+      {
+        "id": "physics-v2/v2-shadow-1-find",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-shadow-1-mark-stroke",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-shadow-2-find",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-shadow-2-mark-stroke",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-shadow-3-find",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-shadow-3-mark-stroke",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-diagonal-1-find",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-diagonal-1-mark-stroke",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-diagonal-2-find",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-diagonal-2-mark-stroke",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-diagonal-3-find",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-diagonal-3-mark-stroke",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-native-1",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-native-2",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-native-3",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-native-4",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r01-grey-grille-price-tag",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r02-tan-grille-sticker",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r03-blue-door-joins-stock-label",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r04-wood-door-seam-price-tag",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r05-cubby-trim-sale-mark",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r06-wood-panel-inventory-label",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r07-mailbox-vents-sale-mark",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r08-brushed-lock-parts-label",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r09-ribbed-metal-price-tag",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r10-white-margin-sticker",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r11-see-through-shop-caption",
+        "allowed": true
+      },
+      {
+        "id": "physics-v2/v2-r12-see-through-inventory-caption",
+        "allowed": true
+      }
+    ],
+    "newFindings": 0
+  },
+  "authorizedExteriorWrites": {
+    "preview": 0,
+    "nativeEnvelope": 0
+  }
+}

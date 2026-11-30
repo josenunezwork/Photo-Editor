@@ -1,0 +1,630 @@
+{
+  "base": "9884b1b3e4bc0bef34868d55f2dafc7fe34ab977",
+  "candidate": "c5fedc50e05459268f370d60abe4a03244e69fa5",
+  "image": "sha256:25034936d93ed7fc8ddf05d3053a29a71c99a303f294667736892b71ab259ccd",
+  "banks": [
+    "physics-v2"
+  ],
+  "physicsBank": {
+    "bank": "physics-v2",
+    "cases": 28,
+    "python": "3.11.12",
+    "pillow": "10.2.0",
+    "numpy": "1.26.4",
+    "jpeg": "6.2",
+    "libjpegTurbo": "3.0.1",
+    "jpegGenerations": [
+      [
+        85,
+        "4:2:0"
+      ],
+      [
+        88,
+        "4:4:4"
+      ]
+    ]
+  },
+  "allowChanged": [],
+  "unexpected": [],
+  "allowedDifferences": [],
+  "before": {
+    "removals": {
+      "v2-shadow-1-find": {
+        "inputRgbaSha256": "f3da949cd7830312fe83c69b40976637ceb58ce58f222ac1ba385170cfed5e27",
+        "sceneDigest": "8b6e96ceb5d9f7f562c0746cde42ab85cfa3c5f78a2425da1d3e2618f1123fa0",
+        "outcome": "delivered",
+        "matteAlphaSha256": "dcddd6a398a6732460af04a3ad6a0d0ae83b785b91feec2aa36761a73e8850ad",
+        "routedRgbaSha256": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef",
+        "nativeKeepSha256": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef",
+        "nativeWriteAlphaSha256": "6e75e5f61856a051fe3e182ad871df8bc64270844eb4e4116cadb81c2fc6b34b",
+        "removalMethod": "fill:match-ring"
+      },
+      "v2-shadow-1-mark-stroke": {
+        "inputRgbaSha256": "f3da949cd7830312fe83c69b40976637ceb58ce58f222ac1ba385170cfed5e27",
+        "sceneDigest": "4904681bf72fcfe214c7b3f81ddceecb1b6928afab5a7446e4db6140819647af",
+        "outcome": "delivered",
+        "matteAlphaSha256": "adb6837e6427e55c253a61120af04232ce72ab3deea15f2b3d7be7b8fd3b406c",
+        "routedRgbaSha256": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743",
+        "nativeKeepSha256": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743",
+        "nativeWriteAlphaSha256": "000ad7b8aaa713b9c6aa202bc1521f2fc1fad96f57fc73710d2b95869f2f9d91",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-2-find": {
+        "inputRgbaSha256": "1213c579b5b0ca2271359dcbd2db9d8b8ec533075ec6dd75073ab96e421bb0b6",
+        "sceneDigest": "86d0ecb3040504b32ce3939b9e5e4d830b31ecaba8580e991bf57bc2fd034b66",
+        "outcome": "delivered",
+        "matteAlphaSha256": "ef60f18f6fe4c65fb1aee0a965a5536a8f9f24948bde040d471bac25ce38f87d",
+        "routedRgbaSha256": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d",
+        "nativeKeepSha256": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d",
+        "nativeWriteAlphaSha256": "9c017c6ec93fe1975b41e0f9e9262baca6680fe6ee40ec23a6ce8dbd8169e89b",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-2-mark-stroke": {
+        "inputRgbaSha256": "1213c579b5b0ca2271359dcbd2db9d8b8ec533075ec6dd75073ab96e421bb0b6",
+        "sceneDigest": "64f63e332c8493abf2cacc24a7ff0e8028d407e1eedaad92e22233bd04128e7f",
+        "outcome": "delivered",
+        "matteAlphaSha256": "a3a9739b13b8072d3c26f376e8585337bc0e5c73a907baa8cbf44cb5b02055b4",
+        "routedRgbaSha256": "829a740199aaa084a7404859508bba58ee1d436df2078e6cb8c7129fb6d932c1",
+        "nativeKeepSha256": "829a740199aaa084a7404859508bba58ee1d436df2078e6cb8c7129fb6d932c1",
+        "nativeWriteAlphaSha256": "63c671adeae01c27f19bf67d77648c997aaf73509a8de71dedd26cff2392d76a",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-3-find": {
+        "inputRgbaSha256": "e7426442e44bd7ffb260e3d0f205a2d606c2ce92cddb4ea8d86357f29da44600",
+        "sceneDigest": "c73855e4bbba3748f674160891b32a1d9656a7e8902d48ea81e2fd7eb910ee96",
+        "outcome": "delivered",
+        "matteAlphaSha256": "5239971c01eef072ca6706e9f1b1bcce504cba8c1fe2ba151a856ad90d11b5c0",
+        "routedRgbaSha256": "d967fc6d8fccda4482aeffd30341944628fcf5ea2e0da97d0ccdd87474137a08",
+        "nativeKeepSha256": "d967fc6d8fccda4482aeffd30341944628fcf5ea2e0da97d0ccdd87474137a08",
+        "nativeWriteAlphaSha256": "8835c04de517fbee6ce8562ceb42c5769219205fc5707b0913861ec121de1731",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-3-mark-stroke": {
+        "inputRgbaSha256": "e7426442e44bd7ffb260e3d0f205a2d606c2ce92cddb4ea8d86357f29da44600",
+        "sceneDigest": "a93ca4d7e8044422c8f1bf03f485671f24d35bf85210d7209669e618fe18d319",
+        "outcome": "delivered",
+        "matteAlphaSha256": "afc4b64f0c289fa5eb9205b66e1e7a6cfece92262d91fdb04801bc6071719547",
+        "routedRgbaSha256": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4",
+        "nativeKeepSha256": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4",
+        "nativeWriteAlphaSha256": "a7c6083864e22caa2d126118f648b7e428bba8bba46466fe0d757d91273005f4",
+        "removalMethod": "inpaint:donor"
+      },
+      "v2-diagonal-1-find": {
+        "inputRgbaSha256": "3d718cb8f37055f3116d20988e7b539284319c42f4b30fec15dbb7866a0a1b88",
+        "sceneDigest": "611eed5173dcd6b424e9a6304a86c5974b94073acaf0f7974c8df1591d18a535",
+        "outcome": "delivered",
+        "matteAlphaSha256": "14c4683767ae4470e7350946d833b1d6e94d70bd4900f026298fa1710b7ab014",
+        "routedRgbaSha256": "0622449229d13024bde2720d126ad1df4a9a2c1a2b5e8ed9e3a780358ca80cb4",
+        "nativeKeepSha256": "0622449229d13024bde2720d126ad1df4a9a2c1a2b5e8ed9e3a780358ca80cb4",
+        "nativeWriteAlphaSha256": "7eae25338a07816fda27088d3f4088b44319efd6aa9f8dbf0f42a683f99bdab6",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-diagonal-1-mark-stroke": {
+        "inputRgbaSha256": "3d718cb8f37055f3116d20988e7b539284319c42f4b30fec15dbb7866a0a1b88",
+        "sceneDigest": "1f802d665bd51e7744417f2f6ec497aa6d4df0527fcf932cc5446b5d1d70b5f6",
+        "outcome": "delivered",
+        "matteAlphaSha256": "3fc061f7b62d3abe684e1d8954d44db6cdb0c462884b04d4bac08776ed5d13db",
+        "routedRgbaSha256": "afcd520f75dab6b2ceb919bb94d22173435fbec295ef4d5f2fdc9d031861854e",
+        "nativeKeepSha256": "afcd520f75dab6b2ceb919bb94d22173435fbec295ef4d5f2fdc9d031861854e",
+        "nativeWriteAlphaSha256": "3a2d49da2a348920039c3b84fe0c063d38bac014831c6b558b2b154c33b8fa51",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-diagonal-2-find": {
+        "inputRgbaSha256": "1cf11de46ddb2959e4f8819a0b0f4d82a1f4204c9f5852143e2d479342728c66",
+        "sceneDigest": "ae5dd49822bf5355fd9a61461bd74cd5e15947b57a2cc28aa7758a515b6f5d57",
+        "outcome": "delivered",
+        "matteAlphaSha256": "5d2a9cfe891c00bfa8f340f5e4662eb54203ea1c6bce9fad8a6a0cd3b1af9d36",
+        "routedRgbaSha256": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8",
+        "nativeKeepSha256": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8",
+        "nativeWriteAlphaSha256": "bfe06926fb875df5fbe49fc3f979b801c152d8d30bacdafc99c93d0966624802",
+        "removalMethod": "inpaint:lama",
+        "workerRemovalMethod": 2
+      },
+      "v2-diagonal-2-mark-stroke": {
+        "inputRgbaSha256": "1cf11de46ddb2959e4f8819a0b0f4d82a1f4204c9f5852143e2d479342728c66",
+        "sceneDigest": "87922bafd00cabbe6f5c5c07a0853e8dfd20c6e3b6b1d9243b6741d762588704",
+        "outcome": "delivered",
+        "matteAlphaSha256": "80bc379bd2886421ac4029de0d4bd8686e5288bc32f1a0497e4d6906dba405e1",
+        "routedRgbaSha256": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108",
+        "nativeKeepSha256": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108",
+        "nativeWriteAlphaSha256": "b6bbcf156c61d70a37bdd7dffde6fcf747412a4ab117dbd4d4a34597ef4f2ec2",
+        "removalMethod": "inpaint:lama",
+        "workerRemovalMethod": 2
+      },
+      "v2-diagonal-3-find": {
+        "inputRgbaSha256": "e93c2cfbc4f8e6881e49f228222807256eda8428090b431cb3869bef595cab82",
+        "sceneDigest": "13c06111476ead5de19ef7f25930f1411dfd25e142b796505bba16de63b735bc",
+        "outcome": "delivered",
+        "matteAlphaSha256": "d3b658ee909f7f7202529d0bd947779163fc6de0d861a6f55956d1daa8445a30",
+        "routedRgbaSha256": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9",
+        "nativeKeepSha256": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9",
+        "nativeWriteAlphaSha256": "0b738a3aeb14ec682e4f50247397151e4e30cc8382224056c5468bece1a1d761",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 2
+      },
+      "v2-diagonal-3-mark-stroke": {
+        "inputRgbaSha256": "e93c2cfbc4f8e6881e49f228222807256eda8428090b431cb3869bef595cab82",
+        "sceneDigest": "d276b46ddf79e63a9e4c9aa0df1070c93cefd52d77d1d33fe7e06767e7eee50d",
+        "outcome": "delivered",
+        "matteAlphaSha256": "c721b730539e94b165005c2f802b3877909160b6a4dd46ed74097dc65d1e9fe7",
+        "routedRgbaSha256": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df",
+        "nativeKeepSha256": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df",
+        "nativeWriteAlphaSha256": "f97783f39a33da26efb962ea444b40abc6c611d71a37be401d5b600bf3294d33",
+        "removalMethod": "fill:match-ring",
+        "workerRemovalMethod": 2
+      },
+      "v2-native-1": {
+        "inputRgbaSha256": "8a02e6fe8807618c269c18474ebc559e4942e634e582ce931b38c56c65a0ca1d",
+        "sceneDigest": "a91348a37d9ba9fbbfa0d99aaf9ad03446561acd78466be43274af4e0a8dceb2",
+        "outcome": "delivered",
+        "matteAlphaSha256": "03dbebf2ef903999edb44e330145e99dde866b52a470f18ee744d0ce1554f2c6",
+        "routedRgbaSha256": "dc17e0760fc3f1d4cc35c508153a29715d1efef4b21b4e23c3d7525f72ab5a96",
+        "nativeKeepSha256": "37e0c069ffb97f432307853bdcd9912b4021f2dd83dbb01da41321096aa5af1e",
+        "nativeWriteAlphaSha256": "d32c40491eb2aebef2c8f68c369286af6ecb2393a8832d3d98674bf3a19fd55a",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-native-2": {
+        "inputRgbaSha256": "40ef3c37f65df09ff9bac63edb71031a5f5c90c87d953703e5c3a060d504c064",
+        "sceneDigest": "c8a1c42d1b3cfe7e650e6279bbcff6d5429f3d3f6400d9d15a325cfef8ade30d",
+        "outcome": "delivered",
+        "matteAlphaSha256": "7d3596b771232c1c515b815c03b39a1a5e1f1807c5ead5791c4f7c481712fdbd",
+        "routedRgbaSha256": "6b6ca60d4b04f38a2bbbfd3b35c927681612c8bd1d920a1a5bca46f7d0231451",
+        "nativeKeepSha256": "5e994411bf2a5d7f8d9825c1cc77a660fe9bfde7f672ca4936ba4a26773496d0",
+        "nativeWriteAlphaSha256": "11ff91c42b22891cc6b3a70ba9aa17ed3bc3b6c4886c36a16c06ad1338ae2ebd",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-native-3": {
+        "inputRgbaSha256": "6af221a06c5918eafe9996a098463ef4facb0c1bf276f8a73221c55c8ed9dba1",
+        "sceneDigest": "0447146c56160202ca4ea0a4a4017dedf3763ab1c7f89ec24a797f17e5d90f01",
+        "outcome": "delivered",
+        "matteAlphaSha256": "03dbebf2ef903999edb44e330145e99dde866b52a470f18ee744d0ce1554f2c6",
+        "routedRgbaSha256": "4bf9b701e1050e4fd1600f723067941c3634f5793e0eab13acb4e46f70811a20",
+        "nativeKeepSha256": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788",
+        "nativeWriteAlphaSha256": "d32c40491eb2aebef2c8f68c369286af6ecb2393a8832d3d98674bf3a19fd55a",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 2
+      },
+      "v2-native-4": {
+        "inputRgbaSha256": "a447661d2a3dd1f80e5a1ed1cf1798c874f90e449281d0acd4aa9a866f6d2384",
+        "sceneDigest": "67516fad64a314564fa47b52c7bc97227d007d7f44409e6b90a062e6e9006360",
+        "outcome": "delivered",
+        "matteAlphaSha256": "bd20d626338ae94adffcffd63b9873e4cd09eadde5c38801200caa5d8ef893a8",
+        "routedRgbaSha256": "0c1d891016c6977eb3fd987a48d8ed12c9c9f4fa630bd8ba68cde870245b8ae8",
+        "nativeKeepSha256": "d394978b4090afcbb2089b428b4132702d07a61b84a3e281978702605da53611",
+        "nativeWriteAlphaSha256": "2b9466052ee826e36b02d7057605bced1b22b08d159bf5d471248d0360ff71fe",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-r01-grey-grille-price-tag": {
+        "inputRgbaSha256": "4028128d94a40d6d95dfa67db02669519c8420320c8bc7febf4d9602321ca8da",
+        "sceneDigest": "ac70fdf86a1e1be789e77e46c8190baabafa9a56041d60776f1dbee96421e19d",
+        "outcome": "delivered",
+        "matteAlphaSha256": "d54778f5d7fdc034330bc3fe5e1027184a3ef0069572baa0b01ec37a78e0c6b1",
+        "routedRgbaSha256": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499",
+        "nativeKeepSha256": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499",
+        "nativeWriteAlphaSha256": "c0ad56f428a6df90ce792715e55c6f0212d4f4b6c029fd3cd7686376d4757836",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 3
+      },
+      "v2-r02-tan-grille-sticker": {
+        "inputRgbaSha256": "9e7505c9172f3ea30cff6005ce4c1dd3d6e7f08856d1160b25ee2fc827f28703",
+        "sceneDigest": "ba96e649c7d247f1efa798dc8effb43736a5fbfba98f410a2501ae6141c8c904",
+        "outcome": "delivered",
+        "matteAlphaSha256": "287aeba0a24dc53543b95c972e8d2500f83926eda5727088af7703130d7816ce",
+        "routedRgbaSha256": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6",
+        "nativeKeepSha256": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6",
+        "nativeWriteAlphaSha256": "bd19b28bf44fffd1cae306e89b551882a150bf4bbc0e08f660bebc8949abe952",
+        "removalMethod": "fill:match-ring",
+        "workerRemovalMethod": 3
+      },
+      "v2-r03-blue-door-joins-stock-label": {
+        "inputRgbaSha256": "bbb309df3d7bc41511b587cd916420bc2d8830942b16fe8e491413f8ec1724ef",
+        "sceneDigest": "bde10ad7190cf952c9adc14f2f4ef914dac53bd9294830b375902a17ee4a5274",
+        "outcome": "delivered",
+        "matteAlphaSha256": "36ff85cfa9b82e87f8477547bb56303f12afc647810cf22d592a108dd34267eb",
+        "routedRgbaSha256": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7",
+        "nativeKeepSha256": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7",
+        "nativeWriteAlphaSha256": "d68c52b8b2b0672c8dbca9d0909a81c1c55e6b169c2407d01f124f3203356b4f",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r04-wood-door-seam-price-tag": {
+        "inputRgbaSha256": "442be1d1ba0a71e42d512bf9adbed7f6f16fb1990ba160088f89e47f62b64b90",
+        "sceneDigest": "3ac757baad7cee8521254492b07518d0ac98ae5381422cca5912e1f87ce60349",
+        "outcome": "delivered",
+        "matteAlphaSha256": "89a06fc1ec221392d21fc929e1626f36bf5407210690f40aa9f722dff5771701",
+        "routedRgbaSha256": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501",
+        "nativeKeepSha256": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501",
+        "nativeWriteAlphaSha256": "05ca3aad1f801e090c5280a0636c370f1bf3bb7ca6638ed0eab828ed0ac6d5b2",
+        "removalMethod": "fill:match-ring",
+        "workerRemovalMethod": 3
+      },
+      "v2-r05-cubby-trim-sale-mark": {
+        "inputRgbaSha256": "73e90f94ab36375439d965449b988ce467bff540860cce04660fd56c30015520",
+        "sceneDigest": "596c98b1cff9751ee7f39da24c76b79373fd4893635146330038b1985ad1489b",
+        "outcome": "delivered",
+        "matteAlphaSha256": "b266232b0bbf7457b87aefe1075ec4feeac015f0e5a60889bf6a31b70a1097e6",
+        "routedRgbaSha256": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150",
+        "nativeKeepSha256": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150",
+        "nativeWriteAlphaSha256": "fd5d9970d7a499815777fcbbc64920f084aa5243825f7fd2ed37a4d55ae484f1",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 3
+      },
+      "v2-r06-wood-panel-inventory-label": {
+        "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+        "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+        "outcome": "delivered",
+        "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+        "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+        "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+        "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r07-mailbox-vents-sale-mark": {
+        "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+        "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+        "outcome": "delivered",
+        "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+        "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+        "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+        "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r08-brushed-lock-parts-label": {
+        "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+        "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+        "outcome": "delivered",
+        "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+        "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+        "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+        "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 3
+      },
+      "v2-r09-ribbed-metal-price-tag": {
+        "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+        "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+        "outcome": "delivered",
+        "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+        "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+        "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+        "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r10-white-margin-sticker": {
+        "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+        "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+        "outcome": "delivered",
+        "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+        "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+        "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+        "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+        "removalMethod": "inpaint:donor"
+      },
+      "v2-r11-see-through-shop-caption": {
+        "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+        "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+        "outcome": "delivered",
+        "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+        "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+        "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+        "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-r12-see-through-inventory-caption": {
+        "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+        "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+        "outcome": "delivered",
+        "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+        "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+        "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+        "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 2
+      }
+    },
+    "catalogue": {}
+  },
+  "after": {
+    "removals": {
+      "v2-shadow-1-find": {
+        "inputRgbaSha256": "f3da949cd7830312fe83c69b40976637ceb58ce58f222ac1ba385170cfed5e27",
+        "sceneDigest": "8b6e96ceb5d9f7f562c0746cde42ab85cfa3c5f78a2425da1d3e2618f1123fa0",
+        "outcome": "delivered",
+        "matteAlphaSha256": "dcddd6a398a6732460af04a3ad6a0d0ae83b785b91feec2aa36761a73e8850ad",
+        "routedRgbaSha256": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef",
+        "nativeKeepSha256": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef",
+        "nativeWriteAlphaSha256": "6e75e5f61856a051fe3e182ad871df8bc64270844eb4e4116cadb81c2fc6b34b",
+        "removalMethod": "fill:match-ring"
+      },
+      "v2-shadow-1-mark-stroke": {
+        "inputRgbaSha256": "f3da949cd7830312fe83c69b40976637ceb58ce58f222ac1ba385170cfed5e27",
+        "sceneDigest": "4904681bf72fcfe214c7b3f81ddceecb1b6928afab5a7446e4db6140819647af",
+        "outcome": "delivered",
+        "matteAlphaSha256": "adb6837e6427e55c253a61120af04232ce72ab3deea15f2b3d7be7b8fd3b406c",
+        "routedRgbaSha256": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743",
+        "nativeKeepSha256": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743",
+        "nativeWriteAlphaSha256": "000ad7b8aaa713b9c6aa202bc1521f2fc1fad96f57fc73710d2b95869f2f9d91",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-2-find": {
+        "inputRgbaSha256": "1213c579b5b0ca2271359dcbd2db9d8b8ec533075ec6dd75073ab96e421bb0b6",
+        "sceneDigest": "86d0ecb3040504b32ce3939b9e5e4d830b31ecaba8580e991bf57bc2fd034b66",
+        "outcome": "delivered",
+        "matteAlphaSha256": "ef60f18f6fe4c65fb1aee0a965a5536a8f9f24948bde040d471bac25ce38f87d",
+        "routedRgbaSha256": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d",
+        "nativeKeepSha256": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d",
+        "nativeWriteAlphaSha256": "9c017c6ec93fe1975b41e0f9e9262baca6680fe6ee40ec23a6ce8dbd8169e89b",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-2-mark-stroke": {
+        "inputRgbaSha256": "1213c579b5b0ca2271359dcbd2db9d8b8ec533075ec6dd75073ab96e421bb0b6",
+        "sceneDigest": "64f63e332c8493abf2cacc24a7ff0e8028d407e1eedaad92e22233bd04128e7f",
+        "outcome": "delivered",
+        "matteAlphaSha256": "a3a9739b13b8072d3c26f376e8585337bc0e5c73a907baa8cbf44cb5b02055b4",
+        "routedRgbaSha256": "829a740199aaa084a7404859508bba58ee1d436df2078e6cb8c7129fb6d932c1",
+        "nativeKeepSha256": "829a740199aaa084a7404859508bba58ee1d436df2078e6cb8c7129fb6d932c1",
+        "nativeWriteAlphaSha256": "63c671adeae01c27f19bf67d77648c997aaf73509a8de71dedd26cff2392d76a",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-3-find": {
+        "inputRgbaSha256": "e7426442e44bd7ffb260e3d0f205a2d606c2ce92cddb4ea8d86357f29da44600",
+        "sceneDigest": "c73855e4bbba3748f674160891b32a1d9656a7e8902d48ea81e2fd7eb910ee96",
+        "outcome": "delivered",
+        "matteAlphaSha256": "5239971c01eef072ca6706e9f1b1bcce504cba8c1fe2ba151a856ad90d11b5c0",
+        "routedRgbaSha256": "d967fc6d8fccda4482aeffd30341944628fcf5ea2e0da97d0ccdd87474137a08",
+        "nativeKeepSha256": "d967fc6d8fccda4482aeffd30341944628fcf5ea2e0da97d0ccdd87474137a08",
+        "nativeWriteAlphaSha256": "8835c04de517fbee6ce8562ceb42c5769219205fc5707b0913861ec121de1731",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-shadow-3-mark-stroke": {
+        "inputRgbaSha256": "e7426442e44bd7ffb260e3d0f205a2d606c2ce92cddb4ea8d86357f29da44600",
+        "sceneDigest": "a93ca4d7e8044422c8f1bf03f485671f24d35bf85210d7209669e618fe18d319",
+        "outcome": "delivered",
+        "matteAlphaSha256": "afc4b64f0c289fa5eb9205b66e1e7a6cfece92262d91fdb04801bc6071719547",
+        "routedRgbaSha256": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4",
+        "nativeKeepSha256": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4",
+        "nativeWriteAlphaSha256": "a7c6083864e22caa2d126118f648b7e428bba8bba46466fe0d757d91273005f4",
+        "removalMethod": "inpaint:donor"
+      },
+      "v2-diagonal-1-find": {
+        "inputRgbaSha256": "3d718cb8f37055f3116d20988e7b539284319c42f4b30fec15dbb7866a0a1b88",
+        "sceneDigest": "611eed5173dcd6b424e9a6304a86c5974b94073acaf0f7974c8df1591d18a535",
+        "outcome": "delivered",
+        "matteAlphaSha256": "14c4683767ae4470e7350946d833b1d6e94d70bd4900f026298fa1710b7ab014",
+        "routedRgbaSha256": "0622449229d13024bde2720d126ad1df4a9a2c1a2b5e8ed9e3a780358ca80cb4",
+        "nativeKeepSha256": "0622449229d13024bde2720d126ad1df4a9a2c1a2b5e8ed9e3a780358ca80cb4",
+        "nativeWriteAlphaSha256": "7eae25338a07816fda27088d3f4088b44319efd6aa9f8dbf0f42a683f99bdab6",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-diagonal-1-mark-stroke": {
+        "inputRgbaSha256": "3d718cb8f37055f3116d20988e7b539284319c42f4b30fec15dbb7866a0a1b88",
+        "sceneDigest": "1f802d665bd51e7744417f2f6ec497aa6d4df0527fcf932cc5446b5d1d70b5f6",
+        "outcome": "delivered",
+        "matteAlphaSha256": "3fc061f7b62d3abe684e1d8954d44db6cdb0c462884b04d4bac08776ed5d13db",
+        "routedRgbaSha256": "afcd520f75dab6b2ceb919bb94d22173435fbec295ef4d5f2fdc9d031861854e",
+        "nativeKeepSha256": "afcd520f75dab6b2ceb919bb94d22173435fbec295ef4d5f2fdc9d031861854e",
+        "nativeWriteAlphaSha256": "3a2d49da2a348920039c3b84fe0c063d38bac014831c6b558b2b154c33b8fa51",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-diagonal-2-find": {
+        "inputRgbaSha256": "1cf11de46ddb2959e4f8819a0b0f4d82a1f4204c9f5852143e2d479342728c66",
+        "sceneDigest": "ae5dd49822bf5355fd9a61461bd74cd5e15947b57a2cc28aa7758a515b6f5d57",
+        "outcome": "delivered",
+        "matteAlphaSha256": "5d2a9cfe891c00bfa8f340f5e4662eb54203ea1c6bce9fad8a6a0cd3b1af9d36",
+        "routedRgbaSha256": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8",
+        "nativeKeepSha256": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8",
+        "nativeWriteAlphaSha256": "bfe06926fb875df5fbe49fc3f979b801c152d8d30bacdafc99c93d0966624802",
+        "removalMethod": "inpaint:lama",
+        "workerRemovalMethod": 2
+      },
+      "v2-diagonal-2-mark-stroke": {
+        "inputRgbaSha256": "1cf11de46ddb2959e4f8819a0b0f4d82a1f4204c9f5852143e2d479342728c66",
+        "sceneDigest": "87922bafd00cabbe6f5c5c07a0853e8dfd20c6e3b6b1d9243b6741d762588704",
+        "outcome": "delivered",
+        "matteAlphaSha256": "80bc379bd2886421ac4029de0d4bd8686e5288bc32f1a0497e4d6906dba405e1",
+        "routedRgbaSha256": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108",
+        "nativeKeepSha256": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108",
+        "nativeWriteAlphaSha256": "b6bbcf156c61d70a37bdd7dffde6fcf747412a4ab117dbd4d4a34597ef4f2ec2",
+        "removalMethod": "inpaint:lama",
+        "workerRemovalMethod": 2
+      },
+      "v2-diagonal-3-find": {
+        "inputRgbaSha256": "e93c2cfbc4f8e6881e49f228222807256eda8428090b431cb3869bef595cab82",
+        "sceneDigest": "13c06111476ead5de19ef7f25930f1411dfd25e142b796505bba16de63b735bc",
+        "outcome": "delivered",
+        "matteAlphaSha256": "d3b658ee909f7f7202529d0bd947779163fc6de0d861a6f55956d1daa8445a30",
+        "routedRgbaSha256": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9",
+        "nativeKeepSha256": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9",
+        "nativeWriteAlphaSha256": "0b738a3aeb14ec682e4f50247397151e4e30cc8382224056c5468bece1a1d761",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 2
+      },
+      "v2-diagonal-3-mark-stroke": {
+        "inputRgbaSha256": "e93c2cfbc4f8e6881e49f228222807256eda8428090b431cb3869bef595cab82",
+        "sceneDigest": "d276b46ddf79e63a9e4c9aa0df1070c93cefd52d77d1d33fe7e06767e7eee50d",
+        "outcome": "delivered",
+        "matteAlphaSha256": "c721b730539e94b165005c2f802b3877909160b6a4dd46ed74097dc65d1e9fe7",
+        "routedRgbaSha256": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df",
+        "nativeKeepSha256": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df",
+        "nativeWriteAlphaSha256": "f97783f39a33da26efb962ea444b40abc6c611d71a37be401d5b600bf3294d33",
+        "removalMethod": "fill:match-ring",
+        "workerRemovalMethod": 2
+      },
+      "v2-native-1": {
+        "inputRgbaSha256": "8a02e6fe8807618c269c18474ebc559e4942e634e582ce931b38c56c65a0ca1d",
+        "sceneDigest": "a91348a37d9ba9fbbfa0d99aaf9ad03446561acd78466be43274af4e0a8dceb2",
+        "outcome": "delivered",
+        "matteAlphaSha256": "03dbebf2ef903999edb44e330145e99dde866b52a470f18ee744d0ce1554f2c6",
+        "routedRgbaSha256": "dc17e0760fc3f1d4cc35c508153a29715d1efef4b21b4e23c3d7525f72ab5a96",
+        "nativeKeepSha256": "37e0c069ffb97f432307853bdcd9912b4021f2dd83dbb01da41321096aa5af1e",
+        "nativeWriteAlphaSha256": "d32c40491eb2aebef2c8f68c369286af6ecb2393a8832d3d98674bf3a19fd55a",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-native-2": {
+        "inputRgbaSha256": "40ef3c37f65df09ff9bac63edb71031a5f5c90c87d953703e5c3a060d504c064",
+        "sceneDigest": "c8a1c42d1b3cfe7e650e6279bbcff6d5429f3d3f6400d9d15a325cfef8ade30d",
+        "outcome": "delivered",
+        "matteAlphaSha256": "7d3596b771232c1c515b815c03b39a1a5e1f1807c5ead5791c4f7c481712fdbd",
+        "routedRgbaSha256": "6b6ca60d4b04f38a2bbbfd3b35c927681612c8bd1d920a1a5bca46f7d0231451",
+        "nativeKeepSha256": "5e994411bf2a5d7f8d9825c1cc77a660fe9bfde7f672ca4936ba4a26773496d0",
+        "nativeWriteAlphaSha256": "11ff91c42b22891cc6b3a70ba9aa17ed3bc3b6c4886c36a16c06ad1338ae2ebd",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-native-3": {
+        "inputRgbaSha256": "6af221a06c5918eafe9996a098463ef4facb0c1bf276f8a73221c55c8ed9dba1",
+        "sceneDigest": "0447146c56160202ca4ea0a4a4017dedf3763ab1c7f89ec24a797f17e5d90f01",
+        "outcome": "delivered",
+        "matteAlphaSha256": "03dbebf2ef903999edb44e330145e99dde866b52a470f18ee744d0ce1554f2c6",
+        "routedRgbaSha256": "4bf9b701e1050e4fd1600f723067941c3634f5793e0eab13acb4e46f70811a20",
+        "nativeKeepSha256": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788",
+        "nativeWriteAlphaSha256": "d32c40491eb2aebef2c8f68c369286af6ecb2393a8832d3d98674bf3a19fd55a",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 2
+      },
+      "v2-native-4": {
+        "inputRgbaSha256": "a447661d2a3dd1f80e5a1ed1cf1798c874f90e449281d0acd4aa9a866f6d2384",
+        "sceneDigest": "67516fad64a314564fa47b52c7bc97227d007d7f44409e6b90a062e6e9006360",
+        "outcome": "delivered",
+        "matteAlphaSha256": "bd20d626338ae94adffcffd63b9873e4cd09eadde5c38801200caa5d8ef893a8",
+        "routedRgbaSha256": "0c1d891016c6977eb3fd987a48d8ed12c9c9f4fa630bd8ba68cde870245b8ae8",
+        "nativeKeepSha256": "d394978b4090afcbb2089b428b4132702d07a61b84a3e281978702605da53611",
+        "nativeWriteAlphaSha256": "2b9466052ee826e36b02d7057605bced1b22b08d159bf5d471248d0360ff71fe",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-r01-grey-grille-price-tag": {
+        "inputRgbaSha256": "4028128d94a40d6d95dfa67db02669519c8420320c8bc7febf4d9602321ca8da",
+        "sceneDigest": "ac70fdf86a1e1be789e77e46c8190baabafa9a56041d60776f1dbee96421e19d",
+        "outcome": "delivered",
+        "matteAlphaSha256": "d54778f5d7fdc034330bc3fe5e1027184a3ef0069572baa0b01ec37a78e0c6b1",
+        "routedRgbaSha256": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499",
+        "nativeKeepSha256": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499",
+        "nativeWriteAlphaSha256": "c0ad56f428a6df90ce792715e55c6f0212d4f4b6c029fd3cd7686376d4757836",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 3
+      },
+      "v2-r02-tan-grille-sticker": {
+        "inputRgbaSha256": "9e7505c9172f3ea30cff6005ce4c1dd3d6e7f08856d1160b25ee2fc827f28703",
+        "sceneDigest": "ba96e649c7d247f1efa798dc8effb43736a5fbfba98f410a2501ae6141c8c904",
+        "outcome": "delivered",
+        "matteAlphaSha256": "287aeba0a24dc53543b95c972e8d2500f83926eda5727088af7703130d7816ce",
+        "routedRgbaSha256": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6",
+        "nativeKeepSha256": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6",
+        "nativeWriteAlphaSha256": "bd19b28bf44fffd1cae306e89b551882a150bf4bbc0e08f660bebc8949abe952",
+        "removalMethod": "fill:match-ring",
+        "workerRemovalMethod": 3
+      },
+      "v2-r03-blue-door-joins-stock-label": {
+        "inputRgbaSha256": "bbb309df3d7bc41511b587cd916420bc2d8830942b16fe8e491413f8ec1724ef",
+        "sceneDigest": "bde10ad7190cf952c9adc14f2f4ef914dac53bd9294830b375902a17ee4a5274",
+        "outcome": "delivered",
+        "matteAlphaSha256": "36ff85cfa9b82e87f8477547bb56303f12afc647810cf22d592a108dd34267eb",
+        "routedRgbaSha256": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7",
+        "nativeKeepSha256": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7",
+        "nativeWriteAlphaSha256": "d68c52b8b2b0672c8dbca9d0909a81c1c55e6b169c2407d01f124f3203356b4f",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r04-wood-door-seam-price-tag": {
+        "inputRgbaSha256": "442be1d1ba0a71e42d512bf9adbed7f6f16fb1990ba160088f89e47f62b64b90",
+        "sceneDigest": "3ac757baad7cee8521254492b07518d0ac98ae5381422cca5912e1f87ce60349",
+        "outcome": "delivered",
+        "matteAlphaSha256": "89a06fc1ec221392d21fc929e1626f36bf5407210690f40aa9f722dff5771701",
+        "routedRgbaSha256": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501",
+        "nativeKeepSha256": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501",
+        "nativeWriteAlphaSha256": "05ca3aad1f801e090c5280a0636c370f1bf3bb7ca6638ed0eab828ed0ac6d5b2",
+        "removalMethod": "fill:match-ring",
+        "workerRemovalMethod": 3
+      },
+      "v2-r05-cubby-trim-sale-mark": {
+        "inputRgbaSha256": "73e90f94ab36375439d965449b988ce467bff540860cce04660fd56c30015520",
+        "sceneDigest": "596c98b1cff9751ee7f39da24c76b79373fd4893635146330038b1985ad1489b",
+        "outcome": "delivered",
+        "matteAlphaSha256": "b266232b0bbf7457b87aefe1075ec4feeac015f0e5a60889bf6a31b70a1097e6",
+        "routedRgbaSha256": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150",
+        "nativeKeepSha256": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150",
+        "nativeWriteAlphaSha256": "fd5d9970d7a499815777fcbbc64920f084aa5243825f7fd2ed37a4d55ae484f1",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 3
+      },
+      "v2-r06-wood-panel-inventory-label": {
+        "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+        "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+        "outcome": "delivered",
+        "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+        "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+        "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+        "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r07-mailbox-vents-sale-mark": {
+        "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+        "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+        "outcome": "delivered",
+        "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+        "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+        "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+        "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r08-brushed-lock-parts-label": {
+        "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+        "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+        "outcome": "delivered",
+        "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+        "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+        "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+        "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 3
+      },
+      "v2-r09-ribbed-metal-price-tag": {
+        "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+        "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+        "outcome": "delivered",
+        "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+        "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+        "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+        "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+        "removalMethod": "inpaint:donor",
+        "workerRemovalMethod": 3
+      },
+      "v2-r10-white-margin-sticker": {
+        "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+        "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+        "outcome": "delivered",
+        "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+        "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+        "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+        "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+        "removalMethod": "inpaint:donor"
+      },
+      "v2-r11-see-through-shop-caption": {
+        "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+        "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+        "outcome": "delivered",
+        "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+        "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+        "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+        "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+        "removalMethod": "inpaint:lama"
+      },
+      "v2-r12-see-through-inventory-caption": {
+        "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+        "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+        "outcome": "delivered",
+        "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+        "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+        "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+        "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+        "removalMethod": "op:remove-mark",
+        "workerRemovalMethod": 2
+      }
+    },
+    "catalogue": {}
+  }
+}
