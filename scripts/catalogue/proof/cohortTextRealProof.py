@@ -162,11 +162,22 @@ def review(args, receipt, sources):
     prior_review = load(args.previous_review)
     released = load(args.release / "shared-overlay.json")
     released_rows = {row["path"]: row for row in released["rows"]}
-    if {c["id"]: c["coverageSha256"] for c in receipt["cohorts"]} != {
-        c["id"]: c["coverageSha256"] for c in released["cohorts"]
-    }:
-        raise ValueError("Cohort estimates differ across CLI outputs")
-    models = {item["id"]: read_model(args.batch, item) for item in receipt["cohorts"]}
+    def canonical_boxes(batch):
+        return {c["id"]: c["canonicalBox"] for c in batch["cohorts"]}
+
+    if canonical_boxes(receipt) != canonical_boxes(released):
+        raise ValueError("Cohort coordinate systems differ across CLI outputs")
+    models = {item["id"]: read_model(args.release, item) for item in released["cohorts"]}
+    prior_digests = {item["id"]: item["coverageSha256"] for item in receipt["cohorts"]}
+    changed_estimates = {}
+    for item in released["cohorts"]:
+        key = item["id"]
+        if item["coverageSha256"] == prior_digests[key]:
+            continue
+        old = next(record for record in receipt["cohorts"] if record["id"] == key)
+        diff = np.abs(read_model(args.batch, old).glyph - models[key].glyph)
+        changed_estimates[key] = {"changedSamples": int(np.count_nonzero(diff)),
+                                  "maximumCoverageChange": float(diff.max())}
     rows = {row["path"]: row for row in receipt["rows"] if row.get("cohort")}
     priors = {key: prepare_photo_prior(model, model_planes(model)) for key, model in models.items()}
     cohorts = {item["id"]: item for item in receipt["cohorts"]}
@@ -205,7 +216,7 @@ def review(args, receipt, sources):
     for name, row in rows.items():
         source = read_photo(args.input, sources[name])[1]
         model = models[row["cohort"]]
-        placement = Placement(**row["registration"])
+        placement = Placement(**released_rows[name]["registration"])
         prior = priors[row["cohort"]]
         previous = rgba(args.batch / row["output"])
         record = dict(released_rows[name])
@@ -252,6 +263,7 @@ def review(args, receipt, sources):
     write_json(args.out / "real.json", {"previousBatchSha256": sha(args.batch / "shared-overlay.json"),
                "releaseBatchSha256": sha(args.release / "shared-overlay.json"),
                "unlabelledUnchanged": sum(row["reason"] == "unlabelled" for row in released_rows.values()),
+               "changedEstimates": changed_estimates,
                "elapsedSeconds": monotonic() - started, "statuses": dict(statuses), "reviewSets": review_sets,
                "accepted": sorted(accepted_names), "saved": saved, "photos": records})
 
