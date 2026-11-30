@@ -104,7 +104,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 ]);
 
 const additionalPinnedSources = [
-  ['src/lib/automation/generalImage/logoPlacement.ts', 'd7acae1ac9154276af64f65fd591072a8bffbc5664b8aa091578491d9e65353f'],
+  ['src/lib/automation/generalImage/logoPlacement.ts', '2fc2a1c6ea59d4ee023b57cdb87cb527d1b1b5d9c8dbdd80663970e7404a8919'],
   ['src/lib/automation/generalImage/detailTransfer.ts', 'da7dcafc0f1fa79179ad51f02f91f1f6341a56ff79089d875bef3450ef859611'],
   ['src/lib/homography.ts', 'a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954'],
   ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],

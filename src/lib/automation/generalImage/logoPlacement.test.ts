@@ -68,6 +68,22 @@ describe('brand mark placement', () => {
     expect(Math.max(...detected.map((p, i) => Math.hypot(p.x - corners[i]!.x, p.y - corners[i]!.y)))).toBeLessThan(2);
   });
 
+  it('keeps a horizontal wordmark level when its trademark is the only right-edge ink', () => {
+    const box = { x: 5, y: 10, width: 100, height: 45 };
+    const ink = new Uint8Array(box.width * box.height);
+    for (let y = 0; y < 45; y++) {
+      if (y < 4) {
+        ink.fill(255, y * box.width, y * box.width + 78);
+        ink.fill(255, y * box.width + 96, y * box.width + 100);
+      } else if (y > 38) {
+        ink.fill(255, y * box.width, y * box.width + 86);
+      } else {
+        ink.fill(255, y * box.width, y * box.width + 19);
+      }
+    }
+    expect(brandMarkInkCorners(box, ink)).toEqual([{ x: 5, y: 10 }, { x: 105, y: 10 }, { x: 105, y: 55 }, { x: 5, y: 55 }]);
+  });
+
   it.each([1, 2.15])('replays the measured ink and quad with zero collateral writes at scale %s', scale => {
     const box = bounds(corners);
     const ink = Uint8Array.from({ length: box.width * box.height }, (_, i) =>

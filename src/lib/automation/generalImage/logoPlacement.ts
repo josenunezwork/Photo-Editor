@@ -140,6 +140,25 @@ function hullHalf(points: readonly Point[]): Point[] {
   return hull;
 }
 
+function hasInkAlongEdge(ink: Uint8Array, width: number, height: number, a: Point, b: Point): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy, length = Math.sqrt(lengthSquared);
+  let supported = 0;
+  const left = Math.max(0, Math.floor(Math.min(a.x, b.x) - 2));
+  const top = Math.max(0, Math.floor(Math.min(a.y, b.y) - 2));
+  const right = Math.min(width, Math.ceil(Math.max(a.x, b.x) + 2));
+  const bottom = Math.min(height, Math.ceil(Math.max(a.y, b.y) + 2));
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+    if (!ink[y * width + x]) continue;
+    const px = x + 0.5 - a.x, py = y + 0.5 - a.y;
+    if (Math.abs(px * dy - py * dx) > 2 * length) continue;
+    const along = (px * dx + py * dy) / lengthSquared;
+    if (along >= 0.2 && along < 0.8) supported |= 1 << Math.floor(along * 5);
+    if ((supported & 0b01110) === 0b01110) return true;
+  }
+  return false;
+}
+
 /** Derive the visible ink envelope from four supported edges, falling back to the measured ink bounds. */
 export function brandMarkInkCorners(box: BrandMarkBox, ink: Uint8Array): QuadCorners | null {
   const points: Point[] = [];
@@ -178,7 +197,8 @@ export function brandMarkInkCorners(box: BrandMarkBox, ink: Uint8Array): QuadCor
   for (let i = 0; i < 4; i++) {
     const a = hull[i]!, b = hull[(i + 1) % 4]!;
     const length = Math.hypot(a.x - b.x, a.y - b.y);
-    if (length < 3 || outline.some(p => cross(a, b, p) < -2 * length)) return bounds;
+    if (length < 3 || outline.some(p => cross(a, b, p) < -2 * length)
+      || !hasInkAlongEdge(ink, box.width, box.height, a, b)) return bounds;
   }
   // Identify the two long edges before assigning left/right. This holds for
   // tilted wordmarks whose upper-right corner is higher than the upper-left.
