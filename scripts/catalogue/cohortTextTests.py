@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from cohortText import digest, safe
-from cohortTextPhotoFit import evaluate_photo, prepare_photo_prior, work_chip
+from cohortTextPhotoFit import edge_profile, evaluate_photo, prepare_photo_prior, work_chip
 from cohortTextModel import (
     Placement, TextModel, alignment_taps, cast_shadow, evaluate_and_render, fit_model, model_planes,
     raster_coefficients, register,
@@ -147,6 +147,16 @@ class CohortTest(unittest.TestCase):
         self.assertIsNotNone(result, stats)
         self.assertEqual(stats["inkColouredFringePixelsPreserved"], len(y))
         np.testing.assert_array_equal(result[y, x], marked[y, x])
+
+    def test_double_rim_profile_detects_a_dark_and_light_pair(self):
+        coverage = np.repeat([.05, .20, .55, .9, .99], 30)
+        reference = np.full((len(coverage), 3), 145.)
+        residue = np.zeros_like(reference)
+        residue[:, 0] = np.repeat([0., 3., 0., -3., 0.], 30)
+        self.assertEqual(np.median(residue[:, 0]), 0.)
+        self.assertEqual(edge_profile(coverage, reference, residue), {
+            "luma": 6., "redChroma": 0., "blueChroma": 0.,
+        })
 
     def test_photo_fit_reads_exact_native_samples_after_small_scale_change(self):
         image = np.random.default_rng(16).integers(0, 256, size=(40, 40, 4), dtype=np.uint8)

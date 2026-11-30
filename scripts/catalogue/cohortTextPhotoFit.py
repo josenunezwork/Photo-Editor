@@ -292,6 +292,23 @@ def fit_photo(evidence, prior, placement, active):
     return None, {**stats, "reason": reason}
 
 
+def edge_profile(glyph, reference, residual):
+    """Detect a light/dark double rim that cancels in a signed gradient median."""
+    levels = np.digitize(glyph, [.06, .22, .46, .70, .92])
+    tones = np.digitize(reference[..., 0], [96, 210])
+    ranges = []
+    for tone in np.unique(tones):
+        profile = []
+        for level in np.unique(levels):
+            group = (tones == tone) & (levels == level)
+            if group.sum() >= 24:
+                profile.append(np.median(residual[group], axis=0))
+        if len(profile) >= 3:
+            ranges.append(np.ptp(profile, axis=0))
+    peak = np.max(ranges, axis=0) if ranges else np.zeros(3)
+    return dict(zip(("luma", "redChroma", "blueChroma"), map(float, peak)))
+
+
 def render_patch(image, model, prior, placement, chosen):
     chosen = np.asarray(chosen)
     box = region(image.shape, placement, model.glyph.shape)
@@ -353,6 +370,10 @@ def evaluate_photo(image, model, prior, initial, *, active=PARAMETERS):
     actual = measured_render(output, prior, local, evidence, include_bands=False)
     stats["renderedLoss"] = actual["loss"]
     stats["renderedVisibility"] = actual["visibility"]
+    stats["renderedEdgeProfile"] = actual["edgeProfile"]
+    profile = actual["edgeProfile"]
+    if profile["luma"] > 3.5 or max(profile["redChroma"], profile["blueChroma"]) > 4.5:
+        return None, None, {**stats, "reason": "visible-double-rim"}
     if actual["loss"] >= .70 * actual["inputLoss"] or not acceptable(actual["visibility"]):
         return None, None, {**stats, "reason": "visible-native-residual"}
     return result, render, stats
@@ -374,6 +395,10 @@ def measured_render(output, prior, local, evidence, *, include_bands=True):
     fixed = corrected_samples(prior, local, IDENTITY, points, observed)
     baseline, delta = observed - reference, after - reference
     values = visibility(delta, baseline, kind, blocks, observed - fixed)
+    edges = kind == 0
+    source = (points[:, edges] - np.array([local.y, local.x])[:, None, None]) / local.scale
+    glyph = ndimage.map_coordinates(prior.kernels[1][0], source, order=1, prefilter=False)
+    profile = edge_profile(glyph, reference[edges], delta[edges])
     if include_bands:
         luma = delta[..., 0]
         for label, part in (("inkEdge", 0), ("inkCore", 1), ("shadowEdge", 2)):
@@ -384,4 +409,5 @@ def measured_render(output, prior, local, evidence, *, include_bands=True):
                     "inner": float(np.median(luma[selected, 1])),
                 }
     return {"loss": robust_score(objective(delta, kind, weight)),
-            "inputLoss": robust_score(objective(baseline, kind, weight)), "visibility": values}
+            "inputLoss": robust_score(objective(baseline, kind, weight)), "visibility": values,
+            "edgeProfile": profile}
