@@ -257,20 +257,21 @@ def edit(images, context):
 
     opaque = _removal_has_occluder(rgb, mask, samples)
     if not opaque:
+        evidence = {}
         unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
-                                     report_opacity_evidence=True)
+                                     report_opacity_evidence=True, _measured_evidence=evidence, _require_measured_fit=True)
         fit = unmixed["measurements"]
         if (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
                 and fit["fitMae"] <= 3 and fit["changedPixels"] > 0):
             # Always run residue refinement after unmixing so residual edge ghosts, drop shadows,
             # and panel mottling are cleaned even when source detail recovery succeeded.
             recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
-                                               clean_white_backdrop=True)["pixels"]
+                                               clean_white_backdrop=True, _measured_evidence=evidence)["pixels"]
             output[mask, :3] = recovered[mask, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
 
-        fallback = recover_refused_overlay(source, mask)
+        fallback = recover_refused_overlay(source, mask, _measured_evidence=evidence)
         if fallback is not None:
             recovered, fit = fallback
             output[mask, :3] = recovered[mask, :3]
