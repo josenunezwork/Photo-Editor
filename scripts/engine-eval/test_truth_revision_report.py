@@ -9,6 +9,21 @@ from truthRevisionReport import add_receipts, measure
 
 
 class TruthReportTests(unittest.TestCase):
+    def test_sham_scores_false_edits_as_error_without_a_mark(self):
+        scene = Scene("unit", "test", "white", False, 7, None)
+        pair = plant(Image.new("RGB", (1000, 1000), "white"), scene, "sham")
+
+        def paint(images, _context):
+            result = images["source"]
+            result[images["mask"][..., 3] > 0, :3] = 238
+            return {"pixels": result, "measurements": {"removalMethod": 1}}
+
+        score = measure(pair, paint)
+        self.assertEqual(score["truthError"], 17)
+        self.assertEqual(score["markedError"], 0)
+        self.assertGreater(score["exteriorWrites"], 0)
+        self.assertEqual(score["forbiddenWrites"], 0)
+
     def test_worker_receives_only_pixel_crop_and_coarse_matte_and_audit_counts_collateral(self):
         scene = Scene("unit", "fit", "white", False, 6, None)
         pair = plant(Image.new("RGB", (1000, 1000), "white"), scene, "logo")

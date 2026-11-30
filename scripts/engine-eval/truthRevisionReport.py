@@ -82,13 +82,18 @@ def measure(pair, edit):
 
     ink = placed(pair.ink)
     support = affected | ink | placed(pair.shadow)
+    permission = placed(pair.permission)
+    # No mark has no physical support. Score the requested area so a sham edit
+    # still accrues truth error if the remover fills it.
+    if not support.any():
+        support = permission
     before_error = float(np.abs(marked - truth)[support].mean()) if support.any() else 0.0
     after_error = float(delta[support].mean()) if support.any() else 0.0
     return {
         "truthError": after_error,
         "markedError": before_error,
         "exteriorWrites": int(np.count_nonzero(changed & ~affected)),
-        "forbiddenWrites": int(np.count_nonzero(changed & ~placed(pair.permission))),
+        "forbiddenWrites": int(np.count_nonzero(changed & ~permission)),
         "protectedWrites": int(np.count_nonzero(changed & placed(pair.protected))),
         "alphaWrites": alpha_changed,
         "changed": int(changed.sum()),
