@@ -26,8 +26,9 @@ GEOMETRY = PARAMETERS[:3]
 LUMA = (*GEOMETRY, "lumaSpread")
 OPACITY = (*LUMA, "opacityFactor")
 SHADOW = (*OPACITY, "shadowFactor")
+CHROMA = (*SHADOW, "chromaSpread", "chromaDx", "chromaDy")
 ABLATIONS = {"geometry": GEOMETRY, "luma": LUMA, "opacity": OPACITY,
-             "shadow": SHADOW, "full": PARAMETERS}
+             "shadow": SHADOW, "chroma": CHROMA, "full": PARAMETERS}
 ARTIFACTS = Path(__file__).resolve().parents[2] / "generalImageWorker" / "__fixtures__" / "overlay-structure"
 
 
@@ -113,7 +114,7 @@ def review_html(out, cards):
     blocks = []
     for key, label, saved in cards:
         sides = ["input", "previous", "output"] + (["saved-engine"] if saved else [])
-        images = "".join(f'<a href="{key}-{side}.png"><img src="{key}-{side}.png" alt="{side}"></a>' for side in sides)
+        images = "".join(f'<a href="{key}-{side}.png"><img loading="lazy" src="{key}-{side}.png" alt="{side}"></a>' for side in sides)
         blocks.append(f'<article id="{key}"><h2>{escape(label)}</h2>{images}'
                       f'<p><a href="{key}-crops.png">Six 1:1 crops</a></p></article>')
     safe(out / "index.html", exists=False).write_text(

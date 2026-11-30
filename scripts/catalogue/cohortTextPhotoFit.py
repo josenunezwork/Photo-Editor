@@ -11,9 +11,9 @@ TO_COMPONENTS = np.array([[.299, .587, .114], [1, -.587 / .701, -.114 / .701],
                           [-.299 / .886, -.587 / .886, 1]], dtype=np.float32)
 TO_RGB = np.linalg.inv(TO_COMPONENTS)
 SPREADS = np.array([-1, 0, .45, .85, 1.35, 2., 3.])
-IDENTITY = np.array([0., 0., 0., 0., 0., 1., 1., 0., 0.])
+IDENTITY = np.array([0., 0., 0., 0., 0., 1., 1., 0., 0., 0., 0., 0.])
 PARAMETERS = ("dx", "dy", "scaleDelta", "lumaSpread", "chromaSpread", "opacityFactor", "shadowFactor",
-              "chromaDx", "chromaDy")
+              "chromaDx", "chromaDy", "lumaInkShift", "redInkShift", "blueInkShift")
 
 
 @dataclass(frozen=True)
@@ -151,7 +151,7 @@ def corrected_samples(prior, local, params, points, observed):
     ink, transmission = coefficients(prior, params, lambda planes, channel: np.stack([
         ndimage.map_coordinates(plane, source - channel * phase, order=1, prefilter=False) for plane in planes
     ]))
-    return (observed - ink * prior.colour) / transmission
+    return (observed - ink * (prior.colour + params[9:])) / transmission
 
 
 def signals(delta, kind):
@@ -182,6 +182,10 @@ def visibility(delta, baseline, kind, blocks, signature):
             continue
         result[label] = {}
         for label_channel, channel in (("luma", 0), ("redChroma", 1), ("blueChroma", 2)):
+            if group == 2 and channel:
+                # Chroma at the edge of a black multiply shadow is substrate-dependent.
+                # A codec fringe and a product colour seam can have opposite signs here.
+                continue
             # Signs follow the expected physical overlay. Negative residual is an
             # inverted letter, including a bright halo where the input was dark.
             direction = np.sign(shape[:, channel])
@@ -223,9 +227,9 @@ def fit_photo(evidence, prior, placement, active):
     train = ~validate
     initial = IDENTITY.copy()
     names = np.array(PARAMETERS)
-    moves = np.array([2.5, 2.5, min(6., .036 * prior.span), 1., 1.5, .13, .25, .4, .4])
-    lower = np.array([-2.5, -2.5, -moves[2], -1., -1., .77, .40, -.8, -.8])
-    upper = np.array([2.5, 2.5, moves[2], 2., 3., min(1.23, .87 / prior.opacity), 1.45, .8, .8])
+    moves = np.array([2.5, 2.5, min(6., .036 * prior.span), 1., 1.5, .13, .25, .4, .4, 3., 3., 3.])
+    lower = np.array([-2.5, -2.5, -moves[2], -1., -1., .77, .40, -.8, -.8, -8., -8., -8.])
+    upper = np.array([2.5, 2.5, moves[2], 2., 3., min(1.23, .87 / prior.opacity), 1.45, .8, .8, 8., 8., 8.])
     active = np.isin(names, active) & ((names != "shadowFactor") | prior.has_shadow)
 
     def cost(active_params):
@@ -239,9 +243,24 @@ def fit_photo(evidence, prior, placement, active):
     params = initial.copy()
     if active.any():
         # Avoid the derivative kink at zero spread when starting the optical fit.
-        start = np.clip(np.array([0., 0., 0., .08, .4, 1., 1., 0., 0.])[active], lower[active], upper[active])
-        fit = optimize.least_squares(cost, start, bounds=(lower[active], upper[active]), loss="soft_l1",
-                                     f_scale=4, x_scale=moves[active], diff_step=.01, max_nfev=25)
+        seed = initial.copy()
+        seed[3:5] = .08, .4
+        low, high = lower[active], upper[active]
+        start = np.clip(seed[active], low, high)
+        step = moves[active] * .015
+
+        def jacobian(values):
+            # A relative perturbation at zero offset vanishes in the float32 sampler.
+            base = cost(values)
+            derivatives = []
+            for index, distance in enumerate(step):
+                trial = values.copy()
+                trial[index] += distance if values[index] + distance <= high[index] else -distance
+                derivatives.append((cost(trial) - base) / (trial[index] - values[index]))
+            return np.column_stack(derivatives)
+
+        fit = optimize.least_squares(cost, start, jac=jacobian, bounds=(low, high), loss="soft_l1",
+                                     f_scale=4, x_scale=moves[active], max_nfev=25)
         params[active] = fit.x
     points, kind, reference, observed, weight, blocks = (
         points[:, validate], kind[validate], reference[validate], observed[validate],
@@ -256,7 +275,7 @@ def fit_photo(evidence, prior, placement, active):
     visibility_fit = visibility(recovered, baseline, kind, blocks, signature)
     counterfactual = {}
     for label, indices in (("registration", [0, 1, 2]), ("lumaSpread", [3]), ("chromaOptics", [4, 7, 8]),
-                           ("opacity", [5]), ("shadowStrength", [6])):
+                           ("opacity", [5]), ("shadowStrength", [6]), ("inkColour", [9, 10, 11])):
         if not active[indices].any():
             continue
         ablated = params.copy()
@@ -277,6 +296,7 @@ def fit_photo(evidence, prior, placement, active):
 
 
 def render_patch(image, model, prior, placement, chosen):
+    chosen = np.asarray(chosen)
     box = region(image.shape, placement, model.glyph.shape)
     x0, y0, x1, y1 = box
     patch = image[y0:y1, x0:x1]
@@ -302,7 +322,7 @@ def render_patch(image, model, prior, placement, chosen):
         if np.any(slab[..., 3][footprint] != 255):
             return None, None, {"reason": "insufficient-opaque-ink-support"}
         observed = slab[..., :3][footprint].astype(np.float32) @ TO_COMPONENTS.T
-        restored = ((observed - ink[footprint] * prior.colour) / transmission[footprint]) @ TO_RGB.T
+        restored = ((observed - ink[footprint] * (prior.colour + chosen[9:])) / transmission[footprint]) @ TO_RGB.T
         clipped += int(np.count_nonzero((restored < -12) | (restored > 267)))
         preserved += int(protected.sum())
         mask[y:y + 192] = footprint
