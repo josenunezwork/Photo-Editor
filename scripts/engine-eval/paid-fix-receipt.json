@@ -1,7 +1,7 @@
 {
   "reviewBase": "ff38032e0",
   "identityBase": "40bf5141d",
-  "sourceRevision": "eaf357274",
+  "sourceRevision": "f95139b3d",
   "releaseReady": false,
   "liveImageProviderCalls": 0,
   "chargedMicros": 0,
@@ -29,6 +29,14 @@
       "notes": [
         "The original rescue fixture kept the pinhole. The simplified periodic and dark-spill fixtures did not reproduce the reviewed failure through carrier composition.",
         "The initial OpenAI settlement regression fixture did not reserve against an assignment. The corrected case supplies the assignment."
+      ]
+    },
+    {
+      "testFiles": "2 failed (2)",
+      "tests": "2 failed | 27 skipped (29)",
+      "reproduced": [
+        "OpenAI 400 refusal settled 250000 micros",
+        "dark spill passed the one-pixel ramp check"
       ]
     }
   ],
@@ -65,7 +73,8 @@
   },
   "typecheck": {
     "appAndTests": "pass",
-    "scripts": "pass"
+    "scripts": "pass",
+    "revision": "fd0c225f6"
   },
   "identity": {
     "candidate": "4b764462523677dff3f636df1b970d7742c4826e",
@@ -96,5 +105,42 @@
         "landmarksCorrupted": 1
       }
     ]
+  },
+  "catalogue": {
+    "testFiles": "1 passed (1)",
+    "tests": "4 passed (4)",
+    "savedLook": 30,
+    "roleProgram": 30
+  },
+  "focusedBeforeFollowup": {
+    "testFiles": "3 failed | 7 passed (10)",
+    "tests": "13 failed | 171 passed (184)",
+    "openAIAdapterTestsPassed": 25
+  },
+  "periodicRegistration": {
+    "anchors": 17132,
+    "withoutIndependentConstraint": {
+      "shiftX": -6,
+      "shiftY": 10,
+      "lossBefore": 4.8,
+      "lossAfter": 0
+    },
+    "withIndependentConstraint": {
+      "shiftX": 0,
+      "shiftY": 0,
+      "reRegistered": false
+    }
+  },
+  "measuredFlowProbes": {
+    "cleanRescues": 3,
+    "rankCallsForCleanRescues": 6,
+    "inventionRejectionsBeforeRanking": 1,
+    "oddNative": {
+      "width": 129,
+      "height": 131
+    },
+    "pinholeRecovered": true,
+    "protectedFringeBefore": 77,
+    "protectedFringeAfter": 77
   }
 }
