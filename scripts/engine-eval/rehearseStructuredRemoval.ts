@@ -65,7 +65,7 @@ for line in input_stream:
 
 interface OfflineObservation {
   readonly driver: string;
-  request(request: GeneralImageExperimentRequest): Readonly<Record<string, unknown>> | undefined;
+  request(request: GeneralImageExperimentRequest, packedCharacters: number): Readonly<Record<string, unknown>> | undefined;
   reply(reply: GeneralImageExperimentOutcome): GeneralImageExperimentOutcome;
 }
 
@@ -103,7 +103,9 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       if (!prepared) throw new Error('Worker program exceeds the character limit.');
       assertHealthy();
       await new Promise<void>((resolveWrite, reject) => {
-        process.stdin.write(JSON.stringify({ ...request, ...observation?.request(request), program: prepared.program }) + '\n',
+        process.stdin.write(JSON.stringify({
+          ...request, ...observation?.request(request, prepared.program.length), program: prepared.program,
+        }) + '\n',
           error => error ? reject(error) : resolveWrite());
       });
       const reply = await replies.next();

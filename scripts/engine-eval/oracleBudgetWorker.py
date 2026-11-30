@@ -4,6 +4,8 @@ import json
 import sys
 
 import bootstrap
+import numpy as np
+from scipy import ndimage
 
 
 def cast(glyph, model):
@@ -17,6 +19,13 @@ def cast(glyph, model):
 def instrument(namespace, params, trace):
     edit = namespace["edit"]
     if params is not None:
+        def occluder(*args, **kwargs):
+            trace["opacityClassSubstitutions"] += 1
+            return params["opaque"]
+
+        namespace["_removal_has_occluder"] = occluder
+
+    if params is not None and not params["opaque"]:
         for name in ("_uot_fit_overlay_across_strokes", "_uot_estimate_overlay", "_uot_fit_overlay_at_boundary"):
             def substitute(rgb, seed, *args, **kwargs):
                 trace["inkFitCalls"] += 1
@@ -32,7 +41,7 @@ def instrument(namespace, params, trace):
 
             namespace[name] = substitute
 
-        if params["singleCast"] and not params["opaque"]:
+        if params["singleCast"]:
             original_fit = namespace["_uot_fit_drop_shadow"]
             original_unmix = namespace["unmix_overlay_text"]
             in_unmix = False
@@ -101,7 +110,8 @@ def run():
         trace = None
         if observation is not None:
             trace = dict.fromkeys(("inkFitCalls", "inkSubstitutions", "castSubstitutions",
-                                   "detailCastSubstitutions", "refinements"), 0)
+                                   "detailCastSubstitutions", "refinements", "opacityClassSubstitutions"), 0)
+            trace["measuredCalls"] = 1
 
             def observe_program(compiled, namespace, locals_):
                 exec(compiled, namespace, locals_)
@@ -120,7 +130,4 @@ def run():
 
 
 if __name__ == "__main__":
-    import numpy as np
-    from scipy import ndimage
-
     run()

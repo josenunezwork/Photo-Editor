@@ -1,8 +1,8 @@
 /** Paired, offline stage substitutions on the registered planted removal banks. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import type { MatteGrid, PartAtlas, PartRef, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -23,8 +23,9 @@ type ParametersTruth = {
   opaque: boolean; singleCast: boolean; hasCompanion: boolean;
 };
 type Trace = {
-  inkFitCalls: number; inkSubstitutions: number; castSubstitutions: number;
-  detailCastSubstitutions: number; refinements: number; before?: GeneralImageExperimentOutcome;
+  measuredCalls: number; inkFitCalls: number; inkSubstitutions: number; castSubstitutions: number;
+  detailCastSubstitutions: number; opacityClassSubstitutions: number; refinements: number;
+  before?: GeneralImageExperimentOutcome;
 };
 type Candidate = TruthScore & { readonly id: string; readonly hardChecks: boolean; readonly digest: string;
   readonly outsidePreviewScope: number; readonly outsideNativeScope: number };
@@ -35,7 +36,8 @@ type Arm = {
 };
 type MaskName = 'main' | 'ink' | 'inkShadow';
 const EMPTY_TRACE: Omit<Trace, 'before'> = {
-  inkFitCalls: 0, inkSubstitutions: 0, castSubstitutions: 0, detailCastSubstitutions: 0, refinements: 0,
+  measuredCalls: 0, inkFitCalls: 0, inkSubstitutions: 0, castSubstitutions: 0,
+  detailCastSubstitutions: 0, opacityClassSubstitutions: 0, refinements: 0,
 };
 
 async function readJson<T>(path: string): Promise<T> {
@@ -122,12 +124,14 @@ function createWorker(image: string, context: string, driver: string) {
   let entry: WorkerEntry | undefined;
   let failure: Error | null = null;
   let trace = { ...EMPTY_TRACE };
+  let maxMeasuredCharacters = 0;
   const control = new Map<string, WorkerEntry>();
   const withParameters = new Map<string, WorkerEntry>();
   const backend = startOfflineRunner(image, context, '1024m', {
     driver,
-    request(request) {
+    request(request, packedCharacters) {
       const measured = request.program.includes('_MEASURED_REMOVAL_INPAINT_QUALIFIED = ');
+      if (measured) maxMeasuredCharacters = Math.max(maxMeasuredCharacters, packedCharacters);
       return measured ? { oracleBudget: { parameters } } : undefined;
     },
     reply(reply) {
@@ -173,6 +177,7 @@ function createWorker(image: string, context: string, driver: string) {
     },
     assertHealthy() { if (failure) throw failure; backend.assertHealthy(); },
     trace: () => trace,
+    maxMeasuredCharacters: () => maxMeasuredCharacters,
     clear() { control.clear(); withParameters.clear(); },
   };
 }
@@ -198,7 +203,7 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
 
   async function run(mask: MaskName, withParameters: boolean): Promise<Arm> {
     const substitute = mask === 'main' ? undefined : (atlas: PartAtlas) => trueAtlas(atlas, ink, shadow, working, mask === 'inkShadow');
-    const localParameters = withParameters && !parameters.opaque ? parameters : null;
+    const localParameters = withParameters ? parameters : null;
 
     async function competition(before: boolean) {
       const scores: Candidate[] = [];
@@ -224,7 +229,7 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
               digest: rehearsalRasterDigest(output), hardChecks: candidate.score.passedHardChecks,
               outsidePreviewScope: previewOutside, outsideNativeScope: nativeOutside,
             };
-            panels.set(scored.digest, crop(output, roi));
+            if (!panels.has(scored.digest)) panels.set(scored.digest, crop(output, roi));
             scores.push(scored);
             if (candidate === result.winner) winner = scored;
           }
@@ -266,9 +271,9 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
     const main = await run('main', false);
     const inkOnly = await run('ink', false);
     const inkShadow = parameters.hasCompanion ? await run('inkShadow', false) : inkOnly;
-    const fitted = parameters.opaque ? main : await run('main', true);
-    const fittedInk = parameters.opaque ? inkOnly : await run('ink', true);
-    const fittedUnion = parameters.opaque ? inkShadow : parameters.hasCompanion ? await run('inkShadow', true) : fittedInk;
+    const fitted = await run('main', true);
+    const fittedInk = await run('ink', true);
+    const fittedUnion = parameters.hasCompanion ? await run('inkShadow', true) : fittedInk;
     const geometryWinners = [fittedUnion.both, fittedInk.both].filter(candidate => candidate.id !== 'no-draft');
     const floor = lowest(geometryWinners.length ? geometryWinners : [marked]);
     const perfectInputs = [...fittedUnion.candidates, ...fittedInk.candidates];
@@ -285,6 +290,7 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
       const sheet = new Uint8Array(roi.width * (5 * roi.height + 4 * 4) * 4).fill(255);
       images.forEach((image, i) => sheet.set(image, i * (roi.height + 4) * roi.width * 4));
       cropPath = await developmentPath(join(crops, `${item.id}.png`), true);
+      if (cropPath !== join(crops, `${item.id}.png`)) throw new Error('Do not redirect crop output.');
       await writePngRgba(cropPath, { width: roi.width, height: 5 * roi.height + 4 * 4, data: sheet });
     }
     return { ...item, nativeWidth: native.width, nativeHeight: native.height, ground: ground.grounded.status,
@@ -301,7 +307,7 @@ async function main() {
     out: { type: 'string', default: '.tmp/p26oracle' }, photos: { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:cx-p23merge-main-40bf5141d' },
-    prepared: { type: 'boolean' }, case: { type: 'string', multiple: true },
+    prepared: { type: 'boolean' }, resume: { type: 'boolean' }, case: { type: 'string', multiple: true },
   } });
   if ([values['docker-context'], values['docker-image']].some(value => /holdout|heldout|held[-_]out/i.test(value))) {
     throw new Error('Worker identifiers must refer to development resources.');
@@ -311,8 +317,16 @@ async function main() {
   }
   const out = await developmentPath(values.out, true);
   const repository = await developmentPath(process.cwd());
-  if (!out.startsWith(join(repository, '.tmp') + '/')) throw new Error('Write receipts below the worktree .tmp directory.');
-  const banksPath = await developmentPath(join(out, 'banks'), !values.prepared);
+  const tmp = join(repository, '.tmp');
+  if (await developmentPath(tmp, true) !== tmp || dirname(out) !== tmp) {
+    throw new Error('Write receipts in a direct child of the worktree .tmp directory.');
+  }
+  const writable = async (name: string) => {
+    const path = join(out, name);
+    if (await developmentPath(path, true) !== path) throw new Error('Do not redirect study output.');
+    return path;
+  };
+  const banksPath = await writable('banks');
   if (!values.prepared) {
     if (!values.photos || !isAbsolute(values.photos)) throw new Error('Supply the absolute development photo root.');
     const photos = await developmentPath(values.photos);
@@ -332,25 +346,39 @@ async function main() {
     { path: v2, sampler: await developmentPath(join(here, 'physics-v2-sam-fixtures')), cases: await readPhysicsCases<Case>(v2) },
   ];
   const runName = values.case ? 'smoke' : 'study';
-  const crops = await developmentPath(join(out, runName === 'study' ? 'crops' : 'smoke-crops'), true);
+  const crops = await writable(runName === 'study' ? 'crops' : 'smoke-crops');
   await mkdir(crops, { recursive: true });
   const { stdout: image } = await exec('docker', ['--context', values['docker-context'], 'image', 'inspect', values['docker-image'], '--format', '{{.Id}}']);
   if (!/^sha256:[a-f0-9]{64}$/.test(image.trim())) throw new Error('Expected a pinned local Docker image ID.');
   const { stdout: rev } = await exec('git', ['rev-parse', 'HEAD']);
   const driver = await readFile(await developmentPath(join(here, 'oracleBudgetWorker.py')), 'utf8');
-  const resultPath = await developmentPath(join(out, runName + '.json'), true);
-  const results: Awaited<ReturnType<typeof runCase>>[] = [];
-  const started = performance.now();
-  const report = () => writeFile(resultPath, JSON.stringify({
-    revision: rev.trim(), image: image.trim(), complete: results.length === expected,
-    elapsedSeconds: (performance.now() - started) / 1000, cases: results,
-  }, null, 2) + '\n');
+  const resultPath = await writable(runName + '.json');
+  const temporary = await writable(runName + '.json.tmp');
+  type Result = Awaited<ReturnType<typeof runCase>>;
+  type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number; cases: Result[] };
   const selected = groups.flatMap(group => group.cases.filter(item => !values.case || values.case.includes(item.id))
     .map(item => ({ ...group, item })));
   const expected = values.case?.length ?? 80;
   if (selected.length !== expected) throw new Error('A requested development case is missing or duplicated.');
+  if (values.resume && (!values.prepared || values.case)) throw new Error('Resume requires --prepared on the full banks.');
+  const previous = values.resume ? await readJson<Receipt>(resultPath) : null;
+  if (previous && (previous.revision !== rev.trim() || previous.image !== image.trim()
+    || previous.cases.some((row, i) => row.id !== selected[i]?.item.id || row.sha256 !== selected[i]?.item.sha256))) {
+    throw new Error('The partial receipt belongs to different code, images, or cases.');
+  }
+  const results = previous?.cases ?? [];
+  let maxMeasuredCharacters = previous?.maxMeasuredCharacters ?? 0;
+  const started = performance.now();
+  const report = async (complete: boolean) => {
+    await writeFile(temporary, JSON.stringify({
+      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters,
+      elapsedSeconds: (previous?.elapsedSeconds ?? 0) + (performance.now() - started) / 1000, cases: results,
+    }, null, 2) + '\n');
+    await rename(temporary, resultPath);
+  };
+  const seen = new Set(results.map(row => row.id));
   for (const group of groups) {
-    const cases = selected.filter(item => item.path === group.path);
+    const cases = selected.filter(item => item.path === group.path && !seen.has(item.item.id));
     if (!cases.length) continue;
     const backend = createWorker(image.trim(), values['docker-context'], driver);
     const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], '1024m') : undefined;
@@ -358,13 +386,15 @@ async function main() {
       for (const { item } of cases) {
         const result = await runCase(item, group.path, group.sampler, backend, crops, plain);
         results.push(result);
-        await report();
+        maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
+        await report(false);
         process.stdout.write(`${item.id} main=${result.scores.main.loss.toFixed(2)} all=${result.scores.all.loss.toFixed(2)} floor=${result.scores.floor.loss.toFixed(2)}\n`);
       }
     } finally {
       await Promise.all([backend.backend.close(), plain?.close()]);
     }
   }
+  await report(true);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
