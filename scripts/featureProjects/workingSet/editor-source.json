@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6662ede499344f8d2b9065c29340b483ec723417",
-  "editorRevision": "6662ede499344f8d2b9065c29340b483ec723417",
+  "qualifiedBase": "6f5634fdc1b08cce7104cbdb6db883fa5d8f150b",
+  "editorRevision": "6f5634fdc1b08cce7104cbdb6db883fa5d8f150b",
   "files": [
     {
       "path": "index.html",
@@ -2841,8 +2841,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "9174227be70930b0e1cd24b206a5224da5458963e8e3d545b45b055d722c125f",
-      "bytes": 111738
+      "sha256": "8c03e49a1e164f854a8f0e68be012d1fc2393c40cc5dbed6627b990b517ee59c",
+      "bytes": 111938
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2976,8 +2976,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "115927bb219670c63aff043bd62c5b7f18a3ce2b204e9ddadc062b80ebeaa122",
-      "bytes": 126166
+      "sha256": "e8b81ca792e604604e17f7b8e634854a01854c8530d662f58f9e509f744a35b0",
+      "bytes": 126433
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -5511,13 +5511,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "69a0b2a242735819a04d890a4f224a36253960d69efe93c18e233203c2bb7ee8",
-      "bytes": 52265
+      "sha256": "35bb5d38d5b7b0489b3ccccbbba7d9bf9f29b02404e9d52d9337f8d99bf5d6a0",
+      "bytes": 52354
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "091e4aee6491e3fb597018ab810cdad71a17ad23e6196aeaa7bb6fef35196c39",
-      "bytes": 55718
+      "sha256": "96bfc848b8c49ac8efe5a9f382d22d73d5b7536297d77b47c3b1a6b3db89cb40",
+      "bytes": 59598
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5526,8 +5526,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "3c80cd096b730578f7b7a9bb5521085f91d9e469f23cfe93d060c680c1f13008",
-      "bytes": 21285
+      "sha256": "fed63192e538eb1be000a7cf3c63125ce2a4dd7c4adee697f296c8b36b87b14a",
+      "bytes": 21459
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5576,8 +5576,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/markCollarRepair.ts",
-      "sha256": "85e3934ec6820e4f4b802ae4317532ce43111c83ff6bdbe718e1784a56695147",
-      "bytes": 10337
+      "sha256": "158fac4d629f0c2a40d72418cff895f641c6487cfacddc3dda01c1929abb0378",
+      "bytes": 14500
     },
     {
       "path": "src/lib/automation/generalImage/markSegmentGrounding.ts",
@@ -5596,8 +5596,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteWriteScope.ts",
-      "sha256": "b85265c507b65e23d63affccf6e2926e439b2a27fb66a7e8cbb884c98ec527d6",
-      "bytes": 3526
+      "sha256": "282d899dba2f39b22a8b49189b37fcdf5a8d80eadba39beaafc99552656960b4",
+      "bytes": 11025
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
