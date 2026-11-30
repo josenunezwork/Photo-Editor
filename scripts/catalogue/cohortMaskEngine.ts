@@ -1,0 +1,75 @@
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { outsideWrites, removalMaskAtlas } from '../engine-eval/removalMaskAtlas';
+import {
+  groundCase, rehearseCase, replayRehearsalCandidate, type RehearsalCase, type RemovalGroundingMode,
+} from '../engine-eval/rehearseStructuredRemoval';
+
+export interface CohortSupport {
+  readonly mask: Uint8Array;
+  readonly protectedPixels?: Uint8Array;
+}
+
+export async function groundCatalogueRemoval(item: RehearsalCase, directory: string, path: string,
+  mode: RemovalGroundingMode = { kind: 'classical' }) {
+  return groundCase(item, directory, mode, path);
+}
+
+export async function runCatalogueRemoval(
+  item: RehearsalCase, directory: string, worker: GeneralImageWorkerPort,
+  ground: Awaited<ReturnType<typeof groundCatalogueRemoval>>, support?: CohortSupport,
+) {
+  const { native, working } = ground;
+  let result: Raster | undefined;
+  let substitutions = 0;
+  let previewOutsideWrites = 0, nativeOutsideWrites = 0;
+  const workerCalls: string[] = [];
+  const measuredWorker: GeneralImageWorkerPort = {
+    ...worker,
+    async runLayerSource(request, signal) {
+      workerCalls.push(request.kind);
+      return worker.runLayerSource!(request, signal);
+    },
+  };
+  const atlases = support && removalMaskAtlas(ground.scene.toPartAtlas(), 'planted-mark', native, working,
+    support.mask, support.protectedPixels);
+  const started = performance.now();
+  let hardChecks = false;
+  let route: string | undefined;
+  let candidates = 0;
+  const attempts = await rehearseCase(item, directory, measuredWorker, { kind: 'classical' }, undefined, {
+    ground,
+    ...(atlases ? { substitute: () => { substitutions++; return atlases.atlas; } } : {}),
+    competition(competition, matte, scope) {
+      const { winner } = competition;
+      candidates = competition.candidates.length;
+      hardChecks = winner.score.passedHardChecks;
+      route = winner.proposal.sourceKind;
+      result = sameGrid(native, working) ? winner.raster : replayRehearsalCandidate(winner, matte, working, native, scope).result;
+      if (atlases) {
+        for (const candidate of competition.candidates) {
+          const full = sameGrid(native, working) ? candidate.raster
+            : candidate === winner ? result : replayRehearsalCandidate(candidate, matte, working, native, scope).result;
+          previewOutsideWrites += outsideWrites(working, candidate.raster, atlases.work);
+          nativeOutsideWrites += outsideWrites(native, full, atlases.limit);
+        }
+        if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
+      }
+    },
+  });
+  const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
+    route, previewOutsideWrites, nativeOutsideWrites, refusal: attempts.routed?.reason };
+  return { result, stats };
+}
+
+function sameGrid(a: Raster, b: Raster) {
+  return a.width === b.width && a.height === b.height;
+}
+
+export function unpackCohortSupport(raster: Raster): CohortSupport {
+  const pixels = raster.width * raster.height;
+  return {
+    mask: Uint8Array.from({ length: pixels }, (_, i) => raster.data[4 * i] || raster.data[4 * i + 1] ? 255 : 0),
+    protectedPixels: Uint8Array.from({ length: pixels }, (_, i) => raster.data[4 * i + 3] === 255 ? 0 : 255),
+  };
+}

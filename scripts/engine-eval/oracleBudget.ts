@@ -5,9 +5,10 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import type { MatteGrid, PartAtlas, PartRef, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 import { readImageRgba, writePngRgba } from './imageIo';
+import { maskCrop, removalMaskAtlas } from './removalMaskAtlas';
 import { compareTruth, scoreTruth, visibleFailure, type TruthScore } from './oracleBudgetMetrics';
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 import {
@@ -48,40 +49,10 @@ async function readRaster(directory: string, name: string) {
   return readImageRgba(await developmentPath(join(directory, name + '.png')));
 }
 
-function maskCrop(data: Uint8Array, width: number, roi: PixelRect): Uint8Array {
-  const result = new Uint8Array(roi.width * roi.height);
-  for (let y = 0; y < roi.height; y++) {
-    const start = (y + roi.y) * width + roi.x;
-    result.set(data.subarray(start, start + roi.width), y * roi.width);
-  }
-  return result;
-}
-
 function trueAtlas(atlas: PartAtlas, ink: Raster, shadow: Raster, working: Raster, includeShadow: boolean): PartAtlas {
-  const native = new Uint8Array(ink.width * ink.height);
-  const work = new Uint8Array(working.width * working.height);
-  const sameGrid = ink.width === working.width && ink.height === working.height;
-  for (let y = 0; y < ink.height; y++) {
-    const workY = Math.floor(y * working.height / ink.height);
-    for (let x = 0; x < ink.width; x++) {
-      const i = y * ink.width + x, byte = i * 4;
-      if (!ink.data[byte] && !(includeShadow && shadow.data[byte])) continue;
-      native[i] = 255;
-      work[workY * working.width + Math.floor(x * working.width / ink.width)] = 255;
-    }
-  }
-  const isMark = (ref: PartRef) => 'part' in ref && ref.part === 'planted-mark';
-  const get = (grid: MatteGrid, roi?: PixelRect) => {
-    const onNative = grid === 'native-roi';
-    const data = onNative && !sameGrid ? native : work;
-    return roi ? maskCrop(data, onNative ? ink.width : working.width, roi) : data;
-  };
-  return {
-    ...atlas,
-    getMask: (ref, grid, roi) => isMark(ref) ? get(grid, roi) : atlas.getMask(ref, grid, roi),
-    isReliable: ref => isMark(ref) || atlas.isReliable(ref),
-    getWriteScope: ref => isMark(ref) ? (grid, roi) => get(grid, roi) : atlas.getWriteScope?.(ref),
-  };
+  const support = Uint8Array.from({ length: ink.width * ink.height }, (_, i) =>
+    ink.data[i * 4] || (includeShadow && shadow.data[i * 4]) ? 255 : 0);
+  return removalMaskAtlas(atlas, 'planted-mark', ink, working, support).atlas;
 }
 
 function roiAround(box: Case['seedBox'], raster: Raster): PixelRect {

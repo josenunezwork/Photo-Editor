@@ -259,7 +259,7 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
   return { width, height, data: downsampleWholePhotoRgba(native.data, native.width, native.height, width, height) };
 }
 
-type MaskMode =
+export type RemovalGroundingMode =
   | { readonly kind: 'classical' }
   | { readonly kind: 'simulation' }
   | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner; readonly measure?: true };
@@ -272,7 +272,7 @@ type SegmentTools = SceneModelTools & {
   }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
 };
 
-export async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png')) {
+export async function groundCase(item: RehearsalCase, path: string, mode: RemovalGroundingMode, sourcePath = join(path, 'marked.png')) {
   const physicsV2 = item.id.startsWith('v2-');
   const native = await readImageRgba(physicsV2 ? await developmentPath(sourcePath) : sourcePath);
   if (physicsV2 && mode.kind === 'fixture') {
@@ -328,7 +328,7 @@ export async function groundCase(item: RehearsalCase, path: string, mode: MaskMo
   return { native, working, pixels, scene, near, grounded, queries, probe };
 }
 
-async function captureMasks(item: RehearsalCase, path: string, mode: MaskMode) {
+async function captureMasks(item: RehearsalCase, path: string, mode: RemovalGroundingMode) {
   const { working, queries, probe, grounded } = await groundCase(item, path, mode);
   const [ink, footprint] = await Promise.all([
     readImageRgba(join(path, 'ink.png')), readImageRgba(join(path, 'footprint.png')),
@@ -394,7 +394,7 @@ export interface RehearsalObservation {
     scope: MatteWriteScope | undefined) => void;
 }
 
-export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode,
+export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: RemovalGroundingMode,
   identity?: IdentityCapture, observation?: RehearsalObservation) {
   const start = performance.now();
   const physicsV2 = item.id.startsWith('v2-');
@@ -533,7 +533,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   return attempts;
 }
 
-async function measurePhysicsGrounding(item: RehearsalCase, path: string, mode: MaskMode) {
+async function measurePhysicsGrounding(item: RehearsalCase, path: string, mode: RemovalGroundingMode) {
   const { grounded, working, scene } = await groundCase(item, path, mode);
   const [ink, footprint] = await Promise.all(['ink', 'footprint'].map(async name => {
     const source = await developmentPath(join(path, `${name}.png`));
@@ -550,7 +550,7 @@ async function measurePhysicsGrounding(item: RehearsalCase, path: string, mode: 
     measures: measureSamMask(alpha, ink!, footprint!) };
 }
 
-export function rehearsalMaskMode(item: RehearsalCase, directory: string): MaskMode {
+export function rehearsalMaskMode(item: RehearsalCase, directory: string): RemovalGroundingMode {
   return item.id.startsWith('v2-') && item.grounding === 'mark-stroke'
     ? { kind: 'classical' } : { kind: 'fixture', directory };
 }

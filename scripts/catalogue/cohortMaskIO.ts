@@ -1,0 +1,84 @@
+import { execFile } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { readImageRgba, writePngRgba } from '../engine-eval/imageIo';
+import { developmentPath } from '../engine-eval/removalPhysicsBank';
+import { offlineWorker, startOfflineRunner, type RehearsalCase } from '../engine-eval/rehearseStructuredRemoval';
+import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from './cohortMaskEngine';
+
+const exec = promisify(execFile);
+const helper = fileURLToPath(new URL('./cohortMaskBatch.py', import.meta.url));
+const context = 'colima-gimpshop-image-agent';
+const localEnv = { PATH: process.env.PATH, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1', MKL_NUM_THREADS: '1' };
+
+export async function cohortMaskPython(args: string[]) {
+  const result = await exec('python3', [
+    '-I', '-B', '-c',
+    'import pathlib,runpy,sys; p=sys.argv.pop(1); sys.path.insert(0,str(pathlib.Path(p).parent)); runpy.run_path(p,run_name="__main__")',
+    helper, ...args,
+  ], { env: localEnv });
+  return result.stdout;
+}
+
+export async function resolveLocalRemovalWorker(image: string) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$/.test(image)) throw new Error('Supply a local removal worker image tag or ID.');
+  const { stdout } = await exec('docker', ['--context', context, 'image', 'inspect', '--format', '{{.Id}}', image]);
+  const id = stdout.trim();
+  if (!/^sha256:[a-f0-9]{64}$/.test(id)) throw new Error('The supplied worker did not resolve to one local image.');
+  return id;
+}
+
+export function startCatalogueWorker(image: string) {
+  const sandbox = startOfflineRunner(image, context, '1024m');
+  return { ...sandbox, worker: offlineWorker(sandbox.runner) };
+}
+
+type BatchCase = { readonly case?: RehearsalCase; readonly cohort?: string; readonly reason: string | null };
+async function json<T>(path: string): Promise<T> {
+  return JSON.parse(await readFile(await developmentPath(path), 'utf8')) as T;
+}
+
+export async function removeCatalogueCohortMask(input: string, output: string, census: string, artwork: string, image: string) {
+  const root = await developmentPath(input);
+  const out = await developmentPath(output, true);
+  const labels = await developmentPath(census);
+  const imageId = await resolveLocalRemovalWorker(image);
+  const args = ['--input', root, '--out', out];
+  await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork]);
+  const { rows } = await json<{ rows: BatchCase[] }>(join(out, 'mask-plan.json'));
+  console.error(`Cohort support prepared for ${rows.filter(row => row.cohort && !row.reason).length} photos.`);
+
+  for (const arm of ['main', 'cohort'] as const) {
+    const baseline = arm === 'cohort'
+      ? await json<Record<string, { accepted: boolean }>>(join(out, 'main-validation.json')) : {};
+    const selected = rows.filter(row => row.case && (arm === 'main' || (row.cohort && !row.reason && !baseline[row.case.id]?.accepted)));
+    const results: Record<string, Awaited<ReturnType<typeof runCatalogueRemoval>>['stats']> = {};
+    if (selected.length) {
+      const sandbox = startCatalogueWorker(imageId);
+      try {
+        for (const row of selected) {
+          const item = row.case!;
+          if (!/^v2-catalogue-mask-\d+$/.test(item.id)) throw new Error('Invalid catalogue removal case id.');
+          const directory = await developmentPath(join(out, 'cases', item.id));
+          const source = await developmentPath(join(directory, 'source.png'));
+          const ground = await groundCatalogueRemoval(item, directory, source);
+          const support = arm === 'cohort'
+            ? unpackCohortSupport(await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png'))))
+            : undefined;
+          const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support);
+          sandbox.assertHealthy();
+          if (attempt.result) await writePngRgba(await developmentPath(join(directory, arm + '.png'), true), attempt.result);
+          results[item.id] = attempt.stats;
+          if (Object.keys(results).length % 10 === 0) console.error(`${arm}: ${Object.keys(results).length}/${selected.length}`);
+        }
+      } finally {
+        await sandbox.close();
+      }
+    }
+    await writeFile(join(out, `${arm}-engine.json`), JSON.stringify(results) + '\n', { flag: 'wx' });
+    await cohortMaskPython(['validate', ...args, '--arm', arm]);
+  }
+  return cohortMaskPython(['publish', ...args]);
+}

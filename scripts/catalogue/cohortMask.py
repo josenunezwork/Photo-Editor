@@ -28,24 +28,28 @@ def mask_at(image, model, prior, placement, params):
     box = region(image.shape, placement, model.glyph.shape)
     x0, y0, x1, y1 = box
     crop = image[y0:y1, x0:x1]
-    shape = crop.shape[:2]
+    ink_support = np.zeros(crop.shape[:2], bool)
+    cast_support = np.zeros_like(ink_support)
+    protected = np.zeros_like(ink_support)
+    matte = np.zeros(crop.shape[:2], np.float32)
+    # Keep temporary channel arrays bounded on native-sized photos.
+    for y in range(0, crop.shape[0], 192):
+        slab = crop[y:y + 192]
+        band = slice(y, y + slab.shape[0])
 
-    def sample(planes, channel):
-        step = channel * placement.scale
-        return raster(planes, placement, shape, (y0 - step * params[8], x0 - step * params[7]))
+        def sample(planes, channel):
+            step = channel * placement.scale
+            return raster(planes, placement, slab.shape[:2], (y0 + y - step * params[8], x0 - step * params[7]))
 
-    ink, transmission = coefficients(prior, params, sample)
-    ink_peak = ink.max(axis=-1)
-    cast_peak = (1 - transmission - ink).max(axis=-1)
-    ink_support = ink_peak >= MIN_INK
-    cast_support = cast_peak >= MIN_SHADOW
-    # A same-colour substrate can look exactly like ink after a translucent overlay.
-    # Leave those pixels alone even when an optical collar would otherwise reach them.
-    protected = (np.max(np.abs(crop[..., :3] - model.colour), axis=-1) < 12) | (crop[..., 3] != 255)
-    ink_support &= ~protected
-    cast_support &= ~protected
-    matte = np.maximum(ink_peak, cast_peak)
-    matte[~(ink_support | cast_support)] = 0
+        ink, transmission = coefficients(prior, params, sample)
+        ink_peak = ink.max(axis=-1)
+        cast_peak = (1 - transmission - ink).max(axis=-1)
+        # Translucent ink on a same-colour substrate can be indistinguishable from product print.
+        excluded = (np.max(np.abs(slab[..., :3] - model.colour), axis=-1) < 12) | (slab[..., 3] != 255)
+        protected[band] = excluded
+        ink_support[band] = (ink_peak >= MIN_INK) & ~excluded
+        cast_support[band] = (cast_peak >= MIN_SHADOW) & ~excluded
+        matte[band] = np.where(ink_support[band] | cast_support[band], np.maximum(ink_peak, cast_peak), 0)
     return RegisteredMask(box, ink_support, cast_support, matte, protected, placement)
 
 

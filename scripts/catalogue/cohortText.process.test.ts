@@ -45,3 +45,11 @@ it('runs text estimation only by explicit opt-in and copies unlabelled source by
     await rm(base, { recursive: true, force: true });
   }
 }, 45_000);
+
+it('requires the explicit text catalogue opt-in for a cohort mask worker', async () => {
+  const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', 'development-input',
+    '--out', 'new-output', '--cohort-mask-engine', 'local-removal'];
+  await expect(execute(process.execPath, args, { env })).rejects.toThrow('Cohort mask removal requires --remove-shared-overlay');
+  await expect(execute(process.execPath, [...args, '--remove-shared-overlay', '--text-census', 'dev-census.json',
+    '--text-artwork', 'example-text', '--report', 'some-report.json'], { env })).rejects.toThrow('Cohort mask removal requires');
+});
