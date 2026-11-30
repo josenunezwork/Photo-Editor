@@ -1,8 +1,9 @@
-import { SRGB8_TO_LINEAR, median, percentileSorted } from './color';
+import { encodeLinear, SRGB8_TO_LINEAR, percentileSorted } from './color';
+import { compactHardware } from './toneCompactHardware';
 import { dilate, erode, labelComponents, type MaskComponent } from './morphology';
 
 export type ToneRgb = readonly [number, number, number];
-export type ToneAnchorKind = 'backdrop' | 'hardware' | 'glint';
+export type ToneAnchorKind = 'backdrop' | 'hardware' | 'compact-hardware' | 'glint';
 export interface ToneAnchor {
   readonly kind: ToneAnchorKind;
   readonly pixels: number;
@@ -41,6 +42,7 @@ export interface ToneAnchorDiagnostic {
   neutralMaterial: Uint8Array;
   hardware: Uint8Array;
   glints: Uint8Array;
+  compact: Uint8Array | null;
 }
 
 interface AnchorInput {
@@ -251,8 +253,35 @@ export function extractToneAnchors(input: AnchorInput, diagnose?: (data: ToneAnc
       neutralRgb: meanOne(trimmed.linear), canExp: (bodySat >= 0.22 || bodyY < 0.14) && hi >= 0.26, canWb: true });
   }
 
+  let compact: Uint8Array | null = null;
+  if (clippedSweep) {
+    // The matte can omit white reflections inside a product. Seal small
+    // interior holes before finding the silhouette, without admitting rims
+    // or openings connected to the backdrop.
+    const holes = labelComponents(Uint8Array.from(subject, coverage => Number(!coverage)), width, height, 4);
+    const enclosed = new Set(holes.components.filter(part => !part.touchesFrame && part.pixels <= 4096 * areaScale).map(part => part.id));
+    const silhouette = Uint8Array.from(subject, (coverage, i) => Number(coverage || enclosed.has(holes.labels[i]!)));
+    const core = erode(silhouette, width, height, deepRadius);
+    const { labels, candidates } = compactHardware({ width, height, luma8, interior: core, bodyLuma8: encodeLinear(bodyY) });
+    const acceptedLevels = new Map(candidates.map(({ component, lower, upper }) => [component.id, { lower, upper }]));
+    if (acceptedLevels.size) {
+      const mask = Uint8Array.from(core, (_, i) => {
+        const window = acceptedLevels.get(labels[i]!);
+        return Number(window !== undefined && luma8[i]! >= window.lower && luma8[i]! <= Math.min(window.upper, 246));
+      });
+      const sampled = rgbMedian(rgba, mask);
+      if (sampled.count >= Math.max(24, 60 * areaScale) && saturation(sampled.linear) <= 0.27) {
+        const oldHardware = anchors.findIndex(anchor => anchor.kind === 'hardware');
+        if (oldHardware >= 0) anchors.splice(oldHardware, 1);
+        anchors.push({ kind: 'compact-hardware', pixels: sampled.count, luminance: luma(sampled.linear),
+          neutralRgb: meanOne(sampled.linear), canExp: true, canWb: true });
+        compact = mask;
+      }
+    }
+  }
+
   // Metal and its highlights share evidence. Keep glints as a fallback so they cannot cast a second hardware vote.
-  if (!anchors.some(anchor => anchor.kind === 'hardware')) {
+  if (!anchors.some(anchor => anchor.kind === 'hardware' || anchor.kind === 'compact-hardware')) {
     const glint = rgbMedian(rgba, glints);
     if (glint.count >= minGlint && glint.count <= maxGlint) {
       anchors.push({ kind: 'glint', pixels: glint.count, luminance: luma(glint.linear), neutralRgb: meanOne(glint.linear), canExp: false, canWb: true });
@@ -262,7 +291,7 @@ export function extractToneAnchors(input: AnchorInput, diagnose?: (data: ToneAnc
     diagnose({ width, height, backdrop: backdropStats, clippedSweep, satLimit, minComponent, maxComponent: cap,
       minHardware, maxHardware, minGlint, maxGlint, hardwarePixels: hardwareY.length,
       glintPixels: glints.reduce((sum, value) => sum + value, 0), components: blobs.components,
-      interior, sweep, neutralMaterial, hardware: metal, glints });
+      interior, sweep, neutralMaterial, hardware: metal, glints, compact });
   }
   return { anchors, bodyRgb: body.linear, frameKind: 'product', excludedRegions };
 }

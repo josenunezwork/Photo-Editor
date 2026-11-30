@@ -10,7 +10,7 @@ export interface AnchorToneSample extends ToneAnchorEvidence {
   readonly productGroup: string | null;
 }
 
-type ExposureSource = 'backdrop' | 'hardware' | 'colourway-peer';
+type ExposureSource = 'backdrop' | 'hardware' | 'compact-hardware' | 'colourway-peer';
 type Conflict = 'wb-anchor-disagreement' | 'hardware-albedo-mismatch-skipped' | 'exposure-anchor-conflict' | 'paint-hue-guard';
 
 export interface AnchorToneAdjustment extends ImageToneAdjustment {
@@ -27,9 +27,9 @@ export interface AnchorToneAdjustment extends ImageToneAdjustment {
 }
 
 const IDENTITY: ToneRgb = [1, 1, 1];
-const WB_WEIGHT = { backdrop: 4, hardware: 2.5, glint: 1.2 };
-const EXP_WEIGHT = { backdrop: 4, hardware: 2, 'colourway-peer': 2.5 };
-const EXP_TRUST: readonly ExposureSource[] = ['backdrop', 'colourway-peer', 'hardware'];
+const WB_WEIGHT = { backdrop: 4, hardware: 2.5, 'compact-hardware': 2.5, glint: 1.2 };
+const EXP_WEIGHT = { backdrop: 4, hardware: 2, 'compact-hardware': 2, 'colourway-peer': 2.5 };
+const EXP_TRUST: readonly ExposureSource[] = ['backdrop', 'colourway-peer', 'compact-hardware', 'hardware'];
 const clamp = (number: number, bounds: number) => Math.max(-bounds, Math.min(bounds, number));
 const rgbMap = (map: (channel: 0 | 1 | 2) => number): ToneRgb => [map(0), map(1), map(2)];
 function medianRgb(points: readonly ToneRgb[]): ToneRgb {
@@ -119,22 +119,23 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[]) {
   });
   const whites = measured.flatMap(row => row.wb ? [row.wb.point] : []);
   const whiteTarget = whites.length >= 2 ? meanOne(medianRgb(whites)) : IDENTITY;
-  const anchorY = (sample: AnchorToneSample, kind: 'hardware' | 'backdrop') =>
+  const anchorY = (sample: AnchorToneSample, kind: 'hardware' | 'compact-hardware' | 'backdrop') =>
     sample.anchors.find(anchor => anchor.kind === kind && anchor.canExp)?.luminance;
   const targets = {
     backdrop: pairedTarget(verified.flatMap(sample => anchorY(sample, 'backdrop') ?? [])),
     hardware: pairedTarget(verified.flatMap(sample => anchorY(sample, 'hardware') ?? [])),
+    'compact-hardware': pairedTarget(verified.flatMap(sample => anchorY(sample, 'compact-hardware') ?? [])),
   };
 
   const rows = measured.map(({ sample, conflicts, wb }) => {
     const enabled = wb !== null && whites.length >= 2;
     const raw = enabled ? rgbMap(c => 1 + clamp(whiteTarget[c] / wb.point[c] - 1, 0.14)) : IDENTITY;
     const gains = rgbMap(c => raw[c] / luma(raw));
-    const vote = (kind: 'hardware' | 'backdrop') => {
+    const vote = (kind: 'hardware' | 'compact-hardware' | 'backdrop') => {
       const y = anchorY(sample, kind), target = targets[kind];
       return y && target !== null ? Math.log2(target / y) : null;
     };
-    return { sample, conflicts, wb: enabled ? wb : null, point: wb?.point ?? null, gains, backdrop: vote('backdrop'), hardware: vote('hardware'),
+    return { sample, conflicts, wb: enabled ? wb : null, point: wb?.point ?? null, gains, backdrop: vote('backdrop'), hardware: vote('hardware'), compact: vote('compact-hardware'),
       body: sample.bodyRgb ? multiply(sample.bodyRgb, gains) : null };
   });
   const groups = new Map<string, typeof rows>();
@@ -149,7 +150,8 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[]) {
   for (const peers of groups.values()) {
     if (peers.length < 2 || peers.some((row, i) => peers.slice(i + 1).some(other => !row.body || !other.body || !samePaint(row.body, other.body)))) continue;
     const anchored = peers.flatMap(peer => {
-      const ev = peer.backdrop ?? (peer.hardware !== null && Math.abs(peer.hardware) <= 0.85 ? peer.hardware : null);
+      const hardware = peer.compact ?? peer.hardware;
+      const ev = peer.backdrop ?? (hardware !== null && Math.abs(hardware) <= 0.85 ? hardware : null);
       return ev === null ? [] : [luma(peer.body!) * 2 ** ev];
     });
     const target = median(anchored.length ? anchored : peers.map(peer => luma(peer.body!)));
@@ -165,6 +167,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[]) {
     const votes = new Map<ExposureSource, number>();
     if (row?.backdrop != null) votes.set('backdrop', row.backdrop);
     if (colourway !== null) votes.set('colourway-peer', colourway);
+    if (row?.compact != null && Math.abs(row.compact) <= 0.85) votes.set('compact-hardware', row.compact);
     if (row?.hardware != null) {
       if (Math.abs(row.hardware) <= 0.85 || [...votes.values()].some(ev => Math.abs(ev - row.hardware!) <= 0.55)) votes.set('hardware', row.hardware);
       else conflicts.push('hardware-albedo-mismatch-skipped');
@@ -186,7 +189,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[]) {
     const gains = row?.gains ?? IDENTITY;
     // With only a material chromaticity as evidence, leave part of the perceptual hue
     // tolerance for uncertainty about the material's original tint.
-    const maxHueShift = wbSource.includes('backdrop') || votes.has('hardware') ? 4 : 2;
+    const maxHueShift = wbSource.includes('backdrop') || votes.has('hardware') || votes.has('compact-hardware') ? 4 : 2;
     const wbGains = limitPaintHue(sample.bodyRgb, gains, exposureEv, maxHueShift);
     if (wbGains !== gains) conflicts.push('paint-hue-guard');
     const abstained = !weight && !wbSource.length;
@@ -202,7 +205,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[]) {
     };
     adjustments.set(sample.id, adjustment);
     if (row?.point) {
-      const ev = -(row.backdrop ?? row.hardware ?? 0);
+      const ev = -(row.backdrop ?? row.compact ?? row.hardware ?? 0);
       before.push({ rgb: rgbMap(c => 0.45 * row.point![c] * 2 ** ev), ev });
       after.push({ rgb: rgbMap(c => 0.45 * row.point![c] * wbGains[c] * 2 ** (ev + exposureEv)), ev: ev + exposureEv });
     }

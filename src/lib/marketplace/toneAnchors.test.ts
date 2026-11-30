@@ -95,6 +95,43 @@ describe('hardware tone', () => {
     expect(sample('glint', glint).anchors).toEqual([expect.objectContaining({ kind: 'glint', canExp: false })]);
   });
 
+  it('recovers a small chrome bezel with clipped reflections and ignores dark engraving in the bezel', () => {
+    const first = photo([49, 38, 31]);
+    const second = photo([55, 60, 56]);
+    const bezel = (image: ReturnType<typeof photo>, drift: number, engraved: boolean) => {
+      for (let dy = -11; dy <= 11; dy++) for (let dx = -11; dx <= 11; dx++) {
+        const radius = Math.hypot(dx, dy);
+        if (radius > 11) continue;
+        const code = radius > 7 ? 215 : radius > 6 ? 169 : 145;
+        const mapped = encodeLinear(SRGB8_TO_LINEAR[code]! * drift);
+        const reflection = dx < -7 && dy < 0;
+        const shade = reflection ? 255 : engraved && Math.abs(dx) <= 1 && Math.abs(dy) < 5 ? 40 : mapped;
+        image.box(105 + dx, 122 + dy, 1, 1, [shade, shade, shade], reflection ? 0 : 255);
+      }
+      // Nearby letters have high contrast and contain both bright and clipped pixels.
+      image.box(146, 107, 3, 27, [245, 245, 245]);
+      image.box(149, 107, 9, 3, [255, 255, 255]);
+      image.box(149, 119, 7, 3, [245, 245, 245]);
+    };
+    bezel(first, 0.8, false);
+    bezel(second, 1.25, true);
+    const a = sample('a', first), b = sample('b', second);
+    expect(a.anchors).toEqual([expect.objectContaining({ kind: 'compact-hardware' })]);
+    expect(b.anchors).toEqual([expect.objectContaining({ kind: 'compact-hardware' })]);
+    const { adjustments } = planAnchorToneMatch([a, b]);
+    expect(Math.abs(adjustments.get('a')!.exposureEv - adjustments.get('b')!.exposureEv - Math.log2(1.25 / 0.8))).toBeLessThan(0.12);
+  });
+
+  it('cannot qualify a clipped rim or flat neutral dots as a compact hardware exposure witness', () => {
+    const image = photo([40, 40, 40]);
+    image.box(60, 60, 180, 7, [240, 240, 240]);
+    image.box(100, 110, 20, 20, [210, 210, 210]);
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      if (dx * dx + dy * dy <= 144) image.box(155 + dx, 120 + dy, 1, 1, [223, 223, 223]);
+    }
+    expect(sample('painted', image).anchors.some(anchor => anchor.kind === 'compact-hardware')).toBe(false);
+  });
+
   it('pairs admitted unclipped sweeps and refuses mismatched paint even inside an existing group', () => {
     const first = photo([48, 72, 114]), second = photo([201, 154, 96]);
     first.box(0, 0, 300, 30, [207, 204, 201], 0);
