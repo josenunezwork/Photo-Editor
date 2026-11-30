@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ProjectRoleMethods } from './ProjectRoleMethods';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { gridArrowIndex } from '@/ui/projects/projectGridViewState';
 import { BRAND_MARK_RULES, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -87,6 +88,7 @@ export interface ProjectMethodsDialogProps {
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
+  readonly repeatGoal?: string;
   readonly reviewSection?: ProjectMethodReviewSection;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
@@ -239,7 +241,7 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
 
 // ── 2. Looks dialog ────────────────────────────────────────
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const [reproof, setReproof] = useState<NonNullable<Awaited<ReturnType<typeof prepareProjectLookReproof>>> | null>(null);
   const [importedLook, setImportedLook] = useState<(ImportedProjectLook & {
@@ -1575,6 +1577,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
+      {view === 'list' && !scoped ? <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`}
+        project={project} selectedIds={selectedIds} repeatGoal={repeatGoal} readSource={readSource} /> : null}
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {

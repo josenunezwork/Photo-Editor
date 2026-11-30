@@ -370,9 +370,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     setMethodsOpen({ reviewJobId: activeRun?.id ?? closedRun });
   }, [project.id, setMethodsOpen]);
   useEffect(() => {
-    if (takeProjectMethodsRequest(project.id)) openMethods();
-    return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) openMethods(); });
-  }, [project.id, openMethods]);
+    const openRequestedMethods = () => {
+      const request = takeProjectMethodsRequest(project.id);
+      if (!request) return;
+      if (request.repeatGoal) setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
+      else openMethods();
+    };
+    openRequestedMethods();
+    return subscribeProjectMethodsRequest(openRequestedMethods);
+  }, [project.id, openMethods, setMethodsOpen]);
   const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   useEffect(() => {
     const openRequestedReview = () => {
@@ -1889,7 +1895,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({
           reviewJobId: jobId,
