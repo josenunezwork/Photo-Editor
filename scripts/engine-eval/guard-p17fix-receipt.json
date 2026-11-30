@@ -1,0 +1,334 @@
+{
+  "checkedSource": "03f3207a01447babc9dae49035bc000444081323",
+  "guardReference": "e68f9b9f312c38d220154f417fccdf06457c4864",
+  "offline": true,
+  "paidCalls": 0,
+  "hostAudit": {
+    "cells": 432,
+    "failingCells": 0,
+    "nonVacuousWordmarkCells": 9,
+    "alphaChanges": 0
+  },
+  "workerAudit": {
+    "cells": 447,
+    "omittedBoundaryRecoveryCells": [
+      {
+        "id": "p11rev/48px-opaque-print",
+        "counts": {
+          "protected": 13824,
+          "excluded": 0,
+          "exterior": 13824,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev/48px-opaque-print/boundary-fallback",
+        "counts": {
+          "protected": 13824,
+          "excluded": 0,
+          "exterior": 13824,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev/48px-tinted-pane",
+        "counts": {
+          "protected": 11136,
+          "excluded": 0,
+          "exterior": 11136,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev/48px-tinted-pane/boundary-fallback",
+        "counts": {
+          "protected": 11136,
+          "excluded": 0,
+          "exterior": 11136,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev/48px-cast-shadow",
+        "counts": {
+          "protected": 11136,
+          "excluded": 0,
+          "exterior": 11136,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev/48px-cast-shadow/boundary-fallback",
+        "counts": {
+          "protected": 11136,
+          "excluded": 0,
+          "exterior": 11136,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev2/32px-opaque-print",
+        "counts": {
+          "protected": 16128,
+          "excluded": 0,
+          "exterior": 20884,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev2/32px-opaque-print/boundary-fallback",
+        "counts": {
+          "protected": 16128,
+          "excluded": 0,
+          "exterior": 20884,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev2/32px-tinted-pane",
+        "counts": {
+          "protected": 9520,
+          "excluded": 0,
+          "exterior": 9520,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev2/32px-tinted-pane/boundary-fallback",
+        "counts": {
+          "protected": 9520,
+          "excluded": 0,
+          "exterior": 9520,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev2/32px-cast-shadow",
+        "counts": {
+          "protected": 5760,
+          "excluded": 0,
+          "exterior": 5760,
+          "alpha": 0,
+          "edited": 0
+        }
+      },
+      {
+        "id": "p11rev2/32px-cast-shadow/boundary-fallback",
+        "counts": {
+          "protected": 5760,
+          "excluded": 0,
+          "exterior": 5760,
+          "alpha": 0,
+          "edited": 0
+        }
+      }
+    ],
+    "workerCases": {
+      "p11rev2/printed-lettering-spilled-matte": {
+        "route": "measured:Recovered detail from the fitted translucent overlay.",
+        "counts": {
+          "protected": 0,
+          "excluded": 0,
+          "exterior": 0,
+          "alpha": 0,
+          "edited": 1800
+        }
+      },
+      "p11rev/donor-hardware-phase": {
+        "route": "donor:Reconstructed masked region from an aligned same-photo donor patch.",
+        "counts": {
+          "protected": 0,
+          "excluded": 0,
+          "exterior": 0,
+          "alpha": 0,
+          "edited": 189,
+          "hardwareReconstruction": 0
+        },
+        "measurements": {
+          "donorApplied": 1,
+          "donorVerified": 1,
+          "donorConsensusCount": 1,
+          "donorShiftX": 0,
+          "donorShiftY": -62,
+          "donorRingMae": 4.107,
+          "donorRingGradMae": 1.964,
+          "donorConfidence": 0.882
+        }
+      }
+    }
+  },
+  "deliberateBreaks": {
+    "unregisteredWordmark": [
+      45,
+      180,
+      7
+    ],
+    "registeredProtection": "Grounded mark or core overlap assertion rejected",
+    "nativeAlphaAt2x": 40,
+    "printedLetteringPixels": 486,
+    "hardwareMismatches": 81
+  },
+  "census": {
+    "ordinaryAdmitted": 52,
+    "newOrdinaryHostFringeClips": 0,
+    "newOrdinaryWorkerGuardFirings": 0,
+    "workerRouteExercises": 104,
+    "retained": [
+      {
+        "id": "retained/grey-grille-price-tag",
+        "allowed": true,
+        "targetHit": true
+      },
+      {
+        "id": "retained/blue-door-stock-label",
+        "allowed": true,
+        "targetHit": true
+      },
+      {
+        "id": "retained/wood-door-seam-price-tag",
+        "allowed": true,
+        "targetHit": true
+      },
+      {
+        "id": "retained/T4-r3",
+        "allowed": true
+      },
+      {
+        "id": "retained/T4-r4",
+        "allowed": true
+      }
+    ],
+    "unexpected": [
+      "p9rev/mixed-logo",
+      "p9rev/anodized-plate",
+      "worker/p11rev/48px-opaque-print",
+      "worker/p11rev/48px-opaque-print/boundary-fallback",
+      "worker/p11rev/48px-tinted-pane",
+      "worker/p11rev/48px-tinted-pane/boundary-fallback",
+      "worker/p11rev/48px-cast-shadow",
+      "worker/p11rev/48px-cast-shadow/boundary-fallback",
+      "worker/p11rev2/32px-opaque-print",
+      "worker/p11rev2/32px-opaque-print/boundary-fallback",
+      "worker/p11rev2/32px-tinted-pane",
+      "worker/p11rev2/32px-tinted-pane/boundary-fallback",
+      "worker/p11rev2/32px-cast-shadow",
+      "worker/p11rev2/32px-cast-shadow/boundary-fallback"
+    ]
+  },
+  "replay": {
+    "imageId": "sha256:404aa9fb86540e96391bca48f1ad13aa3c75ee542c0c44be838453bec7ff386e",
+    "tag": "gimpshop/general-image-worker:cx-p17fix-v1",
+    "revision": "03f3207a01447babc9dae49035bc000444081323",
+    "masks": "fixture",
+    "reference": {
+      "imageId": "sha256:c9d481983ae17c88ff0bac523c65329a63cf32a0ae33dec555eeedbd0eedb2df",
+      "tag": "gimpshop/general-image-worker:1",
+      "revision": "5cad146a55bed162bd6d8cb417d28c8298883b04",
+      "masks": "fixture",
+      "exactRoutedRgba": 52,
+      "exactRoutedPng": 52,
+      "familyCount": 9,
+      "familiesWorse": 0,
+      "exactAlpha": 52,
+      "noOutsideScopeWrites": 52,
+      "outsideSupportIncreases": 0
+    },
+    "routedPngSha256": {
+      "shadow-01": "bd25d72d688b2d816313170c789e936596456b3ad592a1995404e95bfcea72e8",
+      "shadow-02": "ba825854128705c9cf4aba4b07f4ee5b17dcffe9c6d3f1ff75b9c072eb6ec3ff",
+      "shadow-03": "a513dbb0ccbff44b36700849ca215b664720f6a3c23dbd1a08efd406343e7333",
+      "shadow-04": "672fd2dc53105cef6826967491374c18351881ea704dc72664b4d0f51034fd33",
+      "shadow-05": "1db25e437005fa3056d45c192cd72543bea7e0eba3c594116f8902e5e61e4381",
+      "shadow-06": "182a87e7c980daacfaef28b5d5379b036cd39cc9a8df8f73510860a5b8a719ee",
+      "shadow-07": "7f214182f65b3c46a1c40a1920a9f62d011cf28ae98f8b1d449c9bde0e26c46b",
+      "shadow-08": "4410b57a050b38645e6b6fd74692ca5bde73f8854b3847a44be3358f16d938e5",
+      "uniform-09": "440bc12e161011e68ba52023626654bee8b85d5a0e5ec397be7449bca3352491",
+      "uniform-10": "061c06e7608a8f1c8c8893c357c8a9450a048f99dfaf72fd3d4d7449b0aa21b8",
+      "uniform-11": "8ae90622677da619ea2eac3177947b65000c07a69367d6b946acccc27b0c0d01",
+      "uniform-12": "b5f7d77dfa26f30f28a47252acb77980991208659b1dfbe43a6586f44ea3c53a",
+      "uniform-13": "dcab8c0790c780596ef3f23c9346c4d05c524fd220bb9933c512b3faf4d82e9a",
+      "uniform-14": "2ec7d7150048bb40e87e2ef491a11b2d00ecfb0752eb581aa925fd2c3eaf1ef5",
+      "wide-15": "42f8561073a0e3883e4c9527cbdb41d88f26f3e3ab7f62d6742d3f405dff5b41",
+      "wide-16": "9f9f0d683c92f644b690712e03d9dbb22a1e7c265809b1862ea074a41dfde33e",
+      "wide-17": "d156543c00923e776b2b8eb2efd49e4a843b18ecbd53fee1f55eac2fe3a989d5",
+      "wide-18": "1e44be7fed06264d340b2c3b8585b5f9786b24659dade78efe669d4125693074",
+      "wide-19": "a7dc7e4f1d0545e2200e77b786cb8aff5555d07fa71c4fe2c8c7a0edab84714a",
+      "wide-20": "f4d8a5bccd79bb37e36395a7a959f17f73bb5ae2ab458cf436ed396301f1cee5",
+      "badge-21": "c6d86bff0394a659202910c5bb6c74e60d6b38162ee8b46a3e6678727fd7d3d2",
+      "badge-22": "fec72c540cb9fb4897d9370a76e022bf6df5683974ac66b9ac57d18f3645cba0",
+      "badge-23": "5bf8b46caf40f783a903aff685160273afec2ec3ac775c003fab8ba65680c3fa",
+      "badge-24": "0ccc007564078a17ee6a3a405b244713e01a74b4a9d077e8c097905736a05c7d",
+      "badge-25": "6034d8bd7575d05072fb2b3226605a7b79f0b79490787d280de21df7ef26b4f9",
+      "badge-26": "a197ddd64febc8488b1d92f9c07c39ab7e18f721fa573385aa1aec8514b03411",
+      "periodic-27": "eed1de1aa80d0f3811a0f5e37aee9ec8093d0274b65fae465b12ac2769dca567",
+      "periodic-28": "0c2a7f12e859d37a9026363725f0ac50eef4083cb734ada97c8146e511b304b2",
+      "periodic-29": "692d825c62afd983af3efa168614a6b3005afae2e282aa74808277f817181648",
+      "periodic-30": "cfdf381f1dfcee8c3dc2b705bd1985934620a1f41ee8647c4a12c8496e7ad3e7",
+      "periodic-31": "1ca82acceec1c18febfeff680241efa328d01ac7fa378aea7739c126664c783e",
+      "periodic-32": "6dd2354f0ba8297685f66771b229da6f1eeaa736a24b79157629395768df6f3b",
+      "tight-shadow-stack-33": "d29a7bd79d0c0cb0620e58aa4dfdf6bb509730b5cdcf2f91cbb546b13f34aac5",
+      "tight-shadow-stack-34": "b6b922ac360ea5f72d5d6c37a2ed7738c0f2cd4ee3d8b28c3d70663ac8388c8e",
+      "tight-shadow-stack-35": "c946e33375e75ab5d7f398f6a037658fde8071d0eeb4d11e1fd1428b7612b871",
+      "tight-shadow-stack-36": "8cd8f15c9522cc5feefee8058697a20a1eaa8de679bd4dc388231e9048b5a526",
+      "tight-shadow-stack-37": "cea87372b85090ec7927e91c2ff2699330ec8152976a0176acf182d50ac62416",
+      "tight-shadow-stack-38": "3c3241cf9c310ae944ecc9c8461c13c324d15936f550c47c147d60026051b1b3",
+      "emboss-bevel-39": "0c1a2fbeb48af0c239d450b1b3d578b8392c8e76e8e21c8b74075901a96dccc9",
+      "emboss-bevel-40": "1b5d029622074e85087b06cc937bf55ce4f379e1a13b74ee55987a30d73f1c4b",
+      "emboss-bevel-41": "9559c5fd596bbe6c933a6816eda1a8d3e53c0390b35e97b45e9a804cccb87fa3",
+      "emboss-bevel-42": "589255ed5e21835603521765b2f202f32a1d0d7c93e69ec5a10e4a10812b884d",
+      "emboss-bevel-43": "0a99adb60402848df3feea4b294702b11023a4b692040e8ec597e34b1ab21fd6",
+      "emboss-bevel-44": "f733147f8d982f80019522ebea9f3a4e02d9d725b267347c4779f7f207acbaf4",
+      "diagonal-multi-surface-45": "fa21dc3f2f0c9df8c5efe426aca14db736267d88a68036269cf0ccd5a7a758fd",
+      "diagonal-multi-surface-46": "51ec3d25fa8afdcbad6434d372dfd5b9888eaf2bd2d38d14462ad963d250c24a",
+      "diagonal-multi-surface-47": "783b444b89072785840c75243332e7e3b60de2a5ea2f50c707070d319b027b57",
+      "diagonal-multi-surface-48": "812484eb376da6ec324a158fe0d18a377c83776d06e36e273ca2faa4c21f930b",
+      "native-49": "041fb815299585b73f82d84b8e5e23ad6abc25fc83f08c54407195f98e656a8e",
+      "native-50": "a31731cfed94f2177df957ff869d5a39a650df772ff5752c8bba19a917b3610f",
+      "native-51": "4b729d949a4399ab207de2fc732b35bc11ca5fe54d63dc2f1613ee4a0aff9d41",
+      "native-52": "7de93f5bcecfdb0584401471c4fb7e39e0e3259e3894004659f4526acdedecec"
+    }
+  },
+  "tests": {
+    "policyFolders": {
+      "src/automationRuntime/generalImage": {
+        "files": 39,
+        "tests": 537
+      },
+      "scripts/generalImageWorker": {
+        "files": 145,
+        "tests": 1855
+      }
+    },
+    "total": "2578 passed (2578)",
+    "catalogue": "199 passed (199)",
+    "savedLookDigests": "30/30",
+    "roleProgramDigests": "30/30",
+    "workerPython": {
+      "donor": 6,
+      "measuredRemoval": 12
+    },
+    "typecheck": "pass"
+  },
+  "programs": {
+    "limit": 32768,
+    "donorVerified": 28968,
+    "donorUnverified": 28969,
+    "measuredLaMaAndVentOn": 32550,
+    "measuredLaMaAndVentOff": 32552
+  },
+  "browser": {
+    "viewport": "1440 × 900",
+    "driver": "Chromium with mouse and keyboard",
+    "review": "1440 × 900. Checked whole 4000 × 4000 source and native detail plus four guard details with mouse and keyboard."
+  }
+}
