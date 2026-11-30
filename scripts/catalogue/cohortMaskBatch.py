@@ -111,6 +111,7 @@ def prepare(root, out, census, artworks):
         else:
             model = models[key]
             nominal = nominal_placement(row, artwork, cohorts[key]["canonicalBox"])
+            entry["nominalRegistration"] = vars(nominal)
             fit_start = monotonic()
             mask, _, stats = register_mask(image, model, priors[key], nominal, taps[key])
             entry.update(stats, maskSeconds=monotonic() - fit_start)

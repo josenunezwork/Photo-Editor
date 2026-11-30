@@ -35,40 +35,55 @@ def asset(out, key, images, boxes):
     png(out / f"{key}-crops.png", np.asarray(sheet))
 
 
+def seed_crops(seed_box, shape):
+    left, top, right, bottom = seed_box
+    cols, lines = np.meshgrid(np.linspace(left, right, 5)[1:-1], np.linspace(top, bottom, 4)[1:-1])
+    boxes = []
+    for x, y in zip(cols.ravel(), lines.ravel()):
+        x = max(0, min(round(x) - 82, shape[1] - 164))
+        y = max(0, min(round(y) - 58, shape[0] - 116))
+        boxes.append((x, y, x + 164, y + 116))
+    return boxes
+
+
 def review(out, release, census, historical, saved_bank, saved_results):
     receipt = load(release / "cohort-removal.json")
     before = load(historical)
     models = {key: model_from_record(release, model) for key, model in receipt["cohorts"].items()}
     groups = census_groups(load(census), receipt["rows"])
     sections, measurements = [], []
+    sampled = []
     for artwork in PRIMARY:
         historical_names = set(before["reviewSets"][artwork]["repeat"])
         stable = sorted(groups[artwork], key=lambda row: (
             row["path"] not in historical_names,
             hashlib.sha256(("catalogue-cohort-review-" + row["sha"]).encode()).hexdigest(),
         ))
-        selected = stable[:24]
-        additional = [row for row in receipt["rows"] if row.get("artwork") == artwork and row["selected"]
-                      and row not in selected]
-        for rec in (*selected, *additional):
-            case = safe(release / "cases" / rec["case"]["id"])
-            source = rgba(case / "source.png")
-            main = candidate(case / "main.png", source)
-            cohort = candidate(case / "cohort.png", source)
-            if rec["selected"] == "main" and not (case / "cohort.png").exists():
-                cohort = main
-            published = rgba(release / rec["output"]) if rec["selected"] else source
-            images = {"input": source, "main": main, "cohort": cohort, "export": published}
-            model = models[rec["cohort"]]
-            boxes = crop_boxes(model.glyph, Placement(**rec["registration"]), source.shape)
-            key = rec["sha"][:12]
-            asset(out, key, images, boxes)
-            sections.append((key, f"{artwork} · {key}", tuple(images)))
-            measurements.append({"id": key, "artwork": artwork, "boxes": boxes, "selected": rec["selected"], "sampled": rec in selected,
-                                 "sameRasterAsInput": {label: bool(np.array_equal(source, image))
-                                                       for label, image in images.items()},
-                                 "sameRoutedRaster": bool(np.array_equal(main, cohort)),
-                                 "engine": rec["engine"], "validation": rec["validation"]})
+        sampled.extend(stable[:24])
+    additional = [row for row in receipt["rows"] if row["selected"] and row not in sampled]
+    for rec in (*sampled, *additional):
+        case = safe(release / "cases" / rec["case"]["id"])
+        source = rgba(case / "source.png")
+        main = candidate(case / "main.png", source)
+        cohort = candidate(case / "cohort.png", source)
+        if rec["selected"] == "main" and not (case / "cohort.png").exists():
+            cohort = main
+        published = rgba(release / rec["output"]) if rec["selected"] else source
+        images = {"input": source, "main": main, "cohort": cohort, "export": published}
+        registration = rec.get("registration") or rec.get("nominalRegistration")
+        model = models.get(rec["cohort"])
+        boxes = crop_boxes(model.glyph, Placement(**registration), source.shape) if model and registration else []
+        if len(boxes) != 6:
+            boxes = seed_crops(rec["case"]["seedBox"], source.shape)
+        key = rec["sha"][:12]
+        asset(out, key, images, boxes)
+        sections.append((key, f"{rec['artwork']} · {key}", tuple(images)))
+        measurements.append({"id": key, "artwork": rec["artwork"], "boxes": boxes, "selected": rec["selected"],
+                             "sampled": rec in sampled,
+                             "sameRasterAsInput": {label: bool(np.array_equal(source, image))
+                                                   for label, image in images.items()},
+                             "sameRoutedRaster": bool(np.array_equal(main, cohort)),
+                             "engine": rec["engine"], "validation": rec["validation"]})
     for row in load(saved_bank / "cases.json"):
         key = row["case"]["id"]
         case = safe(saved_bank / key)
@@ -76,14 +91,7 @@ def review(out, release, census, historical, saved_bank, saved_results):
         archive = rgba(case / "saved.png")
         images = {"input": source, "main": candidate(saved_results / f"{key}-main.png", source),
                   "cohort": candidate(saved_results / f"{key}-cohort.png", source), "saved": archive}
-        # Split the original near box into six native crops even if registration abstains.
-        left, top, right, bottom = row["case"]["seedBox"]
-        cols, lines = np.meshgrid(np.linspace(left, right, 5)[1:-1], np.linspace(top, bottom, 4)[1:-1])
-        boxes = []
-        for x, y in zip(cols.ravel(), lines.ravel()):
-            x = min(max(0, round(x) - 82), source.shape[1] - 164)
-            y = min(max(0, round(y) - 58), source.shape[0] - 116)
-            boxes.append((x, y, x + 164, y + 116))
+        boxes = seed_crops(row["case"]["seedBox"], source.shape)
         asset(out, key, images, boxes)
         sections.append((key, row["task"], tuple(images)))
         measurements.append({"id": key, "artwork": row["artwork"], "boxes": boxes,
