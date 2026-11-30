@@ -12,7 +12,7 @@ import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sour
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
-import { generalImageFrameExtensionMask, warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
+import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   describeLayerProgramRejection,
@@ -649,25 +649,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const requireGenerativeProtection = removesContent && (namesSomethingToKeep || locatesTargetByNearbyContent);
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
-  const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true && isRemovalRequest(goal);
-  const localFirst = prefersLocalRemoval || imageServicesAllowed && (
-    /\b(?:recolou?r|change (?:its|the) colou?r)\b/iu.test(goal)
-    || /\b(?:ground (?:the|this) composite|contact shadow|floor shadow)\b/iu.test(goal)
-  );
-  const initialImageServicesAllowed = imageServicesAllowed && !localFirst;
+  const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
+  const initialImageServicesAllowed = false;
   const sourcePort = input.runSource ?? defaultRunSource;
-  const runSource: RunSourceFn = localFirst ? (source, crop, alpha, ring, stage) => {
-    if ('generative' in source && !paidMarkSourceScope(source)) {
-      const frame = stage?.frame;
-      const exterior = frame?.nativeExpansion ? generalImageFrameExtensionMask(frame.transform) : null;
-      const extensionOnly = exterior && alpha.every((value, i) => !value
-        || exterior[(crop.roi.y + Math.floor(i / crop.width)) * frame!.transform.output.width + crop.roi.x + i % crop.width] === 255);
-      if (!extensionOnly) {
+  let admittedPaidSource: Parameters<RunSourceFn>[0] | null = null;
+  const runSource: RunSourceFn = (source, crop, alpha, ring, stage) => {
+    if ('generative' in source) {
+      if (source !== admittedPaidSource || !paidMarkSourceScope(source)) {
         throw new SourceUnavailableError('source:generative', 'This edit needs a measured on-device draft first.');
       }
+      admittedPaidSource = null;
     }
     return sourcePort(source, crop, alpha, ring, stage);
-  } : sourcePort;
+  };
   const cache = input.cache ?? createLayerRenderCache();
   const rankCropsFn = input.rankCrops ?? rankCrops;
   const nextRepairFn = input.nextRepair ?? defaultNextRepair;
@@ -1092,6 +1086,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     evaluatingRepair = false;
     evaluatingNamedRepair = false;
     pendingPaidRepair = null;
+    admittedPaidSource = null;
     workingVerdict = bestVerdict;
     const restored = Object.freeze({ ...bestProgram, attempts: Object.freeze(attempts) });
     onProgram?.(restored);
@@ -2225,7 +2220,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     lastRepairTargetDoubt = repairDoubt;
     const paidEvidence = removalEvidence(repairDoubt);
     const repairImageServicesAllowed = imageServicesAllowed && scene.generativeEditAvailable === true
-      && input.hasImageServiceCapacity?.() !== false && (!localFirst || paidEvidence !== null);
+      && input.hasImageServiceCapacity?.() !== false && paidEvidence !== null;
     const named = namedRepairFor(repairDoubt);
     const namedRepair = named?.reply;
     const collars = new Map<string, MarkCollar>();
@@ -2573,7 +2568,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     if (parsedRepair.kind === 'layer-program-repair') {
-      if (prefersLocalRemoval && parsedRepair.replacementLayers.some(layer => layer.kind === 'patch' && 'generative' in layer.source)) {
+      if (parsedRepair.replacementLayers.some(layer => layer.kind === 'patch' && 'generative' in layer.source)) {
         const [paidLayer] = parsedRepair.replacementLayers;
         const sameRegion = paidLayer?.kind === 'patch' && paidEvidence && paidLayer.id === paidEvidence.layer.id && parsedRepair.replacementLayers.length === 1
           && parsedRepair.queries.length === 0 && parsedRepair.reframe === null
@@ -2587,6 +2582,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           continue;
         }
         registerPaidMarkSource(paidLayer.source, { roi: paidEvidence.roi, alpha: paidEvidence.matte.alpha });
+        admittedPaidSource = paidLayer.source;
         spentRemovalLayers.add(step.layerId);
         pendingPaidRepair = paidEvidence;
       }

@@ -1,7 +1,7 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { GeneralImageImageReceipt, GeneralImageOutboundDisclosure, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from './types';
 
-const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs'];
+const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs', 'no-charge-reported'];
 
 /** Maximum retained characters for an upstream error message text on a not-billed receipt. */
 export const GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS = 200;
@@ -106,7 +106,7 @@ function isValidUsageStatusForReceipt(
   hasUsage: boolean,
 ): usageStatus is GeneralImageUsageStatus {
   if (typeof usageStatus !== 'string' || !(USAGE_STATUSES as readonly string[]).includes(usageStatus) || hasUsage) return false;
-  if (usageStatus === 'not-billed-provider-docs') return costStatus === 'reported' && chargedMicros === 0;
+  if (usageStatus === 'not-billed-provider-docs' || usageStatus === 'no-charge-reported') return costStatus === 'reported' && chargedMicros === 0;
   return costStatus === 'upper-bound';
 }
 

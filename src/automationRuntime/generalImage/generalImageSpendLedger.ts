@@ -405,7 +405,8 @@ export function createGeneralImageSpendLedger(
     if (outcome.kind === 'receipt') {
       const receipt = outcome.receipt;
       const unverifiedLateAfterContinuation =
-        ports.view().taskId !== activeCall.taskId && receipt.costStatus === 'reported' && receipt.usage === undefined;
+        ports.view().taskId !== activeCall.taskId && receipt.costStatus === 'reported' && receipt.usage === undefined
+        && receipt.usageStatus !== 'no-charge-reported' && receipt.usageStatus !== 'not-billed-provider-docs';
       const effectiveCharge = unverifiedLateAfterContinuation
         ? Math.max(activeCall.reserved, receipt.chargedMicros)
         : receipt.chargedMicros;

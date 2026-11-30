@@ -43,6 +43,8 @@ export interface AdapterSettlementEvidence {
    * this error status is not billed (e.g. Google Gemini API billing docs for HTTP 400/500 errors).
    */
   readonly notBilledPerProviderDocs?: boolean;
+  /** A reply failed before yielding a usable provider image or valid usage. */
+  readonly noChargeReported?: boolean;
   /** Bounded, sanitized upstream failure reason captured on a not-billed error; never carries credentials or image bytes. */
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly reportedUsage?: Readonly<{
@@ -199,6 +201,7 @@ export function resolvePaidImageSettlement(input: Readonly<{
         failedWithoutImage?: boolean;
         failedNoImageEstimateMicros?: number;
         notBilledPerProviderDocs?: boolean;
+        noChargeReported?: boolean;
         upstreamFailure?: GeneralImageUpstreamFailureReason;
       }>;
   quoteMicros?: number;
@@ -207,6 +210,10 @@ export function resolvePaidImageSettlement(input: Readonly<{
   const { reported, quoteMicros, reservedMicros } = input;
   const fallbackMicros = resolvePricingFallback(reservedMicros, quoteMicros);
   if (reported.kind === 'none') {
+    if (reported.noChargeReported === true) {
+      return { chargedMicros: 0, costStatus: 'reported', estimated: false,
+        invalidUsageFlag: reported.invalidUsageFlag === true, usageStatus: 'no-charge-reported' };
+    }
     if (reported.failedWithoutImage === true && reported.invalidUsageFlag !== true) {
       if (reported.notBilledPerProviderDocs === true) {
         const upstreamFailure = reported.upstreamFailure
@@ -382,6 +389,7 @@ function buildSettlementInput(
         kind: 'none',
         invalidUsageFlag: evidence.invalidUsageFlag,
         usageStatus: evidence.usageStatus,
+        noChargeReported: fromFailure && evidence.noChargeReported === true,
         // Only failure paths can settle below the full quote; a call that returned an image never under-counts.
         ...(fromFailure && evidence.failedWithoutImage === true
           ? {

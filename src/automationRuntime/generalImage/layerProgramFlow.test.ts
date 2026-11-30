@@ -2430,7 +2430,7 @@ it.each(['Recolor the cabinet blue.', 'Ground the composite with a contact shado
 );
 
 describe('measured late paid removal', () => {
-  it.each(['clean local', 'rescue', 'competed rescue', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque'] as const)(
+  it.each(['clean local', 'rescue', 'competed rescue', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide'] as const)(
     'keeps a local draft available while evaluating %s', async mode => {
       const competed = mode === 'competed rescue';
       const size = { width: 64, height: 64 };
@@ -2462,7 +2462,7 @@ describe('measured late paid removal', () => {
         from: 'review', gating: false, repairable: true, note: 'A visible trace of ink remains.' };
       const current = (raster: Raster) => raster.data[(30 * 64 + 30) * 4];
       const outcome = await runLayerProgramFlow({
-        programId: 'late-removal', sourceSha256: 'a'.repeat(64), goal: 'Remove the printed mark.',
+        programId: 'late-removal', sourceSha256: 'a'.repeat(64), goal: mode === 'paint out' ? 'Paint out the red sticker on the door.' : mode === 'hide' ? 'Hide the watermark' : 'Remove the printed mark.',
         workingSource: original, scene: { ...baseScene, markRemoval: true, parts: [...baseScene.parts,
           { id: 'hardware', label: 'Hardware', kind: 'hardware', reliable: true, box: { left: 6718, top: 4531, right: 7031, bottom: 5156 } },
           ...(mode === 'redrawn plaque' ? [{ id: 'nameplate', label: 'Nameplate', kind: 'label' as const, reliable: true,
@@ -2516,7 +2516,7 @@ describe('measured late paid removal', () => {
           return { winner, ranking: winner === 'B' ? ['B', 'A'] : ['A', 'B'], reason: 'The surface has a continuous finish.', defectBox: null };
         },
       });
-      const wins = mode === 'rescue' || competed;
+      const wins = mode === 'rescue' || mode === 'paint out' || mode === 'hide' || competed;
       const triesPaid = wins || mode === 'review split' || mode === 'invented detail' || mode === 'redrawn plaque';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,

@@ -242,7 +242,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly approvedReferences: () => readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[];
   readonly live: (run: number) => boolean;
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial', cause?: GeneralImageModelRefusalCause | null) => void;
-  readonly imageServiceCapacity: () => boolean;
+  readonly imageServiceCapacity: (regional?: boolean) => boolean;
   readonly waitBeforeReview: (run: number, current: () => boolean) => Promise<boolean>;
   readonly beginRequest: (kind: 'image-edit', extra: { reservedMicros: number }) => RequestToken;
   readonly endRequest: (request: RequestToken) => void;
@@ -797,7 +797,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               reason: 'Scene model unavailable for query grounding.',
             }));
     // ── 2. Source dispatch ────────────────────────────────────────────
-    const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity();
+    const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity(true);
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
       if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
@@ -830,8 +830,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         throw new SourceUnavailableError('source:generative', 'There is too little time left to check this paid patch.');
       }
       const activeImageService = status?.imageService;
-      const serviceCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
-      if (!activeImageService || !ports.imageServiceCapacity() || serviceCeiling <= 0) {
+      const serviceCeiling = Math.min(activeImageService?.maxCostMicrosPerCall ?? 0, cropOnly ? Math.min(
+        ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
+        (ports.input()?.maxImageCostMicros ?? 0) - ports.spend.state.taskImageCeilings,
+      ) : Infinity);
+      if (!activeImageService || !ports.imageServiceCapacity(cropOnly) || serviceCeiling <= 0) {
         throw new SourceUnavailableError(
           'source:generative',
           'Generative image service is not allowed within the current consent or spending limit.',
@@ -889,7 +892,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           prompt,
           source,
           mask: serviceMask,
-          ...(cropOnly ? { cropOnly, quality: 'high' as const } : {}),
+          ...(cropOnly ? { cropOnly, quality: 'low' as const } : {}),
           ...(framedInput ? { framedInput } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
@@ -968,7 +971,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           || blockReason.includes('BLOCKLIST')
           || blockReason.includes('POLICY');
         const canRetryTransient =
-          classified !== null
+          !cropOnly && classified !== null
           && classified.dispatch === 'sent'
           && !classified.imageProviderRefusal
           && !classified.reason

@@ -52,7 +52,7 @@ export const SPEND_LEDGER_LOCKED_MESSAGE = 'Another image engine is using this s
 const SPEND_CALL_STATUSES: readonly GeneralImageSpendCallStatus[] = ['held', 'settled', 'unconfirmed', 'released', 'cleared'];
 const LEDGER_HEALTH_STATES: readonly GeneralImageSpendLedgerHealth[] = ['ready', 'unreadable', 'locked'];
 const COST_STATUSES = ['actual', 'reported', 'upper-bound'] as const;
-const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs'];
+const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs', 'no-charge-reported'];
 const isUsageStatus = (value: unknown): value is GeneralImageUsageStatus => typeof value === 'string' && (USAGE_STATUSES as readonly string[]).includes(value);
 
 function isSafeCount(value: unknown): value is number {
@@ -158,7 +158,7 @@ export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralIm
     usage = parsedUsage;
   }
   if (v.usageStatus !== undefined && usage !== undefined) return null;
-  if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
+  if ((v.usageStatus === 'not-billed-provider-docs' || v.usageStatus === 'no-charge-reported') && v.chargedMicros !== 0) return null;
   let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
   if (v.upstreamFailure !== undefined) {
     if (v.usageStatus !== 'not-billed-provider-docs') return null;
@@ -298,7 +298,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     if (v.status === 'cleared' && v.settledAt !== undefined) return null;
   }
   if (v.usageStatus !== undefined && usage !== undefined) return null;
-  if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
+  if ((v.usageStatus === 'not-billed-provider-docs' || v.usageStatus === 'no-charge-reported') && v.chargedMicros !== 0) return null;
   let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
   if (v.upstreamFailure !== undefined) {
     if (v.usageStatus !== 'not-billed-provider-docs') return null;
@@ -375,7 +375,7 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
     usage = parsedUsage;
   }
   if (v.usageStatus !== undefined && usage !== undefined) return null;
-  if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
+  if ((v.usageStatus === 'not-billed-provider-docs' || v.usageStatus === 'no-charge-reported') && v.chargedMicros !== 0) return null;
   let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
   if (v.upstreamFailure !== undefined) {
     if (v.usageStatus !== 'not-billed-provider-docs') return null;

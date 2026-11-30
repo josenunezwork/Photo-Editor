@@ -172,6 +172,21 @@ describe('standalone OpenAI Images v1 service', () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
+  it('settles no speculative charge on low quality moderation refusals under a quarter-dollar cap', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      expect((init?.body as FormData).get('quality')).toBe('low');
+      return Response.json({ error: { code: 'moderation_blocked' } }, { status: 400 });
+    });
+    const ledger = createInMemoryImageReservationLedger();
+    const capped = { ...request, quality: 'low' as const, maxCostMicros: 250_000 };
+    const runner = createPaidImageCallRunner(() => ledger);
+    const reservationId = await runner.reserveSingle({ taskId: request.taskId, reservedMicros: capped.maxCostMicros });
+    const outcome = await runner.dispatchReserved({ reservationId: reservationId!, reservedMicros: capped.maxCostMicros, signal,
+      dispatch: adapterSignal => setup(fetcher).imageEdit(capped, adapterSignal) });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(outcome).toMatchObject({ kind: 'failed-settled', receipt: { chargedMicros: 0 } });
+  });
+
   it('rejects undisclosed references and mismatched digests before any send', async () => {
     const fetcher = vi.fn<typeof fetch>();
     const service = setup(fetcher);
@@ -226,7 +241,7 @@ describe('standalone OpenAI Images v1 service', () => {
   it.each(recorded.failures)('makes one request and classifies $status as $kind', async ({ status, body, kind, reason }) => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json(body, { status }));
     await expect(setup(fetcher).imageEdit(request, signal)).rejects.toMatchObject({
-      kind, reason, dispatch: 'sent', receipt: { chargedMicros: hold, costStatus: 'upper-bound' },
+      kind, reason, dispatch: 'sent', receipt: { chargedMicros: 0, costStatus: 'reported', usageStatus: 'no-charge-reported' },
     });
     expect(fetcher).toHaveBeenCalledOnce();
   });

@@ -320,12 +320,12 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
     // The input price pre-check uses a heuristic. Keep the admitted ceiling if the direct API omits valid usage.
-    const quotes = splitQuoteMicros(options.allowApprovedReferences ? reservedMicros * count : totalBound, count);
+    const quotes = splitQuoteMicros(options.allowApprovedReferences && !request.cropOnly ? reservedMicros * count : totalBound, count);
     let usage: ReturnType<typeof openAIImageUsage> = null;
     let actual: number | null = null;
     let invalidUsage = false;
     let receipts: readonly GeneralImageImageReceipt[] = quotes.map(quote => ({ chargedMicros: quote, costStatus: 'upper-bound', reservedMicros, disclosure }));
-    const buildEvidences = (): readonly AdapterSettlementEvidence[] =>
+    const buildEvidences = (noImage = false): readonly AdapterSettlementEvidence[] =>
       quotes.map((quoteMicros, ordinal) => ({
         quoteMicros,
         ...(actual !== null && usage !== null
@@ -337,11 +337,13 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
                 usage,
               },
             }
-          : { invalidUsageFlag: invalidUsage }),
+          : { invalidUsageFlag: invalidUsage, ...(noImage ? { noChargeReported: true } : {}) }),
       }));
-    const receiveUsage = (value: unknown, partialImages: number): void => {
+    const noChargeReceipt = (): GeneralImageImageReceipt =>
+      ({ chargedMicros: 0, costStatus: 'reported', usageStatus: 'no-charge-reported', reservedMicros, disclosure });
+    const receiveUsage = (value: unknown, partialImages: number, failed = false): void => {
       const sawUsage = value !== undefined;
-      usage = openAIImageUsage(value, { width: carrierWidth, height: carrierHeight, count, partialImages, model });
+      usage = openAIImageUsage(value, failed ? undefined : { width: carrierWidth, height: carrierHeight, count, partialImages, model });
       actual = usage ? openAIImageActualCost(model, usage) : null;
       invalidUsage = sawUsage && actual === null;
       if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
@@ -368,20 +370,22 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       finally { clearTimeout(upstreamTimer); }
       const error = isRecord(errPayload) && isRecord(errPayload.error) ? errPayload.error : null;
       const rawErrUsage = isRecord(errPayload) ? errPayload.usage ?? error?.usage : undefined;
-      if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, 0);
+      if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, 0, true);
       const baseFailure = imageFailureForStatus(response.status);
-      const evidences = buildEvidences();
+      const errorReceipts = actual === null ? quotes.map(noChargeReceipt) : receipts;
+      const evidences = buildEvidences(true);
       const code = error?.code;
       const billingRefusal = response.status === 429 && typeof code === 'string' && OPENAI_BILLING_CODES.has(code);
       const quotaRefusal = response.status === 429 && !billingRefusal && (code === 'organization_usage_limit_exceeded' || code === 'insufficient_quota' || error?.type === 'insufficient_quota');
       const kind = billingRefusal ? 'billing' : [400, 403, 422].includes(response.status) && isModerationError(error) ? 'content' : baseFailure.kind;
       const reason = response.status === 429 && !billingRefusal && !quotaRefusal || response.status >= 500 ? 'upstream-temporary' : undefined;
-      const failure = new ImageServiceFailure(kind, 'sent', baseFailure.message, undefined, reason, receipts[0], receipts);
+      const failure = new ImageServiceFailure(kind, 'sent', baseFailure.message, undefined, reason, errorReceipts[0], errorReceipts);
       if (quotaRefusal) markImageQuotaRefusal(failure);
       attachAdapterSettlementEvidence(failure, evidences[0]!);
       attachAdapterBatchSettlementEvidence(failure, evidences);
       throw failure;
     }
+    let hasProviderImage = false;
     try {
       let rawImages: readonly (Uint8Array | null)[];
       const isEventStream = streamPartials && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
@@ -419,6 +423,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           }
           if (event.type === 'image_edit.partial_image') {
             if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || !validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
+            hasProviderImage = true;
             emittedPartials.add(event.partial_image_index);
             if (event.partial_image_index <= lastPartialIndex) return;
             const partialBytes = providerPngBytes(event.b64_json, carrierWidth, carrierHeight);
@@ -480,6 +485,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       const processed = await Promise.allSettled(rawImages.map((imageBytes, ordinal) => runWorkerRaster(upstreamAbort.signal, async (): Promise<GeneralImageServiceResult> => {
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
+        hasProviderImage = true;
         const composed = compose(decoded.data);
         const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
@@ -499,8 +505,9 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       });
     } catch (error) {
       const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('invalid', 'sent');
-      const evidences = buildEvidences();
-      const wrapped = new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, receipts[0], receipts);
+      const evidences = buildEvidences(!hasProviderImage);
+      const failureReceipts = actual === null && !hasProviderImage ? quotes.map(noChargeReceipt) : receipts;
+      const wrapped = new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, failureReceipts[0], failureReceipts);
       attachAdapterSettlementEvidence(wrapped, evidences[0]!);
       attachAdapterBatchSettlementEvidence(wrapped, evidences);
       throw wrapped;

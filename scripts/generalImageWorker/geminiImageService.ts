@@ -1,6 +1,6 @@
 import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { runWorkerRaster } from './computePool';
-import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
+import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiRegionalLowCostBound } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
@@ -676,7 +676,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
   const executionRevision = lite ? baseRevision + GEMINI_IMAGE_LITE_REVISION_SUFFIX : baseRevision;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
-  if (!key || !Number.isSafeInteger(cap) || cap < (lite ? GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS : GEMINI_IMAGE_MIN_RESERVATION_MICROS) || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
+  if (!key || !Number.isSafeInteger(cap) || cap < 1 || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
   const fetcher = options.fetcher ?? fetch;
   const requestTimeoutMs = Math.max(10, Math.round(options.requestTimeoutMs ?? 300_000));
   // The opaque recipient instance expires with its immutable credential/transport closure.
@@ -754,6 +754,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
       }
       const reservedMicros = Math.min(cap, request.maxCostMicros);
+      const regionalLow = request.cropOnly && request.quality === 'low';
       if ((originalDetail || fullFrame || originalReferenceEnabled) && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
       const { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, detailParts, selectedReferenceParts, preparedApprovedReferences } =
         await runWorkerRaster(signal, () => {
@@ -762,13 +763,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const { width, height } = request.source;
           if (!source || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
           const fullPlan = fullFrame || request.cropOnly
-            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite, source, request.cropOnly)
+            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, lite, source, request.cropOnly)
             : null;
           if (request.cropOnly && !fullPlan?.focus) {
             throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
           }
           const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
-          const boundMicros = geminiImageCostBound(imageModel, effectiveImageSize);
+          const boundMicros = regionalLow && fullPlan
+            ? geminiRegionalLowCostBound(imageModel, fullPlan.canvas.width, fullPlan.canvas.height, Buffer.byteLength(paidPatchPrompt(request.prompt)))
+            : geminiImageCostBound(imageModel, effectiveImageSize);
           const publishedImagePriceMicros = geminiImagePublishedPrice(imageModel, effectiveImageSize);
           if (boundMicros === null || publishedImagePriceMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', boundMicros === null || publishedImagePriceMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`);
           const canvas = fullPlan ? fullPlan.canvas : fullFrame ? null : canvasFor(width, height, effectiveImageSize, lite);
@@ -819,7 +822,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
         input.push(...detailParts, ...selectedReferenceParts);
         abortIfNeeded(signal);
-        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
+        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: regionalLow ? GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS : GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
         return { preparedSource, body };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
       if ((selectedReference || originalReferenceEnabled || preparedApprovedReferences.length > 0) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
@@ -835,6 +838,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         outboundBytes: Buffer.byteLength(body),
       };
       const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros, disclosure });
+      const noChargeReceipt: GeneralImageImageReceipt = { chargedMicros: 0, costStatus: 'reported',
+        reservedMicros, usageStatus: 'no-charge-reported', disclosure };
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, request.cropOnly ? 90_000 : Infinity));
       timeoutTimer.unref?.();
@@ -861,13 +866,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           // However, the request will still count against your quota."
           // Only when no usage (and no malformed usage) is present and no image was returned do we settle
           // at $0 (for documented 400/5xx errors) or at the published single-image price (for other non-OK errors).
-          const documentedNotBilled = !errorActual && !invalidErrorUsage && (response.status === 400 || (response.status >= 500 && response.status <= 599));
+          const documentedNotBilled = request.cropOnly
+            ? response.status >= 400 && response.status <= 599
+            : !errorActual && !invalidErrorUsage && (response.status === 400 || (response.status >= 500 && response.status <= 599));
           const upstreamFailure = documentedNotBilled
             ? extractGeminiUpstreamFailure(response.status, errorPayload, errorRawText, [key])
             : undefined;
-          const errorReceipt: GeneralImageImageReceipt = errorActual
+          const errorReceipt: GeneralImageImageReceipt = errorActual && !documentedNotBilled
             ? { ...errorActual, costStatus: 'actual', reservedMicros, disclosure }
-            : invalidErrorUsage
+            : invalidErrorUsage && !documentedNotBilled
               ? pricingReceipt
               : documentedNotBilled
                 ? Object.freeze({
@@ -881,9 +888,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
                 : Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, disclosure, usageStatus: 'estimated-failed-no-image' as const });
           const errEvidence: AdapterSettlementEvidence = {
             quoteMicros: boundMicros,
-            ...(errorActual
+            ...(errorActual && !documentedNotBilled
               ? { reportedUsage: { ...errorActual, costStatus: 'actual' as const } }
-              : invalidErrorUsage
+              : invalidErrorUsage && !documentedNotBilled
                 ? { invalidUsageFlag: true }
                 : {
                     failedWithoutImage: true,
@@ -907,8 +914,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           abortIfNeeded(signal);
           if (error instanceof ImageServiceFailure && error.dispatch === 'sent' && !error.receipt) {
             throw attachAdapterSettlementEvidence(
-              new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, pricingReceipt),
-              { quoteMicros: boundMicros, invalidUsageFlag: false },
+              new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, request.cropOnly ? noChargeReceipt : pricingReceipt),
+              { quoteMicros: boundMicros, invalidUsageFlag: false, noChargeReported: request.cropOnly },
             );
           }
           throw error;
@@ -941,7 +948,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt),
         settlementEvidence,
       );
+      let decodedImage = false;
       const wrapPostResponseError = (error: unknown): ImageServiceFailure => {
+        if (request.cropOnly && !actual && !decodedImage && !signal.aborted) {
+          const failure = error instanceof ImageServiceFailure ? error : responseFailure('image-decode');
+          return attachAdapterSettlementEvidence(
+            new ImageServiceFailure(failure.kind, 'sent', failure.message, failure.diagnostic, failure.reason, noChargeReceipt),
+            { quoteMicros: boundMicros, invalidUsageFlag: invalidUsage, noChargeReported: true },
+          );
+        }
         if (signal.aborted) return stoppedFailure();
         if (error instanceof GeminiJpegDecodeFailure) {
           return attachAdapterSettlementEvidence(responseFailure('image-decode', receipt), settlementEvidence);
@@ -970,6 +985,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         return await runWorkerRaster(signal, async () => {
           const bytes = imageBytes(payload, model, canvas, receipt);
           const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, effectiveImageSize);
+          decodedImage = true;
           let registrationReference: Uint8Array | null = null;
           try {
             if (signal.aborted) throw stoppedFailure();

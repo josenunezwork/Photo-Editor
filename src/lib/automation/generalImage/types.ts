@@ -448,7 +448,7 @@ export interface GeneralImageImageUsage {
   readonly cachedImageInputTokens: number;
   readonly imageOutputTokens: number;
 }
-export type GeneralImageUsageStatus = 'unavailable' | 'estimated-failed-no-image' | 'not-billed-provider-docs';
+export type GeneralImageUsageStatus = 'unavailable' | 'estimated-failed-no-image' | 'not-billed-provider-docs' | 'no-charge-reported';
 /** Bounded, sanitized upstream failure reason recorded on a not-billed receipt; never carries credentials or image bytes. */
 export interface GeneralImageUpstreamFailureReason {
   readonly httpStatus?: number;

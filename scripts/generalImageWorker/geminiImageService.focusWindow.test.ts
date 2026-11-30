@@ -83,10 +83,10 @@ describe('Gemini focus window edits', () => {
       sent.push(String(init.body));
       return output(reply);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: 250_000, fetcher });
     const imageService = await adapter.status(signal());
     const result = adapter.imageEdit({
-      ...base, prompt, source: asset('source', source), mask: asset('mask', mask), imageService, cropOnly: true,
+      ...base, prompt, source: asset('source', source), mask: asset('mask', mask), imageService, cropOnly: true, quality: 'low', maxCostMicros: 250_000,
     }, signal());
     if (invented) {
       await expect(result).rejects.toMatchObject({ dispatch: 'sent', reason: 'protected-product-check-failed' });
@@ -100,6 +100,10 @@ describe('Gemini focus window edits', () => {
       expect(pixels.some((value, i) => value !== source[i] && (i % 4 === 3 || !mask[(i & ~3) + 3]))).toBe(false);
     }
     expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!)).toMatchObject({
+      response_format: { image_size: '1K' },
+      generation_config: { max_output_tokens: 2048 },
+    });
   });
 
   it('sends only the magnified window on the same carrier with a crop disclosure, in one call', async () => {
