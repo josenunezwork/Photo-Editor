@@ -13,7 +13,10 @@ export async function removeSharedCatalogueText(input: string, out: string, cens
       '-I', '-B', '-c',
       'import pathlib,runpy,sys; p=sys.argv.pop(1); sys.path.insert(0,str(pathlib.Path(p).parent)); runpy.run_path(p,run_name="__main__")',
       helper, '--input', input, '--out', out, '--census', census, '--artworks', artworks,
-    ], { maxBuffer: 64 * 1024 });
+    ], {
+      maxBuffer: 64 * 1024,
+      env: { PATH: process.env.PATH, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1', MKL_NUM_THREADS: '1' },
+    });
     return stdout;
   } catch (error) {
     const stderr = (error as { stderr?: string }).stderr;

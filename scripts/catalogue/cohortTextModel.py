@@ -296,6 +296,8 @@ def fit_model(projected):
         "exposedShadowResidualGain": shadow_gain,
         "scenes": len(projected),
     }
+    # Use the same coverage samples on render and export so a saved estimate reproduces its footprint.
+    glyph = np.rint(glyph * 65535).astype(np.float32) / 65535
     return TextModel(glyph, np.array(colour), float(opacity),
                      np.array([dy, dx, sigma, strength, exponent]), uncertainties)
 

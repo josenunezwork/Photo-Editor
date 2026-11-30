@@ -1,0 +1,453 @@
+"""Reproduce development-cohort truth, saved comparisons and contact sheets."""
+import argparse
+from collections import Counter
+import hashlib
+from html import escape
+import json
+from pathlib import Path
+import sys
+from time import monotonic
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+SCRIPTS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SCRIPTS / "catalogue"))
+sys.path.insert(0, str(SCRIPTS / "engine-eval"))
+
+from cohortText import (
+    catalog_rows, child, distinct_rows, estimate_study, model_record, nominal_placement,
+    read_photo, safe, write_json,
+)
+from cohortTextModel import (
+    MIN_INK, MIN_SHADOW, Placement, TextModel, alignment_taps, chroma, evaluate_and_render,
+    model_planes, raster_coefficients, register,
+)
+from removalPhysicsV2 import shadow_composite, write_case
+
+PRIMARY = ("custom-diagonal", "custom-colors-available")
+TASKS = {
+    "T3-mailbox-text-02": ("02-", PRIMARY[1], "9f27abe403c5b9c99008b3336988ec27f1af91da7cee742bb798e09aa2861919"),
+    "T4-mailbox-text-04": ("04-", PRIMARY[0], "2757239e7626147a59e583cea2c725c7f7e5b0c7406cfc8f7ce3ffb08119b34b"),
+    "T5-mailbox-text-39": ("39-", PRIMARY[0], "3464e98023efbb9616ca53dff0abd5ad3ef3232ed7a196f0b886d23e96eb8446"),
+}
+SHADOW_KEYS = "dy", "dx", "sigma", "strength", "spread"
+
+
+def rgba(path):
+    with Image.open(safe(path)) as image:
+        return np.asarray(ImageOps.exif_transpose(image).convert("RGBA"))
+
+
+def rgba_digest(image):
+    height, width = image.shape[:2]
+    sha = hashlib.sha256(f"{width}x{height}:".encode())
+    sha.update(image.tobytes())
+    return sha.hexdigest()
+
+
+def read_model(directory, record):
+    with Image.open(child(safe(directory / "estimates"), record["coverage"])) as coverage:
+        if hashlib.sha256(safe(directory / "estimates" / record["coverage"]).read_bytes()).hexdigest() != record["coverageSha256"]:
+            raise ValueError("Estimate coverage digest mismatch")
+        glyph = np.asarray(coverage, dtype=np.float32) / 65535
+    return TextModel(glyph, np.array(record["inkRgb"]), record["opacity"],
+                     np.array([record["shadow"][key] for key in SHADOW_KEYS]), record["uncertainty"])
+
+
+def layers(shape, planes, placement, opacity):
+    box, tint, cover = raster_coefficients(planes, placement, shape, opacity)
+    x0, y0, x1, y1 = box
+    ink, shadow = np.zeros(shape[:2], np.float32), np.zeros(shape[:2], np.float32)
+    ink[y0:y1, x0:x1], shadow[y0:y1, x0:x1] = tint, cover
+    return ink, shadow
+
+
+def energy(field, mask):
+    result = []
+    for axis in (0, 1):
+        difference = np.diff(field, axis=axis)
+        first = (slice(None, -1), slice(None)) if axis == 0 else (slice(None), slice(None, -1))
+        last = (slice(1, None), slice(None)) if axis == 0 else (slice(None), slice(1, None))
+        result.append(difference[(mask[first] | mask[last])])
+    values = np.concatenate(result)
+    return float(np.mean(np.abs(values))) if values.size else None
+
+
+def edge_metrics(before, after, ink, shadow):
+    edge_ink = (ink > .04) & (ink < .48)
+    shadow_edge = (ink < .04) & (shadow > .025) & (shadow < .20)
+    original, output = chroma(before), chroma(after)
+    y_before = before[..., :3].mean(axis=-1)
+    y_after = after[..., :3].mean(axis=-1)
+    return {
+        "inkChromaEnergyBefore": energy(original, edge_ink),
+        "inkChromaEnergyAfter": energy(output, edge_ink),
+        "inkLumaEnergyBefore": energy(y_before, edge_ink),
+        "inkLumaEnergyAfter": energy(y_after, edge_ink),
+        "shadowLumaEnergyBefore": energy(y_before, shadow_edge),
+        "shadowLumaEnergyAfter": energy(y_after, shadow_edge),
+    }
+
+
+def truth_metrics(clean, marked, rendered, ink, shadow):
+    inside_ink = ink >= MIN_INK
+    inside_shadow = (shadow >= MIN_SHADOW) & ~inside_ink
+    exterior = ~(inside_ink | inside_shadow)
+    error = rendered[..., :3].astype(np.float32) - clean[..., :3]
+    original_error = marked[..., :3].astype(np.float32) - clean[..., :3]
+    ghost_edges = ((ink >= MIN_INK) & (ink < .45)) | inside_shadow
+    residual = energy(error.mean(axis=-1), ghost_edges)
+    initial = energy(original_error.mean(axis=-1), ghost_edges)
+    return {
+        "inkMae": float(np.abs(error[inside_ink]).mean()) if inside_ink.any() else None,
+        "shadowMae": float(np.abs(error[inside_shadow]).mean()) if inside_shadow.any() else None,
+        "ghost": residual / initial if initial else None,
+        "outsideChanged": int(np.count_nonzero(np.any(rendered[exterior] != marked[exterior], axis=-1))),
+        "exteriorPixels": int(exterior.sum()),
+    }
+
+
+def study_rows(rows_by_name, groups, cohort):
+    matched = [(rows_by_name[r["path"]], Placement(**r["registration"])) for r in groups[cohort["id"]]]
+    unique = {row.path for row in distinct_rows(row for row, _ in matched)}
+    return [(row, placement) for row, placement in matched if row.path in unique]
+
+
+def summary(image, row, model, result):
+    placement = Placement(**row["registration"])
+    ink, shadow = layers(image.shape, model_planes(model), placement, model.opacity)
+    exterior = (ink == 0) & (shadow == 0)
+    return {
+        **edge_metrics(image, result, ink, shadow),
+        "outsideChanged": int(np.count_nonzero(np.any(image[exterior] != result[exterior], axis=-1))),
+        "exteriorPixels": int(exterior.sum()),
+    }
+
+
+def save_contact(rows, destination, root, batch, references):
+    destination.mkdir()
+    html_rows = []
+    for page_start in range(0, len(rows), 12):
+        page = rows[page_start:page_start + 12]
+        tile = 135
+        sheet = Image.new("RGB", (3 * 2 * tile, 4 * (tile + 23)), "#e8e9ed")
+        draw = ImageDraw.Draw(sheet)
+        font = ImageFont.load_default(size=12)
+        for index, row in enumerate(page):
+            x, y = (index % 3) * 2 * tile, (index // 3) * (tile + 23)
+            short = row["sourceSha256"][:10]
+            source = child(root, row["path"])
+            result = safe(batch / row["output"])
+            images = (source, result, *([references[row["path"]]] if row["path"] in references else []))
+            assets = []
+            for side, path in zip(("before", "after", "reference"), images):
+                with Image.open(path) as photo:
+                    picture = ImageOps.exif_transpose(photo).convert("RGB")
+                    picture.thumbnail((tile - 2, tile - 2), Image.Resampling.LANCZOS)
+                    name = f"{short}-{side}.jpg"
+                    picture.save(safe(destination / name, exists=False), quality=90)
+                    assets.append(name)
+                    if side != "reference":
+                        sheet.paste(picture, (x + (tile if side == "after" else 0), y + 20))
+            draw.text((x + 4, y + 4), f"{short}   before / {row['status']}", fill="#192033", font=font)
+            html_rows.append((short, row["status"], assets))
+        sheet.save(safe(destination / f"sheet-{page_start // 12 + 1:02}.jpg", exists=False), quality=92)
+
+    body = "\n".join(
+        f"<article><h2>{escape(identifier)} · {escape(status)}</h2>"
+        + "".join(f'<figure><img src="{asset}" alt="{asset.split("-")[-1][:-4]}"><figcaption>{asset.split("-")[-1][:-4].title()}</figcaption></figure>'
+                  for asset in assets) + "</article>"
+        for identifier, status, assets in html_rows
+    )
+    (destination / "index.html").write_text(
+        "<!doctype html><meta charset=utf-8><title>Catalogue text review</title><style>"
+        "body{font:16px system-ui;background:#e8e9ed;color:#192033;margin:24px}main{display:grid;"
+        "grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}article{background:white;padding:12px}"
+        "h2{font-size:14px;margin:0 0 8px}figure{display:inline-block;margin:0 10px 0 0}img{display:block}"
+        "</style><h1>Catalogue text review</h1><main>" + body + "</main>"
+    )
+
+
+def crop_difficult(rows, out, root, batch, models):
+    for row in rows:
+        before, after = rgba(root / row["path"]), rgba(batch / row["output"])
+        model = models[row["cohort"]]
+        ink, shadow = layers(before.shape, model_planes(model), Placement(**row["registration"]), model.opacity)
+        edges = (ink > .03) & (ink < .54)
+        result = chroma(after)
+        luma = after[..., :3].mean(axis=-1)
+        contrast = (np.abs(np.diff(result, axis=1, append=result[:, -1:]))
+                    + np.abs(np.diff(luma, axis=1, append=luma[:, -1:]))) * edges
+        best = (0., 0, 0)
+        for y in range(0, before.shape[0] - 230, 48):
+            for x in range(0, before.shape[1] - 300, 48):
+                best = max(best, (float(contrast[y:y + 230, x:x + 300].sum()), y, x))
+        _, y, x = best
+        pair = Image.new("RGB", (600, 252), "#e8e9ed")
+        draw = ImageDraw.Draw(pair)
+        draw.text((5, 4), f"{row['sourceSha256'][:12]} · {x},{y} · before / {row['status']} · 1:1", fill="#192033")
+        for offset, image in ((0, before), (300, after)):
+            pair.paste(Image.fromarray(image[y:y + 230, x:x + 300]), (offset, 22))
+        pair.save(safe(out / (row["sourceSha256"][:12] + "-native.png"), exists=False))
+
+
+def review(args, receipt, root, rows, batch, out):
+    models = {c["id"]: read_model(batch, c) for c in receipt["cohorts"]}
+    counts = Counter()
+    measurements, groups = [], {c["id"]: [] for c in receipt["cohorts"]}
+    source_rows = {row.path: row for row in rows}
+    for row in receipt["rows"]:
+        original = source_rows[row["path"]]
+        if not original.labels:
+            if row["sourceSha256"] != row["outputSha256"]:
+                raise ValueError(f"Unlabelled bytes were written: {row['path']}")
+            counts["unlabelled"] += 1
+            continue
+        counts["labelled"] += 1
+        counts[row["reason"] or "removed"] += 1
+        if row.get("enteredInversion"):
+            counts["enteredInversion"] += 1
+        if not row["cohort"]:
+            continue
+        groups[row["cohort"]].append(row)
+        image = read_photo(root, original)[1]
+        result = rgba(batch / row["output"])
+        measured = summary(image, row, models[row["cohort"]], result)
+        measurements.append({**row, **measured})
+
+    references = {}
+    by_product = {}
+    for row in rows:
+        if not row.labels:
+            for product in row.products:
+                by_product.setdefault(product, []).append(row)
+    loo = []
+    for item in measurements:
+        row = source_rows[item["path"]]
+        candidates = {ref.path: ref for p in row.products for ref in by_product.get(p, [])}
+        if not candidates:
+            continue
+        cohort = next(c for c in receipt["cohorts"] if c["id"] == item["cohort"])
+        base = models[cohort["id"]]
+        study = [(other, p) for other, p in study_rows(source_rows, groups, cohort)
+                 if other.sha != row.sha and not set(other.products).intersection(row.products)]
+        clean_source = read_photo(root, row)[1]
+        ink, shadow = layers(clean_source.shape, model_planes(base), Placement(**item["registration"]), base.opacity)
+        exterior = (ink == 0) & (shadow == 0)
+        choices = []
+        for other in candidates.values():
+            image = read_photo(root, other)[1]
+            if image.shape == clean_source.shape:
+                rmse = np.mean((image[exterior].astype(np.float32) - clean_source[exterior]) ** 2) ** .5
+                choices.append((float(rmse), other.path, image))
+        if not choices:
+            loo.append({"path": row.path, "reason": "no-reference-on-same-grid"})
+            continue
+        rmse, reference_name, clean = min(choices, key=lambda c: c[0])
+        if rmse > 2:
+            loo.append({"path": row.path, "reference": reference_name, "exteriorRmse": rmse, "reason": "reference-does-not-align"})
+            continue
+        refit = estimate_study(root, study, base.glyph.shape)
+        placement, score = register(clean_source, Placement(**item["registration"]), alignment_taps(refit.glyph))
+        result, _, stats = evaluate_and_render(clean_source, refit, model_planes(refit), placement)
+        if result is None:
+            loo.append({"path": row.path, "reference": reference_name, "exteriorRmse": rmse, **stats})
+            continue
+        references[row.path] = child(root, reference_name)
+        loo.append({"path": row.path, "reference": reference_name, "exteriorRmse": rmse,
+                    "alignmentScore": score, **truth_metrics(clean, clean_source, result, ink, shadow)})
+
+    def difficulty(row):
+        return (row["status"] != "removed", row.get("flatCoreLumaP75", 0.),
+                row["inkChromaEnergyAfter"] / max(1., row["inkChromaEnergyBefore"]))
+
+    sheets, worst = {}, []
+    for artwork in PRIMARY:
+        family = [row for row in measurements if row["cohort"].rsplit("--", 1)[0] == artwork]
+        ordered = sorted(family, key=difficulty, reverse=True)
+        hardest = ordered[:3]
+        worst.extend(hardest)
+        watch = [row for row in ordered if row["status"] == "removed"][:9]
+        selected = hardest + [row for row in watch if row not in hardest]
+        random_sample = sorted(family, key=lambda row: hashlib.sha256(row["path"].encode()).hexdigest())
+        selected += [row for row in random_sample if row not in selected][:24 - len(selected)]
+        save_contact(selected, out / artwork, root, batch, references)
+        sheets[artwork] = [row["path"] for row in selected]
+    crop_difficult(worst, out, root, batch, models)
+
+    saved = []
+    if args.saved and args.legacy:
+        legacy_root = safe(args.legacy)
+        known = catalog_rows(legacy_root, args.census, list(PRIMARY), allow_missing=True)
+        for task, (prefix, artwork, expected_digest) in TASKS.items():
+            row = next(row for row in known if row.path.startswith(prefix))
+            fixture_root = safe(SCRIPTS / "generalImageWorker" / "__fixtures__" / "overlay-structure" / task)
+            source = rgba(fixture_root / "source.png")
+            if rgba_digest(source) != expected_digest:
+                raise ValueError(f"Retained source digest mismatch for {task}")
+            cohort = next(c for c in receipt["cohorts"] if c["artwork"] == artwork)
+            base = models[cohort["id"]]
+            products = {other.products for other in rows if other.sha == row.sha}
+            study = [(other, p) for other, p in study_rows(source_rows, groups, cohort)
+                     if other.sha != row.sha and other.products not in products]
+            fit = estimate_study(root, study, base.glyph.shape)
+            placement, score = register(source, nominal_placement(row, artwork, cohort["canonicalBox"]), alignment_taps(fit.glyph))
+            ink, shadow = layers(source.shape, model_planes(fit), placement, fit.opacity)
+            output, _, stats = evaluate_and_render(source, fit, model_planes(fit), placement)
+            source_folder = safe(args.saved / (task + "__r1"))
+            saved_source = rgba(source_folder / "source.png")
+            if rgba_digest(saved_source) != expected_digest:
+                raise ValueError(f"Saved engine draft source digest mismatch for {task}")
+            baseline = rgba(source_folder / "result.png")
+            result = output if output is not None else source
+            record = {"task": task, "sourceRgbaSha256": expected_digest, "alignmentScore": score,
+                      "fit": stats, "shared": edge_metrics(source, result, ink, shadow),
+                      "savedEngine": edge_metrics(source, baseline, ink, shadow)}
+            canvas = Image.new("RGB", (1500, 518), "#e8e9ed")
+            draw = ImageDraw.Draw(canvas)
+            for index, (image, label) in enumerate(((source, "Before"), (result, "Cohort"), (baseline, "Saved engine"))):
+                draw.text((index * 500 + 6, 4), label, fill="#192033")
+                canvas.paste(Image.fromarray(image).resize((500, 500), Image.Resampling.LANCZOS), (index * 500, 18))
+            canvas.save(safe(out / (task + ".jpg"), exists=False), quality=94)
+            saved.append(record)
+    write_json(out / "review.json", {"counts": counts, "records": measurements, "sheets": sheets,
+                                    "hardest": [r["path"] for r in worst], "leaveOneOut": loo, "saved": saved})
+    return groups
+
+
+def plant_with_v2(clean, model, placement):
+    glyph = np.zeros((clean.height, clean.width), np.uint8)
+    x, y = round(placement.x), round(placement.y)
+    h, w = model.glyph.shape
+    glyph[y:y + h, x:x + w] = np.rint(model.glyph * 255).astype(np.uint8)
+    return shadow_composite(clean, glyph, np.rint(model.colour).astype(int), model.opacity, model.shadow)
+
+
+def convergence_and_plant(receipt, root, rows, out, groups):
+    width, height = 1000, 1000
+    source_rows = {row.path: row for row in rows}
+    clean = [r for r in rows if not r.labels and r.width == width and r.height == height]
+    clean = sorted(clean, key=lambda row: hashlib.sha256(("cohort-truth-" + row.sha).encode()).hexdigest())
+    held_products = {product for row in clean[:4] for product in row.products}
+    convergence, comparisons, cases = {}, [], []
+    bank = safe(out / "planted", exists=False)
+    bank.mkdir()
+    for cohort in receipt["cohorts"]:
+        study = [(row, placement) for row, placement in study_rows(source_rows, groups, cohort)
+                 if not set(row.products).intersection(held_products)]
+        shape = (cohort["canonicalBox"][3] - cohort["canonicalBox"][1] + 64,
+                 cohort["canonicalBox"][2] - cohort["canonicalBox"][0] + 64)
+        samples = sorted(study, key=lambda cell: hashlib.sha256(("convergence-" + cell[0].sha).encode()).hexdigest())
+        runs = []
+        for n in dict.fromkeys([4, 8, 16, 32, len(samples)]):
+            if n > len(samples):
+                continue
+            for arm, subset in enumerate([samples[:n], samples[-n:]] if len(samples) >= 2 * n else [samples[:n]]):
+                started = monotonic()
+                try:
+                    model = estimate_study(root, subset, shape)
+                    if n == len(samples):
+                        full = model
+                    runs.append({"k": n, "sample": arm, "elapsedSeconds": monotonic() - started,
+                                 "subjects": [r.sha for r, _ in subset], **model_record(model),
+                                 "_glyph": model.glyph})
+                except ValueError as error:
+                    runs.append({"k": n, "sample": arm, "reason": str(error)})
+        for fit in runs:
+            glyph = fit.pop("_glyph", None)
+            if glyph is not None:
+                union = (glyph > .03) | (full.glyph > .03)
+                fit["coverageMaeAgainstAll"] = float(np.abs(glyph[union] - full.glyph[union]).mean())
+        convergence[cohort["id"]] = runs
+        if cohort["artwork"] not in PRIMARY:
+            continue
+
+        n = min(32, len(samples) // 2)
+        planted_model = estimate_study(root, samples[:n], shape)
+        removal_model = estimate_study(root, samples[-n:], shape)
+        placement = Placement((width - shape[1]) // 2, (height - shape[0]) // 2)
+        for index, photo_row in enumerate(clean[:4]):
+            photo = Image.fromarray(read_photo(root, photo_row)[1])
+            marked, ink, shadow = plant_with_v2(photo, planted_model, placement)
+            case_id = f"v2-{cohort['artwork']}-{index + 1}"
+            case_dir = safe(bank / case_id, exists=False)
+            artifact_shas = write_case(case_dir, photo, marked, ink, shadow)
+            marked.save(safe(case_dir / "lossless.png", exists=False))
+            cases.append({"id": case_id, "group": "cohort-text", "seedBox": list(ink.getbbox()),
+                          "grounding": "mark-stroke", "erodedSam": False, "noun": "red overlay text"})
+            i, s = np.asarray(ink, dtype=np.float32) / 255, np.asarray(shadow, dtype=np.float32) / 255
+            for encoding, clean_array, mark_array in (
+                ("lossless", np.asarray(photo), np.asarray(marked)),
+                ("vendor-jpeg", rgba(case_dir / "clean.png"), rgba(case_dir / "marked.png")),
+            ):
+                for arm, model, registered, shadow_on, opacity in (
+                    ("self-model-ceiling", planted_model, False, True, False),
+                    ("independent-fixed", removal_model, False, True, False),
+                    ("independent-registered", removal_model, True, True, False),
+                    ("independent-no-shadow", removal_model, True, False, True),
+                    ("independent-complete", removal_model, True, True, True),
+                ):
+                    p, score = register(mark_array, placement, alignment_taps(model.glyph)) if registered else (placement, None)
+                    result, rendered, fit = evaluate_and_render(mark_array, model, model_planes(model), p,
+                                                                apply_shadow=shadow_on, correct_opacity=opacity)
+                    written = np.zeros(mark_array.shape[:2], bool)
+                    if rendered is not None:
+                        (x0, y0, x1, y1), tint, cover = rendered
+                        written[y0:y1, x0:x1] = (tint > 0) | (cover > 0)
+                    selected = result if result is not None else mark_array
+                    metrics = truth_metrics(clean_array, mark_array, selected, i, s)
+                    if np.any(selected[~written] != mark_array[~written]):
+                        raise ValueError("Pixels escaped the admitted native footprint")
+                    if arm == "independent-complete" and encoding == "vendor-jpeg":
+                        Image.fromarray(selected).save(safe(case_dir / "cohort.png", exists=False))
+                    comparisons.append({"id": case_id, "artwork": cohort["artwork"], "encoding": encoding,
+                                        "arm": arm, "sourceSha256": photo_row.sha, "artifactSha256": artifact_shas,
+                                        "fit": fit, "registrationScore": score, **metrics})
+    write_json(bank / "cases.json", cases)
+    write_json(out / "convergence.json", convergence)
+    write_json(out / "planted.json", comparisons)
+
+
+def merge_main(out):
+    bank = safe(out / "planted")
+    attempts = json.loads(safe(bank / "main-attempts.json").read_text())
+    rows = []
+    for case in json.loads(safe(bank / "cases.json").read_text()):
+        case_id = case["id"]
+        folder = safe(bank / case_id)
+        clean, marked = rgba(folder / "clean.png"), rgba(folder / "marked.png")
+        i, s = (rgba(folder / filename)[..., 0].astype(np.float32) / 255 for filename in ("ink.png", "shadow.png"))
+        attempt = attempts[case_id]["routed"]
+        output = rgba(folder / "routed.png") if attempt.get("delivered") else marked
+        rows.append({"id": case_id, "attempt": attempt, **truth_metrics(clean, marked, output, i, s)})
+    write_json(out / "main.json", rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--batch", type=Path)
+    parser.add_argument("--census", type=Path)
+    parser.add_argument("--legacy", type=Path)
+    parser.add_argument("--saved", type=Path)
+    parser.add_argument("--phase", choices=("review", "plant", "merge-main"), required=True)
+    args = parser.parse_args()
+    for key, path in vars(args).items():
+        if isinstance(path, Path):
+            setattr(args, key, safe(path, exists=key != "out"))
+    if args.phase == "merge-main":
+        return merge_main(safe(args.out))
+    receipt = json.loads(safe(args.batch / "shared-overlay.json").read_text())
+    rows = catalog_rows(args.input, args.census, [c["artwork"] for c in receipt["cohorts"]])
+    if args.phase == "review":
+        args.out.mkdir()
+        review(args, receipt, args.input, rows, args.batch, args.out)
+    else:
+        groups = {c["id"]: [r for r in receipt["rows"] if r["cohort"] == c["id"]] for c in receipt["cohorts"]}
+        convergence_and_plant(receipt, args.input, rows, args.out, groups)
+
+
+if __name__ == "__main__":
+    main()
