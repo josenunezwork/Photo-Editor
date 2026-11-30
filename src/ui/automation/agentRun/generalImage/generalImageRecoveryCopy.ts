@@ -19,6 +19,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   methodRequirementsUnmet: 'Method requirements remain unmet. An image result or visual critique does not establish that a reusable method was tested or reused successfully.',
   /** An action the panel itself refused while the request is not failed; the words of that refusal are never shown here. */
   safeError: 'The last action did not go through.',
+  retrySharing: (recipient: string | null) => `Try Again sends the same request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. It uses the same photo sharing choices.`,
   /** The one fact the old generic advice carried that nothing else shows; it sits in Details. */
   retryNotGuaranteed: 'Whether trying again will succeed is not known in advance.',
   guidance: {

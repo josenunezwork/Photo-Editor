@@ -691,7 +691,7 @@ describe('GeneralImageTaskPanel', () => {
     expect(within(status).queryAllByRole('heading')).toHaveLength(0);
     expect(within(status).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
     const actions = screen.getByRole('region', { name: FAILURE_COPY.title });
-    expect(within(actions).getByText(SETUP_COPY.sharingSummary('openai / test'), { exact: false })).toBeTruthy();
+    expect(within(actions).getByText(RECOVERY_COPY.retrySharing('openai / test'), { exact: false })).toBeTruthy();
     expect(within(actions).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
     const retry = within(actions).getByRole('button', { name: ACTION_COPY.tryAgain });
     expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ACTION_COPY.tryAgain, FAILURE_COPY.download]);

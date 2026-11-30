@@ -1552,7 +1552,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   const retryRecipient = state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
-  const retryDisclosure = canRetry || canRetryExpired ? [SETUP_COPY.sharingSummary(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
+  const retryDisclosure = canRetry || canRetryExpired ? [RECOVERY_COPY.retrySharing(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
     allowImageServices ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff, imageHoldCopy, `${SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}.`].filter(Boolean).join(' ') : null;
   const attachedReferences = useMemo(() => assets.filter(asset => asset.role === 'reference'), [assets]);
   const sendCardReferences = useMemo<readonly GeneralImageSendCardReference[]>(
