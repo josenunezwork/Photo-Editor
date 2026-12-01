@@ -96,6 +96,11 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '49a5ce58aafc1b7d82c45596b11508fead9c2ca0a7db8293e225a9dd1b54671e',
     equivalent: '291b70e9cd2565aa1139d327d93eaf92979745708413d04299fcab073f34e4ea',
   }],
+  ['src/lib/marketplace/toneMatch.ts', {
+    // The hardware anchor result field is type-only. Both source revisions emit identical JavaScript.
+    qualified: '186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9',
+    equivalent: '72f995b1e512427013d27ddc85ffda20d00e9da25338021b952b0a8af21e526b',
+  }],
   ['src/lib/selection/subjectBackgroundFill.ts', {
     // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
     qualified: 'fb367664ce7d0ecee2e2c9bde4afc736917eb07481294fd30f82eebd0cc71938',
