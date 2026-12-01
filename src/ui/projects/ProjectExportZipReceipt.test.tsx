@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { batchExportBaseName } from '@/lib/library/batchExport';
 import { shortenName } from '@/lib/shell/copyFormat';
@@ -14,7 +13,7 @@ const exportProjectName = 'Holiday / Catalogue';
 const props = {
   projectName: 'Renamed Catalogue',
   exportProjectName,
-  removal: null, progress: null, busy: false, retryAvailable: false, triggerRef: createRef<HTMLButtonElement>(),
+  removal: null, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
 };
 const result: ProjectDocumentBatchResult = {
