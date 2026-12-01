@@ -65,7 +65,6 @@ for line in input_stream:
 
 interface OfflineObservation {
   readonly driver?: string;
-  readonly reuseTaskReplies?: true;
   request(request: GeneralImageExperimentRequest, packedCharacters: number): Readonly<Record<string, unknown>> | undefined;
   reply(reply: GeneralImageExperimentOutcome): GeneralImageExperimentOutcome;
 }
@@ -99,8 +98,6 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
   const replies = createInterface({ input: process.stdout })[Symbol.asyncIterator]();
   let executions = 0;
   let reused = 0;
-  let cachedTask: string | undefined;
-  const taskReplies = new Map<string, GeneralImageExperimentOutcome>();
   const runner: GeneralImageComputeRunner = {
     qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
       imageId: image,
@@ -116,18 +113,6 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       const packedRequest = JSON.stringify({
         ...request, ...observation?.request(request, prepared.program.length), program: prepared.program,
       });
-      const taskKey = observation?.reuseTaskReplies ? identityWorkerReplyKey(image, packedRequest) : undefined;
-      if (taskKey) {
-        if (cachedTask !== request.taskId) {
-          taskReplies.clear();
-          cachedTask = request.taskId;
-        }
-        const hit = taskReplies.get(taskKey);
-        if (hit) {
-          reused++;
-          return observation!.reply(hit);
-        }
-      }
       const saved = replyCache && join(replyCache, identityWorkerReplyKey(image, packedRequest));
       if (saved) {
         const hit = await readFile(saved, 'utf8').catch((error: NodeJS.ErrnoException) => {
@@ -148,7 +133,6 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       if (reply.done) throw new Error('The offline sandbox exited during an experiment.');
       const outcome = JSON.parse(reply.value) as GeneralImageExperimentOutcome;
       if (saved && outcome.kind !== 'refused') await writeFile(saved, reply.value, { flag: 'wx' });
-      if (taskKey && outcome.kind !== 'refused') taskReplies.set(taskKey, outcome);
       return observation ? observation.reply(outcome) : outcome;
     },
   };
@@ -159,9 +143,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       process.stdin.end();
       const [code, signal] = await completed;
       if (code !== 0 || stdinFailure) throw new Error(`Offline sandbox exited with ${code ?? signal}.`, { cause: stdinFailure });
-      if (replyCache || observation?.reuseTaskReplies) {
-        console.log(`Sandbox requests: ${executions} executed, ${reused} matched a saved reply.`);
-      }
+      if (replyCache) console.log(`Sandbox requests: ${executions} executed, ${reused} matched a saved reply.`);
     },
   };
 }
