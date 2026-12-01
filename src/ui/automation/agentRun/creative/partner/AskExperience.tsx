@@ -282,6 +282,8 @@ export function AskExperience(props: AskExperienceProps) {
   const subjectBackgroundFailure = props.subjectBackgroundFailure ?? null;
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const latestWords = latestMessage?.text ?? '';
+  const nativeSpotRequest = !taskWorkspaceActive && !setReviewOpen && !view.currentDraft && !!props.getEditorCommands && isSpotHealRequest(latestWords)
+    && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
   const offTopic = isNonPhotoRequest(latestWords) && props.projectRequest?.matches(latestWords) !== true;
   const explicitQuestion = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint';
   const questionClauses = view.brief?.clauses.filter(clause => view.decision?.clauseIds.includes(clause.clauseId)) ?? [];
@@ -294,7 +296,7 @@ export function AskExperience(props: AskExperienceProps) {
   const needsAnswer = !taskWorkspaceActive && !setReviewOpen && !offTopic && subjectBackgroundFailure === null
     && view.publication !== 'committing' && view.publication !== 'uncertain'
     && (explicitQuestion || clarificationRefused && !questionSetAside);
-  const currentFailure = offTopic || questionSetAside ? null
+  const currentFailure = offTopic || questionSetAside || nativeSpotRequest ? null
     : subjectBackgroundFailure ?? followUpHint ?? (view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null);
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
@@ -332,7 +334,7 @@ export function AskExperience(props: AskExperienceProps) {
       && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true)))
     && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo'
     && (!readRetouchRemoveTarget(clause.wording) || latestWords.toLowerCase().includes(clause.wording.toLowerCase()))).map(clause => clause.wording) ?? [];
-  if (toolWords.length === 0 && (onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
+  if (toolWords.length === 0 && (nativeSpotRequest || onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
   const wordsForTools = retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [latestWords] : toolWords;
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
@@ -341,8 +343,6 @@ export function AskExperience(props: AskExperienceProps) {
     && !(markRemovalRequest && markRemovalDraft && view.reply?.kind === 'draft') && toolCommands.length > 0;
   const hasRetouchTools = hasTools && toolCommands.some(command => command.id === 'tool:heal' || command.id === 'tool.heal')
     && toolCommands.some(command => command.id === 'tool:clone' || command.id === 'tool.clone');
-  const nativeSpotRequest = !taskWorkspaceActive && !view.currentDraft && isSpotHealRequest(latestWords)
-    && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
   // An over-large request still drafts what fits (the clause ledger), so its budget refusal does not unname the draft.
   const currentRequestDrafted = (currentFailure === null || view.refusal === 'clause-budget' && subjectBackgroundFailure === null) && latestMessage?.replyDrafted !== false
     && (view.reply?.kind === 'draft' || (view.currentDraft !== null && view.reply?.kind !== 'hint' && !onDeviceCannot));
@@ -667,7 +667,7 @@ export function AskExperience(props: AskExperienceProps) {
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords)) : null;
-  const replyLine = setReviewOpen ? setReplyLine : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
+  const replyLine = setReviewOpen ? setReplyLine : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? substituteReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
     ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
@@ -879,7 +879,7 @@ export function AskExperience(props: AskExperienceProps) {
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
   const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
-  const quietStage = setReviewOpen || stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview
+  const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview
     || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit;
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
@@ -1007,7 +1007,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'break-words text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {setReviewOpen ? requestReply : question && !explicitQuestion ? <span key={questionKey}>{question}</span> : needsAnswer ? null : offTopic ? <span key={replyRequestKey}>{ASK_COPY.photoEditsOnly}</span> : retouchReply ? <span key={`retouch-${replyRequestKey}`}>{retouchReply}</span> : subjectBackgroundFailure && !unservedReply ? <span>{subjectBackgroundFailure}</span> : keptActionFailure ? <span>{keptActionFailure.message}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? engineFallbackReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? <span key={`engine-setup-${replyRequestKey}`}>{ASK_COPY.enginePromptForRequest(engineWords)}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {nativeSpotRequest ? null : setReviewOpen ? requestReply : question && !explicitQuestion ? <span key={questionKey}>{question}</span> : needsAnswer ? null : offTopic ? <span key={replyRequestKey}>{ASK_COPY.photoEditsOnly}</span> : retouchReply ? <span key={`retouch-${replyRequestKey}`}>{retouchReply}</span> : subjectBackgroundFailure && !unservedReply ? <span>{subjectBackgroundFailure}</span> : keptActionFailure ? <span>{keptActionFailure.message}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? engineFallbackReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? <span key={`engine-setup-${replyRequestKey}`}>{ASK_COPY.enginePromptForRequest(engineWords)}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>
