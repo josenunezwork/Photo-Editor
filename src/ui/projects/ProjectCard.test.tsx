@@ -267,6 +267,44 @@ describe('ProjectCard duplicate', () => {
 });
 
 describe('ProjectCard waiting status', () => {
+  const finishedJob = (id: string, createdAt: number, ids: string[]) => ({
+    id, createdAt, updatedAt: createdAt, status: 'succeeded',
+    plan: { kind: 'project-method-v1', recipeId: 'white', recipeVersion: '1', target: { kind: 'project', projectId: project.id },
+      projectMethod: { projectCreatedAt: project.createdAt, targets: ids.map(documentRefId => ({ documentRefId })) } },
+  } as unknown as AutomationJobRecord);
+
+  it('opens Ready and checks from independent status buttons', async () => {
+    const documents = Array.from({ length: 23 }, (_, index) => photo(index));
+    const ready = documents.slice(17).map(ref => ref.id);
+    const checks = documents.slice(0, 17).map(ref => ref.id);
+    const newer = finishedJob('newer-ready', 26, ready);
+    const older = finishedJob('older-checks', 25, checks);
+    mocks.listItems.mockImplementation(async (id: string) => ({
+      items: (id === newer.id ? ready : checks).map((documentRefId, ordinal) => ({
+        documentRefId, ordinal, startedAt: 2, status: id === newer.id ? 'succeeded' : 'skipped',
+        methodResult: id === newer.id ? {} : undefined,
+      })),
+      corruptCount: 0,
+    }));
+    const onOpen = vi.fn();
+    render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard onDuplicate={() => false} onOpen={onOpen} project={{ ...project, documents }} waitingInputs={{ jobs: [older, newer] }} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+
+    const user = userEvent.setup();
+    const checksButton = await screen.findByRole('button', { name: PROJECT_CARD_COPY.checks(17) });
+    await user.click(screen.getByRole('button', { name: PROJECT_CARD_COPY.cardReady(6) }));
+    await user.click(checksButton);
+    expect(onOpen.mock.calls).toEqual([
+      [project.id, { kind: 'review', jobId: newer.id, section: 'ready' }],
+      [project.id, { kind: 'review', jobId: older.id, section: 'checks' }],
+    ]);
+  });
+
   it('surfaces newly dropped photos on the card ahead of lingering checks', async () => {
     vi.stubGlobal('crypto', webcrypto);
     localStorage.clear();
@@ -307,13 +345,8 @@ describe('ProjectCard waiting status', () => {
 
   it('opens an older batch from the card when there are checks across runs', async () => {
     const documents = [photo(0), photo(1), photo(2)];
-    const job = (id: string, createdAt: number, ids: string[]) => ({
-      id, createdAt, updatedAt: createdAt, status: 'succeeded',
-      plan: { kind: 'project-method-v1', recipeId: 'white', recipeVersion: '1', target: { kind: 'project', projectId: project.id },
-        projectMethod: { projectCreatedAt: project.createdAt, targets: ids.map(documentRefId => ({ documentRefId })) } },
-    } as unknown as AutomationJobRecord);
-    const first = job('older', 3, ['photo-0', 'photo-1']);
-    const second = job('newer', 4, ['photo-2']);
+    const first = finishedJob('older', 3, ['photo-0', 'photo-1']);
+    const second = finishedJob('newer', 4, ['photo-2']);
     mocks.listItems.mockImplementation(async (id: string) => ({
       items: (id === first.id ? ['photo-0', 'photo-1'] : ['photo-2']).map((documentRefId, ordinal) => ({
         documentRefId, ordinal, startedAt: 2, status: 'skipped',

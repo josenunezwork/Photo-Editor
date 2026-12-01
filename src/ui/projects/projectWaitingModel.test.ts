@@ -32,7 +32,7 @@ function rows(...states: ('changed' | 'kept' | 'undone' | 'skipped' | 'pending')
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
-  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
   const completed = rows('kept', 'kept', 'undone', 'skipped', 'skipped');
@@ -117,6 +117,7 @@ it('stops counting ready or needs-check items as waiting once their photo head o
 
   expect(projectMethodWaiting(job, items, undefined, initialProject)).toEqual({
     label: COPY.ready(2),
+    compactLabel: COPY.cardReady(2),
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
 
@@ -134,6 +135,7 @@ it('stops counting ready or needs-check items as waiting once their photo head o
   };
   expect(projectMethodWaiting(job, items, undefined, oneReadyEdited)).toEqual({
     label: COPY.ready(1),
+    compactLabel: COPY.cardReady(1),
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
 
@@ -170,6 +172,7 @@ it('stops counting ready or needs-check items as waiting once their photo head o
   const threeReadyItems = rows('changed', 'changed', 'changed');
   expect(projectMethodWaiting(job, threeReadyItems, undefined, initialProject)).toEqual({
     label: COPY.ready(3),
+    compactLabel: COPY.cardReady(3),
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
   const removedOne = {
@@ -177,6 +180,7 @@ it('stops counting ready or needs-check items as waiting once their photo head o
   };
   expect(projectMethodWaiting(job, threeReadyItems, undefined, removedOne)).toEqual({
     label: COPY.ready(2),
+    compactLabel: COPY.cardReady(2),
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
   expect(projectMethodWaiting(job, threeReadyItems, undefined, { documents: [] })).toBeNull();
@@ -198,9 +202,9 @@ it('R7 selects the newest run that still has unkept Ready results ahead of newer
   // Among [run-10 (ready), run-20 (ready), run-30 (checks), run-40 (all kept)], newest Ready run (run-20) wins.
   const picked = selectProjectWaitingReview([oldestReady, middleReady, newestChecks, newestKept], itemsByJobId);
   expect(picked.job?.id).toBe('run-20');
-  expect(picked.waiting).toEqual({ label: COPY.ready(2), destination: { kind: 'review', jobId: 'run-20', section: 'ready' } });
+  expect(picked.waiting).toEqual({ label: COPY.ready(2), compactLabel: COPY.cardReady(2), destination: { kind: 'review', jobId: 'run-20', section: 'ready' } });
 
-  // Same behavior through async resolveProjectWaitingReview (stops once it finds the newest Ready run).
+  // The newest Ready run wins, and ledgers from other runs still contribute checks.
   const loaded: string[] = [];
   const resolved = await resolveProjectWaitingReview(
     [oldestReady, middleReady, newestChecks, newestKept],
@@ -211,7 +215,8 @@ it('R7 selects the newest run that still has unkept Ready results ahead of newer
   );
   expect(resolved.job?.id).toBe('run-20');
   expect(resolved.waiting?.destination).toEqual({ kind: 'review', jobId: 'run-20', section: 'ready' });
-  expect(loaded).toEqual(['run-40', 'run-30', 'run-20']);
+  expect(resolved.secondaryWaiting).toEqual({ label: COPY.checks(1), destination: { kind: 'review', jobId: 'run-30', section: 'checks' } });
+  expect(loaded).toEqual(['run-40', 'run-30', 'run-20', 'run-10']);
 });
 
 function reviewPhoto(id: string, head = `tile-${id}`): LibraryDocumentRef {
@@ -235,6 +240,72 @@ function reviewItems(documents: readonly LibraryDocumentRef[], checkCount: numbe
     ...rows(ordinal < checkCount ? 'skipped' : 'kept')[0]!, ordinal, documentRefId: ref.id, startedAt: 2,
   }));
 }
+
+function readyItems(documents: readonly LibraryDocumentRef[]): AutomationJobItem[] {
+  return documents.map((ref, ordinal) => ({ ...rows('changed')[0]!, ordinal, documentRefId: ref.id }));
+}
+
+it.each(['same run', 'older run'])('offers checks alongside Ready when the checks are in the %s', async location => {
+  const ready = reviewPhoto('ready');
+  const check = reviewPhoto('check');
+  const documents = [ready, check];
+  const mixed = location === 'same run';
+  const newest = finishedRun('newest', 3, mixed ? documents : [ready]);
+  const older = finishedRun('older', 2, [check]);
+  const jobs = mixed ? [newest] : [older, newest];
+  const checkItems = reviewItems([check], 1);
+  const items = new Map([
+    [newest.id, [...readyItems([ready]), ...(mixed ? [{ ...checkItems[0]!, ordinal: 1 }] : [])]],
+    [older.id, checkItems],
+  ]);
+  const selected = selectProjectWaitingReview(jobs, items, undefined, { documents });
+  expect(selected.waiting).toMatchObject({ label: COPY.ready(1), destination: { jobId: newest.id, section: 'ready' } });
+  expect(selected.secondaryWaiting).toEqual({
+    label: COPY.checks(1), destination: { kind: 'review', jobId: mixed ? newest.id : older.id, section: 'checks' },
+  });
+  expect(await resolveProjectWaitingReview(jobs, async id => ({ items: items.get(id)!, corruptCount: 0 }), undefined, { documents }))
+    .toMatchObject(selected);
+});
+
+it.each([
+  { label: 'kept all', newerVersion: '1', newerCount: 2, checkCount: 0, readyCount: 0 },
+  { label: 'sent one to checks', newerVersion: '1', newerCount: 1, checkCount: 1, readyCount: 1 },
+  { label: 'kept a different look', newerVersion: '2', newerCount: 2, checkCount: 0, readyCount: 2 },
+])('counts only applicable older Ready results after a newer run $label', async ({ newerVersion, newerCount, checkCount, readyCount }) => {
+  const documents = [reviewPhoto('first'), reviewPhoto('second')];
+  const retried = documents.slice(0, newerCount);
+  const older = finishedRun('older', 2, documents);
+  const newer = finishedRun('newer', 3, retried, newerVersion);
+  const items = new Map([[older.id, readyItems(documents)], [newer.id, reviewItems(retried, checkCount)]]);
+  const jobs = [older, newer];
+  const selected = selectProjectWaitingReview(jobs, items, undefined, { documents });
+  if (readyCount) {
+    expect(selected.waiting).toMatchObject({ label: COPY.ready(readyCount), destination: { jobId: older.id, section: 'ready' } });
+  } else {
+    expect(selected.waiting).toBeNull();
+  }
+  expect(selected.secondaryWaiting).toEqual(checkCount ? {
+    label: COPY.checks(checkCount), destination: { kind: 'review', jobId: newer.id, section: 'checks' },
+  } : null);
+  expect(await resolveProjectWaitingReview(jobs, async id => ({ items: items.get(id)!, corruptCount: 0 }), undefined, { documents }))
+    .toMatchObject(selected);
+});
+
+it('keeps a known Ready destination when an older ledger cannot be read', async () => {
+  const ready = reviewPhoto('ready');
+  const check = reviewPhoto('check');
+  const newest = finishedRun('newest', 3, [ready]);
+  const older = finishedRun('older', 2, [check]);
+  const failure = new Error('Ledger unavailable');
+  const listItems = async (id: string) => {
+    if (id === older.id) throw failure;
+    return { items: readyItems([ready]), corruptCount: 0 };
+  };
+  const resolved = await resolveProjectWaitingReview([older, newest], listItems, undefined, { documents: [ready, check] });
+  expect(resolved.waiting?.destination).toEqual({ kind: 'review', jobId: newest.id, section: 'ready' });
+  expect(resolved.secondaryWaiting).toBeNull();
+  await expect(resolveProjectWaitingReview([older], listItems)).rejects.toBe(failure);
+});
 
 it.each([1, 2])('keeps 16 earlier checks and %i later checks reachable by their batch', async laterChecks => {
   const documents = Array.from({ length: 47 }, (_, index) => reviewPhoto(`sku-${index}`));
@@ -322,6 +393,8 @@ it('surfaces new photos ahead of lingering checks with checks as secondary while
     .toEqual({ waiting: progress, secondaryWaiting: null });
   expect(resolveProjectWaitingPair({ reviewWaiting: ready, staleWaiting: null, visibleNewWaiting: newPhotos }))
     .toEqual({ waiting: ready, secondaryWaiting: null });
+  expect(resolveProjectWaitingPair({ reviewWaiting: ready, secondaryReviewWaiting: checks, staleWaiting: null, visibleNewWaiting: null }))
+    .toEqual({ waiting: ready, secondaryWaiting: checks });
   expect(resolveProjectWaitingPair({ reviewWaiting: stopped, staleWaiting: null, visibleNewWaiting: newPhotos }))
     .toEqual({ waiting: stopped, secondaryWaiting: null });
   expect(resolveProjectWaitingPair({ reviewWaiting: ready, staleWaiting: null, visibleNewWaiting: newPhotos, replacedOnlyMode: true }))

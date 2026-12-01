@@ -67,6 +67,25 @@ export function subscribeProjectMethodsRequest(listener: () => void): () => void
 
 let pendingReview: { projectId: string; jobId: string } | null = null;
 const reviewListeners = new Set<() => void>();
+interface ProjectMethodReturn {
+  readonly jobId: string;
+  readonly afterRefId: string;
+}
+const reviewReturns = new Map<string, ProjectMethodReturn>();
+
+export function rememberProjectMethodReturn(projectId: string, slot: ProjectMethodReturn): void {
+  reviewReturns.set(projectId, slot);
+  // ProjectDetail reads this on mount. Notifying now would reopen Review while the editor is opening.
+  pendingReview = { projectId, jobId: slot.jobId };
+}
+
+export function takeProjectMethodReturn(projectId: string, jobId: string | null): ProjectMethodReturn | null {
+  const slot = reviewReturns.get(projectId);
+  if (!slot) return null;
+  reviewReturns.delete(projectId);
+  if (pendingReview?.projectId === projectId && pendingReview.jobId === slot.jobId) pendingReview = null;
+  return slot.jobId === jobId ? slot : null;
+}
 
 export function requestProjectMethodReview(projectId: string, jobId: string): void {
   pendingReview = { projectId, jobId };
