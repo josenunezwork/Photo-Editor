@@ -4,7 +4,9 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
+import { dilate } from '@/lib/marketplace/morphology';
 import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
+import { resampleAxisWeights } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { KEEP_SIZE_MIN_FILL } from './methodRecipeTypes';
 
@@ -83,16 +85,73 @@ export interface LocalMethodFramingOptions {
   readonly sourceBox?: Rect;
   /** Prefer vertically clearing a reserved corner logo (keeping horizontal centring) only when a verified mark was cleared. */
   readonly preferVerticalClearance?: boolean;
+  /** The runner has proved the full band clear on the native and displayed grids. */
+  readonly useFullBand?: boolean;
+}
+
+interface LogoFootprint {
+  readonly box: Rect;
+  readonly rgba: Uint8Array;
+}
+
+function markClearanceGap(canvas: Size): number {
+  return Math.max(4, Math.round(Math.min(canvas.width, canvas.height) * 0.012));
 }
 
 export function markClearanceZone(mark: Rect, canvas: Size) {
-  const gap = Math.max(4, Math.round(Math.min(canvas.width, canvas.height) * 0.012));
+  const gap = markClearanceGap(canvas);
   return {
     left: Math.max(0, mark.x - gap),
     top: Math.max(0, mark.y - gap),
     right: Math.min(canvas.width, mark.x + mark.width + gap),
     bottom: Math.min(canvas.height, mark.y + mark.height + gap),
   };
+}
+
+export interface LocalMethodLogoClearance {
+  readonly testedPixels: number;
+  readonly intersectingPixels: number;
+}
+
+/** Use only painted logo pixels as seeds, including partially covered edges. */
+export function measureLocalMethodLogoClearance(logo: LogoFootprint, canvas: Size,
+  occupied: (x: number, y: number) => boolean): LocalMethodLogoClearance {
+  const { left, top, right, bottom } = markClearanceZone(logo.box, canvas);
+  const width = right - left, height = bottom - top;
+  const ink = new Uint8Array(width * height);
+  const offset = (logo.box.y - top) * width + logo.box.x - left;
+  for (let y = 0; y < logo.box.height; y++) for (let x = 0; x < logo.box.width; x++) {
+    if (logo.rgba[(y * logo.box.width + x) * 4 + 3]) ink[offset + y * width + x] = 1;
+  }
+  const footprint = dilate(ink, width, height, markClearanceGap(canvas));
+  let testedPixels = 0, intersectingPixels = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!footprint[y * width + x]) continue;
+    testedPixels++;
+    if (occupied(left + x, top + y)) intersectingPixels++;
+  }
+  return { testedPixels, intersectingPixels };
+}
+
+/** A single nonzero source sample is enough to occupy an output pixel, even when averaging would round it away. */
+export function measureProjectedLogoClearance(logo: LogoFootprint, source: Size, matte: Uint8Array,
+  transform: LayoutTransform, sourceForeground?: (index: number) => boolean): LocalMethodLogoClearance {
+  const { canvas, scale, translateX, translateY } = transform;
+  const { left, top, right, bottom } = markClearanceZone(logo.box, canvas);
+  const xs = resampleAxisWeights(right - left, source.width, scale, translateX - left);
+  const ys = resampleAxisWeights(bottom - top, source.height, scale, translateY - top);
+  return measureLocalMethodLogoClearance(logo, canvas, (x, y) => {
+    const dx = x - left, dy = y - top;
+    if (!xs.count[dx] || !ys.count[dy]) return false;
+    // Include adjacent taps so Float32 transform rounding in the editor cannot expose an untested source pixel.
+    const x0 = Math.max(0, xs.start[dx]! - 1), x1 = Math.min(source.width, xs.start[dx]! + xs.count[dx]! + 1);
+    const y0 = Math.max(0, ys.start[dy]! - 1), y1 = Math.min(source.height, ys.start[dy]! + ys.count[dy]! + 1);
+    for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
+      const i = sy * source.width + sx;
+      if (matte[i] || sourceForeground?.(i)) return true;
+    }
+    return false;
+  });
 }
 
 export function overlapsMarkClearance(
@@ -162,7 +221,7 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
   const full = !clipped && !options?.reservedMark && (!keepSize || (1 - 2 * margin) * Math.min(canvas.width / box.width, canvas.height / box.height) <= maxEnlargement + 1e-6)
     ? { transform: planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: canvas }), band: fullBand, clampedToNative: false }
     : placeSubjectInBand(box, canvas, fullBand, clipped, maxEnlargement, keepSize);
-  if (!full || !options?.reservedMark) return full;
+  if (!full || !options?.reservedMark || options.useFullBand) return full;
   const mark = options.reservedMark;
   if (!overlapsMarkClearance(full.transform.placedBox, mark, canvas)) return full;
 
