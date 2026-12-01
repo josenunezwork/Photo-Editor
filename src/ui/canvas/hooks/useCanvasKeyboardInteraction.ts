@@ -35,8 +35,10 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)) return;
       const state = ports.getViewState();
+      // Behind the Hub the canvas cannot pan, and claiming Space would stop the Hub scrolling.
       if (
-        effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
+        state.hubOpen
+        || effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
         || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
         || ports.isEditableTarget(event.target)
       ) return;

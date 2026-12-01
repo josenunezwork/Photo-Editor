@@ -45,7 +45,10 @@ function useHarness(showToast: CanvasInteractionPorts['showToast'] = vi.fn()) {
 describe('Delete and Backspace selection clear and fill behaviours', () => {
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
+    // The store starts on the Project Hub, where the canvas leaves every key alone;
+    // these keys are pressed in the editor.
     useEditorStore.setState({
+      hubOpen: false,
       resourceBridge: null,
       foregroundColor: '#ff0000',
       backgroundColor: '#0000ff',

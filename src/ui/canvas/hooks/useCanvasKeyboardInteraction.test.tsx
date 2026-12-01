@@ -80,6 +80,19 @@ describe('canvas Space ownership', () => {
     expect(ports.spacePressedRef.current).toBe(false);
   });
 
+  it('leaves Space to the Project Hub while it covers the editor', () => {
+    const ports = mountKeyboard({ getViewState: () => ({
+      compareEffectsEnabled: false, compareEffectsPeek: false, effectSoloTarget: null, document: {}, hubOpen: true,
+    }) });
+    const hubPane = document.createElement('div');
+    hubPane.tabIndex = -1;
+    document.body.append(hubPane);
+
+    expect(pressSpace(hubPane).defaultPrevented).toBe(false);
+    expect(ports.setSpacePanning).not.toHaveBeenCalled();
+    expect(ports.spacePressedRef.current).toBe(false);
+  });
+
   it('lets an active marquee drag claim Space even when a toolbar button still holds focus', () => {
     const ports = mountKeyboard({ ownsActiveCanvasDrag: () => true });
     const toolbarButton = document.createElement('button');

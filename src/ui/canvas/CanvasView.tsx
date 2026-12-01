@@ -36,7 +36,7 @@ import {
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
-import { isEditableTarget } from '@/lib/shell/keymap';
+import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
@@ -2884,7 +2884,7 @@ export function CanvasView() {
     }
 
     const cancelPlacement = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !editorSurfaceKeysSuspended()) {
         setAnnotationPlacementActive(false);
         setPixelProvenancePlacementActive(false);
       }
@@ -6606,7 +6606,9 @@ export function CanvasView() {
   useEffect(() => {
     const cancelOnUnhandledEscape = (event: KeyboardEvent) => {
       const controller = contentAwareScaleOperationRef.current;
-      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !controller || isEditableTarget(event.target)) return;
+      // Behind the Hub this Escape belongs to the Hub (detail back to grid), not the hidden scale.
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !controller || isEditableTarget(event.target)
+        || editorSurfaceKeysSuspended()) return;
       const target = event.target;
       if (target instanceof Element && target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
       // Recent notifications owns Escape with a window listener but is not a

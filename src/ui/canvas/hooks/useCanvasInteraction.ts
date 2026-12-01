@@ -50,7 +50,7 @@ import {
   guidePositionInBounds,
   snapLayerOffsetToGuides,
 } from '@/lib/shell/guides';
-import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
+import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
@@ -6982,7 +6982,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
+      // The Hub's tiles and panes are plain buttons and divs, so no editable-target
+      // boundary stops their keys; without this fence Delete, Alt/Cmd+Backspace,
+      // arrows and Enter edited the photo hidden behind the Hub.
+      if (editorSurfaceKeysSuspended() || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }
       if (!event.isComposing && event.keyCode !== 229 && spacePressedRef.current) straightPaintGesture?.leave();
