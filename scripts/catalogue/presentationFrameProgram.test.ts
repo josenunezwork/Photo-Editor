@@ -42,22 +42,22 @@ it('binds the subject and runs the compiled frame with the existing product kern
 const wideSource = { width: 801, height: 701 };
 const squareish = { name: 'shop', width: 480, height: 400 };
 const portrait = { name: 'portrait', width: 420, height: 500 };
-const shallow = { name: 'banner', width: 480, height: 200 };
+const narrow = { name: 'narrow', width: 295, height: 500 };
 const approved = { reference: 'shop', sourceX: 0.52, sourceY: 0.46, outputX: 0.46, outputY: 0.47, scale: 0.7, allowPadding: false };
 
 it('uses the same native focal point and normalized scale on two ratios and sends a leg-cutting ratio to review', async () => {
   const { width, height } = wideSource;
   const subject = new Uint8Array(width * height);
   const data = new Uint8Array(width * height * 4).fill(255);
-  for (let y = 245; y < 430; y++) subject.fill(255, y * width + 200, y * width + 600);
-  for (let y = 430; y < 550; y++) subject.fill(63, y * width + 201, y * width + 205);
+  for (let y = 245; y < 430; y++) subject.fill(255, y * width + 305, y * width + 570);
+  for (let y = 430; y < 550; y++) subject.fill(63, y * width + 235, y * width + 239);
   for (let i = 0; i < subject.length; i++) if (subject[i]) data.fill(60, 4 * i, 4 * i + 3);
   const bounds = wholeProductBounds(subject, wideSource)!;
-  const inputs = { source: wideSource, sizes: [squareish, portrait, shallow], margin: 0.08, anchor: approved, mark: null, markSize: null };
+  const inputs = { source: wideSource, sizes: [squareish, portrait, narrow], margin: 0.08, anchor: approved, mark: null, markSize: null };
   const plans = planPresentationCropVariants({ ...inputs, subject: bounds });
-  expect(plans.get(shallow.name)).toEqual({ mode: 'independent', reference: 'shop', reason: 'product-margins' });
-  expect(planPresentationCropVariants({ ...inputs, subject: { ...bounds, height: 185 }, anchor: { ...approved, allowPadding: true } })
-    .get(shallow.name)?.mode).toBe('linked');
+  expect(plans.get(narrow.name)).toEqual({ mode: 'independent', reference: 'shop', reason: 'product-margins' });
+  expect(planPresentationCropVariants({ ...inputs, subject: { x: 305, y: 245, width: 265, height: 185 } })
+    .get(narrow.name)?.mode).toBe('linked');
   const shared = [];
   for (const size of [squareish, portrait]) {
     const plan = plans.get(size.name);
@@ -74,8 +74,8 @@ it('uses the same native focal point and normalized scale on two ratios and send
     const { scale, translateX, translateY, placedBox } = result.evidence.transform;
     expect((size.width * approved.outputX - translateX) / scale).toBeCloseTo(width * approved.sourceX, 10);
     expect((size.height * approved.outputY - translateY) / scale).toBeCloseTo(height * approved.sourceY, 10);
-    expect(scale / Math.max(size.width, size.height)).toBeCloseTo(approved.scale / squareish.width, 12);
-    expect(result.evidence.alpha[Math.floor(placedBox.bottom - 3) * size.width + Math.round(translateX + 203 * scale)]).toBeGreaterThan(0.12);
+    expect(scale / size.height).toBeCloseTo(approved.scale / squareish.height, 12);
+    expect(result.evidence.alpha[Math.floor(placedBox.bottom - 3) * size.width + Math.round(translateX + 237 * scale)]).toBeGreaterThan(0.12);
     expect(result.continuation.cropAnchor).toEqual(plan);
     shared.push(plan.sharedScale);
   }
@@ -85,16 +85,16 @@ it('uses the same native focal point and normalized scale on two ratios and send
 });
 
 it('isolates padding, enlargement, mark and resized-source refusals and bypasses single-aspect recipes', () => {
-  const sizes = [squareish, { name: 'tall', width: 400, height: 600 }];
+  const sizes = [squareish, { name: 'wide', width: 660, height: 400 }, { name: 'tall', width: 400, height: 600 }];
   const input = {
     source: wideSource, sizes, subject: { x: 360, y: 150, width: 80, height: 380 }, margin: 0.08,
     anchor: { ...approved, sourceY: 0.45 }, mark: null, markSize: null,
   };
   const plans = planPresentationCropVariants(input);
   expect(plans.get('shop')?.mode).toBe('linked');
-  expect(plans.get('tall')).toMatchObject({ mode: 'independent', reason: 'padding-not-approved' });
+  expect(plans.get('wide')).toMatchObject({ mode: 'independent', reason: 'padding-not-approved' });
   const withPadding = { ...input, anchor: { ...input.anchor, allowPadding: true } };
-  expect(planPresentationCropVariants(withPadding).get('tall')?.mode).toBe('linked');
+  expect(planPresentationCropVariants(withPadding).get('wide')?.mode).toBe('linked');
   expect(planPresentationCropVariants({ ...input, sizes: [squareish] }).size).toBe(0);
   expect(planPresentationCropVariants({ ...input, sizes: [squareish, { name: 'half', width: 240, height: 200 }] }).size).toBe(0);
   expect(planPresentationCropVariants({ ...withPadding, sourceResized: true }).get('shop')).toMatchObject({ reason: 'source-resized' });

@@ -31,7 +31,7 @@ export type AnchoredFramePlan =
   | { readonly transform: LayoutTransform; readonly interval: CropScaleInterval }
   | { readonly reason: 'product-margins' | 'padding-not-approved' | 'enlargement' | 'mark-clearance' };
 
-/** Keeps the approved focal point and scale relative to the long edge of each export. */
+/** Keeps the approved focal point and vertical subject proportion across exports. */
 export function planAnchoredProductFrame(input: {
   readonly source: Size;
   readonly output: Size;
@@ -43,7 +43,7 @@ export function planAnchoredProductFrame(input: {
   readonly markBox: Rect | null;
 }): AnchoredFramePlan {
   const { source, output, subject, anchor, reference, margin, maxEnlargement, markBox } = input;
-  const ratio = Math.max(output.width, output.height) / Math.max(reference.width, reference.height);
+  const ratio = output.height / reference.height;
   const sourceX = anchor.sourceX * source.width, sourceY = anchor.sourceY * source.height;
   const outputX = anchor.outputX * output.width, outputY = anchor.outputY * output.height;
   const left = (subject.x - sourceX) * ratio, right = (subject.x + subject.width - sourceX) * ratio;
