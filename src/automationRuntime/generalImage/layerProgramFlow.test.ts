@@ -16,6 +16,7 @@ import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair
 import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/generalImage/layerProgramRepair';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache } from '@/lib/automation/generalImage/layerProgramRunner';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
@@ -2559,9 +2560,11 @@ describe('measured late paid removal', () => {
       const layer = { id: 'remove', kind: 'patch', where: { part: 'badge' }, source, detail: 'none' } as const;
       const events: string[] = [];
       const drafts: Raster[] = [];
+      const partialCenterValues: number[] = [];
       const doubt: Doubt = { layerId: 'remove', primitive: 'surface', about: 'intent', box: null,
         from: 'review', gating: false, repairable: true, note: 'A visible trace of ink remains.' };
-      const current = (raster: Raster) => raster.data[(30 * 64 + 30) * 4];
+      const centerOffset = (30 * size.width + 30) * 4;
+      const current = (raster: Raster) => raster.data[centerOffset];
       const outcome = await runLayerProgramFlow({
         programId: 'late-removal', sourceSha256: 'a'.repeat(64), goal: mode === 'paint out' ? 'Paint out the red sticker on the door.' : mode === 'hide' ? 'Hide the watermark' : 'Remove the printed mark.',
         workingSource: original, scene: { ...baseScene, markRemoval: true, parts: [...baseScene.parts,
@@ -2574,6 +2577,7 @@ describe('measured late paid removal', () => {
         signal: new AbortController().signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
         competitionConfig: { enabledKinds: { removal: competed } },
         onDraftArrived: arrival => { events.push('keepable'); drafts.push(arrival.execution.raster); },
+        onPartialPreview: ({ pixels }) => { partialCenterValues.push(decodeGeneralImagePixels(pixels)![centerOffset]!); },
         runSource: (source, crop, alpha) => {
           const paid = 'generative' in source;
           events.push(paid ? 'paid candidate' : 'op' in source && source.op === 'remove-mark' ? 'local unmix' : 'local candidate');
@@ -2632,6 +2636,7 @@ describe('measured late paid removal', () => {
       if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a keepable draft.');
       expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' ? 135 : 65);
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
+      if (mode === 'rescue') expect(partialCenterValues).toEqual([65]);
       if (mode === 'rescue' || mode === 'query fence') {
         const fringeAdmitted = mode === 'rescue';
         expect(outcome.execution.raster.data[(27 * 64 + 28) * 4]).toBe(135);
