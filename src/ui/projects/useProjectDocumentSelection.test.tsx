@@ -1,18 +1,75 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { projectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectCollectionSave } from './projectCollectionSaveState';
+import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { peelProjectDetailEscape } from './projectDetailEscape';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { writeProjectGridView } from './projectGridViewState';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useProjectDocumentSelection } from './useProjectDocumentSelection';
 
 const photo = (id: string): LibraryDocumentRef => ({ id, title: id, addedAt: 1, width: 4000, height: 3000, layerCount: 1, thumbnail: null, source: { kind: 'placeholder', reason: 'remote-pending' } });
 afterEach(() => { cleanup(); localStorage.clear(); clearProjectDocumentLinks(); useEditorStore.setState({ document: null, dirty: false }); });
+
+function showProject(id: string, documents: LibraryDocumentRef[]) {
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ projects: [{ id, name: 'Catalogue', createdAt: 1, updatedAt: 1, documents }], hubSection: 'projects',
+    hubProjectId: id, cullRequest: null, projectAutomationProjectId: null });
+}
+
+it('clears the selection, then leaves Select mode, then yields Escape to the Hub', () => {
+  const documents = [photo('first'), photo('second')];
+  const projectId = 'selection-escape';
+  showProject(projectId, documents);
+  writeProjectGridView(projectId, { selected: ['first', 'second'], selectionMode: true });
+  const { result } = renderHook(() => useProjectDocumentSelection(projectId, documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+  expect([...result.current.ids]).toEqual(['first', 'second']);
+
+  act(() => { expect(peelProjectDetailEscape()).toBe(true); });
+  expect([...result.current.ids]).toEqual([]);
+  expect(result.current.enabled).toBe(true);
+  expect(readProjectGridView(projectId).selected).toEqual([]);
+  expect(projectPhotoSelection(projectId)).toEqual([]);
+
+  act(() => { expect(peelProjectDetailEscape()).toBe(true); });
+  expect(result.current.enabled).toBe(false);
+  expect(readProjectGridView(projectId).selectionMode).toBe(false);
+  expect(peelProjectDetailEscape()).toBe(false);
+});
+
+it('returns focus to the photo when Escape removes selection controls', () => {
+  const documents = [photo('first')];
+  const projectId = 'selection-escape-focus';
+  showProject(projectId, documents);
+  writeProjectGridView(projectId, { selected: ['first'], selectionMode: true });
+  function Detail() {
+    const selection = useProjectDocumentSelection(projectId, documents, { claim: () => true, release: () => {}, busy: () => false });
+    return <div data-project-detail={projectId}>
+      {selection.ids.size > 0 ? <div data-project-selection-sticky="true">
+        <button type="button">{COPY.clearSelection}</button>
+      </div> : null}
+      <div data-project-doc-tile="first">
+        <button data-project-photo-target="first" tabIndex={0} type="button">first</button>
+        {selection.enabled ? <input aria-label={COPY.checkbox('first')} type="checkbox" /> : null}
+      </div>
+    </div>;
+  }
+  render(<Detail />);
+  const tile = screen.getByRole('button', { name: 'first' });
+  screen.getByRole('button', { name: COPY.clearSelection }).focus();
+  act(() => { expect(peelProjectDetailEscape()).toBe(true); });
+  expect(document.activeElement).toBe(tile);
+
+  screen.getByRole('checkbox', { name: COPY.checkbox('first') }).focus();
+  act(() => { expect(peelProjectDetailEscape()).toBe(true); });
+  expect(document.activeElement).toBe(tile);
+});
 
 it('reviews only remaining export photos after a stop, in the original order', async () => {
   const documents = ['saved', 'failed', 'skipped', 'removed'].map(id => ({
