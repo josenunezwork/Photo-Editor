@@ -72,9 +72,9 @@ const labels = (commands: readonly { label: string }[]) => commands.map((command
 describe('Undo and Redo pressed while a step is still loading after returning to a tab', () => {
   it('applies every Undo press instead of collapsing them into one step', async () => {
     const { store, steps } = await returnToSpilledTab(6);
-    store().undo();
-    store().undo();
-    store().undo();
+    store().undo('press');
+    store().undo('press');
+    store().undo('press');
     await finishReads(steps);
     expect(labels(store().history.undoStack)).toEqual(['Stroke 1', 'Stroke 2', 'Stroke 3']);
     expect(labels(store().history.redoStack)).toEqual(['Stroke 6', 'Stroke 5', 'Stroke 4']);
@@ -82,8 +82,8 @@ describe('Undo and Redo pressed while a step is still loading after returning to
 
   it('applies every Redo press instead of collapsing them into one step', async () => {
     const { store, steps } = await returnToSpilledTab(6, 3);
-    store().redo();
-    store().redo();
+    store().redo('press');
+    store().redo('press');
     await finishReads(steps);
     expect(store().history.undoStack).toHaveLength(5);
     expect(labels(store().history.redoStack)).toEqual(['Stroke 6']);
@@ -91,9 +91,9 @@ describe('Undo and Redo pressed while a step is still loading after returning to
 
   it('runs mixed presses in the order they were made', async () => {
     const { store, steps } = await returnToSpilledTab(6, 1);
-    store().undo();
-    store().undo();
-    store().redo();
+    store().undo('press');
+    store().undo('press');
+    store().redo('press');
     await finishReads(steps);
     expect(labels(store().history.undoStack)).toEqual(['Stroke 1', 'Stroke 2', 'Stroke 3', 'Stroke 4']);
     expect(labels(store().history.redoStack)).toEqual(['Stroke 6', 'Stroke 5']);
@@ -101,28 +101,36 @@ describe('Undo and Redo pressed while a step is still loading after returning to
 
   it('applies presses that arrive while a later step in the same run is loading', async () => {
     const { store, steps } = await returnToSpilledTab(6);
-    store().undo();
-    store().undo();
+    store().undo('press');
+    store().undo('press');
     // The first read lands and its Undo runs; the second step starts loading.
     steps[5]!.finishRead();
     await nextTask();
     expect(store().history.undoStack).toHaveLength(5);
-    store().undo();
+    store().undo('press');
     await finishReads(steps);
     expect(store().history.undoStack).toHaveLength(3);
     expect(store().history.redoStack).toHaveLength(3);
   });
 
-  it('starts loading the steps beside the cursor as soon as the tab comes back', async () => {
+  it('loads nothing back from disk when the tab comes back', async () => {
+    // Ask and the isolation rollback visit tabs without undoing; decoding history there blocked the main thread.
     const { steps } = await returnToSpilledTab(6, 2);
-    // Undo side: strokes 4, 3, 2, 1. Redo side: strokes 5 and 6.
-    for (const step of steps) expect(step.hydrate).toHaveBeenCalledOnce();
+    await nextTask();
+    for (const step of steps) expect(step.hydrate).not.toHaveBeenCalled();
+  });
+
+  it('loads only the step the first press needs', async () => {
+    const { store, steps } = await returnToSpilledTab(6, 2);
+    store().undo('press');
+    // Undo side: strokes 4, 3, 2, 1. Redo side: strokes 5 and 6. The press needs Stroke 4 alone.
+    expect(steps.map((step) => step.hydrate.mock.calls.length)).toEqual([0, 0, 0, 1, 0, 0]);
   });
 
   it('drops waiting presses when a new edit lands before the step arrives', async () => {
     const { store, steps } = await returnToSpilledTab(6);
-    store().undo();
-    store().undo();
+    store().undo('press');
+    store().undo('press');
     store().setLayerName(store().activeLayerId!, 'Renamed while loading');
     await finishReads(steps);
     expect(store().history.undoStack).toHaveLength(7);
@@ -132,11 +140,9 @@ describe('Undo and Redo pressed while a step is still loading after returning to
 
   it('lets a History jump replace presses that are still waiting', async () => {
     const { store, steps } = await returnToSpilledTab(6, 2);
-    store().undo();
-    store().undo();
-    // Stroke 5 (top of Redo) is loaded; Stroke 4 (top of Undo) is still reading.
-    steps[4]!.finishRead();
-    await nextTask();
+    store().undo('press');
+    store().undo('press');
+    // Stroke 4 (top of Undo) is still reading. The jump needs Stroke 5 and starts loading it.
     store().jumpToHistory(4);
     await finishReads(steps);
     expect(store().history.undoStack).toHaveLength(5);
@@ -146,9 +152,47 @@ describe('Undo and Redo pressed while a step is still loading after returning to
   it('applies presses made while a History jump is still loading, after the jump', async () => {
     const { store, steps } = await returnToSpilledTab(6);
     store().jumpToHistory(2);
-    store().undo();
+    store().undo('press');
     await finishReads(steps);
     expect(labels(store().history.undoStack)).toEqual(['Stroke 1', 'Stroke 2']);
     expect(store().history.redoStack).toHaveLength(4);
+  });
+
+  // Spot-repair Undo, the inspector's Undo, a duplicate's toast Undo and the agent checkpoint check the top step and
+  // then call undo(). Their step must act now, as it did before presses could wait, not after a press they never saw.
+  it('undoes a step that code checked at once, while a Redo press waits on a load', async () => {
+    const { store, steps } = await returnToSpilledTab(6, 2);
+    store().redo('press');
+    steps[4]!.finishRead();
+    await nextTask();
+    // Stroke 5 is back on top of Undo and in memory; the next Redo press waits on Stroke 6.
+    store().redo('press');
+    expect(steps[5]!.spill.needsHydration()).toBe(true);
+    const checked = store().history.undoStack.at(-1);
+    expect(checked?.label).toBe('Stroke 5');
+    store().undo();
+    expect(store().history.redoStack.at(-1)).toBe(checked);
+    await finishReads(steps);
+    // The waiting Redo was made against a History that has since changed, so it is dropped.
+    expect(labels(store().history.undoStack)).toEqual(['Stroke 1', 'Stroke 2', 'Stroke 3', 'Stroke 4']);
+    expect(labels(store().history.redoStack)).toEqual(['Stroke 6', 'Stroke 5']);
+  });
+
+  it('redoes a step that code checked at once, while an Undo press waits on a load', async () => {
+    const { store, steps } = await returnToSpilledTab(6, 2);
+    store().redo('press');
+    steps[4]!.finishRead();
+    await nextTask();
+    store().undo('press');
+    // Stroke 5 is back on top of Redo and in memory; the next Undo press waits on Stroke 4.
+    store().undo('press');
+    expect(steps[3]!.spill.needsHydration()).toBe(true);
+    const checked = store().history.redoStack.at(-1);
+    expect(checked?.label).toBe('Stroke 5');
+    store().redo();
+    expect(store().history.undoStack.at(-1)).toBe(checked);
+    await finishReads(steps);
+    expect(store().history.undoStack).toHaveLength(5);
+    expect(labels(store().history.redoStack)).toEqual(['Stroke 6']);
   });
 });

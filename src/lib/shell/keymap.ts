@@ -915,7 +915,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        if (admitEdit()) store[historyShortcut]();
+        if (admitEdit()) store[historyShortcut]('press');
         event.preventDefault();
         return;
       }

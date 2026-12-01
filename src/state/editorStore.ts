@@ -1220,7 +1220,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   growActiveSelection: (radius: number) => void;
   shrinkActiveSelection: (radius: number) => void;
   borderActiveSelection: (radius: number) => void;
-  undo: (replay?: IsolatedHistoryReplay) => void;
+  undo: (request?: HistoryRequest) => void;
   /**
    * Flushes any pending raster or slider draft first, then undoes `expectedCommand` only if it
    * still sits on top of History and owns the current document. Returns the verified preimage
@@ -1228,7 +1228,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    * Callers can refuse while another edit is pending, including after a checkpoint loads.
    */
   undoExpectedCommand: (expectedCommand: Command, options?: { readonly refusePendingEdits?: boolean }) => ExpectedCommandUndoOutcome;
-  redo: (replay?: IsolatedHistoryReplay) => void;
+  redo: (request?: HistoryRequest) => void;
   jumpToHistory: (entryIndex: number) => void;
   clearHistory: () => void;
   dismissHistoryMemoryWarning: () => void;
@@ -1559,6 +1559,14 @@ interface IsolatedHistoryReplay {
   readonly command: Command;
   readonly deferHistoryCleanup?: DocumentMutationOptions['deferHistoryCleanup'];
 }
+
+/**
+ * How an Undo or Redo was asked for. `'press'` is the person's own press (a shortcut, the Edit menu or the History
+ * panel buttons): made while an earlier press still waits on a step loading from disk, it waits too and runs in
+ * order. Nothing means code: it acts on the top step at once, as code that checked that step expects. An isolated
+ * replay names the exact resident command it may replay.
+ */
+type HistoryRequest = IsolatedHistoryReplay | 'press';
 
 interface ActiveHistoryReplay {
   readonly command: Command;
@@ -2701,9 +2709,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return isCurrent;
   };
 
-  // Undo, Redo and History jumps made while the step they need is still loading from disk (a returning tab's
-  // history was spilled when the tab was left) wait here and then run in the order they were made. Without the
-  // queue each new request superseded the last, so several presses during one load collapsed into one step.
+  // Undo and Redo presses and History jumps made while the step they need is still loading from disk (a returning
+  // tab's history was spilled when the tab was left) wait here and then run in the order they were made. Without
+  // the queue each new request superseded the last, so several presses during one load collapsed into one step.
+  // Only presses join a waiting queue (see HistoryRequest): code that checked the top step expects its undo or
+  // redo to act on that step now, not after steps it never saw.
   type QueuedHistoryStep = 'undo' | 'redo' | { readonly jumpTo: number };
   interface QueuedHistorySteps { readonly steps: QueuedHistoryStep[]; readonly isCurrent: () => boolean }
   let queuedHistorySteps: QueuedHistorySteps | null = null;
@@ -4340,9 +4350,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       } finally {
         activeHistoryTransaction = null;
       }
-      // A tab's history goes to disk when the tab is left. Start loading the steps beside its cursor now, so the
-      // first Undo or Redo after coming back does not wait on a read.
-      try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never fail the restore. */ }
+      // Nothing is loaded back from disk here. Ask and the isolation rollback visit tabs without undoing, and
+      // decoding the steps beside the cursor on every return blocked the main thread for over a second on a
+      // large photo. A press made before its step arrives waits for it (waitForSpilledHistorySteps).
     },
     withRevertedDocumentState: async <T,>(work: () => Promise<T> | T): Promise<T> => {
       const source = get().captureDocumentSession();
@@ -5276,7 +5286,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         get().setSelectionDirect(borderSelection(selection, radius, true), 'Border selection');
       }
     },
-    undo: (replay) => {
+    undo: (request) => {
+      const replay = request === 'press' ? undefined : request;
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.undoStack.at(-1));
       flushPendingRasterCommit();
@@ -5298,7 +5309,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       sanitizeTombstonedHistory();
       if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
       if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return;
-      if (!replay && queueBehindLoadingHistoryStep('undo')) return;
+      if (request === 'press' && queueBehindLoadingHistoryStep('undo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const result = undoCommand(historyBefore);
@@ -5326,14 +5337,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
     },
     undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
-    redo: (replay) => {
+    redo: (request) => {
+      const replay = request === 'press' ? undefined : request;
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.redoStack.at(-1));
       flushPendingRasterCommit();
       assertDocumentMutationAllowed(replay?.token);
       if (get().effectDraft || get().opacityDraft) return;
       sanitizeTombstonedHistory();
-      if (!replay && queueBehindLoadingHistoryStep('redo')) return;
+      if (request === 'press' && queueBehindLoadingHistoryStep('redo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const result = redoCommand(historyBefore);
