@@ -20,6 +20,7 @@ import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposer
 import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
+  isAskMarkedArea,
   setAskAreaToolMode,
   useActiveAskArea,
 } from './area/askAreaState';
@@ -307,7 +308,11 @@ export function AskExperience(props: AskExperienceProps) {
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = !offTopic && !needsAnswer && !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported);
   const retouchFinished = latestMessage?.replyDrafted || latestMessage?.discarded;
-  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords);
+  const openDocument = useEditorStore(s => s.document);
+  const activeAskArea = useActiveAskArea(openDocument);
+  // A brushed or pointed Ask area names the mark, so “remove this” is a mark removal while one is marked.
+  const markedAskArea = isAskMarkedArea(activeAskArea);
+  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords, { markedArea: markedAskArea });
   const retouchTarget = retouchFinished ? null : readRetouchRemoveTarget(latestWords)
     ?? (markRemovalRequest ? { target: markRemovalRequest.target, toolsOnly: markRemovalRequest.cornerOnly } : null);
   const retouchRequest = retouchTarget !== null;
@@ -335,7 +340,9 @@ export function AskExperience(props: AskExperienceProps) {
     && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo'
     && (!readRetouchRemoveTarget(clause.wording) || latestWords.toLowerCase().includes(clause.wording.toLowerCase()))).map(clause => clause.wording) ?? [];
   if (toolWords.length === 0 && (nativeSpotRequest || onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
-  const wordsForTools = retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [latestWords] : toolWords;
+  // “Remove this” over a marked area names its target through the area, so Heal and Clone are offered for it too.
+  const retouchWords = retouchTarget && !readRetouchRemoveTarget(latestWords) ? `remove the ${retouchTarget.target}` : latestWords;
+  const wordsForTools = retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [retouchWords] : toolWords;
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
@@ -412,8 +419,6 @@ export function AskExperience(props: AskExperienceProps) {
     onOpenEngine?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, retouchRequest, engineReply, engineWords, onOpenEngine, sendCount]);
   const engineStarters = props.onOpenEngineStarter && props.engineConnected !== false ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : [];
-  const openDocument = useEditorStore(s => s.document);
-  const activeAskArea = useActiveAskArea(openDocument);
   const selectedAreaView = selectedArea?.getView();
   const areaStarters = view.scope.kind === 'region' || activeAskArea.hasArea || selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything');
@@ -641,7 +646,7 @@ export function AskExperience(props: AskExperienceProps) {
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
     : view.reply?.kind === 'hint' ? null : currentFailure);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalRequest) && !currentRequestDrafted && !markRemovalWorking
-    ? [markRemovalRequest ? ASK_COPY.markRemovalDeclined(markRemovalRequest.target) : null,
+    ? [markRemovalRequest ? markedAskArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(markRemovalRequest.target) : null,
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
         canOfferEngine && (enginePrompt.kind !== 'none' || engineReply || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;

@@ -144,7 +144,8 @@ export interface CreativePartnerManualDemonstrationV1 {
   readonly isCurrent: () => boolean;
 }
 export interface CreativePartnerCandidateAdapterV1 {
-  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal): Promise<boolean>;
+  /** `markedArea` is the person's marked area as source-size alpha (0–255); with it the area names the mark. */
+  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal, markedArea?: Uint8Array | null): Promise<boolean>;
   inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): AcceptedRegionInspectionV1 | CreativeAssignmentRefusedV1;
   prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
   acceptManualDemonstration(prepared: CreativePartnerManualDemonstrationV1, signal: AbortSignal): Promise<Readonly<{ code: 'reconciled'; source: CreativeAssignmentSourceV1; graph: CreativeAssignmentGraphV1 }> | CreativeAssignmentRefusedV1>;
@@ -995,7 +996,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   }
   const adapter: CreativePartnerCandidateAdapterV1 = {
     inspectAcceptedRegion: reviewedInspection.inspect,
-    async prepareMarkRemoval(attempt, target, signal) {
+    async prepareMarkRemoval(attempt, target, signal, markedArea = null) {
       if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
         || !same(attempt.source, source) || anchor.document.selection !== null || anchor.document.layers.length !== 1
         || !(simpleSource || streamedSourceShape)) return false;
@@ -1003,8 +1004,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const expectedDocument = anchor.document;
       const sample = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
       if (!sample || signal.aborted || !anchorCurrent() || source !== expectedSource) return false;
+      // The marked area must cover the exact pixels the patch is built from.
+      if (markedArea && markedArea.length !== sample.width * sample.height) return false;
       const patch = await askPreparationWorkerClient.prepareMarkRemoval(
-        { width: sample.width, height: sample.height, rgba: sample.data }, target, signal,
+        { width: sample.width, height: sample.height, rgba: sample.data }, target, signal, markedArea,
       );
       if (!patch || signal.aborted || !anchorCurrent() || source !== expectedSource) return false;
       // Only the graph instance minted for this observation may use the patch. New observations

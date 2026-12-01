@@ -115,7 +115,7 @@ it('prepares a mark removal on the device when the model route is selected', asy
   expect(f.session.client.dispatch({ type: 'submit', text: 'remove the watermark', context: f.session.client.getView().inputContext }).code).toBe('accepted');
   await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
-    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal));
+    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal), null);
   expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ kind: 'mark-removal' });
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
 });
@@ -130,7 +130,7 @@ it('drafts the named corner logo repair while preserving the rest of the locker 
   expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
   await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
-    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal));
+    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal), null);
   expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]);
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(before.document);
@@ -152,6 +152,41 @@ it('keeps a compound native draft available when a logo step requires a separate
   expect(f.session.client.getView().brief?.clauses).toContainEqual(expect.objectContaining({
     wording: 'Remove the small logo', support: 'unsupported',
   }));
+});
+
+it.each(['Remove this text', 'Remove this', 'Remove this and keep everything else unchanged'])('prepares a brushed removal locally for “%s”', async text => {
+  const f = fixture(20, 10);
+  const prepare = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['prepareMarkRemoval']>>(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  f.session.provider.setRoute('model');
+  await f.session.admitSource(f.document);
+  const { id, revision, width, height } = f.document;
+  const mask = new Float32Array(width * height);
+  mask.fill(1, 43, 49);
+  setAskMarkedArea({ documentId: id, revision, width, height }, mask);
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ origin: 'local' }), expect.objectContaining({ supported: true }),
+    expect.any(AbortSignal), Uint8Array.from(mask, value => value * 255),
+  );
+  expect(f.session.client.getView().currentDraft?.graph.regions).toEqual([]);
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+});
+
+it('withdraws an in-flight brushed repair when the marked area is cleared', async () => {
+  const f = fixture(20, 10);
+  f.adapter.prepareMarkRemoval = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['prepareMarkRemoval']>>(
+    async () => { clearAskMarkedArea(f.document); return true; },
+  );
+  await f.session.admitSource(f.document);
+  const { id, revision, width, height } = f.document;
+  const mask = new Float32Array(width * height).fill(1, 43, 49);
+  setAskMarkedArea({ documentId: id, revision, width, height }, mask);
+  expect(f.session.client.dispatch({ type: 'submit', text: 'Remove this', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('stale-region'));
+  expect(f.adapter.prepareMarkRemoval).toHaveBeenCalledOnce();
+  expect(f.adapter.native.prepare).not.toHaveBeenCalled();
 });
 
 describe('source-bound subject proposals through the canvas host', () => {

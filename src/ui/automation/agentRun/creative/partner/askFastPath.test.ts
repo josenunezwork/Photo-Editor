@@ -54,6 +54,12 @@ describe('inspectInitialLocalSubmissionV1', () => {
     })).toEqual({ kind: 'admit-first' });
   });
 
+  it.each(['Remove this', 'erase the stamp here'])('reads the pixels before answering "%s" while an Ask area is marked', text => {
+    const document = createBlankDocument(1000, 1000, 'Shop photo');
+    expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null, markedArea: true })).toEqual({ kind: 'admit-first' });
+    expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null }).kind).not.toBe('admit-first');
+  });
+
   it('defers layered documents and statistics-dependent auto-corrections to source admission', () => {
     const base = createBlankDocument(1200, 800, 'Design');
     const layered = {
