@@ -1,0 +1,131 @@
+{
+  "lane": "c4i5",
+  "task": "plan-codex-4 item 5",
+  "base": "cd6a3231a778650b78e6c9c5bc1386201bfa419c",
+  "candidate": "97e5cb1ad97014f6d43ca0954f74a2dc7efab28b",
+  "identityHarnessMerge": "57b41b6ea179034f43685a245e2a65176dfb5d68",
+  "providerCalls": 0,
+  "heldOutPhotoReads": 0,
+  "conflictMarkers": {
+    "scannedPaths": [
+      "src",
+      "scripts"
+    ],
+    "matches": 0,
+    "affectedRevisionsInLaneAncestors": []
+  },
+  "witnesses": {
+    "repeatedBays": {
+      "baselineClonedSignaturePixels": 224,
+      "candidateClonedSignaturePixels": 0,
+      "newPathWithCleanDonor": "applied",
+      "newPathWithAllDonorsExcluded": "refused"
+    },
+    "causalPropagation": {
+      "baselineClonedSignaturePixels": 560,
+      "candidateClonedSignaturePixels": 0,
+      "newPathWithCleanOrigins": "applied"
+    },
+    "fractionalConsensus": {
+      "donors": 3,
+      "excludedInkVariations": 2,
+      "changedTargetPixelsBetweenVariations": 0
+    },
+    "loopback": {
+      "packedSolverCallsForInitialPreview": 1,
+      "unchangedInventoryExtraCalls": 0,
+      "lateGroundingExtraCalls": 1,
+      "previewOutsideChanges": 0,
+      "nativeKeepOutsideChanges": 0
+    }
+  },
+  "nativeFixture": {
+    "photo": "adapter-d1-2.jpg",
+    "width": 4000,
+    "height": 4000,
+    "workingTargetTruthMae": {
+      "base": 7.202,
+      "candidate": 6.963
+    },
+    "oneOffWorkingSolverSeconds": {
+      "base": 0.914,
+      "candidate": 2.945
+    },
+    "arms": [
+      {
+        "arm": "main",
+        "width": 4000,
+        "height": 4000,
+        "changed": 47308,
+        "outside": 0,
+        "signature": 0,
+        "rgbaSha256": "5558bac6047eaebd278b3d09fd3ee998a110cfd058b0a4dbd8363dfba59edc7c"
+      },
+      {
+        "arm": "candidate",
+        "width": 4000,
+        "height": 4000,
+        "changed": 48048,
+        "outside": 0,
+        "signature": 0,
+        "rgbaSha256": "7a125bac3375777e7bb6eaa3ec8cf4f8497e1fd9fdc6a96ab3d49e70c749f7cc"
+      }
+    ]
+  },
+  "catalogue": {
+    "reference": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+    "savedLookMatches": 30,
+    "roleProgramMatches": 30,
+    "differences": [],
+    "digestsSha256": "2ffa09c1410f3f93b940db2b4ef8cfee8cd927e45c04334e762d9c197fd1ce23"
+  },
+  "verification": {
+    "typecheck": "passed",
+    "pythonDonorTests": {
+      "passed": 9,
+      "seconds": 4.374
+    },
+    "focusedLayerTests": {
+      "passed": 159,
+      "timedOut": 1,
+      "isolatedRetryPassed": 1,
+      "isolatedMainPassed": 1
+    },
+    "workerPacking": {
+      "passed": 10,
+      "failed": 1,
+      "skipped": 10,
+      "donorProgramsChecked": [
+        {
+          "requireVerified": false,
+          "hasExclusion": false,
+          "packed": 30310,
+          "remaining": 2458
+        },
+        {
+          "requireVerified": false,
+          "hasExclusion": true,
+          "packed": 30310,
+          "remaining": 2458
+        },
+        {
+          "requireVerified": true,
+          "hasExclusion": false,
+          "packed": 30309,
+          "remaining": 2459
+        },
+        {
+          "requireVerified": true,
+          "hasExclusion": true,
+          "packed": 30309,
+          "remaining": 2459
+        }
+      ],
+      "knownBaseFailure": {
+        "entrypoint": "remove-mark",
+        "remaining": 1479,
+        "requiredRemaining": 1500
+      }
+    }
+  }
+}
