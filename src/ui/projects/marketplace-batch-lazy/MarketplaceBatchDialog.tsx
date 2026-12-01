@@ -12,7 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { COPY, SHADOW_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { exportPlan, resultCards, ruleReasons } from './marketplaceBatchModel';
-import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
+import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
 import { projectDocumentItems } from './projectSource';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
@@ -30,7 +30,8 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const canvasActions = providedActions ?? availableActions;
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get);
   const projects = useLibraryStore(state => state.projects);
-  const [items, setItems] = useState<Listed[]>(() => sourceDocument && canvasActions ? [{ item: openDocumentItem(sourceDocument, () => useEditorStore.getState().document, canvasActions.snapshotComposite), route: { route: 'local' }, size: dimensionText(sourceDocument.width, sourceDocument.height) }] : []), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
+  const readPixels = canvasActions?.readExportPreviewPixels;
+  const [items, setItems] = useState<Listed[]>(() => sourceDocument && readPixels ? [{ item: openDocumentItem(sourceDocument, () => useEditorStore.getState().document, readPixels), route: { route: 'local' }, size: dimensionText(sourceDocument.width, sourceDocument.height) }] : []), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
   const [walmart, setWalmart] = useState(''), [shadow, setShadow] = useState<ShadowPresetId>('none'), [includeWarnings, setIncludeWarnings] = useState(false);
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'stopped'>('idle');
   const [pending, setPending] = useState(false);
@@ -148,11 +149,12 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   if (!profiles.includes('walmart')) minimum = null;
   async function run() {
     abort.current = new AbortController(); setState('running'); setResult(null); setError(''); setCutoutFailed(false);
-    const captured = new Map<string, MarketplaceInputItem>();
+    const captured = new Map<string, LoadedInput>();
     const sources = items.map(entry => entry.item.origin !== 'document' || entry.captured ? entry.item : {
       ...entry.item, async load(signal: AbortSignal) {
         const loaded = await entry.item.load(signal);
-        captured.set(entry.item.id, retainMarketplaceInput(entry.item, loaded));
+        // The runner clears the loaded wrapper. Keep the pixels for possible cutout without copying them during every run.
+        captured.set(entry.item.id, { ...loaded });
         return loaded;
       },
     });
@@ -162,7 +164,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       setItems(old => old.map(entry => {
         const skipped = next.skipped.find(skip => skip.item.id === entry.item.id);
         const saved = captured.get(entry.item.id);
-        return saved && skipped && needsSourceCutout({ route: 'skip', reason: skipped.reason }) ? { ...entry, item: saved, captured: true, route: { route: 'skip', reason: skipped.reason } } : entry;
+        return saved && skipped && needsSourceCutout({ route: 'skip', reason: skipped.reason }) ? { ...entry, item: retainMarketplaceInput(entry.item, saved), captured: true, route: { route: 'skip', reason: skipped.reason } } : entry;
       }));
       finishingFocus.current = document.activeElement === stop.current ? stop.current : null; setResult(next); setState(next.stopped ? 'stopped' : 'done');
     }
