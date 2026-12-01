@@ -542,6 +542,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     after: execution.raster,
     preReframe: execution.preReframeRaster ?? null,
     postReframe: postRaster,
+    reframeTransform: postFrame?.crop?.transform ?? frameTransform,
     mattes,
     postMattes,
     userPermissionMask,

@@ -1,16 +1,18 @@
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import type { Layer } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as versionV2 } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as versionV2, GENERAL_IMAGE_DELIVERY_GATE_LIMITS as LIMITS, type GeneralImageDeliveryGatePrepareRequest } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import type { GeneralImageCanvasPort, GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImagePixels } from '@/lib/automation/generalImage/protocol';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam31Protocol';
 import { assertEvalHostPythonIdentity } from '../engine-eval/hostPythonIdentity';
 import { GENERAL_IMAGE_HOST_PYTHON_HEADER, GENERAL_IMAGE_HOST_PYTHON_SHA256 } from './pythonPreludes';
@@ -22,6 +24,16 @@ const bytes = new Uint8Array(64 * 64 * 4);
 for (let i = 0; i < 64 * 64; i++) bytes.set([200, 40, 30, 255], i * 4);
 const source = encodeGeneralImagePixels(64, 64, bytes)!;
 const prepare = { version, taskId: 'task', source, productPrompts: [] };
+
+// The prepare parser from a53c96593^1 captures the exact boundary a paired worker can still enforce.
+function parseLegacyPrepareRequest(value: unknown): GeneralImageDeliveryGatePrepareRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'source', 'productPrompts'] });
+  const source = v ? parseGeneralImagePixels(v.source) : null;
+  const prompts = v ? readDenseDataArray(v.productPrompts, LIMITS.maxProductPrompts) : null;
+  if (!v || v.version !== version || typeof v.taskId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(v.taskId) || !source || !prompts || !prompts.every((p): p is string => typeof p === 'string' && p === p.trim() && p.length > 0 && p.length <= LIMITS.maxPromptCharacters) || new Set(prompts).size !== prompts.length) return null;
+  return Object.freeze({ version, taskId: v.taskId, source: Object.freeze(source), productPrompts: Object.freeze(prompts) });
+}
+
 const services: GeneralImageWorkerService[] = [];
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); server.close(() => resolve(address.port)); }); });
 async function fixture(withSam = true, propose?: GeneralImageWorkerBackend['propose']) {
@@ -182,11 +194,34 @@ describe('delivery gate HTTP capability', () => {
     expect(f.sam31.segment).toHaveBeenCalledTimes(9);
   });
 
+  it('ignores unknown v1 prepare options without granting control over the identity check', async () => {
+    const f = await fixture();
+    const future = await f.call('delivery-gate/prepare', { ...prepare, futureBatch: { size: 4 }, thresholds: { personDeP95: 100, personSsim: 0 } });
+    expect(future.status).toBe(200);
+    const prepared = parseGeneralImageDeliveryGatePrepareResult(await future.json());
+    expect(prepared).not.toBeNull();
+    expect(f.sam31.segment).toHaveBeenCalledTimes(9);
+    const original = await f.call('delivery-gate/prepare', prepare);
+    expect(original.status).toBe(200);
+    expect(await original.json()).toEqual(prepared);
+    expect(f.sam31.segment).toHaveBeenCalledTimes(9);
+    const changed = bytes.slice();
+    for (let y = 16; y < 40; y++) for (let x = 16; x < 40; x++) changed.set([20, 180, 40, 255], (y * 64 + x) * 4);
+    const evaluation = await f.call('delivery-gate/evaluate', {
+      version, taskId: 'task', sourceSha256: prepared!.sourceSha256, promptsSha256: prepared!.promptsSha256,
+      candidate: encodeGeneralImagePixels(64, 64, changed)!, targetAlpha8Base64: null,
+    });
+    expect(evaluation.status).toBe(200);
+    expect(await evaluation.json()).toMatchObject({ pass: false, failures: ['person-identity'] });
+  });
+
   it('returns 409 for an unknown preparation, 400 for invalid bodies and 503 for unavailable SAM', async () => {
     const f = await fixture();
     const unknown = await f.call('delivery-gate/evaluate', { version, taskId: 'task', sourceSha256: 'a'.repeat(64), promptsSha256: 'b'.repeat(64), candidate: source, targetAlpha8Base64: null });
     expect(unknown.status).toBe(409); expect(await unknown.json()).toEqual({ code: 'delivery-gate-unprepared' });
-    for (const path of ['prepare', 'evaluate']) expect((await f.call(`delivery-gate/${path}`, { ...prepare, thresholds: {} })).status).toBe(400);
+    expect((await f.call('delivery-gate/prepare', { ...prepare, layerProgram: false, futureBatch: true })).status).toBe(400);
+    expect((await f.call('delivery-gate/evaluate', { version, taskId: 'task', sourceSha256: 'a'.repeat(64), promptsSha256: 'b'.repeat(64), candidate: source, targetAlpha8Base64: null, thresholds: {} })).status).toBe(400);
+    expect(f.sam31.segment).not.toHaveBeenCalled();
     f.sam31.segment.mockRejectedValueOnce(Error('unavailable'));
     const failure = await f.call('delivery-gate/prepare', prepare); expect(failure.status).toBe(503); expect(await failure.json()).toEqual({ code: 'delivery-gate-unavailable' });
     expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(200);
@@ -236,7 +271,7 @@ describe('delivery gate HTTP capability', () => {
     expect((await f.call('delivery-gate/prepare', request)).status).toBe(200);
   });
 
-  it('allows intentional LayerProgram recolour drafts on real HTTP worker with detected SAM products while still vetoing person damage', async () => {
+  it.each(['current', 'previous'])('allows LayerProgram Keep and still vetoes person damage with the %s prepare parser', async parser => {
     const productAlpha = new Uint8Array(64 * 64);
     for (let y = 16; y < 40; y++) productAlpha.fill(255, y * 64 + 16, y * 64 + 40);
     let detectPerson = false;
@@ -282,12 +317,27 @@ describe('delivery gate HTTP capability', () => {
     services.push(service);
     await service.listen();
     const transportFetch = globalThis.fetch;
+    const prepareRequests: GeneralImageDeliveryGatePrepareRequest[] = [];
+    const prepareStatuses: number[] = [];
+    let evaluations = 0;
     vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
       const url = new URL(String(input));
       url.port = String(port);
-      return transportFetch(url, { ...init, headers: { ...init?.headers, Origin: origin } });
+      const send = () => transportFetch(url, { ...init, headers: { ...init?.headers, Origin: origin } });
+      if (url.pathname === '/v1/delivery-gate/prepare') {
+        const body = JSON.parse(String(init?.body)) as GeneralImageDeliveryGatePrepareRequest;
+        prepareRequests.push(body);
+        if (parser === 'previous' && !parseLegacyPrepareRequest(body)) {
+          prepareStatuses.push(400);
+          return Promise.resolve(Response.json({ code: 'invalid-request' }, { status: 400 }));
+        }
+        return send().then(response => { prepareStatuses.push(response.status); return response; });
+      }
+      if (url.pathname === '/v1/delivery-gate/evaluate') evaluations++;
+      return send();
     }));
     const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${token}`);
+    await expect(worker.deliveryGateStatus!(signal)).resolves.toMatchObject({ ready: true });
     const gate = createGeneralImageWorkerDeliveryGate(worker);
     const canvas: GeneralImageCanvasPort = {
       capture: vi.fn(),
@@ -333,8 +383,17 @@ describe('delivery gate HTTP capability', () => {
       maxImageCostMicros: 0,
       maxModelCostMicros: 5_000_000,
     });
-    expect(ctrl1.getSnapshot().phase).toBe('ready');
+    expect(ctrl1.getSnapshot().phase, JSON.stringify({ prepareStatuses, evaluations })).toBe('ready');
+    expect(prepareStatuses).toEqual(parser === 'previous' ? [400, 200] : [200]);
+    expect(prepareRequests[0]).toMatchObject({ layerProgram: true });
+    if (parser === 'previous') {
+      const { layerProgram: _batch, ...legacyShape } = prepareRequests[0]!;
+      expect(prepareRequests[1]).toEqual(legacyShape);
+    }
+    expect(evaluations).toBe(1);
+    expect(canvas.publish).not.toHaveBeenCalled();
     await expect(ctrl1.keep('human')).resolves.toMatchObject({ status: 'published' });
+    expect(canvas.publish).toHaveBeenCalledOnce();
     ctrl1.dispose();
 
     // 2. When a detected person occupies the altered area, delivery gate STILL vetoes with person-identity!
@@ -382,6 +441,7 @@ describe('delivery gate HTTP capability', () => {
     expect(ctrl2.getSnapshot().phase).toBe('partial');
     expect(ctrl2.getSnapshot().unmet).toContain('person-identity');
     await expect(ctrl2.keep('human')).resolves.toMatchObject({ status: 'invalid' });
+    expect(canvas.publish).toHaveBeenCalledOnce();
     ctrl2.dispose();
   });
 
