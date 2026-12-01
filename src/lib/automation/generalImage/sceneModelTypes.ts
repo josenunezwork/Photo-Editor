@@ -278,6 +278,7 @@ export interface PartGroundingContext {
   readonly intent?: string;
   readonly goal?: string;
   readonly hasExternalWriteScope?: true;
+  readonly nativeMarkRemoval?: true;
   readonly nativeMarkRead?: NativeMarkRead;
 }
 
