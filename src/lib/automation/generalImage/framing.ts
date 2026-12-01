@@ -12,6 +12,24 @@ export type GeneralImageFrameOperation =
   | Readonly<{ kind: 'product'; regionId: string; fill: number }>
   | Readonly<{ kind: 'crop'; centerX: number; centerY: number; zoom: number; rotation: number }>;
 
+export interface ApprovedCropAnchor {
+  /** The named output on which the placement and pixel scale were approved. */
+  readonly reference: string;
+  /** Fractional pixel-edge coordinates on the oriented original and on each export. */
+  readonly sourceX: number;
+  readonly sourceY: number;
+  readonly outputX: number;
+  readonly outputY: number;
+  /** Output pixels per original source pixel at the reference size. */
+  readonly scale: number;
+  readonly allowPadding: boolean;
+}
+
+export function hasAspectVariants(sizes: readonly Size[]): boolean {
+  const first = sizes[0];
+  return first !== undefined && sizes.some(size => size.width * first.height !== size.height * first.width);
+}
+
 /** Inverse placement in pixel-edge coordinates. The source grid belongs to the admitted preview. */
 export interface GeneralImageFrameTransform {
   readonly source: Size;

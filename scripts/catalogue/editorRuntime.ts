@@ -41,7 +41,8 @@ import {
   type ImageToneAdjustment,
   type ProductToneSample,
 } from './toneMatch';
-import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
+import { planPresentationCropVariants, runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
+import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 
 export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
@@ -88,6 +89,8 @@ export interface RenderCandidateRequest {
   readonly sizes: readonly RenderSizeSpec[];
   readonly toneAdjustment: ImageToneAdjustment | null;
   readonly markBinding: PresentationMarkBinding | null;
+  readonly approvedCropAnchor?: ApprovedCropAnchor;
+  readonly markSize?: Size | null;
 }
 
 export interface RenderCandidateSizeResult {
@@ -214,6 +217,7 @@ async function fetchSourceDocument(
   readonly document: Document;
   readonly layerId: string;
   readonly openedPixels: { width: number; height: number; data: Uint8Array } | null;
+  readonly resized: boolean;
   readonly originalWidth: number;
   readonly originalHeight: number;
   readonly colorProfile: ColorProfileSummary;
@@ -245,6 +249,7 @@ async function fetchSourceDocument(
     document: doc,
     layerId: layer.id,
     openedPixels: opened.pixels && !opened.resized ? opened.pixels : null,
+    resized: opened.resized,
     originalWidth: opened.originalWidth,
     originalHeight: opened.originalHeight,
     colorProfile: opened.colorProfile,
@@ -623,18 +628,19 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
 
     let sourceCutoutCoverage: number | null = null;
     let sourceCutoutNormBbox: Rect | null = null;
+    let productBounds: Rect | null = null;
     let sourceBorderContact = cached.sourceBorderContact;
     let perimeterBorderContact = cached.sourceBorderContact;
     if (cached.cutoutMethod !== 'none') {
       const fullSanity = maskSanity(fullAlpha, { width, height });
       sourceCutoutCoverage = fullSanity.coverage;
-      const bounds = wholeProductBounds(fullAlpha, { width, height });
-      if (bounds) {
+      productBounds = wholeProductBounds(fullAlpha, { width, height });
+      if (productBounds) {
         sourceCutoutNormBbox = {
-          x: bounds.x / width,
-          y: bounds.y / height,
-          width: bounds.width / width,
-          height: bounds.height / height,
+          x: productBounds.x / width,
+          y: productBounds.y / height,
+          width: productBounds.width / width,
+          height: productBounds.height / height,
         };
       }
       if (cached.cutoutMethod !== 'alpha-input') {
@@ -651,10 +657,17 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
     const shadowPresetId = request.shadow === 'none' ? 'none' : 'contact-soft';
     const presetHash = await canonicalPresetHash(SHADOW_PRESETS[shadowPresetId]);
     const renderedSizes: RenderCandidateSizeResult[] = [];
+    const cropVariants = request.approvedCropAnchor && planPresentationCropVariants({
+      source: { width, height }, sourceResized: loaded.resized, sizes: request.sizes,
+      subject: cached.segmentationStatus === 'ok' && perimeterBorderContact <= 0.025 ? productBounds : null,
+      margin: request.margin, anchor: request.approvedCropAnchor,
+      mark: request.markBinding, markSize: request.markSize ?? null,
+    });
 
     for (const target of request.sizes) {
       const targetSize: Size = { width: target.width, height: target.height };
       const shadow = cached.segmentationStatus === 'ok' ? request.shadow : 'none';
+      const cropAnchor = cropVariants ? cropVariants.get(target.name) : undefined;
       const renderedProgram = await runPresentationFrame({
         source: { width, height, data: fullRgba },
         sourceSha256: request.cacheKey,
@@ -666,7 +679,8 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         shadow: shadow === 'none' ? 'remove' : shadow === 'rebuild' ? 'add' : 'keep',
         toneSync: request.toneAdjustment ? 'set-median' : 'preserve',
         mark: request.markBinding,
-        render(source, frame, policies) {
+        cropAnchor,
+        render(source, frame, policies, transform) {
           const padding = frame.padding;
           if (typeof padding === 'string') throw new Error('Presentation background must be a colour.');
           const evidence = frameSubjectOnBackground({
@@ -680,11 +694,16 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
             toneLuts,
             targetSize: { width: frame.width, height: frame.height },
             targetFill: 1 - 2 * (frame.margin ?? request.margin),
+            transform,
           });
           return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
         },
       });
       const framed = { ...renderedProgram.evidence, rgba: renderedProgram.raster.data };
+      const expectedBox = cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined;
+      const expectedFill = expectedBox
+        ? Math.max((expectedBox.right - expectedBox.left) / target.width, (expectedBox.bottom - expectedBox.top) / target.height)
+        : targetFill;
 
       const profile = {
         ...MARKETPLACE_PROFILES.shopify,
@@ -697,9 +716,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         size: { minLongest: null, recommendedLongest: null, exact: targetSize },
         fill: {
           min: null,
-          targetMin: Math.max(0, targetFill - 0.025),
-          targetMax: Math.min(1, targetFill + 0.025),
-          layoutTarget: targetFill,
+          targetMin: Math.max(0, expectedFill - 0.025),
+          targetMax: Math.min(1, expectedFill + 0.025),
+          layoutTarget: expectedFill,
         },
       };
       const subjectEv: SourceSubjectEvidence = {
@@ -718,6 +737,10 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         shadowPresetId,
         profiles: [profile],
         layoutMode: 'centre',
+        expectedCentre: expectedBox && {
+          x: (expectedBox.left + expectedBox.right) / (2 * target.width) - 0.5,
+          y: (expectedBox.top + expectedBox.bottom) / (2 * target.height) - 0.5,
+        },
         subject: subjectEv,
       });
 

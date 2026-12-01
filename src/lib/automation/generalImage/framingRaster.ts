@@ -1,7 +1,7 @@
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
-import { alphaBoundingBox } from '@/lib/marketplace/layout';
-import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
+import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
+import type { Rect, RgbaImage, Size } from '@/lib/marketplace/types';
+import { type ApprovedCropAnchor, type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
 import { decodeGeneralImageBytes } from './pixels';
 
 function rotationComponents(rotation: number) {
@@ -24,6 +24,74 @@ export function planGeneralImageFrame(source: Size, output: Size, operation: Gen
   const centerX = Math.max(halfX, Math.min(source.width - halfX, operation.centerX * source.width));
   const centerY = Math.max(halfY, Math.min(source.height - halfY, operation.centerY * source.height));
   return parseGeneralImageFrameTransform({ source, output, centerX, centerY, scale, rotation: operation.rotation }, native);
+}
+
+export type CropScaleInterval = Readonly<{ min: number; max: number }>;
+export type AnchoredFramePlan =
+  | { readonly transform: LayoutTransform; readonly interval: CropScaleInterval }
+  | { readonly reason: 'product-margins' | 'padding-not-approved' | 'enlargement' | 'mark-clearance' };
+
+/** Keeps the approved focal point and scale relative to the long edge of each export. */
+export function planAnchoredProductFrame(input: {
+  readonly source: Size;
+  readonly output: Size;
+  readonly subject: Rect;
+  readonly anchor: ApprovedCropAnchor;
+  readonly reference: Size;
+  readonly margin: number;
+  readonly maxEnlargement: number;
+  readonly markBox: Rect | null;
+}): AnchoredFramePlan {
+  const { source, output, subject, anchor, reference, margin, maxEnlargement, markBox } = input;
+  const ratio = Math.max(output.width, output.height) / Math.max(reference.width, reference.height);
+  const sourceX = anchor.sourceX * source.width, sourceY = anchor.sourceY * source.height;
+  const outputX = anchor.outputX * output.width, outputY = anchor.outputY * output.height;
+  const left = (subject.x - sourceX) * ratio, right = (subject.x + subject.width - sourceX) * ratio;
+  const top = (subject.y - sourceY) * ratio, bottom = (subject.y + subject.height - sourceY) * ratio;
+  const marginX = Math.max(1, margin * output.width), marginY = Math.max(1, margin * output.height);
+  let interval = { min: 0, max: Number.MAX_VALUE };
+  // Each placed edge is outputAnchor + offset × referenceScale, even when the anchor is outside the subject.
+  const restrict = (offset: number, limit: number) => {
+    if (offset > 0) interval.max = Math.min(interval.max, limit / offset);
+    else if (offset < 0) interval.min = Math.max(interval.min, limit / offset);
+    else if (limit < 0) interval.max = -1;
+  };
+  const approved = () => anchor.scale >= interval.min && anchor.scale <= interval.max;
+  restrict(-left, outputX - marginX);
+  restrict(right, output.width - marginX - outputX);
+  restrict(-top, outputY - marginY);
+  restrict(bottom, output.height - marginY - outputY);
+  restrict(-subject.width * ratio, -1);
+  restrict(-subject.height * ratio, -1);
+  if (!approved()) return { reason: 'product-margins' };
+
+  if (!anchor.allowPadding) {
+    restrict(-sourceX * ratio, -outputX);
+    restrict((sourceX - source.width) * ratio, outputX - output.width);
+    restrict(-sourceY * ratio, -outputY);
+    restrict((sourceY - source.height) * ratio, outputY - output.height);
+    if (!approved()) return { reason: 'padding-not-approved' };
+  }
+  restrict(ratio, maxEnlargement);
+  if (!approved()) return { reason: 'enlargement' };
+
+  if (markBox) {
+    const separation = [
+      [right, markBox.x - outputX], [-left, outputX - markBox.x - markBox.width],
+      [bottom, markBox.y - outputY], [-top, outputY - markBox.y - markBox.height],
+    ] as const;
+    const clearSide = separation.find(([offset, limit]) => offset * anchor.scale <= limit);
+    if (!clearSide) return { reason: 'mark-clearance' };
+    restrict(...clearSide);
+  }
+
+  const scale = anchor.scale * ratio;
+  const translateX = outputX - scale * sourceX, translateY = outputY - scale * sourceY;
+  const placedBox = {
+    left: outputX + left * anchor.scale, top: outputY + top * anchor.scale,
+    right: outputX + right * anchor.scale, bottom: outputY + bottom * anchor.scale,
+  };
+  return { transform: { scale, translateX, translateY, canvas: output, placedBox, mode: 'centre' }, interval };
 }
 
 function inverse(transform: GeneralImageFrameTransform, source: Size, output: Size) {

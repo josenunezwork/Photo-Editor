@@ -39,6 +39,7 @@ export interface StageContext {
   skipIntermediateMasterPng?: boolean;
   editorRendered?: RenderedCandidatePayload | null;
   markBinding?: PresentationMarkBinding | null;
+  markSize?: { width: number; height: number } | null;
   frameContinuation?: PresentationFrameContinuation | null;
 }
 
@@ -130,6 +131,8 @@ export const builtinStages: StageRegistry = {
               sizes: spec.sizes,
               toneAdjustment: context.toneAdjustment ?? null,
               markBinding: context.markBinding ?? null,
+              approvedCropAnchor: spec.framing.approvedCropAnchors?.[cacheKey],
+              markSize: context.markSize ?? null,
             });
           } catch (error) {
             throw new StageFailure('marketplace', message(error), { source: basename(source) });

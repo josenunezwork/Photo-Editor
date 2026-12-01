@@ -211,6 +211,8 @@ export interface MarketplaceCheckInput {
   readonly shadowPresetId?: ShadowPresetId;
   readonly profiles: readonly MarketplaceProfile[];
   readonly layoutMode?: LayoutMode;
+  /** Expected bbox centre offset from the canvas centre, in canvas fractions. */
+  readonly expectedCentre?: { readonly x: number; readonly y: number };
   /** Overrides the source background estimate used for suspected filled holes. */
   readonly sourceBackground?: readonly [number, number, number] | null;
   /** Source-grid subject evidence (`measureSourceSubject`). Without it the source rules warn as not measured. */
@@ -560,7 +562,7 @@ function rule(ruleId: RuleId, verdict: Verdict, value: number | null, limit: str
 export function judgeProfile(
   metrics: MarketplaceImageMetrics,
   profile: MarketplaceProfile,
-  context: { readonly shadowPresetId?: ShadowPresetId; readonly layoutMode?: LayoutMode } = {},
+  context: Pick<MarketplaceCheckInput, 'shadowPresetId' | 'layoutMode' | 'expectedCentre'> = {},
 ): ProfileVerdict {
   if (profile.unresolvedOption) throw new RangeError(`Profile ${profile.id} is unresolved: pass ${profile.unresolvedOption} to resolveProfile.`);
   const rules: RuleResult[] = [];
@@ -589,9 +591,12 @@ export function judgeProfile(
   rules.push(rule('aspect', profile.square !== 'none' && m.width !== m.height ? profile.square : 'pass', m.aspect,
     profile.square === 'none' ? 'any' : `square (${profile.square})`));
 
-  const offset = context.layoutMode === 'groundline' ? Math.abs(m.centreOffset.x) : Math.max(Math.abs(m.centreOffset.x), Math.abs(m.centreOffset.y));
+  const dx = Math.abs(m.centreOffset.x - (context.expectedCentre?.x ?? 0));
+  const dy = Math.abs(m.centreOffset.y - (context.expectedCentre?.y ?? 0));
+  const offset = context.layoutMode === 'groundline' ? dx : Math.max(dx, dy);
+  const centreReference = context.expectedCentre ? 'the approved placement' : 'the canvas centre';
   rules.push(rule('centre', m.bbox && offset <= profile.centreTolerance ? 'pass' : 'warn', offset,
-    `bbox centre within ${profile.centreTolerance.toString()} of the canvas centre${context.layoutMode === 'groundline' ? ' (horizontal only)' : ''}`));
+    `bbox centre within ${profile.centreTolerance.toString()} of ${centreReference}${context.layoutMode === 'groundline' ? ' (horizontal only)' : ''}`));
 
   const halo = m.haloOuter.residualP95, edge = profile.edge;
   rules.push(rule('halo', halo > edge.haloP95Max ? edge.haloSeverity : halo > edge.haloWarnP95 ? 'warn' : 'pass', halo,
@@ -683,6 +688,6 @@ function judgeSubject(m: MarketplaceImageMetrics, profile: MarketplaceProfile, r
 
 export function checkMarketplaceImage(input: MarketplaceCheckInput): MarketplaceImageCheck {
   const metrics = measureMarketplaceImage(input);
-  const context = { shadowPresetId: input.shadowPresetId, layoutMode: input.layoutMode };
+  const context = { shadowPresetId: input.shadowPresetId, layoutMode: input.layoutMode, expectedCentre: input.expectedCentre };
   return { metrics, verdicts: input.profiles.map((profile) => judgeProfile(metrics, profile, context)), notChecked: NOT_CHECKED };
 }

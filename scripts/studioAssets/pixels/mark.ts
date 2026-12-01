@@ -10,7 +10,7 @@ export function compositeByte(before: number, mark: number, alpha: number): numb
   return Math.round(255 * linearToSrgbChannel(linear));
 }
 
-export function markPlacement(source: Raster, mark: Raster, options: MarkOptions): Box {
+export function markPlacement(source: Pick<Raster, 'width' | 'height'>, mark: Pick<Raster, 'width' | 'height'>, options: MarkOptions): Box {
   const x = options.anchor.endsWith('left') ? options.inset : source.width - mark.width - options.inset;
   const y = options.anchor.startsWith('top') ? options.inset : source.height - mark.height - options.inset;
   if (x < 0 || y < 0 || x + mark.width > source.width || y + mark.height > source.height) {

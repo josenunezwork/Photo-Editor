@@ -1,16 +1,17 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { hash } from './identity';
 import type { Manifest } from './report';
 
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json')) {
-  return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', fixtures,
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures) {
+  return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout: 55_000, maxBuffer: 2 * 1024 ** 2 });
 }
 
@@ -137,3 +138,62 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
   expect(tonePlan.groups['sku:sku-005']?.referenceCount).toBe(2);
   expect(tonePlan.adjustments[sku6.imageId]?.exposureEv).toBe(0);
 }, 45_000);
+
+it('exports each approved crop separately and retains an unsafe aspect for review without stamping its product', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-approved-crop-'));
+  try {
+    const out = join(base, 'out'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json'), assets = join(base, 'assets');
+    await mkdir(assets);
+    const width = 251, height = 221, data = new Uint8Array(width * height * 4);
+    for (let y = 62; y < 159; y++) {
+      for (let x = 65; x < 166; x++) data.set([35, 65, 100, 255], (y * width + x) * 4);
+    }
+    const photo = encodeRgba8Png({ width, height, data });
+    await writeFile(join(assets, 'front.png'), photo);
+    data.set([200, 90, 55, 255], (85 * width + 103) * 4);
+    await writeFile(join(assets, 'other.png'), encodeRgba8Png({ width, height, data }));
+    const mark = new Uint8Array(43 * 29 * 4);
+    for (let i = 0; i < mark.length; i += 4) mark.set([175, 23, 38, 255], i);
+    await writeFile(join(assets, 'mark.png'), encodeRgba8Png({ width: 43, height: 29, data: mark }));
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'product', title: 'Product', images: [{ path: 'front.png' }, { path: 'other.png' }] }] }));
+    const spec = {
+      version: 1, background: '#ffffff', format: 'png', quality: 95, shadow: 'none', filename: '{sku}-{n}-{size}.{ext}',
+      sizes: [{ name: 'shop', width: 160, height: 160 }, { name: 'banner', width: 160, height: 84 }, { name: 'portrait', width: 160, height: 180 }],
+      framing: { rule: 'centre', margin: 0.08 },
+      mark: { file: 'mark.png', anchor: 'bottom-right', inset: 2, opacity: 100 },
+      blockingQc: ['centre', 'fill'], stages: { separation: 'editor', tone: 'none' },
+    };
+    const approvedCropAnchors = { [hash(photo)]: { reference: 'shop', sourceX: 0.5, sourceY: 0.39, outputX: 0.43, outputY: 0.48, scale: 0.82, allowPadding: true } };
+    await writeFile(specFile, JSON.stringify({ ...spec, framing: { ...spec.framing, approvedCropAnchors } }));
+    const run = await cli(out, [], specFile, listings, assets);
+    expect(run.stderr).toBe('');
+    const [front, other] = (await read(out)).rows;
+    expect(front).toMatchObject({ approvedForRelease: false, status: 'held' });
+    expect(front!.outputs.map(output => output.size)).toEqual(['shop', 'banner', 'portrait']);
+    const [shop, banner, portrait] = front!.outputs;
+    expect(shop!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
+    expect(portrait!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 * (180 / 160) } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
+    expect(banner!.evidence).toMatchObject({ cropAnchor: { mode: 'independent', reason: 'product-margins' } });
+    expect(banner!.evidence).not.toHaveProperty('mark');
+    expect(front!.exceptions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: 'crop-anchor:product-margins', blocking: true, evidence: expect.objectContaining({ size: 'banner' }) }),
+      expect.objectContaining({ reason: 'crop-anchor:mark-clearance', blocking: true, evidence: expect.objectContaining({ size: 'banner' }) }),
+    ]));
+    expect(other!.outputs).toHaveLength(3);
+    expect(other!.outputs.every(output => !Object.hasOwn(output.evidence as object, 'cropAnchor'))).toBe(true);
+    for (const output of front!.outputs) expect(hash(await readFile(join(out, output.path)))).toBe(output.sha256);
+
+    const single = { ...spec, sizes: spec.sizes.slice(0, 1) };
+    await writeFile(specFile, JSON.stringify(single));
+    const legacy = join(base, 'legacy');
+    await cli(legacy, [], specFile, listings, assets);
+    await writeFile(specFile, JSON.stringify({ ...single, framing: { ...single.framing, approvedCropAnchors } }));
+    const singleApproved = join(base, 'single-approved');
+    await cli(singleApproved, [], specFile, listings, assets);
+    const digests = async (path: string) => (await read(path)).rows.flatMap(row => row.outputs.map(output => output.sha256));
+    expect(await digests(legacy)).toHaveLength(2);
+    expect(await digests(singleApproved)).toEqual(await digests(legacy));
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 180_000);

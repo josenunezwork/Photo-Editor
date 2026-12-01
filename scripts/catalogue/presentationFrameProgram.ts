@@ -5,6 +5,13 @@ import type { LayerProgram, PartAtlas, PixelRect, Raster, ReframeSpec, Rgb } fro
 import type { MarkOptions } from '../studioAssets/pixels/contract';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { runSource } from '@/lib/automation/generalImage/sources/runSource';
+import { hasAspectVariants, type ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
+import { planAnchoredProductFrame, type AnchoredFramePlan, type CropScaleInterval } from '@/lib/automation/generalImage/framingRaster';
+import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
+import type { LayoutTransform } from '@/lib/marketplace/layout';
+import type { Rect, Size } from '@/lib/marketplace/types';
+import { markPlacement } from '../studioAssets/pixels/mark';
+import { AssetHold } from '../studioAssets/pixels/contract';
 
 type Frame = Extract<ReframeSpec, { kind: 'frame' }>;
 export interface PresentationMarkBinding {
@@ -15,6 +22,73 @@ export interface PresentationMarkBinding {
 export interface PresentationFrameContinuation {
   readonly program: LayerProgram;
   readonly mark: PresentationMarkBinding | null;
+  readonly cropAnchor?: PresentationCropDecision;
+}
+
+export type PresentationCropDecision = { readonly reference: string } & (
+  | { readonly mode: 'linked'; readonly transform: LayoutTransform; readonly sharedScale: CropScaleInterval }
+  | { readonly mode: 'independent'; readonly reason: Extract<AnchoredFramePlan, { reason: string }>['reason'] | 'subject-unverified' | 'source-resized' }
+);
+
+export function presentationMarkClearance(output: Size, mark: MarkOptions, markSize: Size | null): Rect | null {
+  if (!markSize) return null;
+  try {
+    const { x, y, width, height } = markPlacement(output, markSize, mark);
+    const left = Math.max(0, x - 4), top = Math.max(0, y - 4);
+    return { x: left, y: top, width: Math.min(output.width, x + width + 4) - left, height: Math.min(output.height, y + height + 4) - top };
+  } catch (error) {
+    if (error instanceof AssetHold) return null;
+    throw error;
+  }
+}
+
+export function planPresentationCropVariants(input: {
+  readonly source: Size;
+  readonly sourceResized?: boolean;
+  readonly sizes: readonly (Size & { readonly name: string })[];
+  readonly subject: Rect | null;
+  readonly margin: number;
+  readonly anchor?: ApprovedCropAnchor;
+  readonly mark: PresentationMarkBinding | null;
+  readonly markSize: Size | null;
+}): ReadonlyMap<string, PresentationCropDecision> {
+  const { source, sizes, subject, margin, anchor, mark, markSize } = input;
+  const decisions = new Map<string, PresentationCropDecision>();
+  if (!anchor || !hasAspectVariants(sizes)) return decisions;
+  const reference = sizes.find(size => size.name === anchor.reference);
+  if (!reference) throw new Error('Approved crop reference is missing from the presentation sizes.');
+  const linked: { name: string; transform: LayoutTransform }[] = [];
+  const sharedScale = { min: 0, max: Number.MAX_VALUE };
+  for (const output of sizes) {
+    const markBox = mark ? presentationMarkClearance(output, mark.options, markSize) : null;
+    let plan: AnchoredFramePlan | { reason: 'subject-unverified' | 'source-resized' };
+    if (input.sourceResized) plan = { reason: 'source-resized' };
+    else if (!subject) plan = { reason: 'subject-unverified' };
+    else if (mark && !markBox) plan = { reason: 'mark-clearance' };
+    else plan = planAnchoredProductFrame({
+      source, output: { width: output.width, height: output.height }, subject, anchor, reference, margin,
+      maxEnlargement: MARKETPLACE_PROFILES.shopify.subject.enlargementWarn, markBox,
+    });
+    if ('reason' in plan) {
+      decisions.set(output.name, { mode: 'independent', reference: anchor.reference, reason: plan.reason });
+      continue;
+    }
+    sharedScale.min = Math.max(sharedScale.min, plan.interval.min);
+    sharedScale.max = Math.min(sharedScale.max, plan.interval.max);
+    linked.push({ name: output.name, transform: plan.transform });
+  }
+  // Each accepted interval contains the approved scale, so their intersection retains it unchanged.
+  for (const { name, transform } of linked) decisions.set(name, { mode: 'linked', reference: anchor.reference, transform, sharedScale });
+  return decisions;
+}
+
+export function presentationMarkOverlapsSubject(alpha: Float32Array, output: Size, box: Rect): boolean {
+  for (let y = box.y; y < box.y + box.height; y++) {
+    for (let x = box.x; x < box.x + box.width; x++) {
+      if (alpha[y * output.width + x]! > 0) return true;
+    }
+  }
+  return false;
 }
 
 export async function runPresentationFrame<T>(input: {
@@ -28,7 +102,8 @@ export async function runPresentationFrame<T>(input: {
   readonly shadow: NonNullable<RoleProgramPolicies['shadow']>;
   readonly toneSync: NonNullable<RoleProgramPolicies['toneSync']>;
   readonly mark?: PresentationMarkBinding | null;
-  readonly render: (source: Raster, frame: Frame, policies: RoleProgramPolicies) => Promise<{ raster: Raster; evidence: T }> | { raster: Raster; evidence: T };
+  readonly cropAnchor?: PresentationCropDecision;
+  readonly render: (source: Raster, frame: Frame, policies: RoleProgramPolicies, transform?: LayoutTransform) => Promise<{ raster: Raster; evidence: T }> | { raster: Raster; evidence: T };
 }): Promise<{ raster: Raster; evidence: T; continuation: PresentationFrameContinuation }> {
   const size = { width: input.source.width, height: input.source.height };
   if (input.subject.length !== size.width * size.height) throw new Error('Presentation subject dimensions do not match the source.');
@@ -83,11 +158,13 @@ export async function runPresentationFrame<T>(input: {
     runSource,
     executeReframe: async (source, frame) => {
       if (frame.kind !== 'frame') throw new Error('Expected a presentation frame.');
-      const rendered = await input.render(source, frame, template.policies);
+      const rendered = await input.render(source, frame, template.policies, input.cropAnchor?.mode === 'linked' ? input.cropAnchor.transform : undefined);
       captured.evidence = rendered.evidence;
       return { raster: rendered.raster, frame: null };
     },
   });
   if (result.aborted || captured.evidence === undefined) throw new Error('Presentation framing did not produce evidence.');
-  return { raster: result.raster, evidence: captured.evidence, continuation: { program: compiled.program, mark: input.mark ?? null } };
+  return { raster: result.raster, evidence: captured.evidence, continuation: {
+    program: compiled.program, mark: input.mark ?? null, ...(input.cropAnchor ? { cropAnchor: input.cropAnchor } : {}),
+  } };
 }

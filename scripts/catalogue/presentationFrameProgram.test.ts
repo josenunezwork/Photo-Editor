@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
-import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
+import { frameSubjectOnBackground, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../graphicsPack/decode';
-import { runPresentationFrame } from './presentationFrameProgram';
+import { planPresentationCropVariants, runPresentationFrame } from './presentationFrameProgram';
 
 it('binds the subject and runs the compiled frame with the existing product kernel', async () => {
   const photo = await decodeSource(await readFile('scripts/catalogue/fixtures/inputs/SKU-005__01.png'));
@@ -37,4 +37,74 @@ it('binds the subject and runs the compiled frame with the existing product kern
   expect(result.evidence.alpha).toEqual(expected.alpha);
   expect(result.evidence.shadowFootprint).toEqual(expected.shadowFootprint);
   expect(source.data).toEqual(before);
+});
+
+const wideSource = { width: 801, height: 701 };
+const squareish = { name: 'shop', width: 480, height: 400 };
+const portrait = { name: 'portrait', width: 420, height: 500 };
+const shallow = { name: 'banner', width: 480, height: 200 };
+const approved = { reference: 'shop', sourceX: 0.52, sourceY: 0.46, outputX: 0.46, outputY: 0.47, scale: 0.7, allowPadding: false };
+
+it('uses the same native focal point and normalized scale on two ratios and sends a leg-cutting ratio to review', async () => {
+  const { width, height } = wideSource;
+  const subject = new Uint8Array(width * height);
+  const data = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 245; y < 430; y++) subject.fill(255, y * width + 200, y * width + 600);
+  for (let y = 430; y < 550; y++) subject.fill(63, y * width + 201, y * width + 205);
+  for (let i = 0; i < subject.length; i++) if (subject[i]) data.fill(60, 4 * i, 4 * i + 3);
+  const bounds = wholeProductBounds(subject, wideSource)!;
+  const inputs = { source: wideSource, sizes: [squareish, portrait, shallow], margin: 0.08, anchor: approved, mark: null, markSize: null };
+  const plans = planPresentationCropVariants({ ...inputs, subject: bounds });
+  expect(plans.get(shallow.name)).toEqual({ mode: 'independent', reference: 'shop', reason: 'product-margins' });
+  expect(planPresentationCropVariants({ ...inputs, subject: { ...bounds, height: 185 }, anchor: { ...approved, allowPadding: true } })
+    .get(shallow.name)?.mode).toBe('linked');
+  const shared = [];
+  for (const size of [squareish, portrait]) {
+    const plan = plans.get(size.name);
+    if (plan?.mode !== 'linked') throw new Error(`Expected linked ${size.name}.`);
+    const result = await runPresentationFrame({
+      source: { ...wideSource, data }, sourceSha256: '1'.repeat(64), subject, ...size,
+      margin: 0.08, background: [255, 255, 255], shadow: 'remove', toneSync: 'preserve', cropAnchor: plan,
+      render(source, frame, _policies, transform) {
+        expect(transform).toEqual(plan.transform);
+        const rendered = frameSubjectOnBackground({ ...source, rgba: source.data, subjectAlpha: subject, shadow: 'none', targetSize: frame, transform });
+        return { raster: { width: rendered.width, height: rendered.height, data: rendered.rgba }, evidence: rendered };
+      },
+    });
+    const { scale, translateX, translateY, placedBox } = result.evidence.transform;
+    expect((size.width * approved.outputX - translateX) / scale).toBeCloseTo(width * approved.sourceX, 10);
+    expect((size.height * approved.outputY - translateY) / scale).toBeCloseTo(height * approved.sourceY, 10);
+    expect(scale / Math.max(size.width, size.height)).toBeCloseTo(approved.scale / squareish.width, 12);
+    expect(result.evidence.alpha[Math.floor(placedBox.bottom - 3) * size.width + Math.round(translateX + 203 * scale)]).toBeGreaterThan(0.12);
+    expect(result.continuation.cropAnchor).toEqual(plan);
+    shared.push(plan.sharedScale);
+  }
+  expect(shared[0]).toEqual(shared[1]);
+  expect(shared[0]!.min).toBeLessThanOrEqual(approved.scale);
+  expect(shared[0]!.max).toBeGreaterThanOrEqual(approved.scale);
+});
+
+it('isolates padding, enlargement, mark and resized-source refusals and bypasses single-aspect recipes', () => {
+  const sizes = [squareish, { name: 'tall', width: 400, height: 600 }];
+  const input = {
+    source: wideSource, sizes, subject: { x: 360, y: 150, width: 80, height: 380 }, margin: 0.08,
+    anchor: { ...approved, sourceY: 0.45 }, mark: null, markSize: null,
+  };
+  const plans = planPresentationCropVariants(input);
+  expect(plans.get('shop')?.mode).toBe('linked');
+  expect(plans.get('tall')).toMatchObject({ mode: 'independent', reason: 'padding-not-approved' });
+  const withPadding = { ...input, anchor: { ...input.anchor, allowPadding: true } };
+  expect(planPresentationCropVariants(withPadding).get('tall')?.mode).toBe('linked');
+  expect(planPresentationCropVariants({ ...input, sizes: [squareish] }).size).toBe(0);
+  expect(planPresentationCropVariants({ ...input, sizes: [squareish, { name: 'half', width: 240, height: 200 }] }).size).toBe(0);
+  expect(planPresentationCropVariants({ ...withPadding, sourceResized: true }).get('shop')).toMatchObject({ reason: 'source-resized' });
+  expect(planPresentationCropVariants({
+    ...withPadding, subject: { x: 396, y: 300, width: 35, height: 40 }, anchor: { ...withPadding.anchor, scale: 2.1 },
+  }).get('shop')).toMatchObject({ reason: 'enlargement' });
+  const marked = planPresentationCropVariants({
+    ...withPadding, mark: { sha256: '1'.repeat(64), options: { anchor: 'bottom-right', inset: 0, opacity: 100 }, outputs: sizes },
+    markSize: { width: 225, height: 145 },
+  });
+  expect(marked.get('shop')?.mode).toBe('linked');
+  expect(marked.get('tall')).toMatchObject({ mode: 'independent', reason: 'mark-clearance' });
 });

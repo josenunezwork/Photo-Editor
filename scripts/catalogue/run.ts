@@ -21,6 +21,7 @@ import { writeBatchTriage } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
+import { presentationMarkClearance, presentationMarkOverlapsSubject } from './presentationFrameProgram';
 
 const REVISION = 'catalogue-prepare-v1';
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
@@ -259,6 +260,7 @@ async function processRow(
     markFile,
     sourceSha256: row.sourceSha256,
     editorSession,
+    markSize,
     toneAdjustment,
     skipIntermediateMasterPng: row.presentationSpec.stages.separation === 'editor',
     editorRendered: null,
@@ -292,7 +294,8 @@ async function processRow(
     const separated = await timed('marketplace', () => separation.run(toned, context));
     row.marketplace = separated.output;
 
-    for (const rule of separated.output.verdict.rules) {
+    const hasCropAnchor = context.editorRendered?.sizes.some(size => size.continuation.cropAnchor);
+    for (const rule of hasCropAnchor ? [] : separated.output.verdict.rules) {
       if (rule.verdict !== 'pass') {
         exception(
           row,
@@ -321,8 +324,27 @@ async function processRow(
           let finalSha256: string;
           let encoderInfo: unknown;
           let markEvidence: unknown = null;
+          const cropAnchor = renderedSize.continuation.cropAnchor;
+          if (cropAnchor) {
+            for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
+              if (rule.verdict === 'pass') continue;
+              exception(row, 'qc', rule.rule + ':' + rule.verdict, { size: renderedSize.name, rule },
+                row.presentationSpec.blockingQc.includes(rule.rule));
+            }
+          }
+          if (cropAnchor?.mode === 'independent') {
+            exception(row, 'qc', 'crop-anchor:' + cropAnchor.reason, { size: renderedSize.name, cropAnchor });
+          }
+          const mark = row.presentationSpec.mark;
+          const markBox = cropAnchor && mark ? presentationMarkClearance(renderedSize, mark, markSize)
+            : computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height);
+          const markBlocked = Boolean(cropAnchor && mark && (!markBox
+            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox)));
+          if (markBlocked) {
+            exception(row, 'qc', 'crop-anchor:mark-clearance', { size: renderedSize.name, markBox });
+          }
 
-          if (row.presentationSpec.mark && markFile) {
+          if (mark && markFile && !markBlocked) {
             const sizePngPath = join(work, `editor-size-${renderedSize.name}.png`);
             await writeFile(sizePngPath, encodeRgba8Png({
               width: renderedSize.width,
@@ -375,7 +397,8 @@ async function processRow(
               targetFill,
               canvasAlpha: renderedSize.canvasAlpha,
               shadowFootprint: renderedSize.shadowFootprint,
-              markBox: computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height),
+              markBox: markBlocked ? null : markBox,
+              expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
               segmentationStatus: rendered.segmentationStatus,
               segmentationReason: rendered.segmentationReason,
               sourceBorderContact: rendered.sourceBorderContact,
@@ -401,6 +424,7 @@ async function processRow(
             encoder: encoderInfo,
             evidence: {
               ...(markEvidence ? { mark: markEvidence } : {}),
+              ...(cropAnchor ? { cropAnchor } : {}),
               qualification,
             },
           });

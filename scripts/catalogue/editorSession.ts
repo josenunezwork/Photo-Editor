@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import type { ContactShadowPolicy } from '@/lib/selection/subjectBackgroundFill';
 import type {
   AnalyzeSourceResponse,
+  RenderCandidateRequest,
   RenderCandidateResponse,
   RenderCandidateSizeResult,
 } from './editorRuntime';
@@ -42,6 +43,8 @@ export interface CatalogueEditorSession {
     readonly sizes: readonly { name: string; width: number; height: number }[];
     readonly toneAdjustment: ImageToneAdjustment | null;
     readonly markBinding: PresentationMarkBinding | null;
+    readonly approvedCropAnchor?: RenderCandidateRequest['approvedCropAnchor'];
+    readonly markSize?: RenderCandidateRequest['markSize'];
   }): Promise<RenderedCandidatePayload>;
   close(): Promise<void>;
 }
@@ -253,6 +256,8 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
           })),
           toneAdjustment: input.toneAdjustment,
           markBinding: input.markBinding,
+          approvedCropAnchor: input.approvedCropAnchor,
+          markSize: input.markSize,
         });
 
         const sizes: RenderedSizePayload[] = response.renderedSizes.map((resSize, idx) => {
