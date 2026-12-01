@@ -374,3 +374,21 @@ cohort partitions ran under different shared loads. The fallback adds its
 own attempt after the ordinary refusal. The observed packing maximum stayed
 at 30,830, with ten resumed ordinary rows missing individual size evidence.
 [Joint publication and per-photo receipt](cohortMaskCatalogueMeasurements.json)
+
+### Fixed paired review at native size
+
+I compared all three 1,000 × 1,000 rasters and six unscaled crops per photo
+for the 48 fixed cases. Better, same and worse are visual comparisons of
+the raw drafts. A better draft can still have a chip, a broken seam or a
+readable trace requiring retouching.
+
+| Artwork | Photos | Ordinary vs input | Cohort vs input | Cohort vs ordinary |
+| --- | ---: | --- | --- | --- |
+| Diagonal CUSTOM | 24 | 11 / 0 / 13 | 19 / 0 / 5 | 13 / 11 / 0 |
+| Stacked Custom Colors Available | 24 | 2 / 0 / 22 | 9 / 0 / 15 | 17 / 5 / 2 |
+
+The two losses against ordinary were 0231 and 0499. Both inserted the
+Mailboxes logo and obscured numbered doors. Ordinary also damaged those
+doors, with no copied logo. The remaining worse outcomes against the input
+and their individual causes are in the [48-case review receipt](cohortMaskNativeReview.json).
+The native images and crop contact sheets are under `.tmp/p32measure/review/`.
