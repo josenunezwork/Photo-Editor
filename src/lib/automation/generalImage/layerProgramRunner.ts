@@ -40,7 +40,7 @@ import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
-import { canExecuteNativeRoi, copyNativeRoiPatch, padPixelRect, previewNativeRoi, retainNativeRoi, WORKER_SOURCE_CONTEXT_PAD_PX, type NativeRoiPatch } from './nativeRoiExecution';
+import { canExecuteNativeRoi, copyNativeRoiPatch, nativeContextPadPx, padPixelRect, previewNativeRoi, retainNativeRoi, type NativeRoiPatch } from './nativeRoiExecution';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
@@ -1084,9 +1084,9 @@ export function resolveNativeLayerRoi(
 }
 
 export async function readNativeLayerRoi(
-  matte: ResolvedMatte, size: Size, source?: Raster, read?: LayerProgramRunnerDeps['readNativeRoi'],
+  matte: ResolvedMatte, size: Size, source?: Raster, read?: LayerProgramRunnerDeps['readNativeRoi'], workingSize: Size = size,
 ): Promise<NativeLayerRoi | null> {
-  const roi = padPixelRect(matte.roi, size, WORKER_SOURCE_CONTEXT_PAD_PX);
+  const roi = padPixelRect(matte.roi, size, nativeContextPadPx(size, workingSize, matte.roi));
   if (source?.width === size.width && source.height === size.height) {
     return { window: sliceRgbCrop(source, roi), matte };
   }
@@ -1379,7 +1379,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (!cached && !input.cacheOnly && target === 'preview' && section === 'pre' && traces.length === 0
         && layer.kind === 'patch' && !protectedProduct && (input.nativeSource || input.readNativeRoi)) {
         const resolved = resolveNativeLayerRoi(program, layer, sectionAtlas, resolveMatte, writePermission, permission, input.goal);
-        native = (resolved && await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, input.nativeSource, input.readNativeRoi)) ?? undefined;
+        native = (resolved && await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, input.nativeSource, input.readNativeRoi, sectionAtlas.workingSize)) ?? undefined;
         if (native) {
           const key = await computeRasterDigest(native.window);
           const scopeKey = await computeMatteDigest(native.matte);

@@ -1649,7 +1649,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         const resolved = resolveNativeLayerRoi(activeProgram, candidate, sectionAtlas, resolveMatte,
                           writePermissionMask, sectionPermissionMask, input.goal);
                         if (!resolved) return null;
-                        const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi);
+                        const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi, sectionAtlas.workingSize);
                         if (!native || !isLive()) return null;
                         return renderNativeLayerRoi(candidate, native, runningBase, matte, sectionAtlas, competitionSource, limit, signal);
                       },

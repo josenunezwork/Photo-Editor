@@ -5,6 +5,30 @@ import type { PixelRect, Raster, RgbCrop, Source } from './layerProgramTypes';
 
 export const NATIVE_ROI_MAX_PIXELS = 1_500_000;
 export const WORKER_SOURCE_CONTEXT_PAD_PX = 48;
+export const NATIVE_ROI_MAX_CONTEXT_PAD_PX = 192;
+
+export function nativeContextPadPx(nativeSize: Size, workingSize: Size, roi: PixelRect): number {
+  const scale = Math.max(
+    1,
+    nativeSize.width / Math.max(1, workingSize.width),
+    nativeSize.height / Math.max(1, workingSize.height),
+  );
+  const desired = Math.min(
+    NATIVE_ROI_MAX_CONTEXT_PAD_PX,
+    Math.max(WORKER_SOURCE_CONTEXT_PAD_PX, Math.round(WORKER_SOURCE_CONTEXT_PAD_PX * scale)),
+  );
+  if (desired <= WORKER_SOURCE_CONTEXT_PAD_PX) return WORKER_SOURCE_CONTEXT_PAD_PX;
+  // Shrink toward the 48 px floor when a wide native mark would otherwise exceed the 1.5 MP ROI cap.
+  let lo = WORKER_SOURCE_CONTEXT_PAD_PX;
+  let hi = desired;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const padded = padPixelRect(roi, nativeSize, mid);
+    if (padded.width * padded.height <= NATIVE_ROI_MAX_PIXELS) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
 
 export interface NativeRoiPatch {
   readonly roi: PixelRect;

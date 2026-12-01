@@ -14,7 +14,7 @@ import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscale
 
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { renderFeatheredSourceTiles, sliceLayerSourceMask } from '@/lib/automation/generalImage/layerSourceTiling';
-import { padPixelRect, WORKER_SOURCE_CONTEXT_PAD_PX } from '@/lib/automation/generalImage/nativeRoiExecution';
+import { NATIVE_ROI_MAX_CONTEXT_PAD_PX, padPixelRect, WORKER_SOURCE_CONTEXT_PAD_PX } from '@/lib/automation/generalImage/nativeRoiExecution';
 
 interface ProgramWorkerSources {
   readonly source: GeneralImageAsset;
@@ -236,9 +236,11 @@ function workerSourcesForStage(
   });
   const relativeRoi = (ctx: ReturnType<typeof padWorkerSourceContext>, roi: PixelRect) =>
     ({ ...roi, x: ctx.offX, y: ctx.offY });
+  // Native-ROI stage rasters are already bounded to the scaled <= 1.5 MP context window.
+  const contextPad = stage?.grid === 'native-roi' ? NATIVE_ROI_MAX_CONTEXT_PAD_PX : WORKER_SOURCE_CONTEXT_PAD_PX;
   const dispatchWorkerRecolor = worker.runLayerSource && activeWorkerLayerSources.has('recolor-surface')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerRecolorRequest) => {
-        const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+        const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
         const alpha = ctxWin.embedMask(req.alpha);
         const protect = req.protect ? ctxWin.embedMask(req.protect) : null;
         const request = (crop: GeneralImagePixels, matte: Uint8Array, protectedMask: Uint8Array | null): GeneralImageLayerSourceRequest => ({
@@ -261,7 +263,7 @@ function workerSourcesForStage(
     : undefined;
   const dispatchWorkerMarkRemoval = worker.runLayerSource && activeWorkerLayerSources.has('remove-mark')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerMarkRemovalRequest) => {
-        const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+        const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
         const alpha = ctxWin.embedMask(req.alpha);
         const buildRequest = (crop: GeneralImagePixels, matte: Uint8Array) => ({
           version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'remove-mark', crop, alpha8Base64: bytesToBase64(matte),
@@ -349,7 +351,7 @@ function workerSourcesForStage(
     : undefined;
   const dispatchWorkerLamaInpaint = worker.runLayerSource && activeWorkerLayerSources.has('lama')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerLamaInpaintRequest) => {
-        const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+        const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
         const alpha = ctxWin.embedMask(req.alpha);
         const buildRequest = (crop: GeneralImagePixels, matte: Uint8Array): GeneralImageLayerSourceRequest => ({
           version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'lama', crop, alpha8Base64: bytesToBase64(matte),
@@ -367,7 +369,7 @@ function workerSourcesForStage(
   const dispatchWorkerGroundComposite = worker.runLayerSource && activeWorkerLayerSources.has('ground-composite')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerGroundCompositeRequest) => {
         const roi = req.rgbCrop.roi;
-        const ctxWin = padWorkerSourceContext(roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+        const ctxWin = padWorkerSourceContext(roi, req.rgbCrop.data, contextPad);
         const p = req.params && typeof req.params === 'object' && !Array.isArray(req.params)
           ? req.params as Readonly<Record<string, unknown>>
           : {};

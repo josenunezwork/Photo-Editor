@@ -4,7 +4,7 @@ import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from 
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { LayerProgram, PartAtlas, PixelRect, Raster, ResolveMatteFn, RunSourceFn } from './layerProgramTypes';
 import { sliceDestinationRoi } from './detailTransfer';
-import { canExecuteNativeRoi, padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
+import { canExecuteNativeRoi, nativeContextPadPx, padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 
 const source = { op: 'remove-mark', params: {} } as const;
 
@@ -13,6 +13,9 @@ it('tests the padded cutoff, the fractional preview area, and the linear transfe
   expect(canExecuteNativeRoi(source, size, { x: 96, y: 70, width: 1154, height: 1104 })).toBe(true);
   expect(canExecuteNativeRoi(source, size, { x: 96, y: 70, width: 1155, height: 1104 })).toBe(false);
   expect(canExecuteNativeRoi({ generative: { prompt: 'fixture', refs: [] } }, size, { x: 0, y: 0, width: 40, height: 40 })).toBe(false);
+  expect(nativeContextPadPx(size, { width: 1000, height: 1000 }, { x: 800, y: 640, width: 64, height: 60 })).toBe(192);
+  expect(nativeContextPadPx(size, { width: 1000, height: 1000 }, { x: 96, y: 70, width: 1154, height: 1104 })).toBe(48);
+  expect(nativeContextPadPx(size, size, { x: 800, y: 640, width: 64, height: 60 })).toBe(48);
   expect(padPixelRect({ x: 0, y: 1, width: 5, height: 4 }, { width: 7, height: 6 }, 3)).toEqual({ x: 0, y: 0, width: 7, height: 6 });
 
   const roi = { x: 1, y: 0, width: 1, height: 1 };
@@ -82,7 +85,7 @@ it('keeps the native detail on a 16 MP raster, reuses the draft, and locks the p
   const baseline = await executeLayerProgram({ ...input, cache: createLayerRenderCache() });
   const readNativeRoi = vi.fn(async (roi: PixelRect) => sliceDestinationRoi(native, roi));
   const execution = await executeLayerProgram({ ...input, readNativeRoi, cache });
-  expect(readNativeRoi).toHaveBeenCalledWith(padPixelRect(nativeRoi, nativeSize, 48));
+  expect(readNativeRoi).toHaveBeenCalledWith(padPixelRect(nativeRoi, nativeSize, 192));
   expect(execution.retainedPatches[0]?.nativeRoi).toBeDefined();
   expect(execution.raster.data[(161 * working.width + 201) * 4]).toBe(96);
   const cached = await executeLayerProgram({ ...input, readNativeRoi, cache });
