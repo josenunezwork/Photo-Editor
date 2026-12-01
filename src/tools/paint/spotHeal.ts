@@ -183,8 +183,7 @@ export function findSpotHealSource(
   };
   const scoreCandidate = (candidateX: number, candidateY: number): number | null => {
     if (!inBounds(candidateX, candidateY, image.width, image.height, sampleRadius)
-      || sourceAllowed?.(candidateX, candidateY, sampleRadius) === false
-      || !footprintIsOpaque(candidateX, candidateY)) return null;
+      || sourceAllowed?.(candidateX, candidateY, sampleRadius) === false) return null;
     let sum = 0;
     let count = 0;
     let targetEnergy = 0;
@@ -251,10 +250,14 @@ export function findSpotHealSource(
     const { x: candidateX, y: candidateY } = spotHealCandidate(index, targetX, targetY, exclusion, searchLimit);
     const score = scoreCandidate(candidateX, candidateY);
     if (score === null) continue;
-    const next = { x: candidateX, y: candidateY, score };
-    const distanceSq = (next.x - targetX) ** 2 + (next.y - targetY) ** 2;
+    const distanceSq = (candidateX - targetX) ** 2 + (candidateY - targetY) ** 2;
     const bestDistanceSq = best ? (best.x - targetX) ** 2 + (best.y - targetY) ** 2 : Infinity;
-    if (!best || next.score < best.score || (next.score === best.score && (distanceSq < bestDistanceSq || (distanceSq === bestDistanceSq && (next.y < best.y || (next.y === best.y && next.x < best.x)))))) best = next;
+    const winsTie = best && distanceSq === bestDistanceSq
+      && (candidateY < best.y || (candidateY === best.y && candidateX < best.x));
+    const improves = !best || score < best.score || (score === best.score && (distanceSq < bestDistanceSq || winsTie));
+    // A losing score cannot replace the opaque incumbent. Reserve the full
+    // alpha scan for candidates that could become the next incumbent.
+    if (improves && footprintIsOpaque(candidateX, candidateY)) best = { x: candidateX, y: candidateY, score };
   }
   return best;
 }

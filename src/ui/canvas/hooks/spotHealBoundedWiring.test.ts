@@ -29,13 +29,15 @@ describe('bounded Spot Heal wiring', () => {
     expect(boundedSpot).toContain('live.document.revision !== currentDocument.revision');
     expect(boundedSpot).toContain('bridge.applyImageRegion');
     expect(boundedSpot).toContain('restoreDrawableTilesChecked');
+    expect(boundedSpot).toContain('rects: healStrokeTileRects(targetRect, target.width, target.height)');
   });
 
   it('collects dabs before publishing one History command', () => {
     expect(boundedSpot).toContain('session.tiles.append(diff)');
     expect(boundedSpot).not.toContain("commitRegionTileCommand('Healing brush'");
     expect(source).toContain("commitRegionTileCommand('Healing brush', healing.target, diff");
-    expect(source).toContain('healing.spacing.extend(docPoint, applyBoundedSpotHeal)');
+    expect(source).toContain('healing.spacing.extend(docPoint, (point) => healing.dabs.append(point))');
+    expect(source).toContain('healing.dabs.release(complete)');
     expect(source).toContain('healStrokeRef.current?.pointerId === event.pointerId) cancelHealStroke()');
   });
 

@@ -2945,6 +2945,8 @@ export function CanvasView() {
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
       strokeRef.current = null;
+      healStrokeRef.current?.dabs.cancel();
+      healStrokeRef.current?.retirePending?.();
       healStrokeRef.current = null;
       cloneRef.current?.sourceSnapshot?.dispose();
       cloneRef.current = null;
