@@ -10,7 +10,7 @@ from time import monotonic
 import numpy as np
 from PIL import Image
 
-from cohortMask import accept_raster, register_mask
+from cohortMask import accept_raster, register_mask, ring_fill_has_uniform_surround
 from cohortText import (
     FORBIDDEN, catalog_rows, child, digest, discover, estimate_study, native_box,
     nominal_placement, read_photo, safe, save_model, write_json,
@@ -153,6 +153,11 @@ def validate(out, arm):
             results[case] = {"accepted": False, "reason": "native-exterior-changed", "outsideWrites": outside}
             continue
         accepted, review = accept_raster(source, candidate, priors[key], Placement(**row["registration"]))
+        if accepted and stats.get("route") == "fill:match-ring":
+            accepted = ring_fill_has_uniform_surround(source, ~exterior)
+            review["ringSurfaceAccepted"] = accepted
+            if not accepted:
+                review["reason"] = "ring-fill-crosses-surface"
         results[case] = {**review, "accepted": accepted, "outsideWrites": outside}
     write_json(out / f"{arm}-validation.json", results)
 

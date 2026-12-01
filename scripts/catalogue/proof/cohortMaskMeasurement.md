@@ -218,3 +218,35 @@ that each retained draft matched its recorded route, and scheduled the other
 81 rows only. The first ten new rows completed. The failed process did not
 retain its packing maximum, so the merged worker receipt records the count
 of rows whose packing was not observed.
+
+### Ten paired catalogue rows
+
+On the ten already reviewed rows, the original acceptance test passed **0/10**
+ordinary drafts and **7/10** cohort drafts. The paired review used the three
+whole-image overviews and the six unscaled crops from their native rasters.
+
+| Artwork (five each) | Ordinary vs input, better / same / worse | Cohort vs input | Cohort vs ordinary | Ordinary accepts | Cohort accepts before / after guard |
+| --- | --- | --- | --- | ---: | ---: |
+| Diagonal | 1 / 0 / 4 | 4 / 0 / 1 | 4 / 1 / 0 | 0 | 3 / 3 |
+| Stacked | 1 / 0 / 4 | 3 / 0 / 2 | 4 / 1 / 0 | 0 | 4 / 3 |
+
+The worse cohort drafts were 0005, where the fallback painted opaque white
+lettering across the brown doors, 0086, where gray fill erased door numbers
+and edges, and 0089, where donor repair removed detail from numbers and
+door trim. The cohort and ordinary drafts were visually comparable on
+0135. Both drafts for 0089 left substantial damage. The better cohort
+drafts at 0027 and 0106 still show edge chips at 1:1. Both pass the
+automatic test.
+
+Case 0086 passed the existing profile checks despite losing product detail.
+The new batch export check requires opaque, uniform context around
+a ring-fill mask, using the same 8/12/24-pixel sampling and RGB bounds as
+the measured removal worker. On the same ten drafts it ran once, for
+0086, and refused that draft with `ring-fill-crosses-surface`. The other
+six cohort passes and all ordinary decisions stayed the same. Publication
+copied the original bytes for 0086 and the three other refusals.
+
+This change can prevent flat fills from crossing rails, product print or
+hardware on a textured or multi-surface photo. It leaves measured removal
+and the existing residual test in place. It supplies no exact clean-exterior
+guarantee on the broader masks. [Paired snapshot, guard and publication receipts](cohortMaskCatalogueSnapshot.json)

@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 
 from cohortTextModel import MIN_INK, MIN_SHADOW, Placement, alignment_taps, register, region
 from cohortTextPhotoFit import (
@@ -114,3 +115,34 @@ def accept_raster(source, output, prior, placement):
     if render["loss"] >= .70 * render["inputLoss"] or not acceptable(render["visibility"]):
         return False, {**render, "reason": "visible-native-residual"}
     return True, {**render, "reason": None}
+
+
+def ring_fill_has_uniform_surround(source, support):
+    if not support.any():
+        return False
+    distance = distance_transform_edt(~support)
+    near = (distance > 0) & (distance <= 12)
+    far = (distance > 12) & (distance <= 24)
+    if near.sum() < 32 or far.sum() < 32 or np.any(source[..., 3][near | far] != 255):
+        return False
+
+    def uniform(samples):
+        lo, hi = np.percentile(samples, (5, 95), axis=0)
+        return bool(np.max(hi - lo) <= 12)
+
+    rgb = source[..., :3]
+    # Match the measured removal worker's uniform-fill guard before exporting a ring fill.
+    if uniform(rgb[near | far]):
+        ring = far
+    else:
+        ring = None
+        for radius in (12, 8):
+            candidate = near & (distance <= radius)
+            if candidate.sum() >= 32 and uniform(rgb[candidate]):
+                ring = candidate
+                break
+        if ring is None:
+            return False
+    backdrop = np.rint(np.median(rgb[ring], axis=0))
+    edge = rgb[distance == 1]
+    return bool(edge.size and np.max(np.abs(edge - backdrop)) <= 18)

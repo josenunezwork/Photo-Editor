@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-from cohortMask import accept_raster, register_mask
+from cohortMask import accept_raster, register_mask, ring_fill_has_uniform_surround
 from cohortText import digest, safe
 from cohortTextPhotoFit import edge_profile, evaluate_photo, prepare_photo_prior, work_chip
 from cohortTextModel import (
@@ -42,6 +42,20 @@ def plant(photo, glyph, colour, opacity, cast):
 
 
 class CohortTest(unittest.TestCase):
+    def test_ring_fill_requires_continuous_opaque_surround(self):
+        source = np.full((96, 96, 4), 255, dtype=np.uint8)
+        support = np.zeros((96, 96), dtype=bool)
+        support[32:64, 32:64] = True
+        self.assertTrue(ring_fill_has_uniform_surround(source, support))
+        # A distant seam leaves the immediate support ring uniform.
+        source[:18, :, :3] = 64
+        self.assertTrue(ring_fill_has_uniform_surround(source, support))
+        # A single dark product detail at the boundary must survive the percentile test.
+        source[31, 47, :3] = 64
+        self.assertFalse(ring_fill_has_uniform_surround(source, support))
+        source[31, 47] = [255, 255, 255, 0]
+        self.assertFalse(ring_fill_has_uniform_surround(source, support))
+
     def test_estimates_joint_parameters_and_native_footprint(self):
         glyph, colour, opacity, shadow = fixture()
         cast = cast_shadow(glyph, shadow)
