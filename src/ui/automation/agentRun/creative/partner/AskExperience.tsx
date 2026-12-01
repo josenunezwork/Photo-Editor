@@ -333,6 +333,8 @@ export function AskExperience(props: AskExperienceProps) {
       || readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
   const needsLightingPoint = needsAreaHint && autoCorrectionKind(latestWords) === 'colour';
   const areaMode = needsLightingPoint || needsSubjectPointConfirm ? 'point' : 'brush';
+  const pickingCorrectedSubject = namedSubjectCorrection && needsSubjectPointConfirm
+    && activeAskArea.pendingRequest?.text === latestWords;
   const lightingAreaPrompt = needsLightingPoint ? ASK_COPY.pointAtLightingAreaHint : null;
   const canDraftInRegion = !needsLetteringProtection && (needsLightingPoint || needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
     && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined))));
@@ -551,7 +553,7 @@ export function AskExperience(props: AskExperienceProps) {
       inputRef.current?.focus({ preventScroll: true });
     }
     return onKeep(review);
-  }, progressing: showProgressive || strengthPending, comparing: holding || (photo?.auditioning ?? false) });
+  }, progressing: showProgressive || strengthPending, comparing: holding || pickingCorrectedSubject || (photo?.auditioning ?? false) });
   const submitComposer = () => {
     if (canSubmit && !setReviewOpen && !taskWorkspaceActive && markRemovalDraft
       && /^(?:keep(?: (?:it|that|this|the draft))?|apply (?:it|that|this|the draft))$/u.test(stripConversationalEdgesV1(draft.text))) {
@@ -934,7 +936,7 @@ export function AskExperience(props: AskExperienceProps) {
       && hasOpenPhoto
       && replySettled
       && canDraftInRegion
-      && !liveDraftActive
+      && (!liveDraftActive || namedSubjectCorrection && needsSubjectPointConfirm)
       && latestWords.trim().length > 0
       && armedPendingKey.current !== replyRequestKey
     ) {
@@ -948,7 +950,7 @@ export function AskExperience(props: AskExperienceProps) {
         ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
       });
     }
-  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, liveDraftActive, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
+  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, liveDraftActive, namedSubjectCorrection, needsLightingPoint, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
 
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
   const discardDraft = () => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); };
@@ -1232,6 +1234,7 @@ export function AskExperience(props: AskExperienceProps) {
         holding={holding} onReposition={photo?.onRepositionCrop} /> : null}
       {hadDraft.current ? <Suspense fallback={null}><AskBeforePreview
         capture={photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null}
-        quiet={photoQuiet} draftKey={draftKey} holding={holding} onAvailable={setBeforeAvailable} /></Suspense> : null}
+        quiet={photoQuiet} draftKey={draftKey} holding={holding} marking={pickingCorrectedSubject}
+        onAvailable={setBeforeAvailable} /></Suspense> : null}
     </>} />;
 }

@@ -55,6 +55,21 @@ afterEach(() => {
 });
 
 describe('parent-owned project duplication', () => {
+  it('discloses which work stays in the original project before the copy can be opened', async () => {
+    const held = deferred<LibraryProject | null>();
+    useLibraryStore.setState({ duplicateProject: vi.fn(() => held.promise) });
+    render(<Harness />);
+    await begin();
+
+    const disclosed = { name: COPY.duplicateTitle, description: /saved looks and pending review.*stay in the original project/i };
+    expect(screen.queryByRole('alertdialog', disclosed)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.duplicateOpen })).toBeNull();
+
+    await act(async () => held.resolve(copy));
+    expect(screen.queryByRole('alertdialog', disclosed)).not.toBeNull();
+    expect(screen.getByRole('button', { name: COPY.duplicateOpen }).hasAttribute('disabled')).toBe(false);
+  });
+
   it('reserves synchronously and retains the exact created identity across card removal', async () => {
     const held = deferred<LibraryProject | null>();
     const duplicateProject = vi.fn(() => held.promise);

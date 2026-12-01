@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
-import { planPointTextPlacementV1, planPointTextSourceV1, pointTextHasClippedDependentsV1 } from './pointTextSourcePlan';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { planPointTextPlacementV1, planPointTextSourceV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1 } from './pointTextSourcePlan';
 
 function fixture() {
   const layer = createRasterLayer({ id: 'title', name: 'Title', width: 20, height: 10 });
@@ -48,6 +49,38 @@ describe('point text source growth geometry', () => {
     const layer = fixture();
     expect(planPointTextSourceV1(layer, layer.text!, { left: 0, top: 0, right: 4, bottom: 4 }, false)).toEqual({ kind: 'fit', layer });
   });
+
+  it.each([0, Math.PI / 3])('preserves nonuniform display scale and placement while growing at %f radians', rotation => {
+    const layer = { ...fixture(), rotation, size: { w: 30, h: 7.5 } };
+    const plan = planPointTextSourceV1(layer, layer.text!, { left: -4.2, top: -2, right: 35.1, bottom: 14.8 }, false);
+    expect(plan.kind).toBe('grow');
+    if (plan.kind !== 'grow') return;
+    expect(plan.layer.sourceSize).toEqual({ w: 41, h: 17 });
+    expect(plan.layer.size).toEqual({ w: 61.5, h: 12.75 });
+    expect(plan.layer.rotation).toBe(rotation);
+    expect(pointTextPlacementEligibleV1(layer, layer.text!, false)).toBe(false);
+
+    // Check the old source and the overflowing draft against the same source-to-document map.
+    for (const point of [{ x: 0, y: 0 }, { x: 20, y: 10 }, { x: -4.2, y: -2 }, { x: 35.1, y: 14.8 }]) {
+      const before = sourceToDocumentPoint(layer, point);
+      const after = sourceToDocumentPoint(plan.layer, { x: point.x + 5, y: point.y + 2 });
+      expect(after.x).toBeCloseTo(before.x, 10);
+      expect(after.y).toBeCloseTo(before.y, 10);
+    }
+  });
+
+  it('keeps the original geometry when rotated text already fits', () => {
+    const layer = { ...fixture(), rotation: Math.PI / 2 };
+    const requested = { ...layer.text!, content: 'OK' };
+    const plan = planPointTextSourceV1(layer, requested, { left: 2, top: 1, right: 18, bottom: 9 }, false);
+    expect(plan).toEqual({ kind: 'fit', layer: { ...layer, text: requested } });
+    if (plan.kind !== 'fit') return;
+    expect(plan.layer.offset).toBe(layer.offset);
+    expect(plan.layer.size).toBe(layer.size);
+    expect(plan.layer.sourceSize).toBe(layer.sourceSize);
+    expect(pointTextPlacementEligibleV1(layer, requested, false)).toBe(false);
+  });
+
   it('distinguishes its own clipping run from an unrelated sibling run', () => {
     const title = fixture();
     const product = createRasterLayer({ id: 'product', name: 'Product', width: 20, height: 10 });
@@ -61,10 +94,11 @@ describe('point text source growth geometry', () => {
     const ink = { left: 0, top: 0, right: 21, bottom: 10 };
     for (const variant of [
       { ...layer, hasMask: true }, { ...layer, clipToBelow: true },
-      { ...layer, rotation: 1 }, { ...layer, size: { w: 40, h: 10 } },
+      { ...layer, quad: { corners: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 22, y: 10 }, { x: 0, y: 10 }] } },
       { ...layer, effects: [{ enabled: true }] as Layer['effects'] },
+      { ...layer, styles: [{ enabled: true }] as Layer['styles'] },
       { ...layer, text: { ...layer.text!, boxWidth: 20 } },
-    ]) {
+    ] satisfies Layer[]) {
       expect(planPointTextSourceV1(variant, variant.text!, ink, false)).toMatchObject({ kind: 'legacy-source' });
     }
     expect(planPointTextSourceV1(layer, layer.text!, ink, true)).toMatchObject({ kind: 'legacy-source' });

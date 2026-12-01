@@ -8,6 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY } from './askCopy';
+import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
 let workspace: HTMLDivElement;
@@ -36,7 +37,7 @@ beforeEach(() => {
   workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
   act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
 });
-afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
+afterEach(() => { cleanup(); resetAskAreaState(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
 
 describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
   it('names the draft over the photo with the person’s words and offers the panel’s own Keep', async () => {
@@ -106,6 +107,29 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     fireEvent.keyDown(hold, { key: ' ' });
     expect(barKeep().disabled).toBe(true);
     fireEvent.blur(hold);
+    expect(barKeep().disabled).toBe(false);
+  });
+
+  it('shows the original photo for a subject correction and restores the draft when marking is cancelled', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const photo = ports();
+    const onKeep = vi.fn();
+    const initial = props(checked, { photo, onKeep });
+    const rendered = render(<AskExperience {...initial} />);
+    await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
+    const words = 'No, keep the bag, not the woman';
+    const correction: CreativeAssignmentViewV1 = {
+      ...checked, refusal: 'needs-target',
+      reply: { kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the bag') },
+    };
+    rendered.rerender(<AskExperience {...initial} view={correction} messages={[...messages, { id: 'm2', role: 'user', text: words }]} />);
+    expect(getAskAreaRawState().toolMode).toBe('point');
+    await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="marking"]')).not.toBeNull());
+    expect(barKeep().disabled).toBe(true);
+    fireEvent.click(barKeep());
+    expect(onKeep).not.toHaveBeenCalled();
+    act(() => cancelAskAreaPendingRequest());
+    expect(workspace.querySelector('[data-ask-before-layer="marking"]')).toBeNull();
     expect(barKeep().disabled).toBe(false);
   });
 
