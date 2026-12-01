@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7231f550e5535efb8e1b665e10cf5e39a9499f3e",
-  "editorRevision": "7231f550e5535efb8e1b665e10cf5e39a9499f3e",
+  "qualifiedBase": "8e6a139da0c2671a3ce5fd4d4c325f0bb49fa943",
+  "editorRevision": "8e6a139da0c2671a3ce5fd4d4c325f0bb49fa943",
   "files": [
     {
       "path": "index.html",
@@ -12321,8 +12321,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "b48c29cfc44125a6e6c60facf7c5c91f47ecdbe26f843f109b267e0bdcb58ccf",
-      "bytes": 544881
+      "sha256": "9323913195a85c3f4fb59c116f57ac61cbbeebf6fd7471e6111e87c6f66ebec5",
+      "bytes": 545290
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -12986,13 +12986,18 @@
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditor.tsx",
-      "sha256": "c6cdd447f173a4c27584bac6254b2de17ce495b8f94732615a6e84a1ccaaaba0",
-      "bytes": 21292
+      "sha256": "dbbe81546fae575aa1fef8c93a75a30b978fb26173244106e19f6455dc998688",
+      "bytes": 18562
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditorPlane.tsx",
-      "sha256": "ac6e8a3adb9510c6591472a8ed3f95bfdb5169e3540189f810bcc9bb419715a4",
-      "bytes": 2359
+      "sha256": "b92eeafd0e2f01b4a888a7ede3d6bb21c45af966c24f886e3dfb2d56fb9beeb9",
+      "bytes": 2016
+    },
+    {
+      "path": "src/ui/canvas/overlay/InlineTextInput.tsx",
+      "sha256": "e51c410d0011092118ee1797d81ecd727da9a5c5a1e471efcba51bdd87230fab",
+      "bytes": 3605
     },
     {
       "path": "src/ui/canvas/overlay/InstantEffectPill.copy.ts",
