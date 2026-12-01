@@ -1,0 +1,59 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import * as rails from '@/lib/automation/generalImage/sources/railExtrusion';
+import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { writePngRgba } from '../engine-eval/imageIo';
+import { outsideWrites } from '../engine-eval/removalMaskAtlas';
+import { groundCatalogueRemoval, runCatalogueRemoval } from './cohortMaskEngine';
+
+it('compares the rail with the same cohort-mask winner without a second worker pass', async () => {
+  const width = 151, height = 137;
+  const mask = new Uint8Array(width * height);
+  const protectedPixels = new Uint8Array(mask.length);
+  const source: Raster = { width, height, data: new Uint8Array(mask.length * 4) };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const v = y - 68 - 0.013 * (x - 75);
+      const tone = Math.round(104 + 106 * Math.exp(-((v + 5) ** 2) / 6)
+        - 66 * Math.exp(-((v - 1) ** 2) / 8) + 45 * Math.exp(-((v - 8) ** 2) / 5));
+      const i = y * width + x;
+      const mark = x >= 45 && x < 106 && y >= 53 && y < 84;
+      const productPrint = mark && y >= 80 && x >= 73 && x < 77;
+      mask[i] = mark ? 255 : 0;
+      protectedPixels[i] = productPrint ? 255 : 0;
+      source.data.set(mark ? [219, 30, 80, 255] : [tone + 5, tone, tone - 7, 255], i * 4);
+    }
+  }
+  const item = { id: 'v2-catalogue-mask-0000', group: 'cohort-text', seedBox: [45, 53, 106, 84],
+    grounding: 'mark-stroke', erodedSam: false } as const;
+  const unavailable = async (): Promise<never> => { throw new Error('This replay cannot contact a provider.'); };
+  const worker: GeneralImageWorkerPort = {
+    runLayerSource: async request => ({ kind: 'refused', sourceKind: request.kind, reason: 'No local reply for the planted mark.' }),
+    status: unavailable, propose: unavailable, experiment: unavailable, imageEdit: unavailable, cancel: unavailable,
+  };
+  await mkdir('.tmp', { recursive: true });
+  const directory = await mkdtemp(join('.tmp', 'catalogue-rail-test-'));
+  const fit = vi.spyOn(rails, 'fitRailExtrusion');
+  try {
+    const path = join(directory, 'source.png');
+    await writePngRgba(path, source);
+    const ground = await groundCatalogueRemoval(item, directory, path);
+    const support = { mask, protectedPixels };
+    const control = await runCatalogueRemoval(item, directory, worker, ground, support);
+    expect(fit).not.toHaveBeenCalled();
+    const treatment = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, { railExtrusion: true });
+    expect(fit).toHaveBeenCalledOnce();
+    expect(treatment.stats).toMatchObject({ substitutions: 1, route: 'fill:extrude-rail',
+      previewOutsideWrites: 0, nativeOutsideWrites: 0, workerCalls: control.stats.workerCalls,
+      railExtrusion: { outcome: 'selected', controlPassed: true, controlRoute: control.stats.route } });
+    expect(treatment.stats.railExtrusion?.nativeChanged).toBeGreaterThan(0);
+    expect(treatment.reference?.data).toEqual(control.result?.data);
+    const limit = mask.map((value, i) => protectedPixels[i] ? 0 : value);
+    expect(outsideWrites(source, treatment.result!, limit)).toBe(0);
+  } finally {
+    fit.mockRestore();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

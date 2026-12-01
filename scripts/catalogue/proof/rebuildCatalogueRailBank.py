@@ -9,7 +9,7 @@ from cohortText import child, digest, safe, write_json
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('input', 'out', 'measured', 'sibling'):
+    for name in ('input', 'out', 'measured', 'sibling', 'fixed'):
         parser.add_argument(f'--{name}', type=Path, required=True)
     args = parser.parse_args()
     root = safe(args.input)
@@ -19,10 +19,14 @@ def main():
     if not out.is_relative_to(Path.cwd().resolve()):
         raise ValueError('Write the bank in the current worktree.')
     measured = json.loads(safe(args.measured).read_text())['catalogue']['perPhoto']
-    sibling = json.loads(safe(args.sibling).read_text())['rows']
+    sibling = json.loads(safe(args.sibling).read_text())
+    fixed = json.loads(safe(args.fixed).read_text())
     by_file = {row['path']: row for row in measured}
-    by_id = {row['id']: row for row in sibling}
-    if len(measured) != len(by_file) or len(by_file) != 275 or len(by_id) != 275:
+    by_id = {row['id']: row for row in sibling['rows']}
+    fixed_rows = [row for group in fixed['reviewCases'].values() for row in group]
+    if (len(measured) != len(by_file) or len(by_file) != 275 or len(by_id) != 275
+            or fixed['maskPlanSha256'] != sibling['planSha256'] or len(fixed_rows) != 48
+            or any(by_id[row['id']]['sourceSha256'] != row['sourceSha256'] for row in fixed_rows)):
         raise ValueError('Expected the 275 unique development identities.')
     manifest = child(root, 'manifest.jsonl')
     census = []
@@ -59,6 +63,9 @@ def main():
     receipt = {'checked': checked, 'maskMismatches': mismatches, 'planSha256': digest(child(out, 'mask-plan.json').read_bytes())}
     write_json(out / 'rebuild.json', receipt)
     print(json.dumps(receipt))
+    if checked != 275 or mismatches:
+        raise ValueError('Could not reproduce the frozen set of cohort masks.')
+    write_json(out / 'fixed-review.json', {**fixed, 'maskPlanSha256': receipt['planSha256']})
 
 
 if __name__ == '__main__':

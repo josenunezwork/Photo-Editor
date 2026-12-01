@@ -439,6 +439,20 @@ export function landingUsesRemovalWorker(size: Pick<PixelRect, 'width' | 'height
   return nativeKeep || size.width * size.height <= LANDING_WORKER_MATTE_PIXELS;
 }
 
+export function resolveRehearsalRemoval(atlas: PartAtlas, near: Awaited<ReturnType<typeof groundCase>>['near'],
+  detail: Extract<Layer, { kind: 'patch' }>['detail'], inpaintQualified: boolean,
+) {
+  const layer: Extract<Layer, { kind: 'patch' }> = {
+    id: 'remove-planted-mark', kind: 'patch', where: { part: 'planted-mark' },
+    source: { op: 'remove-mark', params: { ...near, inpaintQualified, ventGuard: false } }, detail,
+  };
+  const intent = 'Remove the mark.';
+  const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
+  const legacyScope = scopeTools?.removalScope(resolved, layer, atlas, intent);
+  const matte = scopeTools?.applyRemovalScope(resolved, 'working', legacyScope) ?? resolved;
+  return { layer, intent, matte, scope: matte.writeScope ?? legacyScope };
+}
+
 export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: RemovalGroundingMode,
   identity?: IdentityCapture, options: number | RehearsalObservation = 300_000, landing?: { readonly nativeKeep: boolean }) {
   const observation = typeof options === 'object' ? options : undefined;
@@ -460,18 +474,8 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   if (grounded.status !== 'resolved' && !observation?.substitute) return failed(`${grounded.status}: ${grounded.reason}`);
   const measuredAtlas = scene.toPartAtlas();
   const atlas = observation?.substitute?.(measuredAtlas) ?? measuredAtlas;
-  const layer: Extract<Layer, { kind: 'patch' }> = {
-    id: 'remove-planted-mark',
-    kind: 'patch',
-    where: { part: 'planted-mark' },
-    source: { op: 'remove-mark', params: { ...near, inpaintQualified: !landing, ventGuard: false } },
-    detail: item.group === 'native' && (!landing || landing.nativeKeep) ? 'preserve-hf' : 'none',
-  };
-  const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
-  const intent = 'Remove the mark.';
-  const legacyScope = scopeTools?.removalScope(resolved, layer, atlas, intent);
-  const matte = scopeTools?.applyRemovalScope(resolved, 'working', legacyScope) ?? resolved;
-  const scope = matte.writeScope ?? legacyScope;
+  const { layer, intent, matte, scope } = resolveRehearsalRemoval(atlas, near,
+    item.group === 'native' && (!landing || landing.nativeKeep) ? 'preserve-hf' : 'none', !landing);
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
   const landingWorker = landing && landingUsesRemovalWorker(matte.roi, landing.nativeKeep);
