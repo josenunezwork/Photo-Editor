@@ -2388,6 +2388,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const addedLayers = isAdjustmentsOnlyKeep
           ? stagedLayers.map(item => item.layer)
           : [rasterLayer, ...stagedLayers.map(item => item.layer)];
+        if (addedLayers.length === 0) return Object.freeze({ status: 'invalid' as const });
         const primaryLayer = addedLayers[addedLayers.length - 1]!;
         const stagedMasks = stagedLayers.filter(item => item.layer.hasMask);
         const modelOnlyAdjustments = addedLayers.filter(layer => layer.type === 'adjustment' && !layer.hasMask);

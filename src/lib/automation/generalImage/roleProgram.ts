@@ -236,7 +236,7 @@ function parseLocalSource(value: unknown): Source | null {
   }
   if ('op' in obj) {
     const rec = readExactDataRecord(value, { required: ['op', 'params'] });
-    if (!rec || typeof rec.op !== 'string' || !validId(rec.op)) return null;
+    if (!rec || typeof rec.op !== 'string' || !validId(rec.op) || rec.op === 'match-reference-look') return null;
     return { op: rec.op as Extract<Source, { op: string }>['op'], params: rec.params };
   }
   return null;
@@ -1071,6 +1071,8 @@ function generalizeSourceForRole(
   if ('inpaint' in source) return { source: { inpaint: source.inpaint } };
   if ('asset' in source) return { source: { ...source } };
   if ('op' in source) {
+    // A stored role template cannot bind the photograph attached to an Ask turn.
+    if (source.op === 'match-reference-look') return null;
     if (source.op === 'remove-corner-mark') {
       // Corner marks vary by corner from photo to photo; match-ring fills whichever corners are grounded.
       return { source: { fill: 'match-ring' } };
@@ -1533,6 +1535,7 @@ export interface RoleProgramCompileContext {
   /** Measured backdrop RGB on the current photo for resolving scene-role backdrop colours. */
   readonly backdropRgb?: Rgb | null;
   readonly bindRememberedGeometry?: true;
+  readonly strictRoleBinding?: true;
   readonly sceneTilt?: number | null;
   readonly parameters?: RoleProgramParameters;
 }
@@ -1682,6 +1685,7 @@ export function compileRoleProgramToLayerProgram(
       if (availableParts.has(expr.part) || compiledQueryIds.has(expr.part)) {
         return { matte: { part: expr.part }, missing: [] };
       }
+      if (context.strictRoleBinding) incompatibleParameters.push(expr.part);
       return { matte: null, missing: [] };
     }
     if ('role' in expr) {
@@ -1717,6 +1721,7 @@ export function compileRoleProgramToLayerProgram(
       }
       const bound = resolveRole(expr.role, expr.role === 'capability-mask' ? expr.capabilityId : undefined);
       if (!bound) {
+        if (context.strictRoleBinding) incompatibleParameters.push(expr.role);
         return { matte: null, missing: optional ? [] : [expr.role] };
       }
       return { matte: { part: bound }, missing: [] };

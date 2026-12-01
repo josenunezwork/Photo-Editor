@@ -1,7 +1,10 @@
 /** Internal arm for checkMainIdentity.ts. Run from the exported revision with the shared replay inputs. */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { parseRoleCatalogueArgs } from '../catalogue/args';
@@ -10,16 +13,25 @@ import { runCatalogue } from '../catalogue/run';
 import hardTasks from './tasks.json';
 import { ADDITIONAL_EVAL_TASKS } from './taskSets';
 import { loadRemovalRouteTasks } from './removalTasks';
-import { offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+import {
+  offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner,
+  type CompetitionIdentityTrace, type RehearsalCase, type RemovalIdentity,
+} from './rehearseStructuredRemoval';
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
+import { GeneralImageDockerRunner } from '../generalImageWorker/dockerRunner';
+import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
+import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
+import type { GeneralImageExperimentOutcome } from '@/lib/automation/generalImage/types';
 
 export interface IdentityArm {
   readonly removals: Record<string, RemovalIdentity>;
   readonly catalogue: Record<string, string>;
+  readonly competition?: Readonly<Record<string, CompetitionIdentityTrace>>;
 }
 
-const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, mode, cache] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?, string?];
+const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, mode, cache,
+  concurrencyArg, catalogueArg, recordedReplies] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?, string?, string?, string?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
@@ -47,12 +59,105 @@ function retainedPath(id: string, path: string) {
 }
 
 const removals: Record<string, RemovalIdentity> = {};
+const competition: Record<string, CompetitionIdentityTrace> = {};
+const concurrency = concurrencyArg === '3' ? 3 : 1;
 const workerMemory = '2048m';
 const competitionTimeoutMs = 900_000;
 const landingNativeId = mode === 'landing' ? 'v2-native-3' : undefined;
 const replyCache = cache ? await developmentPath(cache) : undefined;
 
-async function replayHistoricalBanks() {
+async function forCases<T>(items: readonly T[], run: (item: T) => Promise<void>) {
+  // Each photo still uses main's serial candidate loop. Independent recordings share the
+  // same Docker runner, which bounds sandbox pressure while preserving request identity.
+  const width = recordedReplies && concurrency === 1 ? 2 : 1;
+  for (let index = 0; index < items.length; index += width) {
+    const results = await Promise.allSettled(items.slice(index, index + width).map(run));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+}
+
+function captureCompetition(id: string) {
+  if (!concurrencyArg) return {};
+  const trace: CompetitionIdentityTrace = { concurrency, calls: 0, peak: 0 };
+  competition[id] = trace;
+  return { competition: trace };
+}
+
+async function recordedWorker(directory: string) {
+  const replies = await developmentPath(directory);
+  const record = concurrency === 1;
+  const qualification = {
+    imageId: image, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+    inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION,
+  } as const;
+  let docker: GeneralImageDockerRunner | undefined;
+  if (record) {
+    const { stdout } = await promisify(execFile)('docker', ['context', 'inspect', context,
+      '--format', '{{(index .Endpoints "docker").Host}}']);
+    const endpoint = stdout.trim();
+    if (!endpoint.startsWith('unix:///')) throw new Error('Identity replay requires a local Docker socket.');
+    docker = new GeneralImageDockerRunner({
+      image, dockerSocket: endpoint.slice('unix://'.length),
+      namespace: `competition-parity-${process.pid}`, pythonToolQualification: qualification,
+    });
+    if (!await docker.available()) throw new Error('The identity replay sandbox is unavailable.');
+  }
+  let failure: unknown;
+  let recordings = 0, reused = 0;
+  const checkReply = (response: GeneralImageExperimentOutcome) => {
+    if (response.kind === 'refused' && response.diagnostic.code === 'runtime-unavailable') {
+      throw new Error('Sandbox infrastructure was unavailable while recording a candidate.');
+    }
+    return response;
+  };
+  const replay: GeneralImageComputeRunner = {
+    available: async () => true,
+    qualifiedPythonTools: () => qualifiedGeneralImagePythonTools(qualification),
+    cancel: async id => { await docker?.cancel(id); },
+    async experiment(request, signal) {
+      const key = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+      const file = join(replies, `${key}.json`);
+      try {
+        try {
+          const response = JSON.parse(await readFile(await developmentPath(file), 'utf8')) as GeneralImageExperimentOutcome;
+          reused++;
+          return checkReply(response);
+        } catch (error) {
+          if (!docker || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+        const response = checkReply(await docker.experiment(request, signal));
+        await writeFile(await developmentPath(file, true), JSON.stringify(response), { flag: 'wx' });
+        recordings++;
+        return response;
+      } catch (error) {
+        failure = new Error(`Could not record or replay verbatim worker request ${key}.`, { cause: error });
+        throw failure;
+      }
+    },
+  };
+  return {
+    worker: offlineWorker(replay),
+    assertHealthy() { if (failure) throw failure; },
+    async close() {
+      console.log(`Isolated worker replies: ${recordings} recorded, ${reused} replayed.`);
+      await docker?.drain();
+    },
+  };
+}
+
+type RehearsalWorker = ReturnType<typeof startRehearsalWorker>;
+
+function startRehearsalWorker() {
+  const backend = startOfflineRunner(image, context, workerMemory, replyCache);
+  return {
+    worker: offlineWorker(backend.runner),
+    assertHealthy: backend.assertHealthy,
+    close: backend.close,
+  };
+}
+
+async function replayHistoricalBanks(recorded?: RehearsalWorker) {
   const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
     ...ADDITIONAL_EVAL_TASKS.filter(task => task.id.startsWith('L-mailbox-'))];
   const plantedTasks = (await loadRemovalRouteTasks(registered)).filter(task => /^R(0[1-4]|12)-/.test(task.id));
@@ -65,10 +170,9 @@ async function replayHistoricalBanks() {
   }
   // Retained photos include full-resolution donor requests. Give them a fresh sandbox
   // with room for the entire input, independent of the fixed working-grid rehearsal.
-  const retained = startOfflineRunner(image, context, workerMemory, replyCache);
+  const retained = recorded ?? startRehearsalWorker();
   try {
-    const worker = offlineWorker(retained.runner);
-    for (const task of liveTasks) {
+    await forCases(liveTasks, async task => {
       const { id } = task;
       const box = task.evaluationTargetBoxes?.[0] ?? (typeof task.approvedArea === 'object' ? task.approvedArea.boxes[0] : null);
       if (!box || task.photoPaths.length !== 1) throw new Error(`Missing retained input or target for ${id}.`);
@@ -78,49 +182,64 @@ async function replayHistoricalBanks() {
         id, group: 'retained', erodedSam: false, grounding: noun ? 'find' : 'mark-stroke', noun,
         seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
       };
-      const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath: await developmentPath(sourcePath) };
-      await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture, competitionTimeoutMs,
+      const capture: { sourcePath: string; result?: RemovalIdentity } = {
+        sourcePath: await developmentPath(sourcePath), ...captureCompetition(id),
+      };
+      if (concurrencyArg) console.log(`Rendering retained input ${id}`);
+      await rehearseCase(item, prepared, retained.worker, { kind: 'classical' }, capture, competitionTimeoutMs,
         landingNativeId ? { nativeKeep: false } : undefined);
       if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
       retained.assertHealthy();
       removals[id] = capture.result!;
       console.log(id, capture.result!.removalMethod ?? capture.result!.outcome);
-    }
+    });
   } finally {
-    await retained.close();
+    if (!recorded) await retained.close();
   }
 
-  await replayBank(prepared, fixtures, cases);
+  await replayBank(prepared, fixtures, cases, recorded);
 }
 
-async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[]) {
-  const backend = startOfflineRunner(image, context, workerMemory, replyCache);
+async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], recorded?: RehearsalWorker) {
+  const backend = recorded ?? startRehearsalWorker();
   try {
-    const worker = offlineWorker(backend.runner);
-    for (const item of bank) {
+    await forCases(bank, async item => {
       const caseDir = await developmentPath(join(directory, item.id));
-      const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath: await developmentPath(join(caseDir, 'marked.png')) };
-      await rehearseCase(item, caseDir, worker, rehearsalMaskMode(item, sam), capture, competitionTimeoutMs,
+      const maskMode = rehearsalMaskMode(item, sam);
+      if (!item.id.startsWith('v2-') && maskMode.kind === 'fixture') await developmentPath(join(sam, `${item.id}.json.gz`));
+      const capture: { sourcePath: string; result?: RemovalIdentity } = {
+        sourcePath: await developmentPath(join(caseDir, 'marked.png')), ...captureCompetition(item.id),
+      };
+      await rehearseCase(item, caseDir, backend.worker, maskMode, capture, competitionTimeoutMs,
         landingNativeId ? { nativeKeep: item.id === landingNativeId } : undefined);
       backend.assertHealthy();
       removals[item.id] = capture.result!;
       console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
-    }
+    });
   } finally {
-    await backend.close();
+    if (!recorded) await backend.close();
   }
 }
 
-if (prepared) await replayHistoricalBanks();
-if (physics && samV2) {
-  await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics));
+const recording = recordedReplies ? await recordedWorker(recordedReplies) : undefined;
+try {
+  if (prepared) await replayHistoricalBanks(recording);
+  if (physics && samV2) {
+    await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics), recording);
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Identity replay failed.');
+  throw error;
+} finally {
+  await recording?.close();
 }
 
 async function replayCatalogue() {
   const e15 = ADDITIONAL_EVAL_TASKS.find(task => task.id === 'E15-ten-photo-catalogue');
   if (!e15 || e15.photoPaths.length !== 10) throw new Error('The E15 catalogue fixture is incomplete.');
-  const input = join(photos, 'smb', dirname(e15.photoPaths[0]!));
+  const input = await developmentPath(join(photos, 'smb', dirname(e15.photoPaths[0]!)));
   const sources = e15.photoPaths.map(path => basename(path));
+  await Promise.all(sources.map(source => developmentPath(join(input, source))));
   const savedLook = await handBuiltMethodVersion({
     name: 'E15 Catalogue Framing', request: e15.prompt, size: { width: 1000, height: 1000 },
     margin: 0.08, background: '#ffffff', shadow: 'remove', logos: { policy: 'remove' },
@@ -161,5 +280,10 @@ if (landingNativeId) {
   }
   console.log(`Landing coverage: ${outputs.length} removal observations, ${outputs.filter(([, removal]) => removal.routedRgbaSha256).length} pixel outputs, native Keep ${landingNativeId}.`);
 }
-const catalogue = prepared && !landingNativeId ? await replayCatalogue() : {};
-await writeFile(output, JSON.stringify({ removals, catalogue } satisfies IdentityArm, null, 2) + '\n');
+const catalogue = (catalogueArg === 'only' || (prepared && !landingNativeId && catalogueArg !== 'skip')) ? await replayCatalogue() : {};
+const byId = <T>(record: Record<string, T>) => Object.fromEntries(Object.keys(record).sort().map(key => [key, record[key]!]));
+await writeFile(output, JSON.stringify({
+  removals: recordedReplies ? byId(removals) : removals,
+  catalogue,
+  ...(concurrencyArg ? { competition: byId(competition) } : {}),
+} satisfies IdentityArm, null, 2) + '\n');

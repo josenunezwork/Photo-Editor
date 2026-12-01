@@ -290,7 +290,11 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     expect(uploadedMasks.has(publishedDoc.layers[2]!.id)).toBe(true);
   }, 30_000);
 
-  it.each([false, true])('commits adjustment layers without duplicating the native raster (whole photo=%s)', async wholePhoto => {
+  it.each([
+    { wholePhoto: false, emptyAtNative: false },
+    { wholePhoto: true, emptyAtNative: false },
+    { wholePhoto: false, emptyAtNative: true },
+  ])('keeps adjustment layers (whole photo=$wholePhoto, empty native mask=$emptyAtNative)', async ({ wholePhoto, emptyAtNative }) => {
     const docW = 320;
     const docH = 240;
     const nativeRgba = makeLargeRgba(docW, docH);
@@ -342,7 +346,12 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     const issued = issueLayerProgramFrameKeep({
       binding: capture.binding,
       sourcePixels: capture.asset,
-      execution: exec,
+      execution: emptyAtNative ? {
+        ...exec,
+        retainedAdjustments: exec.retainedAdjustments.map(adjustment => ({
+          ...adjustment, nativeWriteLimit: roi => new Uint8Array(roi.width * roi.height),
+        })),
+      } : exec,
       nativeSize: { width: docW, height: docH },
     })!;
     const keep = () => port.publish({
@@ -360,6 +369,13 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     }
     const kept = await keep();
+    if (emptyAtNative) {
+      expect(kept.status).toBe('invalid');
+      expect(useEditorStore.getState().document).toBe(originalDoc);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(installedRasters.size + uploadedMasks.size).toBe(0);
+      return;
+    }
     expect(kept.status).toBe('published');
     expect(installedRasters.size).toBe(0);
     expect(uploadedMasks.size).toBe(wholePhoto ? 0 : 1);

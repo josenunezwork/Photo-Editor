@@ -1,0 +1,16 @@
+{
+  "dispatch": "7564f07dd",
+  "viewport": [1440, 900],
+  "photo": "tests/fixtures/photos/stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+  "source": [4000, 4000],
+  "request": "Recolor the product to navy.",
+  "worker": "loopback fixture planner, grounding and recolour responses",
+  "plannerCalls": 1,
+  "successfulLayerSourceCalls": 4,
+  "peakActiveLayerSourceCalls": 3,
+  "resultStatus": "Result ready",
+  "visibleKeepButton": "Keep This Result",
+  "documentStatus": "No unsaved changes",
+  "scriptExitCode": 1,
+  "scriptFailure": "The final selector looked for Keep and timed out. The captured page showed Keep This Result."
+}

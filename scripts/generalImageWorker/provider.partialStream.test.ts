@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { compositeWithInwardMaskLock } from '@/lib/automation/generalImage/pixelLock';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreview, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeneralImageProviderBackend } from './provider';
@@ -74,9 +75,12 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
       { index: 1, total: 2 },
     ]);
     // Second pixel (alpha 0 in local mask) stays strictly protected in every partial and in the final result.
-    expect(decodeGeneralImagePixels(partials[0]!.pixels)).toEqual(Uint8Array.from([120, 60, 60, 40, 50, 60, 70, 80]));
-    expect(decodeGeneralImagePixels(partials[1]!.pixels)).toEqual(Uint8Array.from([180, 70, 70, 40, 50, 60, 70, 80]));
-    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([240, 80, 80, 40, 50, 60, 70, 80]));
+    const expected = (r: number, g: number) => compositeWithInwardMaskLock(
+      original, Uint8Array.from([r, g, g, 255, r, g, g, 255]), Uint8Array.of(255, 0), 2, 1,
+    ).pixels;
+    expect(decodeGeneralImagePixels(partials[0]!.pixels)).toEqual(expected(120, 60));
+    expect(decodeGeneralImagePixels(partials[1]!.pixels)).toEqual(expected(180, 70));
+    expect(decodeGeneralImagePixels(result.pixels)).toEqual(expected(240, 80));
   });
 
   it('uses OpenAI native n=3 batch JSON without SSE stream flags on multi-candidate requests', async () => {

@@ -7,7 +7,7 @@ import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgro
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { rasterizeRectangle } from '@/model/Selection';
+import { featherSelection, rasterizeRectangle } from '@/model/Selection';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -18,7 +18,7 @@ import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb'
 import { creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
-import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
@@ -1893,12 +1893,33 @@ it('does not turn an ordinary editor marquee into a confirmed subject', async ()
   expect(useEditorStore.getState().document?.selection).toBe(selection);
 });
 
-it('drafts an edit inside the existing marquee when the request names the selected area', async () => {
+it.each([
+  ['Brighten just this selected area', ['exposure']],
+  ['make this area much brighter', ['exposure']],
+  ['make it brighter', ['exposure']],
+  ['make it warmer and sharper', ['temperature', 'sharpen']],
+  ['increase contrast', ['brightness-contrast']],
+  ['more saturation', ['vibrance']],
+  ['more clarity', ['clarity']],
+  ['blur it', ['gaussian-blur']],
+  ['add a vignette', ['vignette']],
+  ['add grain', ['film-grain']],
+  ['sepia', ['sepia']],
+  ['add glow', ['glow']],
+  ['invert the colours', ['invert']],
+  ['lift shadows', ['shadows-highlights']],
+  ['darker blues', ['color-range']],
+  ['teal and orange', ['split-tone']],
+  ['cinematic', ['curves', 'temperature', 'vibrance', 'vignette', 'split-tone']],
+])('drafts "%s" inside the existing feathered marquee', async (words, kinds) => {
   const f = fixture(20, 12);
-  const selection = rasterizeRectangle({ x: 5, y: 3, w: 10, h: 4 }, { width: 20, height: 12, antialias: false });
+  const selection = featherSelection(rasterizeRectangle({ x: 5, y: 3, w: 10, h: 4 },
+    { width: 20, height: 12, antialias: false }), 2);
   const document = { ...f.document, selection };
   f.environment.document = document;
   useEditorStore.setState({ document });
+  let capability: SubjectBackgroundCapabilityV1 | undefined;
+  f.adapter.getSubjectBackgroundCapability = () => capability;
   const adopt = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['adoptLocalMarkedRegion']>>(async ({ attempt, alpha8 }) => {
     const region: CreativeAssignmentRegionV1 = {
       regionId: 'marquee-region', acceptanceId: 'marquee-acceptance', source: attempt.source,
@@ -1907,25 +1928,50 @@ it('drafts an edit inside the existing marquee when the request names the select
       maskDigest: reviewedSelectionAlpha8DigestV1(20, 12, alpha8)!,
       provenance: 'drawn', polarity: 'edit-inside',
     };
-    return { code: 'accepted', region, capability: issueSubjectBackgroundCapabilityV1(attempt, [region])! };
+    capability = issueSubjectBackgroundCapabilityV1(attempt, [region])!;
+    return { code: 'accepted', region, capability };
   });
   f.adapter.adoptLocalMarkedRegion = adopt;
 
   expect(await f.session.admitSource(document)).toEqual({ code: 'admitted' });
   expect(f.session.client.dispatch({
-    type: 'submit', text: 'Brighten just this selected area', context: f.session.client.getView().inputContext,
+    type: 'submit', text: words, context: f.session.client.getView().inputContext,
   }).code).toBe('accepted');
   await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
 
   expect(adopt).toHaveBeenCalledOnce();
   expect(adopt.mock.calls[0]?.[0].alpha8)
-    .toEqual(Uint8Array.from(selection.data, value => value * 255));
-  expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
-    { kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'region', regionId: 'marquee-region' } },
-  ]);
+    .toEqual(Uint8Array.from(selection.data, value => Math.round(value * 255)));
+  expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject(
+    kinds.map(kind => ({ kind, scope: { kind: 'region', regionId: 'marquee-region' } })),
+  );
   expect(f.session.selectedArea.getView()).toMatchObject({ regionId: 'marquee-region', target: 'selected-area' });
   expect(f.session.client.getView().publicationReview).not.toBeNull();
   expect(f.adapter.keep).not.toHaveBeenCalled();
   expect(f.environment.history.undoStack).toHaveLength(0);
   expect(useEditorStore.getState().document).toBe(document);
 });
+
+it.each(['no selection', 'detached selection', 'explicit whole photo', 'including the background'])(
+  'uses the same whole-photo exposure with %s',
+  async scenario => {
+    const f = fixture(20, 12);
+    const selection = scenario === 'no selection' ? null
+      : rasterizeRectangle({ x: 5, y: 3, w: 10, h: 4 }, { width: 20, height: 12 });
+    const document = { ...f.document, selection };
+    f.environment.document = document;
+    useEditorStore.setState({ document });
+    if (scenario === 'detached selection') clearAskMarkedArea(document);
+    const adopt = vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const }));
+    f.adapter.adoptLocalMarkedRegion = adopt;
+    expect(await f.session.admitSource(document)).toEqual({ code: 'admitted' });
+    const text = scenario === 'explicit whole photo' ? 'make the whole photo brighter'
+      : scenario === 'including the background' ? 'make it brighter including the background' : 'make it brighter';
+    expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    expect(f.session.client.getView().currentDraft?.graph).toMatchObject({
+      regions: [], operations: [{ kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'whole-photo' } }],
+    });
+    expect(adopt).not.toHaveBeenCalled();
+  },
+);

@@ -125,6 +125,65 @@ describe('generalImageTaskController LayerProgram integration', () => {
     }
   });
 
+  it.each([false, true])('binds the captured reference to the offline tone plan (clarification=%s)', async viaAnswer => {
+    const size = { width: 240, height: 240 };
+    const asset = (role: 'source' | 'reference', paper: readonly [number, number, number]): GeneralImageAsset => {
+      const data = new Uint8Array(size.width * size.height * 4);
+      for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+        const paint = x >= 56 && x < 176 && y >= 54 && y < 182;
+        data.set(paint ? [40, 58, 83, 255] : [...paper, 255], (y * size.width + x) * 4);
+      }
+      return { id: role, name: role, role, ...encodeGeneralImagePixels(size.width, size.height, data)! };
+    };
+    const source = asset('source', [213, 215, 221]);
+    const reference = asset('reference', [238, 236, 234]);
+    const goal = 'Match the lighting and studio backdrop to this reference.';
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+      if (!request.layerProgram?.scene.toneReference) {
+        return generalImageTestTurn(request, { kind: 'question', question: 'Which studio photo should I match?', options: [] });
+      }
+      return generalImageTestTurn(request, request.role === 'critic'
+        ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
+        : {
+          kind: 'layer-program-plan', queries: [], intent: [{ id: 'tone', layerId: 'match', say: goal }],
+          pre: [{ id: 'match', kind: 'patch', where: { part: 'whole-photo' },
+            source: { op: 'match-reference-look', params: {} }, detail: 'none' }],
+          post: [], reframe: null, summary: goal,
+        });
+    });
+    const imageEdit = vi.fn();
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async ({ binding, form }) => ({
+      status: 'published', historyEntryId: 'reference-keep', layerId: 'curves', form, binding, sourceKey: null,
+    }));
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
+      experiment: vi.fn(), imageEdit, cancel: vi.fn(async () => {}),
+    }, { capture: vi.fn(), publish });
+    onTestFinished(() => controller.dispose());
+    await controller.start({
+      goal, assets: viaAnswer ? [source] : [source, reference], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null,
+      sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    if (viaAnswer) {
+      expect(controller.getSnapshot().phase).toBe('needs-input');
+      const completion = controller.answer('Use the attached photo.', [reference]);
+      Object.assign(reference, { rgbaBase64: source.rgbaBase64 });
+      await completion;
+    }
+    const request = propose.mock.calls.at(-1)?.[0];
+    expect(request?.layerProgram?.scene.toneReference).toBe(true);
+    expect(request?.previews).toEqual([]);
+    expect(parseGeneralImageModelRequest(request)).not.toBeNull();
+    expect(imageEdit).not.toHaveBeenCalled();
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.candidates, snapshot.summary).toHaveLength(1);
+    expect(snapshot.candidates[0]?.pixels.rgbaBase64).not.toBe(source.rgbaBase64);
+    expect(publish).not.toHaveBeenCalled();
+    await controller.keep();
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish.mock.calls[0]?.[0].frameKeep).toBeDefined();
+  });
+
   it.each([false, true])('sends review evidence matched to the edit footprint (whole photo=%s)', async wholePhoto => {
     const edge = wholePhoto ? 1024 : 64;
     const source = makeSourceAsset(edge, edge);
@@ -660,7 +719,11 @@ describe('generalImageTaskController LayerProgram integration', () => {
     controller.dispose();
   });
 
-  it('routes paid generative Sources through worker.imageEdit with pixel lock and runs default L3 review over stateless mode=review', async () => {
+  it.each([
+    { goal: 'Use the image model to replace the corner badge.', expectedDispatches: 1 },
+    { goal: 'Clean the corner badge.', expectedDispatches: 0 },
+    { goal: 'Do not use the image model to clean the corner badge.', expectedDispatches: 0 },
+  ])('admits a grounded first-plan generative source with explicit authority only ($goal)', async ({ goal, expectedDispatches }) => {
     const source = makeSourceAsset(64, 64);
     const canvas: GeneralImageCanvasPort = {
       capture: vi.fn(async () => null),
@@ -692,6 +755,14 @@ describe('generalImageTaskController LayerProgram integration', () => {
           reframe: null,
           post: [],
           summary: 'Replace the corner badge seamlessly.',
+        });
+      }
+      if (req.layerProgram?.mode === 'repair') {
+        expect(req.layerProgram.refusedRungs).toContain('source:generative');
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-repair', targetLayerId: 'l-gen', queries: [], reframe: null,
+          replacementLayers: [{ id: 'l-gen', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+          summary: 'Use an on-device fill.',
         });
       }
       expect(req.layerProgram?.mode).toBe('review');
@@ -761,7 +832,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     });
 
     await controller.start({
-      goal: 'Replace the corner badge seamlessly.',
+      goal,
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: 'src-key-1',
@@ -771,10 +842,15 @@ describe('generalImageTaskController LayerProgram integration', () => {
     });
 
     const snap = controller.getSnapshot();
-    expect(snap.phase).toBe('ready');
-    expect(imageEdit).toHaveBeenCalledTimes(1);
-    expect(snap.imageCostMicros).toBe(50_000);
-    expect(propose).toHaveBeenCalledTimes(2); // 1 Plan + 1 stateless L3 Review
+    expect(imageEdit).toHaveBeenCalledTimes(expectedDispatches);
+    expect(snap.imageCostMicros).toBe(expectedDispatches * 50_000);
+    expect(snap.imageHeldMicros ?? 0).toBe(0);
+    if (expectedDispatches) {
+      expect(snap.phase).toBe('ready');
+      expect(propose).toHaveBeenCalledTimes(2); // 1 Plan + 1 stateless L3 Review
+    } else {
+      expect(snap.layerProgram?.attempts).toContainEqual(expect.objectContaining({ outcome: 'refused', sourceKind: 'source:generative' }));
+    }
     controller.dispose();
   });
 
@@ -881,7 +957,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     };
     const controller = createGeneralImageTaskController(worker, canvas);
     await controller.start({
-      goal: 'Replace background with solid white.',
+      goal: 'Use the image model to replace the background with solid white.',
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: 'src-key-1',

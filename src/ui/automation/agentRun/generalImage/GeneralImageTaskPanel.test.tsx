@@ -1542,9 +1542,10 @@ describe('GeneralImageTaskPanel', () => {
 
   it('offers the same request for other photos once a result is kept', async () => {
     const onEditCollection = vi.fn();
+    const onRepeatInProject = vi.fn();
     const task = liveController({ ...idle });
     const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="White background" onClose={vi.fn()} onEditCollection={onEditCollection} pairWorker={pairWorker}
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="White background" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onEditCollection={onEditCollection} {...{ onRepeatInProject }} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
@@ -1553,7 +1554,8 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.queryByRole('button', { name: COPY.repeat })).toBeNull();
     act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'published', goal: 'White background', source }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.repeat }));
-    expect(onEditCollection).toHaveBeenCalledExactlyOnceWith('pair', null, 'White background', worker);
+    expect(onRepeatInProject).toHaveBeenCalledExactlyOnceWith('project-1', 'White background');
+    expect(onEditCollection).not.toHaveBeenCalled();
   });
 
   describe('express start from Ask (ASK2)', () => {
