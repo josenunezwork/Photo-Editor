@@ -184,7 +184,7 @@ it.each([
     for (let y = 0; y < before.height; y++) for (let x = 0; x < before.width; x++) {
       const i = (y * before.width + x) * 4;
       const part = x < leftEdge ? 0 : x >= rightEdge ? 1 : 2;
-      const rgb = expected[part] ?? [110, 110, 112];
+      const rgb = part === 2 ? [110, 110, 112] : expected[part];
       // The conservative native projection can leave one inner boundary column unchanged.
       if (before === native && (x === leftEdge - 1 || x === rightEdge)
         && before.data.subarray(i, i + 4).every((value, c) => value === after.data[i + c])) continue;
