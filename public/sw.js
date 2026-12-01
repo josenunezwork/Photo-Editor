@@ -8,8 +8,8 @@
  * serve instantly from cache and refresh in the background, so the editor keeps
  * working fully offline.
  *
- * The cache name is versioned. The literal below is a placeholder: at build
- * time vite.config.ts rewrites it in the emitted dist/sw.js to a build-derived
+ * The cache name includes the registration scope and a build version. At build
+ * time vite.config.ts rewrites the version in the emitted dist/sw.js to a build-derived
  * value (`gimpshop-<git-sha>`), so every deploy ships byte-different worker
  * source and the browser's SW update algorithm actually re-installs. Pruning
  * old caches on activate then keeps storage bounded and avoids stale-shell bugs.
@@ -17,6 +17,8 @@
  * substituted per build (see scripts/sw-build.ts).
  */
 const CACHE_VERSION = 'gimpshop-dev';
+const CACHE_PREFIX = `gimpshop-shell:${encodeURIComponent(self.registration.scope)}:`;
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -32,7 +34,7 @@ self.addEventListener('install', (event) => {
         if (res && res.ok) {
           const urls = await res.json();
           if (Array.isArray(urls)) {
-            const cache = await caches.open(CACHE_VERSION);
+            const cache = await caches.open(CACHE_NAME);
             // Add each URL independently so one 404 or network blip does not
             // abort the whole precache (cache.addAll is all-or-nothing).
             await Promise.allSettled(
@@ -54,10 +56,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      // Downloaded model files are not part of any deploy: they are pinned by hash, not by build, and a deploy
-      // must not cost the person a fresh download of them.
+      // Cache Storage is shared across the origin. An old unscoped cache may still serve another registration.
       await Promise.all(
-        keys.filter((key) => key !== CACHE_VERSION && !key.startsWith('gimpshop-local-models-')).map((key) => caches.delete(key)),
+        keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)),
       );
       await self.clients.claim();
     })(),
@@ -78,7 +79,7 @@ self.addEventListener('message', (event) => {
         event.ports[0].postMessage(false);
         return;
       }
-      const cache = await caches.open(CACHE_VERSION);
+      const cache = await caches.open(CACHE_NAME);
       const entries = await Promise.all(urls.map((url) => cache.match(url, { ignoreVary: true })));
       event.ports[0].postMessage(entries.every((entry) => entry?.status === 200));
     } catch {
@@ -102,7 +103,7 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     (async () => {
-      const cache = await caches.open(CACHE_VERSION);
+      const cache = await caches.open(CACHE_NAME);
       // ignoreVary: precache entries are stored from requests this worker
       // issues, which carry no Origin header, while the page's module-script
       // and stylesheet requests do. On any host that answers assets with
