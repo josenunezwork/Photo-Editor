@@ -2470,9 +2470,9 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
   let cleaned = source;
 
   // 1. Detached corner marks / logos and faint corner specks.
-  const registerCorner = (corner: OperationCorner, box: ScenePixelBox, backgroundRgb: readonly [number, number, number], label: string) => {
+  const registerCorner = (corner: OperationCorner, box: ScenePixelBox, backgroundRgb: readonly [number, number, number], kind: 'mark' | 'specks') => {
     const expanded = expandCornerBox(cleaned, box, backgroundRgb, corner);
-    const mark = replacementLogo && detectCornerBrandMark(cleaned, expanded, box, backgroundRgb);
+    const mark = kind === 'mark' && replacementLogo && detectCornerBrandMark(cleaned, expanded, box, backgroundRgb);
     const repair: GeneralImageCornerRepair = { grid: working, box: expanded, background: backgroundRgb, replacement: null,
       ...(mark ? { mark } : {}) };
     const repaired = repairGeneralImageCorner(cleaned, repair);
@@ -2494,7 +2494,7 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
     parts.push(Object.freeze({
       name: `corner-mark:${corner}`,
       kind: 'logo',
-      label,
+      label: `${corner} detached corner ${kind}`,
       tier: 0,
       bounds,
       coverage: maskCoverage(alpha),
@@ -2508,12 +2508,12 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
     }));
   };
   for (const { corner, box, backgroundRgb } of proposeDetachedCornerMarks({ width: working.width, height: working.height, rgba: data })) {
-    registerCorner(corner, box, backgroundRgb, `${corner} detached corner mark`);
+    registerCorner(corner, box, backgroundRgb, 'mark');
   }
   for (const corner of ['bottom-right', 'bottom-left', 'top-right', 'top-left'] as const) {
     if (cornerRepairs.has(corner)) continue;
     const speck = proposeDetachedCornerSpecks(cleaned, corner);
-    if (speck) registerCorner(corner, speck.box, speck.backgroundRgb, `${corner} detached corner specks`);
+    if (speck) registerCorner(corner, speck.box, speck.backgroundRgb, 'specks');
   }
 
   // 2. Classical subject matte, backdrop, and cast/contact shadows.

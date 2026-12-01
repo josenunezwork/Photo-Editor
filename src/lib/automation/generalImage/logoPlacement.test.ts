@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
-import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, fitBrandMarkToSlot, paintBrandMark, prepareBrandMark,
+import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot, paintBrandMark, prepareBrandMark,
   replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 
 function flat(width: number, height: number, rgba: readonly number[]): RgbaImage {
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < data.length; i += 4) data.set(rgba, i);
   return { width, height, data };
+}
+
+function draw(image: RgbaImage, x: number, y: number, width: number, height: number, rgba: readonly number[]) {
+  for (let row = y; row < y + height; row++) for (let col = x; col < x + width; col++) {
+    image.data.set(rgba, (row * image.width + col) * 4);
+  }
 }
 
 function bounds(corners: QuadCorners) {
@@ -222,6 +228,91 @@ describe('brand mark placement', () => {
     expect(keyed.data[3]).toBeLessThanOrEqual(128);
     for (let x = 0; x < 20; x++) opaque.data.set([x * 11, (20 - x) * 9, 70, 255], x * 4);
     expect(prepareBrandMark(opaque)).toBeNull();
+  });
+
+  it.each([0, 255])('discards isolated artwork specks before trimming and resampling (matte alpha %i)', matteAlpha => {
+    const art = flat(100, 48, [255, 255, 255, matteAlpha]);
+    const ink = [0, 0, 0, 255];
+    draw(art, 16, 12, 8, 22, ink);
+    draw(art, 55, 12, 8, 22, ink);
+    draw(art, 18, 7, 2, 2, ink); // A disconnected dot aligned with its stem.
+    draw(art, 69, 7, 5, 1, ink); // A small but stroke-length accent.
+    draw(art, 91, 5, 1, 1, ink);
+    draw(art, 39, 23, 2, 2, ink); // Dust can lie inside the intended artwork bounds.
+    const clean = { ...art, data: art.data.slice() };
+    draw(clean, 91, 5, 1, 1, [255, 255, 255, matteAlpha]);
+    draw(clean, 39, 23, 2, 2, [255, 255, 255, matteAlpha]);
+
+    const expected = prepareBrandMark(clean)!;
+    expect([expected.width, expected.height]).toEqual([58, 27]);
+    expect(expected.data[(2 * expected.width + 2) * 4 + 3]).toBe(0);
+    expect(expected.data[(1 * expected.width + 2) * 4 + 3]).toBe(255);
+    expect(expected.data[53 * 4 + 3]).toBe(255);
+    const actual = prepareBrandMark(art)!;
+    expect([actual.width, actual.height]).toEqual([expected.width, expected.height]);
+    for (let i = 3; i < actual.data.length; i += 4) expect(actual.data[i]).toBe(expected.data[i]);
+    expect(art.data[(23 * art.width + 39) * 4 + 3]).toBe(255);
+
+    const source = flat(105, 64, [238, 238, 238, 255]);
+    const placement = { kind: 'surface-quad', corners: brandMarkBoxCorners({ x: 5, y: 5, width: 90, height: 50 }) } as const;
+    expect(paintBrandMark(source, actual, placement)?.data).toEqual(paintBrandMark(source, expected, placement)?.data);
+  });
+
+  it('keeps an artwork whose only component is a tiny intentional mark', () => {
+    const art = flat(9, 7, [255, 255, 255, 0]);
+    draw(art, 3, 4, 1, 1, [24, 42, 71, 255]);
+    expect(prepareBrandMark(art)).toEqual({ width: 1, height: 1, data: Uint8Array.of(24, 42, 71, 255) });
+  });
+
+  it.each([1, 2.15])('preserves isolated source dust and adjacent excluded pixels at scale %s', scale => {
+    const grid = { width: 101, height: 79 };
+    const box = { x: 12, y: 40, width: 72, height: 34 };
+    const coreBox = { ...box, height: 29 };
+    const backdrop = [247, 247, 247, 255];
+    const oldInk = [28, 28, 28, 255];
+    const clean = flat(grid.width, grid.height, backdrop);
+    draw(clean, 23, 52, 8, 16, oldInk);
+    draw(clean, 53, 52, 8, 16, oldInk);
+    draw(clean, 25, 47, 2, 2, oldInk);
+    draw(clean, 53, 68, 1, 1, oldInk);
+    draw(clean, 61, 56, 2, 1, [237, 237, 237, 255]); // Connected light fringe.
+    const dusty = { ...clean, data: clean.data.slice() };
+    draw(dusty, 77, 43, 2, 2, oldInk);
+    draw(dusty, 42, 63, 1, 1, oldInk);
+    draw(dusty, 62, 59, 1, 1, [237, 237, 237, 255]); // Light dust across a one-pixel gap.
+    draw(dusty, 53, 69, 1, 2, oldInk); // The same ink crosses the admitted core boundary.
+    const background = [247, 247, 247] as const;
+    const expectedMark = detectCornerBrandMark(clean, box, coreBox, background)!;
+    const mark = detectCornerBrandMark(dusty, box, coreBox, background)!;
+    expect(mark).toEqual(expectedMark);
+    expect(mark.ink[(47 - box.y) * box.width + 25 - box.x]).toBe(255);
+    const source = flat(Math.round(grid.width * scale), Math.round(grid.height * scale), backdrop);
+    const allowed = new Uint8Array(source.width * source.height).fill(255);
+    const sx = source.width / grid.width, sy = source.height / grid.height;
+    const replacement = flat(38, 22, [190, 30, 70, 0]);
+    draw(replacement, 0, 0, 10, 22, [190, 30, 70, 255]);
+    draw(replacement, 28, 0, 10, 22, [190, 30, 70, 255]);
+    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+      const gx = Math.floor((x + 0.5) / sx), gy = Math.floor((y + 0.5) / sy);
+      const p = y * source.width + x;
+      source.data.set(dusty.data.subarray((gy * grid.width + gx) * 4, (gy * grid.width + gx + 1) * 4), p * 4);
+      if (gx === 42 && gy === 63) allowed[p] = 0;
+    }
+    const output = replaceDetectedBrandMark(source, replacement, mark, allowed)!;
+    expect(output).not.toBeNull();
+    const groundTruth = replaceDetectedBrandMark(source, replacement, expectedMark, allowed)!;
+    expect(output.data).toEqual(groundTruth.data);
+    let changed = 0;
+    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+      const gx = Math.floor((x + 0.5) / sx), gy = Math.floor((y + 0.5) / sy);
+      const p = (y * source.width + x) * 4;
+      if (output.data[p] !== source.data[p]) changed++;
+      if (gx >= 77 || (gx === 42 && gy === 63) || (gx === 62 && gy === 59) || gy >= 69) {
+        expect(output.data.subarray(p, p + 4)).toEqual(source.data.subarray(p, p + 4));
+      }
+      expect(output.data[p + 3]).toBe(source.data[p + 3]);
+    }
+    expect(changed).toBeGreaterThan(100);
   });
 
   it('adapts dark monochrome stamps on dark surfaces independently of print matching', () => {

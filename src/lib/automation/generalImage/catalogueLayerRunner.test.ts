@@ -337,6 +337,34 @@ describe('catalogueLayerRunner', () => {
     const options = { width: 300, height: 300, box: { x: 100, y: 45, w: 90, h: 190 } };
     const marked = makeProductRaster({ ...options, cornerBadge: true });
     const clean = makeProductRaster(options);
+    const measuredBox = { x: 185, y: 264, width: 103, height: 24 };
+    const measuredInk = new Uint8Array(measuredBox.width * measuredBox.height);
+    const broadMask = new Uint8Array(marked.width * marked.height);
+    const dusty = { ...marked, data: marked.data.slice() };
+    const dust = 270 * marked.width + 188;
+    dusty.data.set([20, 40, 120, 255], dust * 4);
+    for (let y = 0; y < measuredBox.height; y++) for (let x = 0; x < measuredBox.width; x++) {
+      const pixel = (y + measuredBox.y) * marked.width + x + measuredBox.x;
+      if (dusty.data[pixel * 4] === 255) continue;
+      measuredInk[y * measuredBox.width + x] = 255;
+      broadMask[pixel] = 255;
+    }
+    const atlas = buildCataloguePartAtlas(dusty, '0'.repeat(64), {
+      replacementAsset: template.replacementAsset,
+      preparedBrandMark: { width: 20, height: 8, data: new Uint8Array(20 * 8 * 4).fill(255) },
+      learnedMarkMask: broadMask,
+      learnedBrandMark: {
+        template: 'learned-badge', corner: 'bottom-right', box: measuredBox, ink: measuredInk,
+        templateBox: measuredBox, templatePatchRgba: dusty.data, templatePatchInk: measuredInk,
+        onPlainBackground: true, touchesProduct: false, hasUnexplainedInk: false, gapToProduct: 33,
+        confidence: 1, backgroundRgb: [255, 255, 255],
+      },
+    });
+    const erase = atlas.getMask({ part: 'learned-brand-marks' }, 'working')!;
+    expect(erase[dust]).toBe(0);
+    expect(erase[270 * marked.width + 260]).toBe(255);
+    expect(atlas.__detectedBrandMark?.corners[0]).toEqual({ x: 234, y: 264 });
+
     const square = new Uint8Array(44 * 44 * 4);
     for (let y = 2; y < 42; y++) for (let x = 2; x < 42; x++) square.set([12, 166, 36, 255], (y * 44 + x) * 4);
     const squarePng = await encodeGeneralImagePng(44, 44, square);

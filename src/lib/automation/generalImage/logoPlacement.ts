@@ -1,7 +1,9 @@
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import type { BrandMarkBox, BrandMarkCorner } from '@/lib/marketplace/brandMarks';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Point } from '@/model/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
@@ -120,17 +122,62 @@ function keySolidBorder(image: RgbaImage): Uint8Array | null {
   return clear >= width * height * 0.1 ? keyed : null;
 }
 
+/** Reject isolated components smaller than a stroke, preserving authored ink and its coverage elsewhere. */
+export function admitBrandMarkInk({ width, height }: Size, ink: Uint8Array): Uint8Array {
+  const { labels, components } = labelComponents(ink, width, height);
+  if (components.length < 2) return ink;
+  const largest = components.reduce((max, component) => Math.max(max, component.pixels), 0);
+  const perimeters = new Uint32Array(components.length + 1);
+  for (let i = 0; i < labels.length; i++) {
+    const label = labels[i]!;
+    if (!label) continue;
+    const x = i % width;
+    perimeters[label] += Number(x === 0 || labels[i - 1] !== label)
+      + Number(x === width - 1 || labels[i + 1] !== label)
+      + Number(labels[i - width] !== label) + Number(labels[i + width] !== label);
+  }
+  // Twice area over perimeter approximates stroke width for long strokes.
+  // The median of the substantial components keeps dust and punctuation out of the estimate.
+  const stroke = median(components.filter(component => component.pixels >= largest / 4)
+    .map(component => 2 * component.pixels / perimeters[component.id]!));
+  const undersized = new Uint8Array(components.length + 1);
+  for (const component of components) {
+    if (component.pixels < largest && component.pixels < stroke * stroke
+      && Math.max(component.box.width, component.box.height) < stroke) undersized[component.id] = 1;
+  }
+  if (!undersized.some(Boolean)) return ink;
+
+  // Give a detached dot or accent the support of nearby main ink, without letting a trail of specks
+  // support itself. Distance to actual pixels also works in open areas inside a broad component's box.
+  const support = Uint8Array.from(labels, label => label && !undersized[label] ? 1 : 0);
+  const distance = squaredDistanceTransform(support, width, height);
+  const clearanceSquared = 4 * stroke * stroke;
+  const rejected = undersized.slice();
+  for (let i = 0; i < labels.length; i++) {
+    if (distance[i]! <= clearanceSquared) rejected[labels[i]!] = 0;
+  }
+  return rejected.some(Boolean) ? Uint8Array.from(ink, (alpha, i) => rejected[labels[i]!] ? 0 : alpha) : ink;
+}
+
 /** Preserve authored transparency and remove a uniform opaque matte in linear light. */
 export function prepareBrandMark(image: RgbaImage): RgbaImage | null {
   const { width, height } = image;
   if (width < 1 || height < 1 || image.data.length !== width * height * 4) return null;
   let opaque = true;
   for (let i = 3; i < image.data.length; i += 4) if (image.data[i] !== 255) { opaque = false; break; }
-  const data = opaque ? keySolidBorder(image) : image.data;
-  if (!data) return null;
+  const keyed = opaque ? keySolidBorder(image) : image.data;
+  if (!keyed) return null;
+  const alpha = new Uint8Array(width * height);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = keyed[i * 4 + 3]!;
+  const admitted = admitBrandMarkInk(image, alpha);
+  const data = admitted === alpha ? keyed : keyed.slice();
   let left = width, top = height, right = 0, bottom = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    if (!data[(y * width + x) * 4 + 3]) continue;
+    const i = y * width + x;
+    if (!admitted[i]) {
+      if (alpha[i]) data[i * 4 + 3] = 0;
+      continue;
+    }
     left = Math.min(left, x);
     top = Math.min(top, y);
     right = Math.max(right, x + 1);
@@ -391,7 +438,7 @@ export function detectCornerBrandMark(
 ): DetectedBrandMark | null {
   const { width, height } = box;
   const ink = new Uint8Array(width * height);
-  const core = new Uint8Array(ink.length);
+  const candidates = new Uint8Array(ink.length);
   const distance = (x: number, y: number) => {
     const p = (y * source.width + x) * 4;
     return source.data[p + 3]! < 240 ? 0 : Math.max(Math.abs(source.data[p]! - background[0]),
@@ -401,9 +448,10 @@ export function detectCornerBrandMark(
     const sx = box.x + x, sy = box.y + y;
     if (sx < coreBox.x || sx >= coreBox.x + coreBox.width || sy < coreBox.y || sy >= coreBox.y + coreBox.height) continue;
     if (distance(sx, sy) > 18) {
-      core[y * width + x] = 255;
+      candidates[y * width + x] = 255;
     }
   }
+  const core = admitBrandMarkInk(box, candidates);
   const corners = brandMarkInkCorners(box, core);
   if (!corners) return null;
   let edgePixels = 0, fringePixels = 0;
@@ -420,6 +468,11 @@ export function detectCornerBrandMark(
     for (let dy = -2; dy <= 2 && !ink[y * width + x]; dy++) for (let dx = -2; dx <= 2; dx++) {
       const nx = x + dx, ny = y + dy;
       if (Math.abs(dx) + Math.abs(dy) <= 2 && nx >= 0 && nx < width && ny >= 0 && ny < height && core[ny * width + nx]) {
+        if (Math.abs(dx) === 2 || Math.abs(dy) === 2) {
+          // A two-step axial fringe needs an intervening ink sample to cross the gap.
+          const between = distance(box.x + x + dx / 2, box.y + y + dy / 2);
+          if (between <= 5 || between > 18) continue;
+        }
         ink[i] = 255;
         fringePixels++;
         break;

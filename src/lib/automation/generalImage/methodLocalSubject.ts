@@ -32,6 +32,7 @@ import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1 } from '@
 import { measureStudioRimAgreement, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { admitBrandMarkInk } from './logoPlacement';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -738,6 +739,7 @@ export function validateLocalMethodMarkEvidence(
   pixelDigest: string,
   raw: LocalMethodMarkEvidence | undefined,
   replacementMark?: ReplacementMarkMatchInput | null,
+  measuredReplacement = false,
 ): ValidatedLocalMethodMarkEvidence {
   const matchExistingReplacement = (
     suppliedOverlay: 'high' | 'low' | null,
@@ -948,9 +950,10 @@ export function validateLocalMethodMarkEvidence(
   }
 
   const vBox = verified.box;
+  const ink = measuredReplacement ? admitBrandMarkInk(vBox, verified.ink) : verified.ink;
   const fillRgb = verified.backgroundRgb;
-  const cleanedRgba = cleanVerifiedMarkPixels(source, vBox, verified.ink, fillRgb);
-  const detected = detectOverlayText(source, { box: vBox, ink: verified.ink });
+  const cleanedRgba = cleanVerifiedMarkPixels(source, vBox, ink, fillRgb);
+  const detected = detectOverlayText(source, { box: vBox, ink });
   return {
     ok: true,
     ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
@@ -958,7 +961,7 @@ export function validateLocalMethodMarkEvidence(
       template: m.template,
       corner: m.corner,
       box: vBox,
-      ink: verified.ink,
+      ink,
       onPlainBackground: true,
       hasUnexplainedInk: false,
       fillRgb,
@@ -1229,7 +1232,7 @@ export async function analyzeLocalMethodPhotoMarks(
   const comparable = replacement && mode === 'canvas-anchor'
     ? { ...replacement, size: replacement.size * Math.min(source.width, source.height) / source.width }
     : mode === 'surface-quad' ? null : replacement;
-  const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, raw, comparable);
+  const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, raw, comparable, mode === 'surface-quad');
   if (!validatedMark.ok) return validatedMark;
   const marginTextOutcome = applyApprovedMarginMarks(source, validatedMark, approved.status === 'approved' ? approved.marks : []);
   return { ok: true, replacement, validatedMark, marginTextOutcome } as const;

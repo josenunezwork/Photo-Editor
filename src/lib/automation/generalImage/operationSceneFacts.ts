@@ -295,12 +295,11 @@ export function measureGeneralImageOperationScene(
     const speck = proposeDetachedCornerSpecks(cleaned, corner);
     if (!speck) continue;
     const expanded = expandCornerMarkHaloBox(cleaned, speck.box, speck.backgroundRgb, corner);
-    const mark = replacement && detectCornerBrandMark(cleaned, expanded, speck.box, speck.backgroundRgb);
-    const repair = { grid: working, box: expanded, background: speck.backgroundRgb, replacement: null, ...(mark ? { mark } : {}) };
+    const repair = { grid: working, box: expanded, background: speck.backgroundRgb, replacement: null };
     const repaired = repairGeneralImageCorner(cleaned, repair);
-    if (!repaired && !mark) continue;
+    if (!repaired) continue;
     corners.set(corner, repair);
-    if (repaired) cleaned = repaired;
+    cleaned = repaired;
   }
   const analysis = deriveClassicalSubject({ ...working, rgba: cleaned.data });
   const matte = analysis.evidence.alpha;

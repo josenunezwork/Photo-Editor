@@ -1,4 +1,4 @@
-import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, prepareBrandMark,
+import { admitBrandMarkInk, brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, prepareBrandMark,
   retainedBrandMarkBox, type BrandMarkPlacementKind, type DetectedBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import {
   encodeReplacementMarkPng,
@@ -433,11 +433,12 @@ export async function loadSampleFramePreviewSource(
   const classical = deriveClassicalSubject(pixels, false);
   const subjectAlpha = classical.evidence.alpha && !classical.evidence.reason ? classical.evidence.alpha : null;
   const subjectBounds = subjectAlpha ? wholeProductBounds(subjectAlpha, pixels) : null;
-  const corners = found?.onPlainBackground ? brandMarkInkCorners(found.box, found.ink) : null;
+  const ink = found?.onPlainBackground ? admitBrandMarkInk(found.box, found.ink) : null;
+  const corners = found && ink ? brandMarkInkCorners(found.box, ink) : null;
   return {
     pixels,
-    ...(found && corners ? { originalMark: {
-      pixels: decoded, detected: { grid: decoded, box: found.box, ink: found.ink, corners }, corner: found.corner,
+    ...(found && ink && corners ? { originalMark: {
+      pixels: decoded, detected: { grid: decoded, box: found.box, ink, corners }, corner: found.corner,
     } } : {}),
     sourceSize: {
       width: Math.max(1, ref.width || pixels.width),

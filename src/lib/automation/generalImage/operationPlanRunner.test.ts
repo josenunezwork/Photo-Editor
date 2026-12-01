@@ -8,6 +8,7 @@ import { checkedGeneralImageRemovalPatch, generalImageRemovalWindow, refineGener
 import { measureGeneralImageOperationScene } from './operationSceneFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
+import { buildTier0SceneModel } from './sceneModelBuilder';
 
 const frame = { kind: 'frame', parameters: { width: 280, height: 280, square: true, margin: 0.1, marginPixels: 0 } } as const;
 const background = { kind: 'replace-background', parameters: { mode: 'solid', red: 240, green: 231, blue: 210 } } as const;
@@ -97,6 +98,29 @@ describe('measured image operations', () => {
     const facts = measureGeneralImageOperationScene(source, source, logo)!;
     expect(facts.scene.logoReference).toBe(true);
     expect(executeGeneralImageOperationPlan(plan({ kind: 'replace-logo', parameters: { corner: 'bottom-right' } }), facts)).not.toBeNull();
+  });
+
+  it('allows corner dust cleanup without treating a row of detached flecks as a logo slot', () => {
+    const image = operationTestPhoto(false);
+    const data = decodeGeneralImagePixels(image)!;
+    for (let x = 248; x < image.width; x += 2) {
+      data.set([233, 233, 233, 255], ((image.height - 1) * image.width + x) * 4);
+    }
+    const source = encodeGeneralImagePixels(image.width, image.height, data)!;
+    const artwork = new Uint8Array(18 * 2 * 4);
+    for (let i = 0; i < artwork.length; i += 4) artwork.set([180, 14, 28, 255], i);
+    artwork[3] = 0;
+    const logo = encodeGeneralImagePixels(18, 2, artwork)!;
+    const facts = measureGeneralImageOperationScene(source, source, logo)!;
+    expect(facts.replacement).not.toBeNull();
+    expect(facts.corners.get('bottom-right')).toBeDefined();
+    expect(facts.corners.get('bottom-right')?.mark).toBeUndefined();
+    expect(executeGeneralImageOperationPlan(plan({ kind: 'replace-logo', parameters: { corner: 'bottom-right' } }), facts)).toBeNull();
+    expect(executeGeneralImageOperationPlan(plan(remove), facts)).not.toBeNull();
+    const scene = buildTier0SceneModel({ pixels: source, logo, nativeSize: source, documentRevision: 'dust-on-backdrop' })!;
+    expect(scene.getReplacementLogo()).not.toBeNull();
+    expect(scene.getCornerRepair('bottom-right')).not.toBeNull();
+    expect(scene.getCornerRepair('bottom-right')?.mark).toBeUndefined();
   });
 
   it('admits a straightening result only when the residual tilt corrects the measured roll', () => {

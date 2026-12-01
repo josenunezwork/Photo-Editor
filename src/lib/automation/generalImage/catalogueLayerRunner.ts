@@ -25,7 +25,7 @@ import type {
 } from './layerProgramTypes';
 import { createLayerProgramRenderer, createLayerRenderCache } from './layerProgramRunner';
 import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
-import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
+import { admitBrandMarkInk, brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
   prepareBrandMark, retainedBrandMarkBox, type DetectedBrandMark } from './logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 import { runSourceWithContext } from './sources/runSource';
@@ -197,8 +197,9 @@ function bindCatalogueBrandMark(
 ): CatalogueBrandMark | undefined {
   if (learned) {
     if (!learned.onPlainBackground || learned.touchesProduct || learned.hasUnexplainedInk) return undefined;
-    const corners = brandMarkInkCorners(learned.box, learned.ink);
-    return corners ? { grid: source, box: learned.box, ink: learned.ink, corners, corner: learned.corner } : undefined;
+    const ink = admitBrandMarkInk(learned.box, learned.ink);
+    const corners = brandMarkInkCorners(learned.box, ink);
+    return corners ? { grid: source, box: learned.box, ink, corners, corner: learned.corner } : undefined;
   }
   const proposals = proposeDetachedCornerMarks({ ...source, rgba: source.data });
   const found = proposals.find(mark => mark.corner === asset.corner) ?? (proposals.length === 1 ? proposals[0] : undefined);
@@ -327,8 +328,11 @@ export function buildCataloguePartAtlas(
     masks.set('subject', { mask: subject, reliable: true });
     masks.set('backdrop', { mask: backdrop, reliable: true });
   }
-  if (options?.learnedMarkMask && options.learnedMarkMask.length === n) {
-    masks.set('learned-brand-marks', { mask: options.learnedMarkMask, reliable: true });
+  const learnedMarkMask = asset?.placement === 'surface-quad'
+    ? options?.learnedBrandMark && detectedBrandMark ? learnedMarkMaskForPhoto(source, detectedBrandMark, detectedBrandMark.ink) : null
+    : options?.learnedMarkMask;
+  if (learnedMarkMask?.length === n) {
+    masks.set('learned-brand-marks', { mask: learnedMarkMask, reliable: true });
   }
   if (options?.personMask && options.personMask.length === n) {
     masks.set('person', { mask: options.personMask, reliable: true });
@@ -523,8 +527,8 @@ function computeEnlargementScale(template: RoleProgram, atlas: PartAtlas): numbe
   return fill * Math.min(template.reframe.width / box.width, template.reframe.height / box.height);
 }
 
-function learnedMarkMaskForPhoto(source: Raster, finding: BrandMarkFinding | null, inkOnly: boolean): Uint8Array | null {
-  if (!finding || inkOnly && !finding.onPlainBackground) return null;
+function learnedMarkMaskForPhoto(source: Raster, finding: Pick<BrandMarkFinding, 'box'> | null, ink?: Uint8Array): Uint8Array | null {
+  if (!finding) return null;
   const { box } = finding;
   const mask = new Uint8Array(source.width * source.height);
   const x0 = Math.max(0, Math.floor(box.x));
@@ -533,7 +537,7 @@ function learnedMarkMaskForPhoto(source: Raster, finding: BrandMarkFinding | nul
   const y1 = Math.min(source.height, Math.ceil(box.y + box.height));
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
-      if (!inkOnly || finding.ink[(y - box.y) * box.width + x - box.x]) mask[y * source.width + x] = 255;
+      if (!ink || ink[(y - box.y) * box.width + x - box.x]) mask[y * source.width + x] = 255;
     }
   }
   return mask;
@@ -813,7 +817,7 @@ export function renderRoleProgramCataloguePhoto(
   return runRoleProgramPhoto({
     photoId: photo.photoId, source: photo.source, sourceSha256: photo.sourceSha256,
     template: input.template, ports, cache, target: input.target, setSummary: context.preSetSummary,
-    parameters: input.parameters, learnedMarkMask: learnedMarkMaskForPhoto(photo.source, learned, surface),
+    parameters: input.parameters, learnedMarkMask: surface ? null : learnedMarkMaskForPhoto(photo.source, learned),
     ...(surface ? { learnedBrandMark: learned } : {}),
     subjectMask: photo.subjectMask, capabilityMasks: photo.capabilityMasks, personMask: photo.personMask,
   });
