@@ -8,6 +8,7 @@ import { checkedGeneralImageRemovalPatch, generalImageRemovalWindow, refineGener
 import { measureGeneralImageOperationScene } from './operationSceneFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
+import { buildTier0SceneModel } from './sceneModelBuilder';
 
 const frame = { kind: 'frame', parameters: { width: 280, height: 280, square: true, margin: 0.1, marginPixels: 0 } } as const;
 const background = { kind: 'replace-background', parameters: { mode: 'solid', red: 240, green: 231, blue: 210 } } as const;
@@ -99,8 +100,9 @@ describe('measured image operations', () => {
 
   it.each(['remove-corner-mark', 'replace-logo'] as const)('changes only the measured corner with %s', kind => {
     const source = operationTestPhoto(true);
-    const logo = encodeGeneralImagePixels(4, 2, Uint8Array.of(0, 0, 0, 0, 200, 0, 50, 255, 200, 0, 50, 255, 0, 0, 0, 0,
-      0, 0, 0, 0, 200, 0, 50, 255, 200, 0, 50, 255, 0, 0, 0, 0))!;
+    const artwork = new Uint8Array(8 * 2 * 4);
+    for (let y = 0; y < 2; y++) for (let x = 1; x <= 6; x++) artwork.set([200, 0, 50, 255], (y * 8 + x) * 4);
+    const logo = encodeGeneralImagePixels(8, 2, artwork)!;
     const facts = measureGeneralImageOperationScene(source, source, logo)!;
     const result = executeGeneralImageOperationPlan(plan({ kind, parameters: { corner: 'bottom-right' } }), facts)!;
     expect(result.measured).toEqual(GENERAL_IMAGE_OPERATIONS[kind].measurements);
@@ -117,7 +119,48 @@ describe('measured image operations', () => {
     expect(output.slice(center, center + 4)).toEqual(kind === 'replace-logo' ? Uint8Array.of(200, 0, 50, 255) : Uint8Array.of(255, 255, 255, 255));
     const contaminated = { ...facts.source, data: facts.source.data.slice() };
     contaminated.data.set([0, 0, 0, 255], ((y - 1) * source.width + x) * 4);
-    expect(() => renderRetainedOperationRaster(contaminated, result.frame.operationRaster!)).toThrow();
+    if (kind === 'remove-corner-mark') {
+      expect(() => renderRetainedOperationRaster(contaminated, result.frame.operationRaster!)).toThrow();
+    } else {
+      const neighbour = ((y - 1) * source.width + x) * 4;
+      expect(renderRetainedOperationRaster(contaminated, result.frame.operationRaster!).data.slice(neighbour, neighbour + 4))
+        .toEqual(contaminated.data.slice(neighbour, neighbour + 4));
+    }
+  });
+
+  it('admits a logo on a solid opaque matte and replaces the measured mark', () => {
+    const source = operationTestPhoto(true);
+    const data = new Uint8Array(16 * 8 * 4).fill(255);
+    for (let y = 2; y < 6; y++) for (let x = 2; x < 14; x++) {
+      data.set([180, 14, 28, 255], (y * 16 + x) * 4);
+    }
+    const logo = encodeGeneralImagePixels(16, 8, data)!;
+    const facts = measureGeneralImageOperationScene(source, source, logo)!;
+    expect(facts.scene.logoReference).toBe(true);
+    expect(executeGeneralImageOperationPlan(plan({ kind: 'replace-logo', parameters: { corner: 'bottom-right' } }), facts)).not.toBeNull();
+  });
+
+  it('allows corner dust cleanup without treating a row of detached flecks as a logo slot', () => {
+    const image = operationTestPhoto(false);
+    const data = decodeGeneralImagePixels(image)!;
+    for (let x = 248; x < image.width; x += 2) {
+      data.set([233, 233, 233, 255], ((image.height - 1) * image.width + x) * 4);
+    }
+    const source = encodeGeneralImagePixels(image.width, image.height, data)!;
+    const artwork = new Uint8Array(18 * 2 * 4);
+    for (let i = 0; i < artwork.length; i += 4) artwork.set([180, 14, 28, 255], i);
+    artwork[3] = 0;
+    const logo = encodeGeneralImagePixels(18, 2, artwork)!;
+    const facts = measureGeneralImageOperationScene(source, source, logo)!;
+    expect(facts.replacement).not.toBeNull();
+    expect(facts.corners.get('bottom-right')).toBeDefined();
+    expect(facts.corners.get('bottom-right')?.mark).toBeUndefined();
+    expect(executeGeneralImageOperationPlan(plan({ kind: 'replace-logo', parameters: { corner: 'bottom-right' } }), facts)).toBeNull();
+    expect(executeGeneralImageOperationPlan(plan(remove), facts)).not.toBeNull();
+    const scene = buildTier0SceneModel({ pixels: source, logo, nativeSize: source, documentRevision: 'dust-on-backdrop' })!;
+    expect(scene.getReplacementLogo()).not.toBeNull();
+    expect(scene.getCornerRepair('bottom-right')).not.toBeNull();
+    expect(scene.getCornerRepair('bottom-right')?.mark).toBeUndefined();
   });
 
   it('admits a straightening result only when the residual tilt corrects the measured roll', () => {

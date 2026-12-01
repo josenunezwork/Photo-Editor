@@ -166,6 +166,37 @@ describe('shared set tone matching', () => {
     expect(clipped.neutralSource).toBe('identity');
   });
 
+  it('matches the qualified colour corrections and raster bytes in both tone modes', async () => {
+    const scenes = [
+      makeSyntheticScene({ id: 'front', bgRgb: [232, 232, 232], fgRgb: [148, 148, 148] }),
+      makeSyntheticScene({ id: 'side', bgRgb: [236, 228, 214], fgRgb: [122, 117, 108], highlightRgb: [252, 253, 254] }),
+      makeSyntheticScene({ id: 'back', bgRgb: [234, 234, 234], fgRgb: [152, 152, 152] }),
+    ];
+    const samples = scenes.map(scene => ({ ...measureProductToneSample(scene), productGroup: 'item' }));
+    const results = [];
+    for (const bounds of [{ scope: 'whole-set' } as const, {}]) {
+      const plan = planSetToneMatch(samples, bounds);
+      const outputs = await Promise.all(scenes.map(async ({ id, width, height, rgba, sweep, subjectAlpha }) => {
+        const adjustment = plan.adjustments.get(id)!;
+        const data = rgba.slice();
+        const luts = buildToneChannelLuts(adjustment);
+        if (adjustment.regional) {
+          const masks = toneRegionMasks(width, height, sweep, adjustment, subjectAlpha);
+          if (masks.subject) blendToneRegion(data, masks.subject, luts);
+          if (masks.backdrop && adjustment.backdrop) {
+            blendToneRegion(data, masks.backdrop, buildToneChannelLuts(adjustment.backdrop));
+          }
+        } else {
+          applyToneChannelLutsInPlace(data, luts);
+        }
+        return { adjustment, shader: toneAdjustmentToShaderControls(adjustment), raster: await sha256Bytes(data) };
+      }));
+      results.push(outputs);
+    }
+    await expect(digestCanonicalJson(results, AUTOMATION_CORE_BUDGETS.parser)).resolves
+      .toBe('39925e2eec0269daa189d83c7f3db9155a0f6b240745acaba862077239ab0c58');
+  });
+
   it('measures a subject-neutral sample as plain data that canonical JSON can hash', () => {
     // Method proofs hash the tone sample; a shared array between two fields is refused as an alias.
     const sample = measureProductToneSample(makeSyntheticScene({ id: 'neutral', bgRgb: [150, 150, 150], fgRgb: [140, 140, 140], withMask: false }));

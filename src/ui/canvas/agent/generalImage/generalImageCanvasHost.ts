@@ -1183,11 +1183,15 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   return Object.freeze({
     readOperationCrop: async (binding: GeneralImageSourceBinding, crop: AreaEditRect, signal: AbortSignal) => {
       const source = liveCapture(binding);
-      if (!source || !generalImageSignalIsLive(signal) || areaCaptures.has(binding) || bindingCanonicalRegionKeys.has(binding)
-        || ![crop.x, crop.y, crop.width, crop.height].every(Number.isSafeInteger)
+      if (!source || !generalImageSignalIsLive(signal)) return null;
+      const area = areaCaptures.get(binding);
+      // The working raster for an area capture is relative to its crop, just as its Keep replay is.
+      const size = area?.plan.cropRect ?? source.target;
+      if (![crop.x, crop.y, crop.width, crop.height].every(Number.isSafeInteger)
         || crop.x < 0 || crop.y < 0 || crop.width < 1 || crop.height < 1
         || crop.width > GENERAL_IMAGE_REMOVAL_MAX_CROP || crop.height > GENERAL_IMAGE_REMOVAL_MAX_CROP
-        || crop.x + crop.width > source.target.width || crop.y + crop.height > source.target.height) return null;
+        || crop.x + crop.width > size.width || crop.y + crop.height > size.height) return null;
+      if (area) return sliceRgbaRect(area.cropOriginalRgba, size.width, crop);
       try {
         const pixels = await createDocumentRectReaderAsync(source.compositor, source.target, signal)(crop);
         return generalImageSignalIsLive(signal) && liveCapture(binding) ? pixels : null;
