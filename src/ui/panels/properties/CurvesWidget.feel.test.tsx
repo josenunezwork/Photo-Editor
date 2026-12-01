@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bakeCurve } from '@/engine/ops/curveMath';
 import { defaultCurveMap } from '@/engine/ops/registry';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -191,6 +192,22 @@ describe('photographic curve gestures', () => {
     expect(h.history()).toBe(preset.value === 'reset' ? 0 : 1);
     if (preset.value !== 'reset') { act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(h.original); }
     expect(h.container.querySelectorAll('[data-curve-reference]')).toHaveLength(4);
+  });
+  it('draws the same LUT on the active curve and its channel reference', async () => {
+    const h = fixture();
+    const user = userEvent.setup();
+    const lighten = CURVE_PRESETS.find(preset => preset.value === 'lighten')!;
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
+    await user.click(screen.getByRole('option', { name: lighten.label }));
+
+    const activePath = h.graph.querySelector('path[stroke-linecap="round"]')?.getAttribute('d');
+    const lut = bakeCurve(h.curves().value);
+    expect(activePath?.split(' ')[48]).toBe(`L${(24 * 256 / 255).toFixed(2)}`);
+    expect(activePath?.split(' ')[49]).toBe(((1 - lut[24]!) * 178).toFixed(2));
+
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
+    await user.click(screen.getByRole('option', { name: 'Red' }));
+    expect(h.graph.querySelector('[data-curve-reference="value"]')?.getAttribute('d')).toBe(activePath);
   });
   it('picks a photo tone and drags its output in one draft with no tool bubble-through', async () => {
     const h = fixture(true);

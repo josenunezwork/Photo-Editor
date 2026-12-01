@@ -1518,8 +1518,7 @@ export async function rankCandidatesWithReviewer(
 }
 
 /**
- * Ensures every doubt on a `'look'` verdict carries a concrete, person-choosable `suggestedFix`.
- * Preserves any existing `suggestedFix` and populates missing ones through `resolveFix`.
+ * Adds a person-choosable fix where a repair rung can address the finding's scope.
  */
 export function attachConcreteFixesToVerdict(
   verdict: Verdict,
@@ -1527,7 +1526,7 @@ export function attachConcreteFixesToVerdict(
 ): Verdict {
   if (verdict.doubts.length === 0) return verdict;
   const enriched = verdict.doubts.map(doubt =>
-    doubt.suggestedFix
+    doubt.suggestedFix || doubt.groundedMarkTargetId !== undefined
       ? doubt
       : Object.freeze({
           ...doubt,
