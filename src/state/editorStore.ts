@@ -1267,6 +1267,12 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   deleteCustomLayerStylePreset: (presetId: string) => StylePresetDeleteResult;
   addTextLayer: (request?: Point | TextLayerOptions, options?: DocumentMutationOptions) => void;
   cancelTextLayerCreation: (layerId: string, creationCommand: Command) => boolean;
+  /**
+   * Removes the layer's top effect when the newest History entry is the one that added it and
+   * nothing has changed since, leaving no Undo or Redo entry behind. Returns false and changes
+   * nothing otherwise. The caller decides the node is untouched (every parameter at its default).
+   */
+  discardJustAddedEffect: (layerId: string, nodeId: string) => boolean;
   applyTextStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customTextStylePresets: TextStylePreset[];
   saveCurrentTextStyleAsPreset: (label?: string) => void;
@@ -6475,6 +6481,40 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       activeHistoryTransaction = historyTransactionSentinel;
       try {
         try { set({ history }); } finally { disposeCommandsThatRemainDetached([creationCommand]); }
+      } finally { activeHistoryTransaction = null; }
+      return get().history === history;
+    },
+    discardJustAddedEffect: (layerId, nodeId) => {
+      const state = get();
+      if (activeHistoryTransaction !== null || state.effectDraft || state.opacityDraft || hasPendingRasterCommit()) return false;
+      try { assertDocumentMutationAllowed(); } catch { return false; }
+      const document = state.document;
+      const layer = findLayerById(document?.layers, layerId);
+      const command = state.history.undoStack.at(-1);
+      if (!document || !layer || layer.effects.at(-1)?.id !== nodeId || !command
+        || commandPublishedForDocument(document) !== command) return false;
+      get().undo();
+      const undone = get();
+      const undoneLayer = findLayerById(undone.document?.layers, layerId);
+      const removedOnlyThatNode = undone.history.redoStack.at(-1) === command && undone.document?.id === document.id
+        && undoneLayer !== null && undoneLayer !== undefined && undoneLayer.effects.length === layer.effects.length - 1
+        && undoneLayer.effects.every((node, index) => node === layer.effects[index])
+        && undone.document.layers.length === document.layers.length
+        && undone.document.layers.every((entry, index) => entry === document.layers[index] || entry.id === layerId);
+      if (!removedOnlyThatNode) {
+        // Not the plain addition this gesture expected: put the timeline back exactly as it was.
+        if (undone.history.redoStack.at(-1) === command) get().redo();
+        return false;
+      }
+      const redoStack = undone.history.redoStack.slice(0, -1);
+      const history = { ...undone.history, redoStack,
+        estimatedMemoryBytes: estimateRetainedMemory(undone.history.undoStack, redoStack) };
+      cleanHistory.carry(undone.history, history);
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+        try {
+          set({ history, ...(undone.selectedEffectId === nodeId ? { selectedEffectId: null } : {}) });
+        } finally { disposeCommandsThatRemainDetached([command]); }
       } finally { activeHistoryTransaction = null; }
       return get().history === history;
     },
