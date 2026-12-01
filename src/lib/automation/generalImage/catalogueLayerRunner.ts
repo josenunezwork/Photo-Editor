@@ -2,7 +2,6 @@ import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
-import { proposeDetachedCornerMarks, type BrandMarkBox, type BrandMarkCorner, type BrandMarkFinding } from '@/lib/marketplace/brandMarks';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type {
   Doubt,
@@ -25,11 +24,7 @@ import type {
 } from './layerProgramTypes';
 import { createLayerProgramRenderer, createLayerRenderCache, planLayerReframeFrame } from './layerProgramRunner';
 import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
-import { admitBrandMarkInk, brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
-  prepareBrandMark, retainedBrandMarkBox, type DetectedBrandMark } from './logoPlacement';
-import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 import { runSourceWithContext } from './sources/runSource';
-import { SourceUnavailableError, type SourceExecutionContext } from './sources/types';
 import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
 import { deriveChecks, sampleResolvedMatteBuffer } from './measuredVerification';
 import { rankCrops } from './criticCoverageKernel';
@@ -168,17 +163,12 @@ async function runCatalogueSource(
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
   ring: Uint8Array,
-  resolveAsset?: SourceExecutionContext['resolveAsset'],
-  strictAssetPlacement = false,
+  resolveAsset?: (assetId: string) => Promise<RgbaImage | null> | RgbaImage | null,
 ): Promise<RgbCrop> {
   if ('generative' in source) {
     throw new Error('Device-local catalogue runner refuses generative sources.');
   }
-<<<<<<< HEAD
   return await runSourceWithContext(source, rgbCrop, alpha, ring, { resolveAsset, catalogueRevision: ROLE_PROGRAM_SCHEMA });
-=======
-  return await runSourceWithContext(source, rgbCrop, alpha, ring, { resolveAsset, strictAssetPlacement });
->>>>>>> cx/g2logo3
 }
 
 function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array {
@@ -190,39 +180,6 @@ function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array 
   return out;
 }
 
-type CatalogueBrandMark = DetectedBrandMark & { readonly corner: BrandMarkCorner };
-type CatalogueAtlas = PartAtlas & {
-  readonly __brandMarkSlot?: BrandMarkBox;
-  readonly __detectedBrandMark?: CatalogueBrandMark;
-  readonly __sourceRaster?: Raster;
-  readonly __replacementAsset?: RoleProgramReplacementAsset;
-  readonly __preparedBrandMark?: RgbaImage;
-};
-
-function bindCatalogueBrandMark(
-  source: Raster, asset: RoleProgramReplacementAsset, learned: BrandMarkFinding | null | undefined,
-): CatalogueBrandMark | undefined {
-  if (learned) {
-    if (!learned.onPlainBackground || learned.touchesProduct || learned.hasUnexplainedInk) return undefined;
-    const ink = admitBrandMarkInk(learned.box, learned.ink);
-    const corners = brandMarkInkCorners(learned.box, ink);
-    return corners ? { grid: source, box: learned.box, ink, corners, corner: learned.corner } : undefined;
-  }
-  const proposals = proposeDetachedCornerMarks({ ...source, rgba: source.data });
-  const found = proposals.find(mark => mark.corner === asset.corner) ?? (proposals.length === 1 ? proposals[0] : undefined);
-  if (!found) return undefined;
-  const mark = detectCornerBrandMark(source, found.box, found.box, found.backgroundRgb);
-  return mark ? { ...mark, corner: found.corner } : undefined;
-}
-
-function rasterizeBrandMarkSlot(size: Size, slot: BrandMarkBox): Uint8Array {
-  const mask = new Uint8Array(size.width * size.height);
-  for (let y = slot.y; y < slot.y + slot.height; y++) {
-    mask.fill(255, y * size.width + slot.x, y * size.width + slot.x + slot.width);
-  }
-  return mask;
-}
-
 /**
  * Builds a `PartAtlas` directly from `buildTier0SceneModel` (Tier-0 classical parts, $0, pure JS)
  * plus any set-learned brand marks, capability masks, or explicit person masks.
@@ -232,26 +189,17 @@ export function buildCataloguePartAtlas(
   sourceSha256: string,
   options?: {
     readonly learnedMarkMask?: Uint8Array | null;
-    readonly learnedBrandMark?: BrandMarkFinding | null;
     readonly subjectMask?: Uint8Array | null;
     readonly strictSubject?: boolean;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
     readonly replacementAsset?: RoleProgramReplacementAsset;
-<<<<<<< HEAD
     readonly workingEdge?: number;
   },
 ): PartAtlas {
   const analysis = options?.workingEdge === undefined ? source
     : localMethodWorkingSource({ width: source.width, height: source.height, rgba: source.data }, options.workingEdge);
   const pixels = encodeGeneralImagePixels(analysis.width, analysis.height, analysis.data);
-=======
-    readonly preparedBrandMark?: RgbaImage | null;
-    readonly originalBrandMark?: CatalogueBrandMark | null;
-  },
-): CatalogueAtlas {
-  const pixels = encodeGeneralImagePixels(source.width, source.height, source.data);
->>>>>>> cx/g2logo3
   const scene = pixels
     ? buildTier0SceneModel({
         pixels,
@@ -267,12 +215,6 @@ export function buildCataloguePartAtlas(
     throw new Error('Subject matte dimensions do not match the source.');
   }
   const masks = new Map<PartId, { readonly mask: Uint8Array; readonly reliable: boolean }>();
-  const asset = options?.replacementAsset;
-  const preparedBrandMark = options?.preparedBrandMark;
-  const originalBrandMark = options?.originalBrandMark;
-  const detectedBrandMark = asset?.placement === 'surface-quad' && preparedBrandMark
-    ? originalBrandMark === undefined ? bindCatalogueBrandMark(source, asset, options?.learnedBrandMark) : originalBrandMark ?? undefined
-    : undefined;
 
   if (scene) {
     const productPart = scene.getPart('product') ?? scene.getPartsByKind('product')[0] ?? null;
@@ -311,11 +253,6 @@ export function buildCataloguePartAtlas(
       const single = new Uint8Array(n);
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
-          if (detectedBrandMark?.corner === corner && originalBrandMark === undefined) {
-            const { box: markBox, ink } = detectedBrandMark;
-            const dx = x - markBox.x, dy = y - markBox.y;
-            if (dx < 0 || dy < 0 || dx >= markBox.width || dy >= markBox.height || !ink[dy * markBox.width + dx]) continue;
-          }
           const idx = y * size.width + x;
           single[idx] = 255;
           cornerUnion[idx] = 255;
@@ -351,11 +288,8 @@ export function buildCataloguePartAtlas(
     masks.set('subject', { mask: subject, reliable });
     masks.set('backdrop', { mask: backdrop, reliable });
   }
-  const learnedMarkMask = asset?.placement === 'surface-quad'
-    ? options?.learnedBrandMark && detectedBrandMark ? learnedMarkMaskForPhoto(source, detectedBrandMark, detectedBrandMark.ink) : null
-    : options?.learnedMarkMask;
-  if (learnedMarkMask?.length === n) {
-    masks.set('learned-brand-marks', { mask: learnedMarkMask, reliable: true });
+  if (options?.learnedMarkMask && options.learnedMarkMask.length === n) {
+    masks.set('learned-brand-marks', { mask: options.learnedMarkMask, reliable: true });
   }
   if (options?.personMask && options.personMask.length === n) {
     masks.set('person', { mask: options.personMask, reliable: true });
@@ -365,24 +299,17 @@ export function buildCataloguePartAtlas(
       if (mask.length === n) masks.set(`capability:${capabilityId}`, { mask, reliable: true });
     }
   }
-  let brandMarkSlot: BrandMarkBox | null = null;
-  if (asset?.placement && preparedBrandMark) {
-    if (asset.placement === 'canvas-anchor') {
-      brandMarkSlot = brandMarkAnchorBox(size, preparedBrandMark, { ...asset, kind: 'canvas-anchor' });
-    } else if (detectedBrandMark) {
-      brandMarkSlot = retainedBrandMarkBox(detectedBrandMark.box, detectedBrandMark.corner, detectedBrandMark.grid, size);
-    }
-    if (brandMarkSlot) masks.set('brand-mark-slot', { mask: rasterizeBrandMarkSlot(size, brandMarkSlot), reliable: true });
-  } else if (asset && !asset.placement) {
-    masks.set('brand-mark-slot', { mask: buildBrandMarkSlotMask(size, asset), reliable: true });
+  if (options?.replacementAsset) {
+    masks.set('brand-mark-slot', {
+      mask: buildBrandMarkSlotMask(size, options.replacementAsset),
+      reliable: true,
+    });
   }
 
   const parts = [...masks.keys()];
   const picks = parts.map((_, index) => index + 1);
 
   return {
-    ...(brandMarkSlot ? { __brandMarkSlot: brandMarkSlot } : {}),
-    ...(detectedBrandMark ? { __detectedBrandMark: detectedBrandMark } : {}),
     workingSize: size,
     nativeSize: size,
     getMask(ref: PartRef, _grid: MatteGrid, roi?: PixelRect): Uint8Array | null {
@@ -443,52 +370,35 @@ export function createFallbackCataloguePorts(
     cache: LayerRenderCache,
     target: RenderTarget,
   ): Promise<Raster> => {
-    const bound = atlas as CatalogueAtlas;
+    const bound = atlas as PartAtlas & {
+      readonly __sourceRaster?: Raster;
+      readonly __replacementAsset?: RoleProgramReplacementAsset;
+    };
     const sourceRaster = bound.__sourceRaster;
     if (!sourceRaster) {
       throw new Error('Catalogue render requires source raster bound to atlas.');
     }
     const replacementAsset = bound.__replacementAsset;
     const boundResolveAsset = resolveAssetForAtlas(replacementAsset);
-    const preparedBrandMark = bound.__preparedBrandMark;
-    const detectedBrandMark = bound.__detectedBrandMark;
     const runner = createLayerProgramRenderer({
       workingSource: sourceRaster,
       nativeSource: sourceRaster,
       catalogueRevision: ROLE_PROGRAM_SCHEMA,
       resolveMatte,
-      runSource: (source, rgbCrop, alpha, ring, stage) => {
-        if (!replacementAsset?.placement || !('asset' in source) || source.asset !== replacementAsset.assetId) {
-          return runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset);
-        }
-        const slot = (stage?.atlas as CatalogueAtlas | undefined)?.__brandMarkSlot;
-        if (!stage || !slot || !preparedBrandMark) throw new SourceUnavailableError('asset', 'The replacement mark has no grounded slot.');
-        const p = (slot.y * stage.raster.width + slot.x) * 4;
-        const background: Rgb = [stage.raster.data[p]!, stage.raster.data[p + 1]!, stage.raster.data[p + 2]!];
-        const mark = replacementAsset.placement === 'surface-quad'
-          ? detectedBrandMark && brandMarkInkLayer(sourceRaster, preparedBrandMark, detectedBrandMark, slot)
-          : brandMarkStampLayer(preparedBrandMark, slot, background);
-        if (!mark) throw new SourceUnavailableError('asset', 'The original mark could not be replaced.');
-        return runCatalogueSource(source, rgbCrop, alpha, ring, id => id === source.asset ? mark : null, true);
-      },
-      postAtlas: reframed => buildCataloguePartAtlas(reframed, program.sourceSha256, {
-        replacementAsset, preparedBrandMark, originalBrandMark: detectedBrandMark ?? null,
-      }),
+      runSource: (source, rgbCrop, alpha, ring) =>
+        runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset),
+      postAtlas: (reframed) => buildCataloguePartAtlas(reframed, program.sourceSha256, { replacementAsset }),
     });
     return runner(program, atlas, cache, target);
   };
 
   return {
     tier,
-    async buildAtlas(source, sourceSha256, atlasOptions) {
-      const asset = atlasOptions?.replacementAsset;
-      const raw = asset?.placement ? await resolveAssetForAtlas(asset)(asset.assetId) : null;
-      const preparedBrandMark = raw && prepareBrandMark(raw);
-      const atlas = buildCataloguePartAtlas(source, sourceSha256, { ...atlasOptions, preparedBrandMark });
+    buildAtlas(source, sourceSha256, atlasOptions) {
+      const atlas = buildCataloguePartAtlas(source, sourceSha256, atlasOptions);
       return Object.assign(atlas, {
         __sourceRaster: source,
-        ...(asset ? { __replacementAsset: asset } : {}),
-        ...(preparedBrandMark ? { __preparedBrandMark: preparedBrandMark } : {}),
+        ...(atlasOptions?.replacementAsset ? { __replacementAsset: atlasOptions.replacementAsset } : {}),
       });
     },
     resolveMatte,
@@ -551,7 +461,9 @@ function computeEnlargementScale(template: RoleProgram, atlas: PartAtlas): numbe
   return fill * Math.min(template.reframe.width / box.width, template.reframe.height / box.height);
 }
 
-function learnedMarkMaskForPhoto(source: Raster, finding: Pick<BrandMarkFinding, 'box'> | null, ink?: Uint8Array): Uint8Array | null {
+function learnedMarkMaskForPhoto(source: Raster, markSet: BrandMarkSet | null): Uint8Array | null {
+  if (!markSet || markSet.templates.length === 0) return null;
+  const finding = findBrandMark({ width: source.width, height: source.height, rgba: source.data }, markSet);
   if (!finding) return null;
   const { box } = finding;
   const mask = new Uint8Array(source.width * source.height);
@@ -561,7 +473,7 @@ function learnedMarkMaskForPhoto(source: Raster, finding: Pick<BrandMarkFinding,
   const y1 = Math.min(source.height, Math.ceil(box.y + box.height));
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
-      if (!ink || ink[(y - box.y) * box.width + x - box.x]) mask[y * source.width + x] = 255;
+      mask[y * source.width + x] = 255;
     }
   }
   return mask;
@@ -578,7 +490,6 @@ export interface RunRoleProgramPhotoInput {
   readonly setSummary?: CatalogueSetSummary;
   readonly parameters?: RoleProgramParameters;
   readonly learnedMarkMask?: Uint8Array | null;
-  readonly learnedBrandMark?: BrandMarkFinding | null;
   readonly subjectMask?: Uint8Array | null;
   readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
   readonly personMask?: Uint8Array | null;
@@ -596,7 +507,6 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const sourceSha256 = input.sourceSha256 ?? await sha256Bytes(input.source.data);
   const rawAtlas = await ports.buildAtlas(input.source, sourceSha256, {
     learnedMarkMask: input.learnedMarkMask,
-    learnedBrandMark: input.learnedBrandMark,
     subjectMask: input.subjectMask,
     capabilityMasks: input.capabilityMasks,
     personMask: input.personMask,
@@ -605,7 +515,6 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     ...(input.strictProjectMethod && input.source.width * input.source.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}),
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
-<<<<<<< HEAD
   const personMask = atlas.getMask({ part: 'person' }, 'working');
   const personDetected = personMask !== null && personMask.some(v => v >= (input.strictProjectMethod ? 1 : 128));
   // Resolve the implicit protection term even when the device atlas contains no person evidence.
@@ -621,10 +530,6 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       isReliable: (ref: PartRef) => implicitPerson(ref) || isReliable(ref),
     });
   }
-=======
-  const { __detectedBrandMark: mark, __preparedBrandMark: artwork } = atlas as CatalogueAtlas;
-  const logoAspectMismatch = mark && artwork && fitBrandMarkToSlot(artwork, mark.corners).kind === 'aspect-mismatch';
->>>>>>> cx/g2logo3
   const subjectMask = atlas.getMask({ part: 'subject' }, 'working');
   const photoExposureLog2 = measureSourceExposureLog2(input.source, subjectMask);
 
@@ -715,19 +620,8 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       gating: true,
       note: 'Person detected; fail-closed protection prevented automatic catalogue editing.',
     });
-<<<<<<< HEAD
   } else if (input.strictProjectMethod && (doubts.some(doubt => doubt.gating) || compiled.degradations.length > 0)) {
     rendered = input.source;
-=======
-  } else if (compiled.missingRequiredRoles.includes('brand-mark-slot')) {
-    rendered = { ...input.source, data: input.source.data.slice() };
-  } else if (logoAspectMismatch) {
-    rendered = { ...input.source, data: input.source.data.slice() };
-    doubts.push({
-      layerId: 'brand-mark-slot', primitive: 'composition', about: 'where', box: null,
-      from: 'measured', gating: true, note: BRAND_MARK_ASPECT_MISMATCH_COPY,
-    });
->>>>>>> cx/g2logo3
   } else {
     rendered = await ports.render(compiled.program, atlas, cache, target);
   }
@@ -892,14 +786,10 @@ export function renderRoleProgramCataloguePhoto(
   ports: LayerProgramCataloguePorts,
   cache: LayerRenderCache,
 ): Promise<CataloguePhotoRunResult> {
-  const learned = context.markSet?.templates.length
-    ? findBrandMark({ ...photo.source, rgba: photo.source.data }, context.markSet) : null;
-  const surface = input.template.replacementAsset?.placement === 'surface-quad';
   return runRoleProgramPhoto({
     photoId: photo.photoId, source: photo.source, sourceSha256: photo.sourceSha256,
     template: input.template, ports, cache, target: input.target, setSummary: context.preSetSummary,
-    parameters: input.parameters, learnedMarkMask: surface ? null : learnedMarkMaskForPhoto(photo.source, learned),
-    ...(surface ? { learnedBrandMark: learned } : {}),
+    parameters: input.parameters, learnedMarkMask: learnedMarkMaskForPhoto(photo.source, context.markSet),
     subjectMask: photo.subjectMask, capabilityMasks: photo.capabilityMasks, personMask: photo.personMask,
   });
 }

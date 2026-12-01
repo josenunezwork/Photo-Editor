@@ -1,12 +1,12 @@
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
+import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { proposeStraighten, type StraightenAxis } from '@/tools/autoStraighten';
 import { deriveClassicalSubject, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
 import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, type GeneralImageOperationScene, type OperationCorner } from './operationRegistry';
-import { detectCornerBrandMark, prepareBrandMarkPixels } from './logoPlacement';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
-import { decodeGeneralImagePixels } from './pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { sameFrameSize } from './framing';
 import { framingProductMatte } from './localFrameSubject';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
@@ -271,6 +271,22 @@ export interface GeneralImageOperationFacts {
   readonly tiltAxis?: StraightenAxis | null;
 }
 
+function transparentLogo(pixels: GeneralImagePixels | undefined): GeneralImagePixels | null {
+  if (!pixels) return null;
+  const rgba = decodeGeneralImagePixels(pixels);
+  if (!rgba) return null;
+  const alpha = Uint8Array.from({ length: pixels.width * pixels.height }, (_, index) => rgba[index * 4 + 3]!);
+  if (!alpha.some(value => value === 0)) return null;
+  const box = alphaBoundingBox(alpha, pixels);
+  if (!box) return null;
+  const data = new Uint8Array(box.width * box.height * 4);
+  for (let y = 0; y < box.height; y++) {
+    const offset = ((box.y + y) * pixels.width + box.x) * 4;
+    data.set(rgba.subarray(offset, offset + box.width * 4), y * box.width * 4);
+  }
+  return encodeGeneralImagePixels(box.width, box.height, data);
+}
+
 export function measureGeneralImageOperationScene(
   pixels: GeneralImagePixels, native: Size, logo?: GeneralImagePixels, upscaleAvailable = false,
 ): GeneralImageOperationFacts | null {
@@ -278,17 +294,15 @@ export function measureGeneralImageOperationScene(
   if (!data) return null;
   const working = { width: pixels.width, height: pixels.height };
   const source = { ...working, data };
-  const replacement = prepareBrandMarkPixels(logo);
   const corners = new Map<OperationCorner, GeneralImageCornerRepair>();
   let cleaned = source;
   for (const { corner, box, backgroundRgb } of proposeDetachedCornerMarks({ ...working, rgba: data })) {
     const expanded = expandCornerMarkHaloBox(cleaned, box, backgroundRgb, corner);
-    const mark = replacement && detectCornerBrandMark(cleaned, expanded, box, backgroundRgb);
-    const repair = { grid: working, box: expanded, background: backgroundRgb, replacement: null, ...(mark ? { mark } : {}) };
+    const repair = { grid: working, box: expanded, background: backgroundRgb, replacement: null };
     const repaired = repairGeneralImageCorner(cleaned, repair);
-    if (!repaired && !mark) continue;
+    if (!repaired) continue;
     corners.set(corner, repair);
-    if (repaired) cleaned = repaired;
+    cleaned = repaired;
   }
   for (const corner of ['bottom-right', 'bottom-left', 'top-right', 'top-left'] as const) {
     if (corners.has(corner)) continue;
@@ -316,6 +330,7 @@ export function measureGeneralImageOperationScene(
     : analysis.evidence.route === 'plain-background' || refractiveTrimap ? 'plain' : 'uncertain';
   const frame = subject && matte && backdrop !== 'uncertain'
     ? { matte, working: analysis.working, workingAlpha: analysis.workingAlpha, sourceAlphaCutout, refractiveTrimap } : null;
+  const replacement = transparentLogo(logo);
   const tiltDetails = measureGeneralImageTiltDetails(cleaned);
   const tilt = tiltDetails === null ? null : Math.abs(tiltDetails.degrees) < 0.25 ? 0 : tiltDetails.degrees;
   return { source, frame, corners, replacement, tiltAxis: tiltDetails?.axis ?? null, scene: { native: { width: native.width, height: native.height }, working,

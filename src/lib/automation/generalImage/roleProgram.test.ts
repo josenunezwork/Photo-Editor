@@ -226,26 +226,4 @@ describe('roleProgram contract and compiler', () => {
     });
     expect(compiledNoSubject.missingRequiredRoles).toContain('subject');
   });
-
-  it('refuses a replacement with no grounded brand mark slot', () => {
-    const template = buildCatalogueFramingRoleProgram({ name: 'Restamp', width: 100, height: 100, margin: 0.08 });
-    const compiled = compileRoleProgramToLayerProgram({
-      ...template,
-      post: [{
-        id: 'restamp', kind: 'patch', intent: 'Place the replacement mark.',
-        where: { role: 'brand-mark-slot' }, source: { asset: 'replacement-logo', fit: 'contain' }, detail: 'none',
-      }],
-    }, { sourceSha256: SHA_A, atlas: mockAtlas(['subject', 'backdrop', 'whole-photo']), tier: 'browser-only' });
-    expect(compiled.missingRequiredRoles).toContain('brand-mark-slot');
-    expect(compiled.program.post).toEqual([]);
-  });
-
-  it('already unions distinct corner marks in layer mattes', () => {
-    const template = buildCatalogueFramingRoleProgram({ name: 'Remove', width: 100, height: 100, margin: 0.08, removeCornerMarks: true });
-    const corners = ['corner-mark-bottom-right', 'corner-mark-top-left'];
-    const compiled = compileRoleProgramToLayerProgram(template, {
-      sourceSha256: SHA_A, atlas: mockAtlas(['subject', 'backdrop', ...corners]), tier: 'browser-only',
-    });
-    expect(compiled.program.pre[0]?.where).toEqual({ union: corners.map(part => ({ part })) });
-  });
 });

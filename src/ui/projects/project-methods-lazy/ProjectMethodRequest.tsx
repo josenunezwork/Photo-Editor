@@ -59,7 +59,6 @@ function backgroundName(background: string): string {
 function logoPolicySummary(logos: HandBuiltMethodSettings['logos']): string | null {
   if (!logos || logos.policy === 'keep') return null;
   if (logos.policy === 'remove') return COPY.logoSummaryRemoved;
-  if (logos.mark.placement === 'surface-quad') return COPY.logoSummaryMatched;
   return COPY.logoSummaryReplaced(COPY.logoCornersLower[logos.mark.corner]);
 }
 

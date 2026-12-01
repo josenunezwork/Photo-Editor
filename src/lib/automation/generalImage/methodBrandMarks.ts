@@ -48,7 +48,6 @@ import {
   type RepeatedOverlaySpace,
   type RepeatedOverlayTemplate,
 } from '@/lib/marketplace/brandMarks';
-import type { BrandMarkPlacementKind } from './logoPlacement';
 import type { LocalMethodDerivedSummary } from './methodLocalRunner';
 import type { LocalMethodMarkEvidence, LocalMethodMarkNotCheckedReason } from './methodLocalSubject';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
@@ -201,7 +200,6 @@ export async function encodeReplacementMarkPng(input: {
   readonly height: number;
   readonly rgba: Uint8Array;
   readonly corner?: GeneralImageMethodLogoCorner;
-  readonly placement?: BrandMarkPlacementKind;
   readonly size?: number;
   readonly inset?: number;
   readonly insetX?: number;
@@ -249,7 +247,6 @@ export async function encodeReplacementMarkPng(input: {
     height,
     corner,
     size,
-    ...(input.placement !== undefined ? { placement: input.placement } : {}),
     ...(inset !== undefined ? { inset } : {}),
     ...(insetX !== undefined ? { insetX } : {}),
     ...(insetY !== undefined ? { insetY } : {}),

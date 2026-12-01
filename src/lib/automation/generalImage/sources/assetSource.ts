@@ -1,10 +1,8 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { compositeBrandMarkChannel, fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
-import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
-import { replaceCornerInCrop } from '@/lib/automation/generalImage/operationRaster';
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
@@ -23,43 +21,6 @@ async function resolveAssetRgba(assetId: string, ctx: SourceExecutionContext): P
     }
   }
   return null;
-}
-
-function resolvedCornerAsset(crop: RgbCrop, alpha: Uint8Array, ctx: SourceExecutionContext): RgbCrop | null {
-  const scene = ctx.sceneModel;
-  const photo = ctx.fullPhoto ?? scene?.source;
-  if (!scene || !photo) return null;
-  const { roi } = crop;
-  const matches = [...scene.getCornerRepairs().values()].filter(({ mark }) => {
-    if (!mark) return false;
-    const { box, grid } = mark;
-    const w = photo.width / grid.width, h = photo.height / grid.height;
-    const overlapWidth = Math.min(roi.x + roi.width, (box.x + box.width) * w) - Math.max(roi.x, box.x * w);
-    const overlapHeight = Math.min(roi.y + roi.height, (box.y + box.height) * h) - Math.max(roi.y, box.y * h);
-    return overlapWidth > 0 && overlapHeight > 0 && overlapWidth * overlapHeight >= roi.width * roi.height * 0.25;
-  });
-  const repair = matches.length === 1 ? matches[0] : null;
-  if (!repair?.mark) return null;
-  const prepared = scene.getReplacementLogo();
-  const data = prepared && decodeGeneralImagePixels(prepared);
-  if (!prepared || !data) throw new SourceUnavailableError('asset', 'The replacement asset has no separable logo ink.');
-  if (fitBrandMarkToSlot(prepared, repair.mark.corners).kind === 'aspect-mismatch') {
-    throw new SourceUnavailableError('asset', BRAND_MARK_ASPECT_MISMATCH_COPY);
-  }
-
-  let measured = 0, nearBackdrop = 0;
-  const { box, ink, grid } = repair.mark;
-  for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) {
-    if (!ink[y * box.width + x]) continue;
-    const sx = Math.floor((box.x + x + 0.5) * photo.width / grid.width);
-    const sy = Math.floor((box.y + y + 0.5) * photo.height / grid.height);
-    const offset = (sy * photo.width + sx) * 4;
-    measured++;
-    if (repair.background.every((channel, c) => Math.abs(photo.data[offset + c]! - channel) <= 8)) nearBackdrop++;
-  }
-  const replaced = replaceCornerInCrop(photo, crop, alpha, { ...prepared, data }, repair.mark, measured > 0 && nearBackdrop === measured);
-  if (!replaced) throw new SourceUnavailableError('asset', 'The placement overlaps protected content.');
-  return replaced;
 }
 
 export const assetSourcePlugin: SourcePlugin = Object.freeze({
@@ -87,21 +48,14 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
           const targetOffset = ((box.y + y) * rgbCrop.width + box.x + x) * 4;
           const weight = asset.data[sourceOffset + 3]! / 255 * source.opacity / 100;
           if (weight === 0) continue;
-          if (ctx.strictAssetPlacement && alpha[targetOffset / 4] !== 255) {
-            throw new SourceUnavailableError('asset', 'Protected pixels overlap the replacement mark.');
-          }
           for (let channel = 0; channel < 3; channel++) {
-            out[targetOffset + channel] = compositeBrandMarkChannel(out[targetOffset + channel]!, asset.data[sourceOffset + channel]!, weight);
+            const foreground = srgbToLinearChannel(asset.data[sourceOffset + channel]! / 255);
+            const background = srgbToLinearChannel(out[targetOffset + channel]! / 255);
+            out[targetOffset + channel] = Math.round(255 * linearToSrgbChannel(foreground * weight + background * (1 - weight)));
           }
         }
       }
       return { ...rgbCrop, data: out };
-    }
-
-    if (ctx.sceneModel && (source.asset === 'logo' || source.asset === 'replacement-logo')) {
-      const replacement = resolvedCornerAsset(rgbCrop, alpha, ctx);
-      if (replacement) return replacement;
-      if (source.asset === 'replacement-logo') throw new SourceUnavailableError('asset', 'The replacement mark has no grounded corner.');
     }
 
     // Match the clean backdrop inside the matte before placing the transparent asset in linear light.

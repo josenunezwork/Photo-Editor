@@ -1,11 +1,8 @@
-import { admitBrandMarkInk, brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, prepareBrandMark,
-  retainedBrandMarkBox, type BrandMarkPlacementKind, type DetectedBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import {
   encodeReplacementMarkPng,
   findBrandMark,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   type BrandMarkBox,
-  type BrandMarkCorner,
   type BrandMarkRaster,
   type BrandMarkSet,
   type GeneralImageMethodLogoCorner,
@@ -110,16 +107,12 @@ export function withReplacementMarkInset(
 }
 
 export function replacementMarkPlacementBox(
-  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY' | 'placement'>,
+  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY'>,
   target: Size,
 ): Rect {
-  const insets = readReplacementMarkInsets(mark);
-  if (mark.placement === 'canvas-anchor') {
-    const box = brandMarkAnchorBox(target, mark, { kind: mark.placement, corner: mark.corner, size: mark.size, ...insets });
-    if (box) return box;
-  }
   const placedWidth = Math.max(4, Math.round(target.width * mark.size));
   const placedHeight = Math.max(4, Math.round(placedWidth * (mark.height / mark.width)));
+  const insets = readReplacementMarkInsets(mark);
   const edge = Math.min(target.width, target.height);
   const insetX = Math.round(edge * insets.insetX);
   const insetY = Math.round(edge * insets.insetY);
@@ -131,13 +124,9 @@ export function replacementMarkPlacementBox(
 export type ReplacementMarkPlacementIssue = 'too-tall' | 'out-of-bounds' | null;
 
 export function replacementMarkPlacementIssue(
-  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY' | 'placement'>,
+  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY'>,
   target: Size,
 ): ReplacementMarkPlacementIssue {
-  if (mark.placement === 'surface-quad') return null;
-  if (mark.placement === 'canvas-anchor' && !brandMarkAnchorBox(target, mark, {
-    kind: mark.placement, corner: mark.corner, size: mark.size, ...readReplacementMarkInsets(mark),
-  })) return 'out-of-bounds';
   const box = replacementMarkPlacementBox(mark, target);
   if (box.width > Math.round(target.width * 0.40) || box.height > Math.round(target.height * 0.25)) {
     return 'too-tall';
@@ -200,7 +189,6 @@ export async function decodeReplacementLogoFile(
   file: Pick<File, 'name' | 'type' | 'size' | 'arrayBuffer'> & Blob,
   options: {
     readonly corner?: GeneralImageMethodLogoCorner;
-    readonly placement?: BrandMarkPlacementKind;
     readonly size?: number;
     readonly inset?: number;
     readonly insetX?: number;
@@ -275,12 +263,7 @@ export async function decodeReplacementLogoFile(
     };
   }
 
-  const prepared = options.placement && prepareBrandMark({ ...pixels, data: pixels.rgba });
-  if (options.placement && !prepared) return { ok: false, error: 'blank', message: COPY.logoMatteError };
-  const sizing = prepared || pixels;
-  const target = options.targetSize;
-  const sizingTarget = options.placement && target ? { ...target, width: Math.min(target.width, target.height) } : target;
-  const size = options.size ?? defaultReplacementSizeForLogo(sizing.width, sizing.height, sizingTarget);
+  const size = options.size ?? defaultReplacementSizeForLogo(pixels.width, pixels.height, options.targetSize);
   const baseInset = options.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction;
   const insetX = options.insetX ?? baseInset;
   const insetY = options.insetY ?? baseInset;
@@ -290,7 +273,6 @@ export async function decodeReplacementLogoFile(
       height: pixels.height,
       rgba: pixels.rgba,
       corner: options.corner ?? 'bottom-right',
-      placement: options.placement,
       size,
       inset: baseInset,
       insetX,
@@ -353,7 +335,7 @@ export function logoFramePreviewKey(input: {
   readonly margin: number;
   readonly maxEnlargement?: number;
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
-  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY' | 'placement' | 'sha256' | 'pngBase64'>;
+  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY' | 'sha256' | 'pngBase64'>;
   readonly sample?: LibraryDocumentRef;
   readonly markSet?: BrandMarkSet | null;
   readonly hasLoadedSample: boolean;
@@ -364,7 +346,6 @@ export function logoFramePreviewKey(input: {
   const sampleKey = sampleFramePreviewSourceKey(input.sample, input.markSet);
   return JSON.stringify([
     input.mark.corner,
-    input.mark.placement,
     input.mark.size,
     insetX,
     insetY,
@@ -387,7 +368,6 @@ export interface SampleFramePreviewSource {
   readonly pixels: RgbaPixels;
   readonly sourceSize: Size;
   readonly oldMarkBox: BrandMarkBox | null;
-  readonly originalMark?: { readonly pixels: RgbaPixels; readonly detected: DetectedBrandMark; readonly corner: BrandMarkCorner };
   readonly subjectAlpha: Uint8Array | null;
   readonly subjectBounds: Rect | null;
 }
@@ -433,13 +413,8 @@ export async function loadSampleFramePreviewSource(
   const classical = deriveClassicalSubject(pixels, false);
   const subjectAlpha = classical.evidence.alpha && !classical.evidence.reason ? classical.evidence.alpha : null;
   const subjectBounds = subjectAlpha ? wholeProductBounds(subjectAlpha, pixels) : null;
-  const ink = found?.onPlainBackground ? admitBrandMarkInk(found.box, found.ink) : null;
-  const corners = found && ink ? brandMarkInkCorners(found.box, ink) : null;
   return {
     pixels,
-    ...(found && ink && corners ? { originalMark: {
-      pixels: decoded, detected: { grid: decoded, box: found.box, ink, corners }, corner: found.corner,
-    } } : {}),
     sourceSize: {
       width: Math.max(1, ref.width || pixels.width),
       height: Math.max(1, ref.height || pixels.height),
@@ -531,7 +506,7 @@ export function renderReplacementLogoFramePreview(input: {
   readonly margin: number;
   readonly maxEnlargement?: number;
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
-  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY' | 'placement'>;
+  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY'>;
   readonly logoPixels: RgbaPixels;
   readonly sample?: SampleFramePreviewSource | null;
   readonly maxEdge?: number;
@@ -608,22 +583,12 @@ export function renderReplacementLogoFramePreview(input: {
     }
   }
 
-  const prepared = mark.placement && prepareBrandMark({ ...logoPixels, data: logoPixels.rgba });
-  const original = sample?.originalMark;
-  const box = mark.placement === 'surface-quad'
-    ? original && retainedBrandMarkBox(original.detected.box, original.corner, original.pixels, target)
-    : replacementMarkPlacementBox(prepared ? { ...mark, width: prepared.width, height: prepared.height } : mark, target);
-  if (!box) return { width: viewWidth, height: viewHeight, rgba };
+  const box = replacementMarkPlacementBox(mark, target);
   const px = Math.round(box.x * previewScale);
   const py = Math.round(box.y * previewScale);
   const pw = Math.max(2, Math.round(box.width * previewScale));
   const ph = Math.max(2, Math.round(box.height * previewScale));
-  const previewSize = { width: pw, height: ph };
-  const layer = prepared && (mark.placement === 'surface-quad'
-    ? original && brandMarkInkLayer({ ...original.pixels, data: original.pixels.rgba }, prepared, original.detected, previewSize)
-    : brandMarkStampLayer(prepared, previewSize, bg));
-  if (mark.placement && !layer) return { width: viewWidth, height: viewHeight, rgba };
-  const placedRgba = layer ? layer.data : resampleLinearStraightRgba(logoPixels.rgba, logoPixels.width, logoPixels.height, pw, ph);
+  const placedRgba = resampleLinearStraightRgba(logoPixels.rgba, logoPixels.width, logoPixels.height, pw, ph);
   for (let ly = 0; ly < ph; ly++) {
     const vy = py + ly;
     if (vy < 0 || vy >= viewHeight) continue;

@@ -3,7 +3,6 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
-import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import {
   APPLY_UPDATED_PROJECT_LOOK_LABEL,
   RETRY_STALE_PROJECT_LOOK_LABEL,
@@ -170,7 +169,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
     `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
-  logoSummaryMatched: 'new logo in the original position',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
   marginTextSummaryApproved: (count: number) => `leaves out ${countNoun(count, 'approved mark')}`,
   resultSizeLabel: 'Result size',
@@ -229,8 +227,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoChangeFile: 'Change Logo…',
   logoSavedWithLook: 'Saving this look also saves the logo.',
   logoCornerLabel: 'Corner',
-  logoMatchOriginal: 'Match original logo',
-  logoSurfacePreviewAlt: (sampleName: string) => `Whole-frame preview of ${sampleName} with the new logo aligned to the original`,
   logoCorners: Object.freeze({
     'bottom-right': 'Bottom right',
     'bottom-left': 'Bottom left',
@@ -244,7 +240,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'top-left': 'top left',
   }),
   logoWidthLabel: 'Logo width',
-  logoWidthValue: (percent: number, shortEdge = false) => `${percent}% of ${shortEdge ? 'the short edge' : 'photo width'}`,
+  logoWidthValue: (percent: number) => `${percent}% of photo width`,
   logoInsetLabel: 'Distance from edges',
   logoInsetValue: (percent: number, pixels: number) => `${percent}% (${pixels} px)`,
   logoPreviewTitle: 'Placement preview',
@@ -252,7 +248,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoWhiteSwatch: 'On white',
   logoDarkSwatch: 'On dark',
   logoSwatchAlt: (surface: string) => `Replacement logo preview on a ${surface} swatch`,
-  logoMatteError: 'Choose a logo with a transparent or solid background and visible artwork.',
   logoMissingError: 'Choose a logo image before trying the look.',
   logoTooLargeBytes: (limitKb: number, maxEdge: number) =>
     `This logo is too large to save with a look (limit ${limitKb} KB as PNG, up to ${maxEdge.toLocaleString('en-US')} px). Choose a smaller or simpler image.`,
@@ -263,7 +258,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoAnimatedError: 'Animated images aren’t supported for logos. Choose a still PNG, JPEG, or WebP image.',
   logoTooTallError: 'At this size the logo is taller than a quarter of the photo. Make it smaller.',
   logoOutOfBoundsError: 'The logo doesn’t fit inside the corner at this size and edge distance.',
-  logoAspectMismatch: BRAND_MARK_ASPECT_MISMATCH_COPY,
   sameAsPhotos: (width: number, height: number) => `Same as these photos · ${dimensionText(width, height)}`,
   mostPhotosSize: (width: number, height: number) => `Most photos here · ${dimensionText(width, height)}`,
   fittedToPhotos: (width: number, height: number) => `Fits these photos · ${dimensionText(width, height)}`,
@@ -736,7 +730,6 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'mark-not-on-plain-background': PROJECT_METHOD_MARK_REASONS.notPlainBackground,
   'mark-not-visible': PROJECT_METHOD_MARK_REASONS.notVisible,
   'invalid-replacement-mark': PROJECT_METHOD_MARK_REASONS.invalidReplacement,
-  'logo-aspect-mismatch': BRAND_MARK_ASPECT_MISMATCH_COPY,
   'stale-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'invalid-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'mark-check-failed': PROJECT_METHOD_MARK_REASONS.markCheckFailed,
