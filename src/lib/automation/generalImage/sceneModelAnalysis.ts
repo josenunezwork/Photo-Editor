@@ -2,6 +2,8 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { proposeStraighten } from '@/tools/autoStraighten';
 import { computeHolesOf } from './matteExpr';
+import { detectNeutralOverlayStrokes } from './neutralOverlayGrounding';
+import { completeOverlayStrokes } from './overlayStrokeFootprint';
 import { detectRecolorHardware } from './recolorMaterial';
 
 type SceneTiltAxis = 'vertical' | 'horizontal';
@@ -1072,8 +1074,9 @@ export function extractDetachedMarginMarks(
 
 /**
  * Detector-seeded mark/stroke segmentation using a `near` seed box without ever rasterising a rectangle.
- * Compares pixels inside the seed box against its immediate surround ring to isolate foreground marks,
- * captions, specks, or translucent strokes; returns null if no foreground contrast exists.
+ * Combines surround-ring foreground contrast with twin-rail high-pass stroke detection and <= 4 px
+ * closed-envelope gap completion so low-saturation neutral, embossed/beveled, and outlined marks on
+ * shaded or textured panels are grounded without flooding gradients or touching clean shams.
  */
 export function extractSurroundContrastMarkMask(
   source: RgbaImage,
@@ -1084,13 +1087,12 @@ export function extractSurroundContrastMarkMask(
   const y0 = Math.max(0, seedBox.y);
   const x1 = Math.min(width, seedBox.x + seedBox.width);
   const y1 = Math.min(height, seedBox.y + seedBox.height);
-  if (x1 - x0 < 3 || y1 - y0 < 3) return null;
+  const bw = x1 - x0;
+  const bh = y1 - y0;
+  if (bw < 3 || bh < 3) return null;
 
-  const comp = extractMarkComponentMask(source, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, 14);
-  if (comp) return comp;
-
-  // Fallback for faint specks or translucent marks: compare against median surround ring with adaptive threshold.
-  const ringPad = Math.max(8, Math.min(20, Math.round(Math.min(x1 - x0, y1 - y0) * 0.25)));
+  const box: ScenePixelBox = { x: x0, y: y0, width: bw, height: bh };
+  const ringPad = Math.max(8, Math.min(20, Math.round(Math.min(bw, bh) * 0.25)));
   const rx0 = Math.max(0, x0 - ringPad);
   const ry0 = Math.max(0, y0 - ringPad);
   const rx1 = Math.min(width, x1 + ringPad);
@@ -1109,19 +1111,111 @@ export function extractSurroundContrastMarkMask(
       bs.push(data[o + 2]!);
     }
   }
-  if (rs.length < 16) return null;
-  rs.sort((a, b) => a - b);
-  gs.sort((a, b) => a - b);
-  bs.sort((a, b) => a - b);
-  const mid = Math.floor(rs.length / 2);
-  const p90 = Math.min(rs.length - 1, Math.floor(rs.length * 0.9));
-  const p10 = Math.floor(rs.length * 0.1);
-  const mr = rs[mid]!, mg = gs[mid]!, mb = bs[mid]!;
-  const spread = Math.max(rs[p90]! - rs[p10]!, gs[p90]! - gs[p10]!, bs[p90]! - bs[p10]!);
-  const threshold = Math.max(8, Math.min(36, Math.round(spread * 0.65 + 8)));
+  let ringSpread = 0;
+  let mr = 0, mg = 0, mb = 0;
+  const hasRing = rs.length >= 16;
+  if (hasRing) {
+    rs.sort((a, b) => a - b);
+    gs.sort((a, b) => a - b);
+    bs.sort((a, b) => a - b);
+    const mid = Math.floor(rs.length / 2);
+    const p90 = Math.min(rs.length - 1, Math.floor(rs.length * 0.9));
+    const p10 = Math.floor(rs.length * 0.1);
+    mr = rs[mid]!;
+    mg = gs[mid]!;
+    mb = bs[mid]!;
+    ringSpread = Math.max(rs[p90]! - rs[p10]!, gs[p90]! - gs[p10]!, bs[p90]! - bs[p10]!);
+  }
 
-  const bw = x1 - x0;
-  const bh = y1 - y0;
+  const comp = extractMarkComponentMask(source, box, 14);
+  const twinRail = detectNeutralOverlayStrokes(source, { box, allowChromatic: true });
+
+  const countCoreAndBorder = (core: Uint8Array): { pixels: number; borderRatio: number } => {
+    let pixels = 0;
+    let borderHits = 0;
+    const perim = Math.max(1, 2 * (bw + bh));
+    for (let y = y0; y < y1; y++) {
+      const row = y * width;
+      const isEdgeY = y === y0 || y === y1 - 1;
+      for (let x = x0; x < x1; x++) {
+        if (core[row + x]! < 128) continue;
+        pixels++;
+        if (isEdgeY || x === x0 || x === x1 - 1) borderHits++;
+      }
+    }
+    return { pixels, borderRatio: borderHits / perim };
+  };
+
+  const compStats = comp ? countCoreAndBorder(comp.core) : null;
+  const twinCorePixels = twinRail ? countCoreAndBorder(twinRail.core).pixels : 0;
+  // A shading/gradient flood bleeds across the box perimeter while twin-rail already captures the strokes;
+  // a wide solid sticker body is much larger than thin strokes and should be preserved in the union.
+  const compFlooded = compStats !== null
+    && ringSpread >= 12
+    && compStats.borderRatio > 0.16
+    && (!twinRail || twinCorePixels >= compStats.pixels * 0.4);
+
+  const buildScopedMask = (rawCore: Uint8Array, collarPx: number): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox } | null => {
+    const boxPerm = new Uint8Array(width * height);
+    for (let y = y0; y < y1; y++) boxPerm.fill(255, y * width + x0, y * width + x1);
+    const completed = completeOverlayStrokes(data, rawCore, width, height, {
+      maxGapPx: 4,
+      colour: null,
+      permission: boxPerm,
+    });
+    const core = completed.core;
+    const mask = new Uint8Array(width * height);
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = y0; y < y1; y++) {
+      const row = y * width;
+      for (let x = x0; x < x1; x++) {
+        if (core[row + x]! < 128) continue;
+        for (let dy = -collarPx; dy <= collarPx; dy++) {
+          const ny = y + dy;
+          if (ny < y0 || ny >= y1) continue;
+          const nRow = ny * width;
+          for (let dx = -collarPx; dx <= collarPx; dx++) {
+            const nx = x + dx;
+            if (nx < x0 || nx >= x1) continue;
+            mask[nRow + nx] = 255;
+            if (nx < minX) minX = nx;
+            if (nx > maxX) maxX = nx;
+            if (ny < minY) minY = ny;
+            if (ny > maxY) maxY = ny;
+          }
+        }
+      }
+    }
+    return maxX >= 0 ? { mask, core, bounds: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } } : null;
+  };
+
+  if (twinRail) {
+    if (!comp || compFlooded) {
+      return { mask: twinRail.alpha, core: twinRail.core, bounds: twinRail.bounds };
+    }
+    // Combine interior surround-contrast components (which cover solid wide bodies) with twin-rail strokes.
+    const mergedCore = new Uint8Array(width * height);
+    for (let y = y0; y < y1; y++) {
+      const row = y * width;
+      for (let x = x0; x < x1; x++) {
+        const idx = row + x;
+        if (comp.core[idx]! >= 128 || twinRail.core[idx]! >= 128) mergedCore[idx] = 255;
+      }
+    }
+    return buildScopedMask(mergedCore, 2);
+  }
+
+  if (comp) {
+    // Reject background texture/gradient bleeding into a clean sham box when twin-rail found no strokes.
+    if (compFlooded && ringSpread >= 22) return null;
+    const completed = buildScopedMask(comp.core, 2);
+    return completed ?? comp;
+  }
+
+  // Fallback for faint specks or translucent marks on near-flat surfaces: compare against median surround ring.
+  if (!hasRing || ringSpread >= 22) return null;
+  const threshold = Math.max(8, Math.min(36, Math.round(ringSpread * 0.65 + 8)));
+
   const local = new Uint8Array(bw * bh);
   let fgCount = 0;
   for (let y = y0; y < y1; y++) {

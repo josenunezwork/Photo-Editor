@@ -81,3 +81,39 @@ export function readSteeringFollowUpPhraseV1(
   if (MORE_RE.test(cleaned)) return { kind: 'more', small: hasSmallQualifier };
   return null;
 }
+
+type SteeringDirection = -1 | 1;
+
+export type ComparativeSteeringV1 =
+  | Readonly<{ axis: 'warmth' | 'lightness' | 'shadow-softness'; direction: SteeringDirection }>
+  | Readonly<{ axis: 'intensity' | 'reverse' }>;
+
+export interface SteeringIntervalV1 {
+  readonly lo: number;
+  readonly cur: number;
+  readonly hi: number;
+}
+
+export function readComparativeSteeringV1(wording: string): ComparativeSteeringV1 | null {
+  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text)
+    .replace(/^make it /u, '')
+    .replace(/^(?:a (?:bit|little|touch|tad)|slightly) /u, '');
+  if (text === 'warmer' || text === 'cooler') return { axis: 'warmth', direction: text === 'warmer' ? 1 : -1 };
+  if (text === 'darker' || text === 'lighter' || text === 'brighter') return { axis: 'lightness', direction: text === 'darker' ? -1 : 1 };
+  if (text === 'softer shadow' || text === 'sharper shadow') return { axis: 'shadow-softness', direction: text === 'softer shadow' ? 1 : -1 };
+  if (text === 'less intense') return { axis: 'intensity' };
+  if (/^too far[, ]+back off(?: slightly| a (?:bit|little))?$/u.test(text)) return { axis: 'reverse' };
+  return null;
+}
+
+/** A comparison discards the half the person has ruled out. An endpoint is an unchanged draft. */
+export function bisectSteeringIntervalV1(
+  interval: SteeringIntervalV1, direction: SteeringDirection, integer = false,
+): SteeringIntervalV1 {
+  const quantum = integer ? 1 : 0;
+  const lo = direction > 0 ? interval.cur + quantum : interval.lo;
+  const hi = direction < 0 ? interval.cur - quantum : interval.hi;
+  if (lo > hi) return interval;
+  const midpoint = lo + (hi - lo) / 2;
+  return { lo, cur: integer ? Math.round(midpoint) : midpoint, hi };
+}

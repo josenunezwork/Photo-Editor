@@ -35,6 +35,7 @@ import { measureProductReview, type ProductReviewFact, type ProductReviewRegion 
 import { deltaE2000Lab, srgb8ToLab, type CieLab } from '@/lib/automation/agent/agentColorDifference';
 import { latestBackgroundReviewEdit, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { computePhotoPhysicsProfile, encodedLuma, photoGradientTolerance } from './photoPhysicsProfile';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1315,11 +1316,19 @@ export function evaluateProgramMeasuredChecks(
 
 export type CandidateCompetitionKind = 'recolor' | 'removal' | 'composite' | 'cutout';
 
+const MEASURED_REMOVAL_EXCESS_NOTICE = 0.35;
+
+function oneSidedGradient(center: number, left: number, right: number, up: number, down: number): number {
+  return Math.hypot(Math.max(Math.abs(center - left), Math.abs(right - center)),
+    Math.max(Math.abs(center - up), Math.abs(down - center)));
+}
+
 export interface SeamDiscontinuityMeasurement {
   readonly boundaryPairs: number;
   readonly meanAddedStep: number;
   readonly p95AddedStep: number;
   readonly maxAddedStep: number;
+  readonly boundaryExcess?: Readonly<{ pairs: number; mean: number }>;
 }
 
 export interface SpeckleEnergyMeasurement {
@@ -1327,6 +1336,7 @@ export interface SpeckleEnergyMeasurement {
   readonly meanAddedSpeckle: number;
   readonly p95AddedSpeckle: number;
   readonly speckleFraction: number;
+  readonly meanSpeckleExcess?: number;
 }
 
 export interface RingContrastMatchMeasurement {
@@ -1334,6 +1344,8 @@ export interface RingContrastMatchMeasurement {
   readonly colorOffset: number;
   readonly gradientRatioError: number;
   readonly chromaResidual: number;
+  readonly unchangedRingExcess?: number;
+  readonly residualInkChroma?: Readonly<{ sourcePixels: number; residualPixels: number }>;
 }
 
 export interface RecolorFidelityMeasurement {
@@ -1495,6 +1507,7 @@ export function measureSeamDiscontinuity(
   before: Raster,
   after: Raster,
   matte: ResolvedMatte,
+  sigmaFlat: number | null = null,
 ): SeamDiscontinuityMeasurement {
   if (before.width !== after.width || before.height !== after.height) {
     return Object.freeze({ boundaryPairs: 0, meanAddedStep: 0, p95AddedStep: 0, maxAddedStep: 0 });
@@ -1508,6 +1521,9 @@ export function measureSeamDiscontinuity(
   let pairs = 0;
   let sum = 0;
   let maxStep = 0;
+  let witnessedPairs = 0;
+  let boundaryExcess = 0;
+  const alphaAt = (x: number, y: number) => sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height);
 
   const evalPair = (xA: number, yA: number, xB: number, yB: number) => {
     const oA = (yA * width + xA) * 4;
@@ -1527,6 +1543,26 @@ export function measureSeamDiscontinuity(
     sum += added;
     if (added > maxStep) maxStep = added;
     hist[Math.min(255, Math.round(added))]! += 1;
+
+    if (sigmaFlat === null || alphaAt(xB, yB) !== 0) return;
+    const xC = 2 * xB - xA, yC = 2 * yB - yA;
+    if (xC < 0 || xC >= width || yC < 0 || yC >= height || alphaAt(xC, yC) !== 0) return;
+    const oC = (yC * width + xC) * 4;
+    const b = before.data, a = after.data;
+    if (b[oA + 3] !== 255 || b[oB + 3] !== 255 || b[oC + 3] !== 255
+      || a[oA + 3] !== 255 || a[oB + 3] !== 255 || a[oC + 3] !== 255) return;
+    const original = encodedLuma(b, oA);
+    const exterior = encodedLuma(b, oB);
+    const outerStep = exterior - encodedLuma(b, oC);
+    const revised = encodedLuma(a, oA);
+    const step = revised - encodedLuma(a, oB);
+    // On a smooth surround, continue its slope across the boundary. Limit attribution to the
+    // edit delta so an existing edge at the matte boundary cannot be reported as a new seam.
+    const drift = Math.abs(revised - original);
+    const gradient = Math.max(dBefore, Math.abs(outerStep));
+    const residual = gradient < 4 ? Math.min(drift, Math.abs(step - outerStep)) : added;
+    boundaryExcess += Math.max(0, residual - photoGradientTolerance(sigmaFlat, gradient));
+    witnessedPairs += 1;
   };
 
   for (let y = y0; y < y1; y += 1) {
@@ -1545,6 +1581,7 @@ export function measureSeamDiscontinuity(
     meanAddedStep: pairs > 0 ? sum / pairs : 0,
     p95AddedStep: histogramPercentile(hist, pairs, 0.95),
     maxAddedStep: maxStep,
+    ...(witnessedPairs >= 8 ? { boundaryExcess: { pairs: witnessedPairs, mean: boundaryExcess / witnessedPairs } } : {}),
   });
 }
 
@@ -1557,6 +1594,7 @@ export function measureAddedSpeckleEnergy(
   before: Raster,
   after: Raster,
   matte: ResolvedMatte,
+  sigmaFlat: number | null = null,
 ): SpeckleEnergyMeasurement {
   if (before.width !== after.width || before.height !== after.height) {
     return Object.freeze({ interiorPixels: 0, meanAddedSpeckle: 0, p95AddedSpeckle: 0, speckleFraction: 0 });
@@ -1569,6 +1607,7 @@ export function measureAddedSpeckleEnergy(
   const hist = new Uint32Array(256);
   let count = 0;
   let sum = 0;
+  let excess = 0;
   let spikes = 0;
 
   const lumaAt = (data: Uint8Array, idx: number) => {
@@ -1608,6 +1647,10 @@ export function measureAddedSpeckleEnergy(
       const aSpike = a0 > aMax ? a0 - aMax : a0 < aMin ? aMin - a0 : 0;
 
       const added = aSpike > bSpike ? aSpike - bSpike : 0;
+      if (sigmaFlat !== null && added > 0) {
+        const gradient = oneSidedGradient(b0, bL, bR, bU, bD);
+        excess += Math.max(0, added - photoGradientTolerance(sigmaFlat, gradient));
+      }
       count += 1;
       sum += added;
       if (added > 8) spikes += 1;
@@ -1620,6 +1663,7 @@ export function measureAddedSpeckleEnergy(
     meanAddedSpeckle: count > 0 ? sum / count : 0,
     p95AddedSpeckle: histogramPercentile(hist, count, 0.95),
     speckleFraction: count > 0 ? spikes / count : 0,
+    ...(sigmaFlat !== null && count > 0 && sum > 0 ? { meanSpeckleExcess: excess / count } : {}),
   });
 }
 
@@ -1632,6 +1676,8 @@ export function measureRingContrastMatch(
   before: Raster,
   after: Raster,
   matte: ResolvedMatte,
+  sigmaFlat: number | null = null,
+  groundedMarkTargets: readonly GroundedMarkTarget[] = [],
 ): RingContrastMatchMeasurement {
   if (before.width !== after.width || before.height !== after.height) {
     return Object.freeze({ ringPixels: 0, colorOffset: 0, gradientRatioError: 0, chromaResidual: 0 });
@@ -1646,6 +1692,7 @@ export function measureRingContrastMatch(
   let ringR = 0, ringG = 0, ringB = 0, ringGrad = 0, ringChroma = 0;
   let inCount = 0;
   let inR = 0, inG = 0, inB = 0, inGrad = 0, inChroma = 0;
+  let ringExcess = 0, opaqueRingCount = 0;
 
   const gradAt = (data: Uint8Array, x: number, y: number) => {
     const oL = (y * width + (x - 1)) * 4;
@@ -1678,6 +1725,17 @@ export function measureRingContrastMatch(
         ringR += r; ringG += g; ringB += bl;
         ringChroma += Math.max(r, g, bl) - Math.min(r, g, bl);
         ringGrad += gradAt(before.data, x, y);
+        if (sigmaFlat === null || before.data[o + 3] !== 255 || after.data[o + 3] !== 255) continue;
+        opaqueRingCount += 1;
+        const luma = encodedLuma(before.data, o);
+        const delta = Math.abs(encodedLuma(after.data, o) - luma);
+        if (delta > sigmaFlat) {
+          const data = before.data;
+          // The larger one-sided derivative preserves the allowance at narrow texture peaks.
+          const gradient = oneSidedGradient(luma, encodedLuma(data, o - 4), encodedLuma(data, o + 4),
+            encodedLuma(data, o - width * 4), encodedLuma(data, o + width * 4));
+          ringExcess += Math.max(0, delta - photoGradientTolerance(sigmaFlat, gradient));
+        }
       }
     }
   }
@@ -1694,12 +1752,96 @@ export function measureRingContrastMatch(
   const meanRingGrad = ringGrad / ringCount;
   const gradientRatioError = Math.abs(meanInGrad - meanRingGrad) / (meanRingGrad + 8);
   const chromaResidual = Math.max(0, (inChroma / inCount) - (ringChroma / ringCount));
+  const residualInkChroma = sigmaFlat !== null && opaqueRingCount >= 32
+    ? measureResidualInkChroma(before, after, matte, groundedMarkTargets)
+    : null;
   return Object.freeze({
     ringPixels: ringCount,
     colorOffset,
     gradientRatioError,
     chromaResidual,
+    ...(opaqueRingCount >= 8 ? { unchangedRingExcess: ringExcess / opaqueRingCount } : {}),
+    ...(residualInkChroma ? { residualInkChroma } : {}),
   });
+}
+
+const MIN_INK_CHROMA_SEPARATION = 15;
+const CLEAN_RING_CHROMA_QUANTILE = 0.99;
+const INK_CONE_TANGENT = Math.tan(18 * Math.PI / 180);
+const CHROMA_HIST_CENTER = 256;
+
+/** Projects Cr/Cb along the source mark's hue; a natural chroma edge in another direction is not ink evidence. */
+function measureResidualInkChroma(
+  before: Raster,
+  after: Raster,
+  matte: ResolvedMatte,
+  groundedMarkTargets: readonly GroundedMarkTarget[],
+): NonNullable<RingContrastMatchMeasurement['residualInkChroma']> | null {
+  const { width, height, data } = before;
+  const each = (visit: (offset: number, interior: boolean, cr: number, cb: number) => void) => {
+    for (let y = Math.max(0, matte.roi.y); y < Math.min(height, matte.roi.y + matte.roi.height); y += 1) {
+      for (let x = Math.max(0, matte.roi.x); x < Math.min(width, matte.roi.x + matte.roi.width); x += 1) {
+        const offset = (y * width + x) * 4;
+        if (data[offset + 3] !== 255) continue;
+        const alpha = sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height);
+        if (alpha < 128 && (alpha > 0 || sampleResolvedMatteBuffer(matte.band, matte.roi, x, y, width, height) < 128)) continue;
+        const luma = encodedLuma(data, offset);
+        visit(offset, alpha >= 128, 0.635 * (data[offset]! - luma), 0.539 * (data[offset + 2]! - luma));
+      }
+    }
+  };
+  let inCr = 0, inCb = 0, ringCr = 0, ringCb = 0, coreCount = 0, ringCount = 0;
+  each((_offset, interior, cr, cb) => {
+    if (interior) {
+      inCr += cr; inCb += cb; coreCount += 1;
+    } else {
+      ringCr += cr; ringCb += cb; ringCount += 1;
+    }
+  });
+  if (ringCount < 32 || coreCount === 0) return null;
+  ringCr /= ringCount;
+  ringCb /= ringCount;
+  const dCr = inCr / coreCount - ringCr, dCb = inCb / coreCount - ringCb;
+  const length = Math.hypot(dCr, dCb);
+  if (length < MIN_INK_CHROMA_SEPARATION) return null;
+  const axisCr = dCr / length, axisCb = dCb / length;
+  const projection = (cr: number, cb: number) => (cr - ringCr) * axisCr + (cb - ringCb) * axisCb;
+  const hist = new Uint32Array(2 * CHROMA_HIST_CENTER + 1);
+  each((_offset, interior, cr, cb) => {
+    if (!interior) {
+      const bin = Math.round(projection(cr, cb)) + CHROMA_HIST_CENTER;
+      hist[Math.min(hist.length - 1, Math.max(0, bin))]! += 1;
+    }
+  });
+  const limit = histogramPercentile(hist, ringCount, CLEAN_RING_CHROMA_QUANTILE)
+    - CHROMA_HIST_CENTER + MIN_INK_CHROMA_SEPARATION;
+  const insideCone = (cr: number, cb: number) => {
+    const along = projection(cr, cb);
+    const across = (cb - ringCb) * axisCr - (cr - ringCr) * axisCb;
+    return along > Math.max(0, limit) && Math.abs(across) <= along * INK_CONE_TANGENT;
+  };
+  let sourcePixels = 0, residualPixels = 0;
+  each((offset, interior, cr, cb) => {
+    if (!interior || !insideCone(cr, cb)) return;
+    sourcePixels += 1;
+    if (after.data[offset + 3] !== 255) return;
+    const luma = encodedLuma(after.data, offset);
+    const afterCr = 0.635 * (after.data[offset]! - luma), afterCb = 0.539 * (after.data[offset + 2]! - luma);
+    if (!insideCone(afterCr, afterCb)) return;
+    // A broad matte can contain untouched print in the mark's colour. An independently grounded
+    // core or a measurable retreat along the ink axis ties the remaining colour to the edit.
+    const pixel = offset / 4;
+    if (projection(cr, cb) - projection(afterCr, afterCb) >= MIN_INK_CHROMA_SEPARATION
+      || groundedMarkTargets.some(target =>
+        sampleResolvedMatteBuffer(target.alpha, target.roi, pixel % width, Math.floor(pixel / width), width, height) >= 128)) {
+      residualPixels += 1;
+    }
+  });
+  if (sourcePixels === 0) return null;
+  // A few coincidences are expected when projecting a surface palette onto a single ink hue.
+  // Require more support than the upper tail admitted by the clean-ring percentile.
+  const cleanTailAllowance = Math.ceil(sourcePixels * (1 - CLEAN_RING_CHROMA_QUANTILE));
+  return Object.freeze({ sourcePixels, residualPixels: residualPixels > cleanTailAllowance ? residualPixels : 0 });
 }
 
 /**
@@ -1847,8 +1989,13 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
     ? measurePersonProtectionViolation(input.before, input.after, input.personMask, input.targetsPerson ? [input.matte] : [])
     : null;
   const effect = measureLayerEffectPresent(input.before, input.after, input.matte);
-  const seam = measureSeamDiscontinuity(input.before, input.after, input.matte);
-  const speckle = measureAddedSpeckleEnergy(input.before, input.after, input.matte);
+  const sigmaFlat = input.kind === 'removal' && input.matte.reliable && input.before.width === input.after.width
+    && input.before.height === input.after.height && outsideMatte.violatedPixels === 0
+    && !personProtection?.violatedPixels && effect.changedPixels > 0
+    ? computePhotoPhysicsProfile(input.before).sigmaFlat
+    : null;
+  const seam = measureSeamDiscontinuity(input.before, input.after, input.matte, sigmaFlat);
+  const speckle = measureAddedSpeckleEnergy(input.before, input.after, input.matte, sigmaFlat);
 
   let hardFailureReason: string | null = null;
   if (outsideMatte.violatedPixels > 0) {
@@ -1859,7 +2006,9 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
     hardFailureReason = 'Candidate produced zero changed pixels inside the matte.';
   }
 
-  const ringMatch = input.kind === 'removal' ? measureRingContrastMatch(input.before, input.after, input.matte) : null;
+  const ringMatch = input.kind === 'removal'
+    ? measureRingContrastMatch(input.before, input.after, input.matte, sigmaFlat, input.groundedMarkTargets)
+    : null;
   const recolor = input.kind === 'recolor' && input.targetRgb
     ? measureRecolorFidelity(input.before, input.after, input.matte, input.targetRgb, input.targetLab)
     : null;
@@ -1900,13 +2049,20 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
     // Penalize boundary step, colour offset from surround, texture gradient collapse on textured/periodic
     // surfaces (e.g. flat fills overwriting vents or door seams), and lingering coloured ghost chroma.
     const textureWeight = ringMatch.ringPixels > 0 ? 0.34 : 0.20;
+    const seamExcess = Math.max(seam.boundaryExcess?.mean ?? 0, ringMatch.unchangedRingExcess ?? 0);
+    const speckleExcess = speckle.meanSpeckleExcess ?? speckle.meanAddedSpeckle;
+    const ink = ringMatch.residualInkChroma;
     penalty =
-      Math.min(1.5, seam.meanAddedStep / 14.0) * 0.24
+      Math.min(1.5, (seam.boundaryExcess || ringMatch.unchangedRingExcess !== undefined
+        ? seamExcess : seam.meanAddedStep) / 14.0) * 0.24
       + Math.min(1.5, ringMatch.colorOffset / 20.0) * 0.20
       + Math.min(1.5, ringMatch.gradientRatioError / 0.65) * textureWeight
-      + Math.min(1.5, ringMatch.chromaResidual / 14.0) * 0.12
-      + Math.min(1.5, speckle.meanAddedSpeckle / 5.0) * 0.10;
-    summary = `seam=${seam.meanAddedStep.toFixed(1)}, ringΔ=${ringMatch.colorOffset.toFixed(1)}, texErr=${ringMatch.gradientRatioError.toFixed(2)}, speckle=${speckle.meanAddedSpeckle.toFixed(2)}`;
+      + Math.min(1.5, Math.max(ink ? ink.residualPixels / ink.sourcePixels : 0, ringMatch.chromaResidual / 14.0)) * 0.12
+      + Math.min(1.5, speckleExcess / 5.0) * 0.10;
+    summary = `seam=${(seam.boundaryExcess?.mean ?? seam.meanAddedStep).toFixed(1)}, ringΔ=${ringMatch.colorOffset.toFixed(1)}, texErr=${ringMatch.gradientRatioError.toFixed(2)}, speckle=${speckleExcess.toFixed(2)}`;
+    if (seamExcess > MEASURED_REMOVAL_EXCESS_NOTICE) summary += `, seam/ring excess=${seamExcess.toFixed(2)}`;
+    if (speckle.meanSpeckleExcess !== undefined && speckleExcess > MEASURED_REMOVAL_EXCESS_NOTICE) summary += `, speckle excess=${speckleExcess.toFixed(2)}`;
+    if (ink?.residualPixels) summary += `, residual ink=${ink.residualPixels} px`;
   } else if (input.kind === 'composite' && composite) {
     // Strongly penalize mid-frame tonal seams, added grain, and broad whole-object luminance washes
     // (> 25% of matte darkened/shifted) while rewarding clean, localized base contact darkening.

@@ -6,6 +6,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creati
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -282,4 +283,42 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
     expect(onOpenEngine).not.toHaveBeenCalled();
   });
+});
+
+it('shows native loupe pixels on demand and drops a capture when a different draft arrives', async () => {
+  const image = { beforeUrl: 'data:image/png;base64,AA==', afterUrl: 'data:image/png;base64,BB==', width: 192, height: 192 };
+  let complete: (value: typeof image) => void = () => undefined;
+  const capture = vi.fn((_frame: string, _signal: AbortSignal) => new Promise<typeof image>(resolve => { complete = resolve; }));
+  const keep = vi.fn();
+  const onDiscard = vi.fn();
+  const input: AskDraftBarProps = {
+    name: 'Brightened selected area', keepLabel: ASK_COPY.keep, onDiscard, discardDisabled: false,
+    beforeAvailable: true, holding: false, onHoldChange: vi.fn(),
+    keep: { canKeep: true, checking: false, pending: false, samePhoto: false, reason: null, failure: null, keep },
+    spotlight: { frameId: 'first', capture },
+  };
+  const rendered = render(<AskDraftBar {...input} />);
+  const toggle = () => screen.getByRole('button', { name: ASK_COPY.seamLoupe });
+  expect(capture).not.toHaveBeenCalled();
+  fireEvent.click(toggle());
+  expect(capture).toHaveBeenCalledWith('first', expect.any(AbortSignal));
+  await act(async () => complete(image));
+  expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter }).getAttribute('src')).toBe(image.afterUrl);
+  rendered.rerender(<AskDraftBar {...input} holding />);
+  expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeBefore }).getAttribute('src')).toBe(image.beforeUrl);
+  fireEvent.click(toggle());
+  expect(screen.queryByRole('img')).toBeNull();
+
+  fireEvent.click(toggle());
+  expect(capture).toHaveBeenCalledTimes(1);
+  rendered.rerender(<AskDraftBar {...input} spotlight={{ frameId: 'second', capture }} />);
+  fireEvent.click(toggle());
+  const abandoned = capture.mock.lastCall![1];
+  rendered.rerender(<AskDraftBar {...input} spotlight={{ frameId: 'third', capture }} />);
+  expect(abandoned.aborted).toBe(true);
+  await act(async () => complete(image));
+  expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(keep).not.toHaveBeenCalled();
+  expect(onDiscard).not.toHaveBeenCalled();
 });

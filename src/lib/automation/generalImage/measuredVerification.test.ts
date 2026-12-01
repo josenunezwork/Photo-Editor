@@ -77,6 +77,130 @@ function rectMatte(width: number, height: number, x0: number, y0: number, rw: nu
   };
 }
 
+function removalTestMatte(): ResolvedMatte {
+  const core = rectMatte(64, 64, 16, 16, 32, 32);
+  const outer = rectMatte(64, 64, 12, 12, 40, 40);
+  return { ...core, roi: outer.roi, band: outer.alpha.map((value, i) => value - core.alpha[i]!), admitsEdgeWrites: true };
+}
+
+function setRgb(image: Raster, pixel: number, rgb: readonly [number, number, number]): void {
+  image.data.set(rgb, pixel * 4);
+}
+
+describe('photo-calibrated removal scoring', () => {
+  it('retains subpixel textured shifts in the authorized ring and keeps all preservation checks exact', () => {
+    const matte = removalTestMatte();
+    const clean = solidRaster(64, 64, [144, 144, 144]);
+    for (let y = 10; y < 54; y += 1) {
+      for (let x = 10; x < 54; x += 1) {
+        const tone = 144 + 12 * (x % 5);
+        setRgb(clean, y * 64 + x, [tone, tone, tone]);
+      }
+    }
+    const before = { ...clean, data: clean.data.slice() };
+    const after = { ...clean, data: clean.data.slice() };
+    let rawRingDelta = 0, ringPixels = 0;
+    for (let i = 0; i < matte.alpha.length; i += 1) {
+      if (matte.band[i] === 0) continue;
+      const value = clean.data[i * 4]!;
+      const shift = Math.round(0.3 * (clean.data[(i + 1) * 4]! - value));
+      const tone = value + shift;
+      setRgb(after, i, [tone, tone, tone]);
+      rawRingDelta += Math.abs(shift);
+      ringPixels += 1;
+    }
+    for (let y = 24; y < 40; y += 1) {
+      for (let x = 24; x < 40; x += 1) setRgb(before, y * 64 + x, [232, 28, 46]);
+    }
+    const originalBytes = before.data.slice();
+    const score = scoreLayerCandidate({ kind: 'removal', before, after, matte });
+    expect(rawRingDelta / ringPixels).toBeGreaterThan(2.5);
+    expect(score.ringMatch?.unchangedRingExcess).toBeLessThanOrEqual(0.35);
+    expect(score.passedHardChecks).toBe(true);
+    expect(before.data).toEqual(originalBytes);
+
+    // The neighbour shares the surface, but the person did not permit a write there.
+    const permission = new Uint8Array(64 * 64).fill(255);
+    permission[13 * 64 + 13] = 0;
+    const blocked = scoreLayerCandidate({ kind: 'removal', before, after, matte,
+      userPermissionMask: { alpha: permission, size: before } });
+    expect(blocked.passedHardChecks).toBe(false);
+    expect(blocked.outsideMatte.violatedPixels).toBe(1);
+    expect(blocked.seam.boundaryExcess).toBeUndefined();
+    console.info(`ring calibration: reached=${ringPixels} triggered=${score.seam.boundaryExcess!.pairs} adversarialRejected=${blocked.outsideMatte.violatedPixels}`);
+  });
+
+  it('finds a sub-level smooth seam and a same-chroma residual over a coloured clean ring', () => {
+    const matte = removalTestMatte();
+    const plate = solidRaster(64, 64, [120, 120, 120]);
+    const before = { ...plate, data: plate.data.slice() };
+    const ghost = { ...plate, data: plate.data.slice() };
+    for (let y = 16; y < 48; y += 1) {
+      for (let x = 16; x < 48; x += 1) {
+        if (x >= 24 && x < 40 && y >= 24 && y < 40) setRgb(before, y * 64 + x, [80, 80, 80]);
+        const tone = (x + y) % 5 === 0 ? 120 : 121;
+        setRgb(ghost, y * 64 + x, [tone, tone, tone]);
+      }
+    }
+    const cleanScore = scoreLayerCandidate({ kind: 'removal', before, after: plate, matte });
+    const ghostScore = scoreLayerCandidate({ kind: 'removal', before, after: ghost, matte });
+    expect(cleanScore.seam.boundaryExcess?.mean).toBe(0);
+    expect(ghostScore.seam.boundaryExcess?.mean).toBeCloseTo(0.8, 1);
+    expect(ghostScore.summary).toContain('seam/ring excess=');
+    expect(ghostScore.compositeScore).toBeLessThan(cleanScore.compositeScore);
+    expect(ghostScore.passedHardChecks).toBe(true);
+
+    const colourPlate = solidRaster(64, 64, [110, 110, 170]);
+    const redInk = { ...colourPlate, data: colourPlate.data.slice() };
+    const residue = { ...colourPlate, data: colourPlate.data.slice() };
+    for (let y = 16; y < 48; y += 1) {
+      for (let x = 16; x < 48; x += 1) {
+        setRgb(redInk, y * 64 + x, [195, 65, 65]);
+        if (x < 18) setRgb(residue, y * 64 + x, [170, 110, 110]);
+      }
+    }
+    const colourScore = scoreLayerCandidate({ kind: 'removal', before: redInk, after: residue, matte });
+    const cleanColourScore = scoreLayerCandidate({ kind: 'removal', before: redInk, after: colourPlate, matte });
+    expect(colourScore.ringMatch?.chromaResidual).toBe(0);
+    expect(colourScore.ringMatch?.residualInkChroma).toEqual({ sourcePixels: 1024, residualPixels: 64 });
+    expect(cleanColourScore.ringMatch?.residualInkChroma?.residualPixels).toBe(0);
+    expect(colourScore.summary).toContain('residual ink=64 px');
+    const preservedPrint = { ...colourPlate, data: colourPlate.data.slice() };
+    for (let y = 16; y < 48; y += 1) {
+      for (let x = 16; x < 18; x += 1) setRgb(preservedPrint, y * 64 + x, [195, 65, 65]);
+    }
+    const incidentalColour = scoreLayerCandidate({ kind: 'removal', before: redInk, after: preservedPrint, matte });
+    expect(incidentalColour.ringMatch?.residualInkChroma?.residualPixels).toBe(0);
+    const groundedMarkTargets = [{ id: 'ink', roi: { x: 16, y: 16, width: 2, height: 32 },
+      alpha: new Uint8Array(64).fill(255) }];
+    const knownInk = scoreLayerCandidate({ kind: 'removal', before: redInk, after: preservedPrint, matte, groundedMarkTargets });
+    expect(knownInk.ringMatch?.residualInkChroma?.residualPixels).toBe(64);
+    const ink = colourScore.ringMatch!.residualInkChroma!;
+    console.info(`removal cone: reached=${ink.sourcePixels} triggered=${ink.residualPixels} adversarialRejected=${ink.residualPixels}`);
+  });
+
+  it('removes photographic noise from the speckle penalty without hiding impulses', () => {
+    const matte = removalTestMatte();
+    const before = solidRaster(64, 64, [120, 120, 120]);
+    const control = { ...before, data: before.data.slice() };
+    const impulses = { ...before, data: before.data.slice() };
+    for (let y = 18; y < 46; y += 2) {
+      for (let x = 18; x < 46; x += 2) {
+        setRgb(control, y * 64 + x, [121, 121, 121]);
+        setRgb(impulses, y * 64 + x, [130, 130, 130]);
+      }
+    }
+    const nominal = measureAddedSpeckleEnergy(before, control, matte, 1);
+    const defect = measureAddedSpeckleEnergy(before, impulses, matte, 1);
+    expect(nominal.meanAddedSpeckle).toBeGreaterThan(0);
+    expect(nominal.meanSpeckleExcess).toBe(0);
+    expect(defect.meanSpeckleExcess).toBeGreaterThan(0.35);
+    const spikes = Math.round(defect.speckleFraction * defect.interiorPixels);
+    expect(spikes).toBe(196);
+    console.info(`speckle calibration: reached=${nominal.interiorPixels} triggered=${spikes} adversarialRejected=${spikes}`);
+  });
+});
+
 function makeProgram(overrides: Partial<LayerProgram> = {}): LayerProgram {
   return {
     programId: 'prog-1',

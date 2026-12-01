@@ -1,3 +1,4 @@
+import { DEFECT_ONLY_REVIEW_INSTRUCTIONS } from '@/lib/automation/generalImage/reviewContract';
 import { generalImageSkillCards } from '@/lib/automation/generalImage/operationSkillCards';
 import {
   generalImageLayerProgramReplyAllowed,
@@ -2122,7 +2123,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const instructions = lp.mode === 'review' && lp.review
       ? lp.review.candidateLabels
         ? `${lp.review.instructions}\nReturn a layer-program-rank proposal with that decision.`
-        : `${compactLayerProgramPrompt ? 'Copy findings[].layerId verbatim from allowedLayerIds in the request JSON. ' : ''}${lp.review.instructions}${reviewGroundingHint}`
+        : `${compactLayerProgramPrompt ? 'Copy findings[].l verbatim from allowedLayerIds in the request JSON. ' : ''}${lp.review.instructions}${lp.review.instructions.includes(DEFECT_ONLY_REVIEW_INSTRUCTIONS) ? '' : `\n${DEFECT_ONLY_REVIEW_INSTRUCTIONS}`}${reviewGroundingHint}`
       : lp.mode === 'point'
         ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) to seed segmentation and bound writes. Never invent a pick outside the list.`
         : lp.mode === 'repair'
