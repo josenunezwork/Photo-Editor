@@ -48,6 +48,20 @@ describe('closed shop presentation', () => {
     expect(() => parseSpec({ ...exampleSpec, filename: '../{sku}.png' })).toThrow('filename');
     expect(() => parseSpec({ ...exampleSpec, filename: '{secret}.png' })).toThrow('filename');
   });
+  it('binds approved crop anchors to original bytes and a named editor output', () => {
+    const digest = 'a'.repeat(64);
+    const anchor = { reference: 'shop', sourceX: 0.43, sourceY: 0.56, outputX: 0.39, outputY: 0.55, scale: 0.5, allowPadding: false };
+    const spec = {
+      ...exampleSpec,
+      sizes: [...exampleSpec.sizes, { name: 'portrait', width: 180, height: 256 }],
+      stages: { separation: 'editor', tone: 'none' },
+      framing: { ...exampleSpec.framing, approvedCropAnchors: { [digest]: anchor } },
+    };
+    expect(parseSpec(spec).framing).toEqual(spec.framing);
+    expect(() => parseSpec({ ...spec, stages: undefined })).toThrow('editor');
+    expect(() => parseSpec({ ...spec, framing: { ...spec.framing, approvedCropAnchors: { wrong: anchor } } })).toThrow('SHA-256');
+    expect(() => parseSpec({ ...spec, framing: { ...spec.framing, approvedCropAnchors: { [digest]: { ...anchor, reference: 'absent' } } } })).toThrow('reference');
+  });
 });
 
 describe('listing continuity and selection', () => {

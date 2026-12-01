@@ -198,3 +198,65 @@ it('applies the approved baseline only to matching listing roles and views and r
     await rm(base, { recursive: true, force: true });
   }
 }, 55_000);
+
+it('exports each approved crop separately and retains an unsafe aspect for review without stamping its product', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-approved-crop-'));
+  try {
+    const out = join(base, 'out'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json'), assets = join(base, 'assets');
+    await mkdir(assets);
+    const width = 251, height = 221, data = new Uint8Array(width * height * 4);
+    for (let y = 62; y < 159; y++) {
+      for (let x = 65; x < 166; x++) data.set([35, 65, 100, 255], (y * width + x) * 4);
+    }
+    const photo = encodeRgba8Png({ width, height, data });
+    await writeFile(join(assets, 'front.png'), photo);
+    data.set([200, 90, 55, 255], (85 * width + 103) * 4);
+    await writeFile(join(assets, 'other.png'), encodeRgba8Png({ width, height, data }));
+    const mark = new Uint8Array(43 * 46 * 4);
+    for (let i = 0; i < mark.length; i += 4) mark.set([175, 23, 38, 255], i);
+    mark[3] = 0;
+    await writeFile(join(assets, 'mark.png'), encodeRgba8Png({ width: 43, height: 46, data: mark }));
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'product', title: 'Product', images: [{ path: 'front.png' }, { path: 'other.png' }] }] }));
+    const spec = {
+      version: 1, background: '#ffffff', format: 'png', quality: 95, shadow: 'none', filename: '{sku}-{n}-{size}.{ext}',
+      sizes: [{ name: 'shop', width: 160, height: 160 }, { name: 'narrow', width: 92, height: 160 }, { name: 'portrait', width: 160, height: 180 }],
+      framing: { rule: 'centre', margin: 0.08 },
+      mark: { file: 'assets/mark.png', anchor: 'bottom-right', inset: 2, opacity: 100 },
+      blockingQc: ['centre', 'fill'], stages: { separation: 'editor', tone: 'none' },
+    };
+    const approvedCropAnchors = { [hash(photo)]: { reference: 'shop', sourceX: 0.5, sourceY: 0.39, outputX: 0.43, outputY: 0.48, scale: 0.82, allowPadding: true } };
+    await writeFile(specFile, JSON.stringify({ ...spec, sizes: [...spec.sizes, { name: 'mini', width: 48, height: 40 }], framing: { ...spec.framing, approvedCropAnchors } }));
+    const run = await cli(out, [], specFile, listings, assets);
+    expect(run.stderr).toBe('');
+    const [front, other] = (await read(out)).rows;
+    expect(front).toMatchObject({ approvedForRelease: false, status: 'held' });
+    expect(front!.outputs.map(output => output.size)).toEqual(['shop', 'narrow', 'portrait', 'mini']);
+    const [shop, narrow, portrait, mini] = front!.outputs;
+    expect(shop!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
+    expect(portrait!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 * (180 / 160) } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
+    expect(narrow!.evidence).toMatchObject({ cropAnchor: { mode: 'independent', reason: 'product-margins' } });
+    expect(narrow!.evidence).not.toHaveProperty('mark');
+    expect(mini!.evidence).toMatchObject({ cropAnchor: { mode: 'independent', reason: 'mark-clearance' } });
+    expect(mini!.evidence).not.toHaveProperty('mark');
+    expect(front!.exceptions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: 'crop-anchor:product-margins', blocking: true, evidence: expect.objectContaining({ size: 'narrow' }) }),
+      expect.objectContaining({ reason: 'crop-anchor:mark-clearance', blocking: true, evidence: expect.objectContaining({ size: 'narrow' }) }),
+    ]));
+    expect(other!.outputs).toHaveLength(3);
+    expect(other!.outputs.every(output => !Object.hasOwn(output.evidence as object, 'cropAnchor'))).toBe(true);
+    for (const output of front!.outputs) expect(hash(await readFile(join(out, output.path)))).toBe(output.sha256);
+
+    const single = { ...spec, sizes: spec.sizes.slice(0, 1) };
+    await writeFile(specFile, JSON.stringify(single));
+    const legacy = join(base, 'legacy');
+    await cli(legacy, [], specFile, listings, assets);
+    await writeFile(specFile, JSON.stringify({ ...single, framing: { ...single.framing, approvedCropAnchors } }));
+    const singleApproved = join(base, 'single-approved');
+    await cli(singleApproved, [], specFile, listings, assets);
+    const digests = async (path: string) => (await read(path)).rows.flatMap(row => row.outputs.map(output => output.sha256));
+    expect(await digests(legacy)).toHaveLength(2);
+    expect(await digests(singleApproved)).toEqual(await digests(legacy));
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 180_000);

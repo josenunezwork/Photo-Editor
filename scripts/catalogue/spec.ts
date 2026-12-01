@@ -1,6 +1,7 @@
 import { isRecord } from '@/lib/guards';
 import type { RuleId } from '@/lib/marketplace';
 import type { ContactShadowPolicy } from '@/lib/selection/subjectBackgroundFill';
+import { hasAspectVariants, type ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import type { Anchor } from '../studioAssets/contract';
 
 export class CatalogueUsageError extends Error {}
@@ -12,7 +13,7 @@ export interface PresentationSpec {
   sizes: { name: string; width: number; height: number }[];
   format: 'png' | 'jpeg';
   quality: number;
-  framing: { rule: 'centre'; margin: number; baseline?: { fraction: number; role: string; view: string } };
+  framing: { rule: 'centre'; margin: number; baseline?: { fraction: number; role: string; view: string }; approvedCropAnchors?: Readonly<Record<string, ApprovedCropAnchor>> };
   mark: null | { file: string; anchor: Anchor; inset: number; opacity: number };
   filename: string;
   blockingQc: string[];
@@ -41,6 +42,30 @@ function number(value: unknown, path: string, min: number, max: number, integer 
 function text(value: unknown, path: string): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 240 || /[\u0000-\u001f\u007f]/u.test(value)) throw new CatalogueUsageError(`${path}: expected nonempty text, at most 240 characters`);
   return value;
+}
+
+function parseApprovedCropAnchors(value: unknown, sizes: PresentationSpec['sizes']): Record<string, ApprovedCropAnchor> {
+  const path = 'spec.framing.approvedCropAnchors';
+  if (!isRecord(value)) throw new CatalogueUsageError(`${path}: expected an object keyed by original SHA-256`);
+  const anchors: Record<string, ApprovedCropAnchor> = {};
+  for (const [digest, raw] of Object.entries(value)) {
+    if (!/^[a-f0-9]{64}$/u.test(digest)) throw new CatalogueUsageError(`${path}: expected a lowercase SHA-256 key`);
+    const key = `${path}.${digest}`;
+    const anchor = object(raw, key, ['reference', 'sourceX', 'sourceY', 'outputX', 'outputY', 'scale', 'allowPadding']);
+    const reference = text(anchor.reference, `${key}.reference`);
+    if (!sizes.some(size => size.name === reference)) throw new CatalogueUsageError(`${key}.reference: expected a name from spec.sizes`);
+    if (typeof anchor.allowPadding !== 'boolean') throw new CatalogueUsageError(`${key}.allowPadding: expected a boolean`);
+    anchors[digest] = {
+      reference,
+      sourceX: number(anchor.sourceX, `${key}.sourceX`, 0, 1),
+      sourceY: number(anchor.sourceY, `${key}.sourceY`, 0, 1),
+      outputX: number(anchor.outputX, `${key}.outputX`, 0, 1),
+      outputY: number(anchor.outputY, `${key}.outputY`, 0, 1),
+      scale: number(anchor.scale, `${key}.scale`, Number.MIN_VALUE, Number.MAX_VALUE),
+      allowPadding: anchor.allowPadding,
+    };
+  }
+  return anchors;
 }
 
 export function parseSpec(value: unknown): PresentationSpec {
@@ -79,7 +104,7 @@ export function parseSpec(value: unknown): PresentationSpec {
   if (new Set(sizes.map(size => size.name.toLowerCase())).size !== sizes.length) throw new CatalogueUsageError('spec.sizes: duplicate name');
   if (s.format !== 'png' && s.format !== 'jpeg') throw new CatalogueUsageError('spec.format: expected png or jpeg');
   const quality = number(s.quality, 'spec.quality', 1, 100, true);
-  const framing = object(s.framing, 'spec.framing', ['rule', 'margin'], ['baseline']);
+  const framing = object(s.framing, 'spec.framing', ['rule', 'margin'], ['baseline', 'approvedCropAnchors']);
   if (framing.rule !== 'centre') throw new CatalogueUsageError('spec.framing.rule: expected centre');
   const margin = number(framing.margin, 'spec.framing.margin', 0, 0.475);
   let baseline: PresentationSpec['framing']['baseline'];
@@ -89,6 +114,10 @@ export function parseSpec(value: unknown): PresentationSpec {
     const fraction = number(raw.fraction, 'spec.framing.baseline.fraction', 0, 1);
     if (fraction === 0) throw new CatalogueUsageError('spec.framing.baseline.fraction must be greater than zero');
     baseline = { fraction, role: text(raw.role, 'spec.framing.baseline.role'), view: text(raw.view, 'spec.framing.baseline.view') };
+  }
+  const approvedCropAnchors = framing.approvedCropAnchors === undefined ? undefined : parseApprovedCropAnchors(framing.approvedCropAnchors, sizes);
+  if (approvedCropAnchors && hasAspectVariants(sizes) && separation !== 'editor') {
+    throw new CatalogueUsageError('spec.framing.approvedCropAnchors: aspect variants require stages.separation "editor"');
   }
   let mark: PresentationSpec['mark'] = null;
   if (s.mark !== null) {
@@ -110,7 +139,7 @@ export function parseSpec(value: unknown): PresentationSpec {
     sizes,
     format: s.format,
     quality,
-    framing: { rule: 'centre', margin, ...(baseline ? { baseline } : {}) },
+    framing: { rule: 'centre', margin, ...(baseline ? { baseline } : {}), ...(approvedCropAnchors ? { approvedCropAnchors } : {}) },
     mark,
     filename,
     blockingQc: s.blockingQc as string[],

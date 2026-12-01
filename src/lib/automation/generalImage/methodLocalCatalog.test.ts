@@ -136,9 +136,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a',
   }],
   ['src/lib/marketplace/qualification.ts', {
-    // Approved baseline placement is opt-in. Existing Looks keep their qualified framing path.
+    // Encoded qualification uses approved bounds or baseline only when the exporter supplies them.
     qualified: 'fe1100a1c1192c06fd0a3679be30ebcf03d5f741a482d2f574b0a74df3f00279',
-    equivalent: '231c7eebcbfcbeec8132aa944f9a7a1c9579d560c0d6b678a4f7c02e8a066c67',
+    equivalent: '38548169a1833b8cd233aa87394aba3ff3308dc6c47dbcc8d4cb5efa56a6e376',
   }],
 ]);
 

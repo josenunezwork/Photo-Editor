@@ -3,6 +3,7 @@ import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
+import type { LayoutTransform } from './layout';
 import { dilate, erode, nearestSiteIndex, squaredDistanceTransform } from './morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt, studioSweepCutout } from './plainBackgroundCutout';
 import { maskSanity } from './subject';
@@ -56,6 +57,7 @@ export interface QualifyEncodedProductInput {
   readonly targetFill: number;
   /** Expected vertical subject centre after an approved baseline placement. */
   readonly expectedSubjectCenterY?: number;
+  readonly expectedFramingBox?: LayoutTransform['placedBox'];
   /** Resampled product matte (`0..1`) on the output canvas grid. */
   readonly canvasAlpha: Float32Array;
   /** `1` where a kept or rebuilt contact shadow intentionally darkens the background. */
@@ -545,13 +547,20 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     detail: `outerLumaP95=${outerHaloP95Luma.toFixed(2)},outerChromaP95=${outerHaloP95Chroma.toFixed(2)},residualP95=${edgeResidualP95.toFixed(2)}`,
   });
 
-  // 6. Whole-product framing, centring, and non-cropping.
+  // 6. Whole-product framing and non-cropping.
   const u8Alpha = Uint8Array.from(canvasAlpha, v => Math.round(Math.max(0, Math.min(1, v)) * 255));
   const bbox = wholeProductBounds(u8Alpha, { width: W, height: H });
   const fillLongest = bbox ? Math.max(bbox.width / W, bbox.height / H) : 0;
   const centreOffsetMax = bbox
     ? Math.max(Math.abs((bbox.x + bbox.width / 2) / W - 0.5), Math.abs((bbox.y + bbox.height / 2) / H - expectedSubjectCenterY))
     : 1;
+  const expected = input.expectedFramingBox;
+  const framingError = expected && bbox ? Math.max(
+    Math.abs(bbox.x - expected.left) / W,
+    Math.abs(bbox.x + bbox.width - expected.right) / W,
+    Math.abs(bbox.y - expected.top) / H,
+    Math.abs(bbox.y + bbox.height - expected.bottom) / H,
+  ) : null;
   let outputBorderClippedPixels = 0;
   for (let x = 0; x < W; x += 1) {
     if (thinMask[x]) outputBorderClippedPixels += 1;
@@ -566,8 +575,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     && sourceBorderContact <= 0.025
     && outputBorderClippedPixels === 0
     && bbox !== null
-    && Math.abs(fillLongest - targetFill) <= 0.035
-    && centreOffsetMax <= 0.025;
+    && (framingError === null ? Math.abs(fillLongest - targetFill) <= 0.035 && centreOffsetMax <= 0.025 : framingError <= 0.025);
   const framingDetailParts: string[] = [];
   if (segmentationStatus !== 'ok') {
     framingDetailParts.push(`segmentation=${segmentationReason ?? 'uncertain'}`);
@@ -578,11 +586,13 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     `sourceBorder=${sourceBorderContact.toFixed(3)}`,
     `outputClipped=${outputBorderClippedPixels}`,
   );
+  if (framingError !== null) framingDetailParts.push(`approvedBoundsError=${framingError.toFixed(3)}`);
   checks.push({
     check: 'framing',
     passed: framingPassed,
     value: Number(fillLongest.toFixed(4)),
-    limit: `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025${expectedSubjectCenterY !== 0.5 ? ` (target Y=${expectedSubjectCenterY.toFixed(3)})` : ''}, sourceBorder<=0.025, outputClipped=0`,
+    limit: expected ? 'segmentation=ok, approvedBoundsError<=0.025, sourceBorder<=0.025, outputClipped=0'
+      : `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025${expectedSubjectCenterY !== 0.5 ? ` (target Y=${expectedSubjectCenterY.toFixed(3)})` : ''}, sourceBorder<=0.025, outputClipped=0`,
     detail: framingDetailParts.join(','),
   });
 
