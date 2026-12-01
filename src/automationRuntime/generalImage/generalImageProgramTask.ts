@@ -148,7 +148,27 @@ import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
 // Search for "── N." to jump.
 
 // ── 1. Task ports and scene preparation ────────────────────────────────
-export interface GeneralImageProgramSession {
+export async function readNativeWindow(
+  port: NativeMarkRead, roi: Parameters<NativeMarkRead['read']>[0], signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  const edge = GENERAL_IMAGE_REMOVAL_MAX_CROP;
+  if (roi.width <= edge && roi.height <= edge) return port.read(roi, signal);
+  const data = new Uint8Array(roi.width * roi.height * 4);
+  for (let y = 0; y < roi.height; y += edge) {
+    for (let x = 0; x < roi.width; x += edge) {
+      const tile = { x: roi.x + x, y: roi.y + y, width: Math.min(edge, roi.width - x), height: Math.min(edge, roi.height - y) };
+      const pixels = await port.read(tile, signal);
+      const stride = tile.width * 4;
+      if (signal.aborted || pixels?.length !== stride * tile.height) return null;
+      for (let row = 0; row < tile.height; row++) {
+        data.set(pixels.subarray(row * stride, (row + 1) * stride), ((y + row) * roi.width + x) * 4);
+      }
+    }
+  }
+  return data;
+}
+
+interface GeneralImageProgramSession {
   taskId: string;
   program: LayerProgram | null;
   openProgram: LayerProgram | null;
@@ -1889,24 +1909,13 @@ export function createGeneralImageProgramTask<RequestToken>(
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
         workingSource: workingRaster,
+        ...(nativeMarkRead && nativeMarkRead.size.width === nativeSize.width && nativeMarkRead.size.height === nativeSize.height
+          ? { readNativeRoi: read => readNativeWindow(nativeMarkRead, read, signal) }
+          : {}),
         readNativeSource: async () => {
-          if (!captured.binding || !canvas.readOperationCrop || userMask || captured.areaEdit || captured.canonicalRegion || captured.canonicalRegionKey) return null;
-          const { width, height } = nativeSize;
-          const data = new Uint8Array(width * height * 4);
-          const edge = GENERAL_IMAGE_REMOVAL_MAX_CROP;
-          for (let y = 0; y < height; y += edge) {
-            for (let x = 0; x < width; x += edge) {
-              const tile = { x, y, width: Math.min(edge, width - x), height: Math.min(edge, height - y) };
-              const pixels = await canvas.readOperationCrop(captured.binding, tile, signal);
-              if (!pixels || !current()) return null;
-              const stride = tile.width * 4;
-              if (pixels.length !== stride * tile.height) return null;
-              for (let row = 0; row < tile.height; row += 1) {
-                data.set(pixels.subarray(row * stride, (row + 1) * stride), ((y + row) * width + x) * 4);
-              }
-            }
-          }
-          return { width, height, data };
+          if (!nativeMarkRead || scopedCapture) return null;
+          const data = await readNativeWindow(nativeMarkRead, { x: 0, y: 0, ...nativeSize }, signal);
+          return data ? { ...nativeSize, data } : null;
         },
         goal: ports.view().goal,
         scene: activeSession.scene,

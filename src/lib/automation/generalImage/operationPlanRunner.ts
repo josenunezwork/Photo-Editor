@@ -1,3 +1,4 @@
+import { replayNativeRoi, type NativeRoiPatch } from './nativeRoiExecution';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
@@ -42,6 +43,7 @@ export interface GeneralImageMaskedPatchStep {
   readonly featherPx: number;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly nativeRoi?: NativeRoiPatch;
   readonly nativeWriteLimit?: (roi: PixelRect, raster: RgbaImage) => Uint8Array;
   readonly preserveAlpha?: true;
   readonly preserveCoverage?: true;
@@ -150,6 +152,7 @@ function expansionPatchSample(edge: number, low: number, high: number, start: nu
 export function applyRetainedMaskedPatch(
   current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array, tileEdge = false, expansion?: GeneralImageRetainedFrame,
 ): RgbaImage {
+  if (step.nativeRoi) return replayNativeRoi(current, step.nativeRoi, permission);
   const workingRoi: PixelRect = step.roi ?? { x: 0, y: 0, width: step.sourceSize.width, height: step.sourceSize.height };
   const sameGrid = sameFrameSize(current, step.sourceSize)
     && (!expansion?.nativeExpansion || expansion.transform.scale === 1

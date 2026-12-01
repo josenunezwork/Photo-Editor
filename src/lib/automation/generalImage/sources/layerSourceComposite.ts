@@ -1,3 +1,4 @@
+import type { NativeRoiPatch } from '@/lib/automation/generalImage/nativeRoiExecution';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
@@ -60,6 +61,7 @@ export interface CompositedLayerSource {
   readonly patch: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly nativeRoi?: NativeRoiPatch;
 }
 
 /** Runs the same Source preparation and compositor for the render and competition paths. */
