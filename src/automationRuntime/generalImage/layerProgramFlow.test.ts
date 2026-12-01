@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type {
   CandidateRankInput,
   Doubt,
@@ -1919,6 +1920,57 @@ describe('runLayerProgramFlow', () => {
     expect(first.verdict.doubts[0]?.suggestedFix).toBeDefined();
     expect(first.verdict.doubts[0]?.suggestedFix?.onDevice).toBe(true);
     expect(first.verdict.doubts[0]?.suggestedFix?.label.length).toBeGreaterThan(4);
+  });
+
+  it('caches the bounded fallback after phase refusal and retains its Keep coverage', async () => {
+    const width = 68, height = 49;
+    const source = makeSolidRaster(width, height, 215, 215, 215);
+    const mask = makeBoxMask(width, height, 12, 12, 24, 34);
+    const crossing = makeBoxMask(width, height, 30, 12, 52, 34);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const pixel = y * width + x;
+        if (x >= 35) source.data.set([95, 95, 95], pixel * 4);
+        if (mask[pixel]) source.data.set([220, 45, 40], pixel * 4);
+        mask[pixel] = Math.max(mask[pixel]!, crossing[pixel]!);
+      }
+    }
+    const scene: LayerProgramWireScene = {
+      ...baseScene,
+      working: { width, height },
+      native: { width, height },
+      inpaintDonorAvailable: true, inpaintLamaAvailable: undefined, markRemoval: undefined,
+      parts: [{ id: 'mark', kind: 'mark', pick: 1, label: 'Mark', reliable: true,
+        box: { left: 1764, top: 2448, right: 7647, bottom: 6939 } }],
+    };
+    const run = vi.fn<RunSourceFn>((candidate, crop, alpha, ring) => {
+      if ('inpaint' in candidate) throw new SourceUnavailableError('inpaint:donor', GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+      return runSource(candidate, crop, alpha, ring);
+    });
+    const output = await runLayerProgramFlow({
+      programId: 'phase-refusal-coverage', sourceSha256: 'd'.repeat(64), workingSource: source,
+      scene, atlas: makeAtlas(width, height, { mark: mask }, { 1: mask }), resolveMatte, runSource: run,
+      pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery, review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => ({
+        kind: 'layer-program-plan', summary: 'Remove the mark.', reframe: null, queries: [], post: [],
+        intent: [{ id: 'intent', say: 'Remove the mark.', layerId: 'patch' }],
+        pre: [{ id: 'patch', kind: 'patch', source: { fill: 'match-ring' }, where: { pick: 1 }, detail: 'none' }],
+      }),
+    });
+    expect(output.status).toBe('completed');
+    if (output.status !== 'completed') throw new Error(output.status);
+    expect(run.mock.calls.filter(([candidate]) => 'inpaint' in candidate)).toHaveLength(1);
+    expect(output.execution.cacheHits).toBeGreaterThan(0);
+    const patches = output.execution.retainedPatches;
+    expect(patches).toEqual([expect.objectContaining({ preserveCoverage: true, preserveAlpha: true })]);
+    const step = buildLayerProgramOperationRaster(output.execution).programSteps![0]!;
+    expect(step).toMatchObject({ kind: 'masked-patch', patch: { preserveCoverage: true, preserveAlpha: true } });
+    expect(output.execution.raster.data.slice((19 * width + 19) * 4, (19 * width + 19) * 4 + 4))
+      .toEqual(new Uint8Array([215, 215, 215, 255]));
+    expect(output.execution.raster.data.slice((19 * width + 39) * 4, (19 * width + 39) * 4 + 4))
+      .toEqual(new Uint8Array([95, 95, 95, 255]));
   });
 
   it('competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false', async () => {

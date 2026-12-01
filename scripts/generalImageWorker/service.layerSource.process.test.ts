@@ -8,15 +8,18 @@ import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createSceneModelQueryResolver } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import {
+  GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
   GENERAL_IMAGE_LAYER_SOURCES_HEADER,
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
+import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GeneralImageRuntimeUnavailableError, IMAGE_SANDBOX_MEMORY_MESSAGE } from './dockerRunner';
 import {
@@ -715,6 +718,135 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     // Flat fillMatchRing on stripes would have MAE > 25; real full-photo donorInpaint.py recovers the stripes to MAE < 6!
     expect(insideErrSum / (insideCount * 3)).toBeLessThan(6);
     controller.dispose();
+  });
+
+  it.each([false, true])('runs the real causal donor in removal competition when the exterior repeats=%s', async periodic => {
+    const width = 160, height = 96;
+    const roi = { x: 0, y: 0, width, height };
+    const alpha = new Uint8Array(width * height);
+    const band = new Uint8Array(width * height).fill(255);
+    const data = new Uint8Array(width * height * 4);
+    let seed = 42;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          data[offset + channel] = periodic ? (y % 10 < 4 ? 80 : 160) : seed >>> 24;
+        }
+        data[offset + 3] = 255;
+        if (y >= 16 && y < 80 && x >= 24 && x < 136) {
+          data.set([224, 42, 35], offset);
+          alpha[offset / 4] = 255;
+          band[offset / 4] = 0;
+        }
+      }
+    }
+    const source: GeneralImageAsset = { id: 'source', name: 'Marked texture', role: 'source',
+      ...encodeGeneralImagePixels(width, height, data)! };
+    const runner = createRealPythonRunner();
+    const originalExperiment = runner.experiment.bind(runner);
+    const reports: GeneralImageExperimentOutcome[] = [];
+    const { worker } = await startLoopbackWorker({
+      runner: { ...runner, async experiment(request, signal) {
+        const result = await originalExperiment(request, signal);
+        reports.push(result);
+        return result;
+      } },
+      propose: async () => { throw new Error('Removal competition is local.'); },
+    });
+    const signal = new AbortController().signal;
+    const runSource = createGeneralImageProgramWorkerSources(worker, {
+      source, workingBytes: data, nativeSize: { width, height }, assets: [], layerSources: ['donor'], sceneModel: null,
+      taskId: 'wide-texture', signal, dispatchGenerativeSource: async () => { throw new Error('Removal competition is local.'); },
+    });
+    const layer = { id: 'remove-mark', kind: 'patch', where: { part: 'mark' },
+      source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: { width, height, data },
+      matte: { roi, alpha, band, reliable: true },
+      proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false }),
+      runSource, sharePreviews: false, signal,
+    });
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ kind: 'candidate', report: {
+      measurements: { donorPeriodic: 1, donorPhaseChecked: Number(periodic), donorApplied: Number(periodic), donorVerified: Number(periodic) },
+    } });
+    if (!periodic) {
+      expect(reports[0]).toMatchObject({ pixels: { width, height, rgbaBase64: source.rgbaBase64 } });
+      expect(result?.refused).toEqual([expect.objectContaining({ sourceKind: 'inpaint:donor' })]);
+      expect(result?.winner.proposal.sourceKind).toBe('fill:match-ring');
+      return;
+    }
+
+    const donor = result?.candidates.find(candidate => candidate.proposal.sourceKind === 'inpaint:donor');
+    if (!donor) throw new Error('Expected the verified donor to compete.');
+    for (let offset = 0; offset < data.length; offset += 1) {
+      if (offset % 4 === 3 || !alpha[Math.floor(offset / 4)]) expect(donor.raster.data[offset]).toBe(data[offset]);
+    }
+    const native = { width: 321, height: 193, data: new Uint8Array(321 * 193 * 4) };
+    const permission = new Uint8Array(native.width * native.height);
+    const protectedColumn = 51;
+    for (let y = 0; y < native.height; y += 1) {
+      for (let x = 0; x < native.width; x += 1) {
+        const input = Math.floor((y + 0.5) * height / native.height) * width + Math.floor((x + 0.5) * width / native.width);
+        const index = y * native.width + x;
+        native.data.set(data.subarray(input * 4, input * 4 + 4), index * 4);
+        if (x !== protectedColumn) permission[index] = alpha[input]!;
+      }
+    }
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: { width, height }, roi, patch: donor.crop, workingSource: { width, height, data },
+      mask: donor.alpha, band, detail: 'none', featherPx: 0, nativeReplay: donor.nativeReplay,
+    }, permission);
+    let nativeChanges = 0;
+    let outsideChanges = 0;
+    for (let offset = 0; offset < kept.data.length; offset += 1) {
+      if (kept.data[offset] === native.data[offset]) continue;
+      nativeChanges++;
+      if (offset % 4 === 3 || !permission[Math.floor(offset / 4)]) outsideChanges++;
+    }
+    expect(nativeChanges).toBeGreaterThan(0);
+    expect(outsideChanges).toBe(0);
+  });
+
+  it('carries a packed periodic phase refusal over the existing layer-source response', async () => {
+    const width = 161, height = 111;
+    const data = new Uint8Array(width * height * 4);
+    const mask = new Uint8Array(width * height);
+    const stripe = [156, 149, 138, 67, 63, 69, 138, 150, 153, 155];
+    const columns = [12, 22, -34, 22, -2, 1, 9, -15, 34, -32, -16, -8, 5, -6, -26, -32, -35, -32, -25, 35,
+      -22, 11, 18, -19, -15, -5, -17, 34, -23, 28, 21, 24, -27];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const pixel = y * width + x, segment = Math.floor(x / 5), fraction = (x % 5) / 5;
+        const tone = stripe[y % stripe.length]!
+          + Math.round(columns[segment]! * (1 - fraction) + (columns[segment + 1] ?? columns[segment]!) * fraction);
+        const marked = y >= 22 && y < 89 && x >= 24 && x < 137;
+        const fastener = y >= 16 && y < 22 && x >= 74 && x < 79;
+        mask[pixel] = marked ? 255 : 0;
+        data.set(marked ? [20, 180, 90, 255] : fastener ? [235, 212, 54, 255] : [tone, tone, tone, 255], pixel * 4);
+      }
+    }
+    const runner = createRealPythonRunner();
+    const experiment = vi.spyOn(runner, 'experiment');
+    const { worker } = await startLoopbackWorker({
+      runner,
+      propose: async () => { throw new Error('Donor verification is local.'); },
+    });
+    const source = encodeGeneralImagePixels(width, height, data)!;
+    const reply = await worker.runLayerSource!({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'phase-conflict', kind: 'donor', fullPhoto: source,
+      roi: { x: 0, y: 0, width, height }, alpha8Base64: bytesToBase64(mask), requireVerified: true,
+    }, new AbortController().signal);
+    expect(experiment).toHaveBeenCalledTimes(1);
+    expect(await experiment.mock.results[0]!.value).toMatchObject({
+      kind: 'candidate', pixels: source, report: { measurements: {
+        donorPeriodic: 1, donorPhaseChecked: 1, donorApplied: 0, donorVerified: 0,
+      } },
+    });
+    expect(reply).toEqual({ kind: 'refused', sourceKind: 'inpaint:donor', reason: GENERAL_IMAGE_DONOR_PHASE_REFUSAL });
   });
 
   it.each([

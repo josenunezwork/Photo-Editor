@@ -1591,7 +1591,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     if (!recolorTargets.has(layer.id)) {
                       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
                       const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
-                      cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
+                      cache.set(runningDigest, winningLayerHash, {
+                        raster: competed.winner.raster, patch: competed.winner.crop,
+                        patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay,
+                        preserveCoverage: competed.winner.preserveCoverage,
+                      });
                     }
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
@@ -1601,7 +1605,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       && (section === 'post' || (!activeProgram.reframe && activeProgram.post.length === 0))) {
                       const distinct = [competed.winner.raster.data];
                       for (const runner of passingRunners) {
-                        const { raster, crop, alpha, nativeReplay, proposal } = runner;
+                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal } = runner;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
@@ -1609,7 +1613,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         const cached = nativeReplay?.kind === 'recolor' ? null : {
                           parentDigest: runningDigest,
                           layerHash: computeLayerHash(runnerLayer, await computeMatteDigest(effectiveMatte, writeLimit(proposal.source)), 'preview'),
-                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay },
+                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
                         };
                         localAlternatives.push({
                           program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
