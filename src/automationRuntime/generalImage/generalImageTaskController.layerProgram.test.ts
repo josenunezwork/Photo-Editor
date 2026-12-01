@@ -923,7 +923,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     const source = { id: 'source', role: 'source' as const, name: 'Lockers',
       ...encodeGeneralImagePixels(working.width, working.height, raster.data)! };
     const binding = { documentId: 'locker-photo', revision: 1, generation: 1 };
-    const start = async (mode: Parameters<typeof buildScenePickFixture>[2]) => {
+    const start = async (mode: Parameters<typeof buildScenePickFixture>[2], sharePreviews = false) => {
       const built = buildScenePickFixture(source, native, mode);
       const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, {
         kind: 'layer-program-plan',
@@ -938,11 +938,14 @@ describe('generalImageTaskController LayerProgram integration', () => {
       const controller = createGeneralImageTaskController({
         status: async () => ({ ...candidateFixtureStatus, imageService: null, layerProgram: true }),
         propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
-      }, { capture: vi.fn(), publish }, { layerProgramHooks: { buildSceneAndAtlas: () => built } });
+      }, { capture: vi.fn(), publish }, {
+        allowSharedGroundingQuestion: true,
+        layerProgramHooks: { buildSceneAndAtlas: () => built, review: async () => ({ state: 'clean', doubts: [] }) },
+      });
       onTestFinished(() => controller.dispose());
       await controller.start({
         goal: 'Remove the number tag.', nativeSourceSize: native, assets: [source], requireInitialPlan: true,
-        binding, sourceKey: 'locker-photo', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+        binding, sourceKey: 'locker-photo', sharePreviews, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
       });
       expect(controller.getSnapshot()).toMatchObject({ phase: 'needs-input', candidates: [] });
       expect(publish).not.toHaveBeenCalled();
@@ -1010,7 +1013,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(await keep(overflow)).toEqual(baseline);
     expect(overflow.controller.getSnapshot().layerProgram?.pre[0]?.where).toEqual({ part: overflow.parts[1]!.name });
 
-    const numbered = await start('overflow');
+    const numbered = await start('overflow', true);
     await numbered.controller.answer('2. Number tag', [], undefined, { question: numbered.controller.getSnapshot().groundingQuestion! });
     expect(await keep(numbered)).toEqual(baseline);
 
