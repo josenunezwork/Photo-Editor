@@ -95,5 +95,363 @@
       }
     ]
   },
-  "paidCalls": 0
+  "paidCalls": 0,
+  "isolated": {
+    "commandPerFile": "npx vitest run <file> --maxWorkers=1",
+    "files": {
+      "src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts": {
+        "candidate": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  2 failed | 3 passed (5)",
+            "Duration  1766.15s (transform 1.74s, setup 30ms, collect 2.48s, tests 1763.14s, environment 0ms, prepare 69ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts > R3 real-catalogue parity when marginText is absent or check > keeps exact main parity on the 99 lockers with larger files substituted, groups designer-locker captions compactly, and matches caption-free check 13/13",
+            "FAIL  src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts > R3 real-catalogue parity when marginText is absent or check > D1 approves designer-locker captions to yield 45 Ready on upgraded lockers while keeping diagrams held"
+          ]
+        },
+        "main": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 4 passed (5)",
+            "Duration  1593.06s (transform 1.62s, setup 21ms, collect 2.39s, tests 1590.42s, environment 0ms, prepare 39ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts > R3 real-catalogue parity when marginText is absent or check > keeps exact main parity on the 99 lockers with larger files substituted, groups designer-locker captions compactly, and matches caption-free check 13/13"
+          ]
+        },
+        "classification": "The upgraded-locker parity case timed out on both revisions. The designer-locker approval case timed out only on the candidate. No pixel assertion failed."
+      },
+      "src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts": {
+        "candidate": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed (1)",
+            "Duration  183.55s (transform 1.15s, setup 21ms, collect 1.65s, tests 180.31s, environment 0ms, prepare 44ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts > Ruling 6: looks without capabilities remain byte-identical on real SMB photos > matches pinned main output digests and runs all real SMB lockers and mailboxes with zero capability invocation or receipt drift"
+          ]
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  1 passed (1)",
+            "Duration  172.79s (transform 1.77s, setup 27ms, collect 2.67s, tests 169.82s, environment 0ms, prepare 42ms)"
+          ],
+          "failures": []
+        },
+        "classification": "The candidate exceeded the 180-second test deadline. The main test passed in 169.82 seconds. No pixel assertion failed."
+      },
+      "src/lib/automation/generalImage/layerProgramRunner.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  47 passed (47)",
+            "Duration  36.20s (transform 1.32s, setup 25ms, collect 1.89s, tests 33.82s, environment 0ms, prepare 46ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  47 passed (47)",
+            "Duration  49.73s (transform 1.09s, setup 32ms, collect 1.60s, tests 47.55s, environment 0ms, prepare 72ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "src/lib/automation/generalImage/layerProgramTypes.test.ts": {
+        "candidate": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 1 passed (2)",
+            "Duration  427ms (transform 37ms, setup 31ms, collect 8ms, tests 5ms, environment 0ms, prepare 41ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/layerProgramTypes.test.ts > layerProgramTypes contract > stays strictly types-only with zero runtime exports"
+          ]
+        },
+        "main": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 1 passed (2)",
+            "Duration  375ms (transform 25ms, setup 21ms, collect 7ms, tests 5ms, environment 0ms, prepare 38ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/layerProgramTypes.test.ts > layerProgramTypes contract > stays strictly types-only with zero runtime exports"
+          ]
+        },
+        "classification": "Baseline failure. FRAME_EXTENSION_PART and isFrameExtensionMatte are runtime exports on both revisions."
+      },
+      "src/lib/automation/generalImage/methodLocalCatalog.test.ts": {
+        "candidate": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 1 passed (2)",
+            "Duration  372ms (transform 46ms, setup 21ms, collect 37ms, tests 19ms, environment 0ms, prepare 33ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/methodLocalCatalog.test.ts > installed local helper and check identities > binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes"
+          ]
+        },
+        "main": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 1 passed (2)",
+            "Duration  349ms (transform 49ms, setup 22ms, collect 45ms, tests 25ms, environment 0ms, prepare 35ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/methodLocalCatalog.test.ts > installed local helper and check identities > binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes"
+          ]
+        },
+        "classification": "Baseline failure. The same installed source digest differs from the pin."
+      },
+      "src/lib/automation/generalImage/methodLocalMarginText.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  2 passed (2)",
+            "Duration  11.05s (transform 1.81s, setup 30ms, collect 2.61s, tests 8.11s, environment 0ms, prepare 44ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  2 passed (2)",
+            "Duration  11.76s (transform 1.85s, setup 23ms, collect 2.66s, tests 8.76s, environment 0ms, prepare 35ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "src/lib/automation/generalImage/methodLocalRunner.test.ts": {
+        "candidate": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 47 passed | 1 todo (49)",
+            "Duration  224.54s (transform 1.50s, setup 30ms, collect 2.31s, tests 221.91s, environment 0ms, prepare 39ms)"
+          ],
+          "failures": [
+            "FAIL  src/lib/automation/generalImage/methodLocalRunner.test.ts > saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclusion-mask host guards) > real SMB photos: CORNER_LOGO_CAPABILITY clears plain corner logo on 01, RED_OVERLAY_CAPABILITY is refused over mailbox metal, and room scene 59 is refused"
+          ]
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  48 passed | 1 todo (49)",
+            "Duration  176.84s (transform 1.33s, setup 29ms, collect 1.88s, tests 174.66s, environment 0ms, prepare 41ms)"
+          ],
+          "failures": []
+        },
+        "classification": "The candidate exceeded the 60-second deadline for the real SMB exclusion-mask example. The main file passed. No pixel assertion failed."
+      },
+      "src/lib/automation/generalImage/sceneModelMarkScope.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  28 passed (28)",
+            "Duration  36.04s (transform 1.29s, setup 28ms, collect 2.11s, tests 33.39s, environment 0ms, prepare 46ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  28 passed (28)",
+            "Duration  40.90s (transform 1.24s, setup 19ms, collect 1.69s, tests 38.71s, environment 0ms, prepare 37ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "src/automationRuntime/generalImage/generalImageCollectionController.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  35 passed (35)",
+            "Duration  4.59s (transform 1.39s, setup 35ms, collect 1.91s, tests 2.34s, environment 0ms, prepare 36ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  35 passed (35)",
+            "Duration  4.39s (transform 1.28s, setup 20ms, collect 1.79s, tests 2.28s, environment 0ms, prepare 39ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "scripts/generalImageWorker/workerPacking.test.ts": {
+        "candidate": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 3 passed (4)",
+            "Duration  2.10s (transform 1.07s, setup 28ms, collect 1.68s, tests 40ms, environment 0ms, prepare 32ms)"
+          ],
+          "failures": [
+            "FAIL  scripts/generalImageWorker/workerPacking.test.ts > worker entrypoint packing > leaves headroom in the programs emitted by both measured removal entrypoints and all layer source flag combinations"
+          ]
+        },
+        "main": {
+          "exit": 1,
+          "summary": [
+            "Test Files  1 failed (1)",
+            "Tests  1 failed | 3 passed (4)",
+            "Duration  2.25s (transform 1.20s, setup 24ms, collect 1.85s, tests 37ms, environment 0ms, prepare 102ms)"
+          ],
+          "failures": [
+            "FAIL  scripts/generalImageWorker/workerPacking.test.ts > worker entrypoint packing > leaves headroom in the programs emitted by both measured removal entrypoints and all layer source flag combinations"
+          ]
+        },
+        "classification": "Baseline failure. Both revisions leave 1479 of the required 1500 characters of headroom for remove-mark."
+      },
+      "scripts/generalImageWorker/localCritic.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  26 passed (26)",
+            "Duration  4.44s (transform 113ms, setup 42ms, collect 127ms, tests 3.89s, environment 0ms, prepare 47ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  26 passed (26)",
+            "Duration  3.18s (transform 89ms, setup 20ms, collect 112ms, tests 2.75s, environment 0ms, prepare 33ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "scripts/generalImageWorker/geminiImageService.focusWindow.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  10 passed (10)",
+            "Duration  13.56s (transform 1.57s, setup 84ms, collect 2.22s, tests 10.93s, environment 0ms, prepare 69ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  10 passed (10)",
+            "Duration  14.28s (transform 1.30s, setup 31ms, collect 1.93s, tests 12.04s, environment 0ms, prepare 30ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "scripts/generalImageWorker/identityGate.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  25 passed (25)",
+            "Duration  19.73s (transform 126ms, setup 20ms, collect 139ms, tests 18.97s, environment 0ms, prepare 37ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  25 passed (25)",
+            "Duration  20.95s (transform 113ms, setup 16ms, collect 125ms, tests 20.41s, environment 0ms, prepare 32ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "scripts/generalImageWorker/service.partialStream.process.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  3 passed (3)",
+            "Duration  5.36s (transform 2.74s, setup 24ms, collect 4.00s, tests 1.01s, environment 0ms, prepare 38ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  3 passed (3)",
+            "Duration  5.45s (transform 2.80s, setup 21ms, collect 4.17s, tests 825ms, environment 0ms, prepare 30ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      },
+      "scripts/generalImageWorker/service.layerProgram.process.test.ts": {
+        "candidate": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  36 passed (36)",
+            "Duration  86.80s (transform 3.39s, setup 31ms, collect 5.18s, tests 81.21s, environment 0ms, prepare 39ms)"
+          ],
+          "failures": []
+        },
+        "main": {
+          "exit": 0,
+          "summary": [
+            "Test Files  1 passed (1)",
+            "Tests  36 passed (36)",
+            "Duration  81.87s (transform 3.53s, setup 21ms, collect 5.13s, tests 76.45s, environment 0ms, prepare 48ms)"
+          ],
+          "failures": []
+        },
+        "classification": "Earlier broad failure did not reproduce in either isolated run."
+      }
+    }
+  },
+  "packing": {
+    "command": "npm run engine:guards -- packing --maxWorkers=1",
+    "exit": 1,
+    "summary": [
+      "Test Files  1 failed | 1 passed (2)",
+      "Tests  1 failed | 10 passed | 10 skipped (21)",
+      "Duration  6.01s (transform 2.93s, setup 40ms, collect 5.32s, tests 156ms, environment 0ms, prepare 69ms)"
+    ],
+    "removeMarkHeadroomCharacters": 1479,
+    "requiredHeadroomCharacters": 1500,
+    "reproducedOnMain": true
+  },
+  "integratorMarkerCheck": {
+    "affectedCommit": "895870c4d",
+    "affectedCommitInCandidateHistory": false,
+    "sourceConflictMarkers": 0
+  }
 }
