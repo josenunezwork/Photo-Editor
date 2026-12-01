@@ -631,6 +631,7 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
     || (layerProgram.mode === 'review' && !layerProgram.review?.groundingQuestions ? v.role !== 'critic' : v.role !== 'planner')
     || v.operationScene !== undefined
     || v.planRequired === true || v.collectionBinding !== undefined)) return null;
+  if (layerProgram?.scene.toneReference && assets.filter(asset => asset?.role === 'reference').length !== 1) return null;
   if (layerProgram?.review?.groundingQuestions && (
     v.shareEvidence !== true || !previews.some(item => item?.assetId === GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID
       && item.role === 'source' && item.crop === undefined)

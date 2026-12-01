@@ -24,6 +24,30 @@ const request: GeneralImageModelRequest = {
 const experiment = { proposal: { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure.', targetRegionId: null, requirementIds: null } };
 
 describe('provider-neutral admitted model contract', () => {
+  it('offers the editable reference look without receiving reference bytes', () => {
+    const reference = { id: 'reference-1', name: 'Studio reference', role: 'reference' as const, width: 1, height: 1 };
+    const attached: GeneralImageModelRequest = {
+      ...request, routingPolicyId: 'a'.repeat(64), goal: 'Match the attached studio lighting.',
+      assets: [...request.assets, reference],
+      layerProgram: { mode: 'plan', refusedRungs: [], scene: {
+        native: { width: 1, height: 1 }, working: { width: 1, height: 1 }, backdrop: 'plain', subject: null,
+        tilt: null, corners: [], logoReference: true, toneReference: true, upscale: false,
+        parts: [{ id: 'whole-photo', kind: 'backdrop', label: 'Whole photo', reliable: true,
+          box: { left: 0, top: 0, right: 10000, bottom: 10000 } }],
+      } },
+    };
+    expect(parseGeneralImageModelRequest(attached)).not.toBeNull();
+    expect(parseGeneralImageModelRequest({ ...attached, assets: request.assets })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...attached, assets: [...attached.assets, { ...reference, id: 'reference-2' }] })).toBeNull();
+    const prepared = prepareGeneralImageModelContract(attached, true);
+    expect(prepared.previews).toEqual([]);
+    expect(JSON.parse(prepared.metadata)).toHaveProperty(['operations', 'match-reference-look']);
+    const reply = { kind: 'layer-program-plan', queries: [], pre: [
+      { id: 'tone', kind: 'patch', where: { part: 'whole-photo' }, source: { op: 'match-reference-look', params: {} }, detail: 'none' },
+    ], reframe: null, post: [], intent: [{ id: 'i', layerId: 'tone', say: 'Match the studio lighting.' }], summary: 'Match the lighting.' };
+    expect(validateGeneralImageModelProposal({ proposal: reply }, attached)).toMatchObject({ kind: 'layer-program-plan' });
+  });
+
   it('admits branch confidence only with paired native crops and a clean individual verdict', async () => {
     const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.from([20, 40, 80, 255, 30, 40, 90, 255]))!;
     const rect = { x: 0, y: 0, width: 1, height: 1 };
