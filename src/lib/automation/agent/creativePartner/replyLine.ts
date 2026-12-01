@@ -4,8 +4,11 @@ import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
+import { readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -138,6 +141,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
   confirmSubject: 'Needs a check. Click the subject on the photo to confirm what to keep.',
+  /** A correction names the subject (“keep the lockers, not the woman”); Ask asks for exactly that click. */
+  confirmNamedSubject: (subject: string) => `Click ${subject} on the photo to confirm what to keep.`,
   protectLettering: 'Brush over the lettering you want to protect, then send your request again.',
   markPartToRecolor: 'Point at or brush over the part you want recoloured, then send your request again.',
   dragOverPart: (part: string) => `Drag over ${part}`,
@@ -160,6 +165,7 @@ const fw = (quality: string, more: string, less = `Less ${quality}`, lessOfMore 
   ({ quality, more, less, lessOfMore, lessOfLess });
 const fwl = (quality: string, more: string, less: string, lm: string, ll: string): Words => fw(quality, more, less, `less ${lm}`, `less ${ll}`);
 const BRIGHT_WORDS = fwl('brightness', 'Brighter', 'Darker', 'bright', 'dark');
+const RECOLOR_WORDS = fw('recolour', 'Stronger recolour', 'Softer recolour', 'softer recolour');
 /** The words for each amount field, in the direction its value moves. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   blackPermille: fwl('shadow floor', 'Lifted blacks', 'Deeper blacks', 'black lift', 'black deepening'),
@@ -250,6 +256,7 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
   const actions = changes.map(change => {
     if (change.kind === 'crop') return 'crop change';
     const reduced = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) < Math.abs(change.to);
+    if (change.kind === 'recolor') return reduced ? 'reduction in recolour strength' : RECOLOR_WORDS.quality;
     const action = reduced ? `reduction in ${UNDO_ACTION[change.field]?.[change.to > 0 ? 0 : 1] ?? FIELD_WORDS[change.field]?.quality ?? 'the adjustment'}`
       : UNDO_ACTION[change.field]?.[change.from > change.to ? 0 : 1]
       ?? (change.kind === 'color-range' ? 'colour adjustment' : change.kind === 'split-tone' ? 'split toning' : 'draft change');
@@ -278,7 +285,7 @@ function phrases(changes: readonly CreativeAssignmentFieldChangeV1[], small: boo
     && Math.sign(changes.find(item => item.field === 'vibrancePermille')!.to - changes.find(item => item.field === 'vibrancePermille')!.from)
       === Math.sign(changes.find(item => item.field === 'saturationPermille')!.to - changes.find(item => item.field === 'saturationPermille')!.from);
   for (const change of changes) {
-    const words = FIELD_WORDS[change.field];
+    const words = change.kind === 'recolor' ? (change.field === 'amountPermille' ? RECOLOR_WORDS : undefined) : FIELD_WORDS[change.field];
     if (!words || vivid && change.field === 'saturationPermille') continue;
     const delta = change.to - change.from;
     const reduction = change.from !== 0 && Math.abs(change.to) < Math.abs(change.from) && Math.sign(change.to) !== -Math.sign(change.from);
@@ -383,9 +390,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const { from, to } = changes[0]!;
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
   }
-  const recolor = requests?.[0]?.recolor;
-  if (recolor && target === 'subject' && changes.every(change => change.kind === 'color-range')) {
-    return reply(copy.surfaceRecolored(recolor.destinationText), false);
+  if (target === 'subject' && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
+    const recolor = requests?.[0]?.recolor ?? readSubjectRecolorFollowUp(input.text);
+    if (recolor) return reply(copy.surfaceRecolored(recolor.destinationText), false);
   }
   const cast = readColourCastRequest(repairedInput.text);
   if (cast) {
@@ -419,6 +426,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     target === 'background'
     || backdropSide !== undefined
     || (requests?.length === 1 && requests[0]!.target === 'background')
+    // A subject correction moves the same fill onto the background around the newly confirmed subject.
+    || readSubjectCorrectionV1(input.text) !== null
   )
     && changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region')
     && changes.every(change => change.scope.kind === 'region');
@@ -467,9 +476,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (shadowOp && shadowOp.kind === 'floor-shadow' && changes.some(change => change.kind === 'floor-shadow')) {
     if (shadowOp.softnessPermille !== undefined) {
       const previous = before.operations.find(op => op.kind === 'floor-shadow');
-      if (previous?.softnessPermille !== undefined) {
-        if (shadowOp.softnessPermille !== previous.softnessPermille) {
-          return reply(shadowOp.softnessPermille > previous.softnessPermille ? copy.contactShadowSofter : copy.contactShadowSharper, false);
+      if (previous?.kind === 'floor-shadow') {
+        const previousSoftness = previous.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1;
+        if (shadowOp.softnessPermille !== previousSoftness) {
+          return reply(shadowOp.softnessPermille > previousSoftness ? copy.contactShadowSofter : copy.contactShadowSharper, false);
         }
         return reply(shadowOp.strengthPermille > previous.strengthPermille ? copy.contactShadowDarker : copy.contactShadowLighter, false);
       }
@@ -659,6 +669,8 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'face')) {
     return hintOf('needs-area', copy.noFaceFound);
   }
+  const correction = typeof targetClause?.wording === 'string' ? readSubjectCorrectionV1(targetClause.wording) : null;
+  if (correction) return hintOf('needs-area', copy.confirmNamedSubject(correction.subject));
   if (targetClause && typeof targetClause.wording === 'string'
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'subject' || request.target === 'background')) {
     return hintOf('needs-area', copy.confirmSubject);
@@ -730,7 +742,8 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
       const range = CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1[operation.kind]?.find(([name]) => name === field);
       const value = values[field];
-      const quality = FIELD_WORDS[field]?.quality ?? (operation.kind === 'color-range' ? COLOR_RANGES.find(range => field.startsWith(range)) : operation.kind === 'split-tone' ? copy.splitToneQuality : undefined);
+      const quality = operation.kind === 'recolor' ? RECOLOR_WORDS.quality
+        : FIELD_WORDS[field]?.quality ?? (operation.kind === 'color-range' ? COLOR_RANGES.find(range => field.startsWith(range)) : operation.kind === 'split-tone' ? copy.splitToneQuality : undefined);
       if (range && quality && value !== 0 && (value === range[1] || value === range[2]) && !qualities.includes(quality)) qualities.push(quality);
     }
   }
@@ -948,6 +961,9 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'split-tone':
         if (op.splitTonePermille !== 0) record('split toning', Math.abs(op.splitTonePermille) * 0.7);
+        break;
+      case 'recolor':
+        if (op.amountPermille > 0) record(`recoloured ${describeColorFillLabelV1(op.redByte, op.greenByte, op.blueByte, 0).toLowerCase()}`, 900 * (op.amountPermille / 1000));
         break;
       case 'color-range': {
         let bestRange: string | null = null;

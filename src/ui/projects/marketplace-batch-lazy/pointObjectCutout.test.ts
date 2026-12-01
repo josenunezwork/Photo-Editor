@@ -104,6 +104,88 @@ describe('isolatePointedObjectMask on busy shelves', () => {
   });
 });
 
+describe('isolatePointedObjectMask beside a detected person', () => {
+  // The light shirt connects to the product in color space while the dark jacket and trousers do not.
+  function lockerRoomWithPerson(personLeft = 150, hasHole = false) {
+    const width = 240, height = 160;
+    const data = new Uint8Array(width * height * 4);
+    const personAlpha = new Uint8Array(width * height);
+    const px = (x: number) => x - personLeft;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const head = y >= 30 && y < 48 && px(x) >= 8 && px(x) < 22;
+        const shirt = y >= 48 && y < 96 && px(x) >= 10 && px(x) < 20;
+        const jacket = y >= 48 && y < 96 && px(x) >= 0 && px(x) < 30;
+        const trousers = y >= 96 && y < 150 && px(x) >= 2 && px(x) < 28;
+        const person = head || jacket || trousers;
+        const locker = x >= 10 && x < 170 && y >= 25 && y < 140;
+        const rgb = head ? [226, 190, 166] : shirt ? [232, 232, 234] : jacket ? [104, 98, 90] : trousers ? [84, 80, 76]
+          : locker ? [206, 206, 210] : y >= 140 ? [58, 78, 128] : [150, 116, 76];
+        data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+        personAlpha[y * width + x] = person ? 255 : 0;
+      }
+    }
+    const truth = personAlpha.slice();
+    if (hasHole) {
+      for (let y = 110; y < 116; y += 1) personAlpha.fill(0, y * width + personLeft + 6, y * width + personLeft + 12);
+    }
+    return { width, height, data, personAlpha, truth };
+  }
+
+  async function confirmLockers(scene: ReturnType<typeof lockerRoomWithPerson>, excludePeople?: boolean) {
+    const { width, height, data, personAlpha } = scene;
+    return isolatePointedObjectMask({
+      sample: { width, height, data }, docWidth: width, docHeight: height, docX: 60, docY: 80,
+      documentId: 'locker-room', preferWholeSubject: true, ...(excludePeople ? { excludePeople } : {}),
+      signal: new AbortController().signal, defaultFeatherRadiusPx: 1,
+      computeCutout: vi.fn(async () => ({ alpha: personAlpha, method: 'portrait' as const, faceGrid: {
+        grid: new Float32Array(256 * 256), portraitEvidence: true, preprocess: {
+          kind: 'rgba8-aspect-fit-letterbox-256-v1' as const, sourceWidth: width, sourceHeight: height,
+          resizedWidth: 256, resizedHeight: 171, padLeft: 0, padTop: 42,
+        },
+      } })),
+      featherMask: raw => raw, fallbackSpot: () => new Float32Array(width * height),
+    });
+  }
+
+  function personShareKept(mask: Float32Array, personAlpha: Uint8Array): number {
+    let person = 0, kept = 0;
+    for (let i = 0; i < personAlpha.length; i += 1) {
+      if (personAlpha[i]! < 128) continue;
+      person += 1;
+      if (mask[i]! >= 0.5) kept += 1;
+    }
+    return kept / person;
+  }
+
+  it('keeps a person who stands against the clicked lockers whole, never sliced along the shirt', async () => {
+    const scene = lockerRoomWithPerson();
+    const mask = await confirmLockers(scene);
+    expect(mask).not.toBeNull();
+    expect(mask![80 * scene.width + 60]).toBeGreaterThan(0.9);
+    // Whole person: the white shirt, the dark jacket and the trousers all stay with the lockers.
+    expect(personShareKept(mask!, scene.truth)).toBe(1);
+    expect(mask![70 * scene.width + 205]).toBe(0);
+    expect(mask![155 * scene.width + 166]).toBe(0);
+  });
+
+  it('refuses to retain a portrait matte with a hole in the trousers', async () => {
+    const scene = lockerRoomWithPerson(150, true);
+    const mask = await confirmLockers(scene);
+    expect(mask?.[80 * scene.width + 60]).toBe(0);
+  });
+
+  it('leaves the whole person out when the request names them as not the subject', async () => {
+    const scene = lockerRoomWithPerson();
+    const mask = await confirmLockers(scene, true);
+    expect(mask).not.toBeNull();
+    expect(mask![80 * scene.width + 60]).toBeGreaterThan(0.9);
+    expect(personShareKept(mask!, scene.truth)).toBe(0);
+    expect(mask![100 * scene.width + 120]).toBe(1);
+    expect(mask![70 * scene.width + 205]).toBe(0);
+  });
+});
+
 function display(touching: boolean) {
   const width = 400, height = 320;
   const data = new Uint8Array(width * height * 4);

@@ -31,9 +31,10 @@ import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, proje
 import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
+import { measureGroundedMarkCoverage, resolveGroundedMarkTargets, type GroundedMarkCoverage } from './measuredVerification';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { planPerspectiveFrame } from './perspectiveStraighten';
-import { PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
+import { perspectiveProgramScopeAllowed, PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
@@ -113,6 +114,7 @@ export interface RetainedProgramPatchLayer {
   readonly workingSource: Raster | null;
   readonly alpha: Uint8Array;
   readonly markWrites?: Uint8Array;
+  readonly targetCoverage?: readonly GroundedMarkCoverage[];
   readonly preserveAlpha?: true;
   readonly preserveCoverage?: true;
   readonly band: Uint8Array;
@@ -267,6 +269,16 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     },
     ...(atlas.getMarkCore ? {
       getMarkCore: (ref: PartRef, _grid: MatteGrid, roi?: PixelRect) => projectMask(ref, 'mark', roi),
+    } : {}),
+    ...(inputGrid === 'working' && atlas.getGroundedMarkTargets ? {
+      getGroundedMarkTargets: (ref: PartRef, includeSingle?: boolean) =>
+        atlas.getGroundedMarkTargets!(ref, includeSingle).flatMap(target => {
+          const full = new Uint8Array(inputSize.width * inputSize.height);
+          unionLayerProgramPatchMask(full, inputSize.width, target.roi, target.alpha);
+          const warpedTarget = warpRetainedFrameMaskOnto(full, frame, inputSize, size);
+          const roi = alphaBoundingBox(warpedTarget, size, 128);
+          return roi ? [{ id: target.id, roi, alpha: projectWriteScope(warpedTarget, size, size, roi) }] : [];
+        }),
     } : {}),
     getPartMeta: ref => {
       const part = atlas.getPartMeta?.(ref);
@@ -722,7 +734,8 @@ export function planLayerReframeFrame(
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
   if (reframe.kind === 'crop') return planLayerCropFrame(source, reframe, target, native, cropMarks);
-  if (reframe.kind === 'perspective') return planPerspectiveFrame(source, native, target === 'preview');
+  if (reframe.kind === 'perspective') return planPerspectiveFrame(source, native, target === 'preview',
+    reframe.width || reframe.height ? { width: reframe.width, height: reframe.height } : undefined);
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
     const previewSize = generalImageFramePreviewSize(requestedSize);
@@ -861,8 +874,9 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'perspective') {
-    const frame = planPerspectiveFrame(source, native, target === 'preview');
-    if (!frame) throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
+    const frame = planLayerReframeFrame(source, reframe, null, target, native);
+    if (!frame) throw new SourceUnavailableError('reframe:perspective', reframe.width > 0
+      ? PERSPECTIVE_STRAIGHTEN_COPY.outputUnavailable : PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
     const { output } = frame.transform;
     return { raster: { ...output, data: renderGeneralImageFrame(source, output, frame.transform, null) }, frame };
   }
@@ -1033,8 +1047,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   if (program.reframe?.kind === 'upscale' && (input.userPermissionMask || input.writePermissionMask)) {
     throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
   }
-  if (program.reframe?.kind === 'perspective' && (program.pre.length || program.post.length || program.queries.length
-    || input.userPermissionMask || input.writePermissionMask)) {
+  if (program.reframe?.kind === 'perspective' && (input.userPermissionMask || input.writePermissionMask
+    || !perspectiveProgramScopeAllowed(program))) {
     throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.scope);
   }
   const recolorTargets = input.recolorTargets ?? resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
@@ -1165,9 +1179,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
-      const previewSelection = target === 'preview' && markTarget && permission;
-      const userScoped = scoped && previewSelection
-        ? limitWriteAlpha(scoped, projectWriteScope(previewSelection.alpha, previewSelection.size, current, permittedMatte.roi)
+      const seam = layer.kind === 'patch' && 'fill' in layer.source && layer.source.fill === 'continue-seam';
+      const strictSelection = (seam || target === 'preview' && markTarget) && permission;
+      const userScoped = scoped && strictSelection
+        ? limitWriteAlpha(scoped, projectWriteScope(strictSelection.alpha, strictSelection.size, current, permittedMatte.roi)
           .map(value => value === 255 ? 255 : 0))
         : scoped && collarUserScope
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
@@ -1183,6 +1198,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         : productLimit ?? scopedWriteLimit;
       const effectiveMatte = (studioShadow || referenceTone || generative || measuredCollar || markTarget || recolor || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
+      const groupedTargets = target === 'preview' && layer.kind === 'patch'
+        && (removalSource || ('fill' in layer.source && layer.source.fill === 'match-ring'))
+        ? resolveGroundedMarkTargets(markTarget ?? layer.where, sectionAtlas) : [];
+      const measureTargets = (after: Raster) => measureGroundedMarkCoverage(groupedTargets, effectiveMatte, current, after, writeLimit);
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
       const scopedNativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
@@ -1263,6 +1282,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           const workingCrop = sliceRgbCrop(current, effectiveMatte.roi);
           const alpha = (cached.patchAlpha ?? effectiveMatte.alpha).slice();
           const patchWriteLimit = scopedNativeLimit(alpha);
+          const targetCoverage = measureTargets(cached.raster);
           retainedPatches.push(Object.freeze({
             section,
             layerId: layer.id,
@@ -1274,6 +1294,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeReplay: cached.nativeReplay,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
+            ...(targetCoverage ? { targetCoverage } : {}),
             ...replayCoverage,
             ...(cached.preserveCoverage ? { preserveCoverage: true as const, preserveAlpha: true as const } : {}),
             ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
@@ -1390,6 +1411,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         const patchWriteLimit = scopedNativeLimit(retainedAlpha);
         nativeReplay = composited.nativeReplay;
+        const targetCoverage = measureTargets(next);
         retainedPatches.push(Object.freeze({
           section,
           layerId: layer.id,
@@ -1401,6 +1423,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeReplay,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
+          ...(targetCoverage ? { targetCoverage } : {}),
           ...replayCoverage,
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),

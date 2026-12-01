@@ -5,6 +5,9 @@ import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/c
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
 
 const request = { id: 'first', role: 'user' as const, text: 'make the background white' };
 const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn() };
@@ -75,9 +78,11 @@ it('answers the latest failure even when an earlier request retains an editor to
 });
 
 it.each([
-  ['remove the red promotional text', 'text', true],
-  ['remove the logo in the corner', 'logo', true],
-] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, offerEngine) => {
+  ['remove the red promotional text', 'text', 'mark-removal-not-isolated', ASK_COPY.markRemovalDeclined],
+  ['remove the logo in the corner', 'logo', 'unsupported', ASK_COPY.markRemovalUnavailable],
+  ['remove the badge from the product', 'badge', 'unsupported', ASK_COPY.markRemovalScope],
+] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, refusal, describeFailure) => {
+  const offerEngine = true;
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const description = 'Sharper, +90 %';
@@ -93,13 +98,13 @@ it.each([
   const props = { ...input(initial), onConnectEngine, editorCommands: tools, getEditorCommands: () => tools, onKeep };
   const mounted = render(<AskExperience {...props} messages={[priorRequest]} />);
   const clause = { ...checked.brief!.clauses[0]!, wording: text, support: 'unsupported' as const, operation: null };
-  const failure = { ...initial, reply: null, refusal: 'unsupported' as const,
+  const failure = { ...initial, reply: null, refusal,
     brief: { ...checked.brief!, clauses: [clause] }, viewRevision: initial.viewRevision + 1 };
   mounted.rerender(<AskExperience {...props} view={{ ...failure, execution: 'interpreting', refusal: null }} messages={[priorRequest, failedRequest]} />);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Healing Brush' })).toBeNull();
   mounted.rerender(<AskExperience {...props} view={failure} messages={[priorRequest, failedRequest]} />);
-  const line = `${ASK_COPY.markRemovalDeclined(target)} ${ASK_COPY.retouchTools(target, offerEngine)}`;
+  const line = `${describeFailure(target)} ${ASK_COPY.retouchTools(target, offerEngine)}`;
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
   expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
@@ -131,6 +136,36 @@ it.each([
   mounted.rerender(<AskExperience {...props} view={{ ...initial, brief: failure.brief, viewRevision: failure.viewRevision + 1 }}
     messages={[priorRequest, failedRequest, { id: 'next', role: 'user', text: 'brighten it', replyDrafted: true }]} />);
   for (const tool of tools) expect(screen.queryByRole('button', { name: tool.title })).toBeNull();
+});
+
+it.each([
+  ['Remove this', 'mark'],
+  ['Remove this text', 'text'],
+] as const)('says why the area the person marked was not repaired for “%s”', async (text, target) => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const photoDocument = createBlankDocument(20, 10);
+  useEditorStore.setState({ document: photoDocument });
+  const mask = new Float32Array(20 * 10).fill(1, 40, 60);
+  setAskMarkedArea({ documentId: photoDocument.id, revision: photoDocument.revision, width: 20, height: 10 }, mask);
+  try {
+    const description = 'Sharper, +90 %';
+    const initial = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
+    const priorRequest = { ...request, text: 'make it sharper', replyDrafted: true, reply: description };
+    const tools = [
+      { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
+      { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
+    ];
+    const clause = { ...checked.brief!.clauses[0]!, wording: text, support: 'unsupported' as const, operation: null };
+    const failure = { ...initial, reply: null, refusal: 'mark-removal-not-isolated' as const,
+      brief: { ...checked.brief!, clauses: [clause] }, viewRevision: initial.viewRevision + 1 };
+    render(<AskExperience {...input(failure)} editorCommands={tools} getEditorCommands={() => tools}
+      messages={[priorRequest, { id: 'area', role: 'user', text, replyDrafted: false }]} />);
+    expect(document.querySelector('[data-ask-reply]')?.textContent)
+      .toBe(`${ASK_COPY.markedAreaRemovalDeclined} ${ASK_COPY.retouchTools(target, false)}`);
+  } finally {
+    resetAskAreaState();
+    useEditorStore.setState({ document: null });
+  }
 });
 
 it('names a draft Ask has not described yet with the words that asked for it, never with a later failed request', async () => {

@@ -1,10 +1,5 @@
-import { tileRectsForDirtyRect, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
-import { sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
-import { findLayerById, layerSourceSize } from '@/model/Layer';
 import {
-  clamp01,
-  createSelectionFromNormalizedMask,
   invertSelection as invertSelectionMask,
   type Selection,
   type SelectionCombineMode,
@@ -49,7 +44,6 @@ export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'fu
 export type LoadSavedSelectionResult = 'loaded' | 'no-document' | 'not-found' | 'empty' | 'stale';
 export type DeleteSavedSelectionResult = 'deleted' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type RenameSavedSelectionResult = 'renamed' | 'unchanged' | 'empty-name' | 'name-collision' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
-export type AlphaToSelectionResult = 'applied' | 'no-document' | 'no-layer' | 'unavailable' | 'empty';
 
 export interface LoadSavedSelectionOptions {
   /** Apply the stored coverage inverted, Photoshop's Load Selection "Invert" box. */
@@ -82,35 +76,6 @@ export interface SavedSelectionPorts<State extends SavedSelectionSliceState> {
   hydrateMetadata(documentId: string, records: readonly SavedSelection[], transitionToken?: DocumentTransitionToken): void;
 }
 
-export interface AlphaSelectionSliceState {
-  document: Document | null;
-}
-
-export interface AlphaSelectionSlice {
-  alphaToSelection(layerId?: string | null, mode?: SelectionCombineMode): AlphaToSelectionResult;
-}
-
-export interface AlphaSelectionTileRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface AlphaSelectionPorts<State extends AlphaSelectionSliceState> {
-  get: () => State;
-  applySelection(selection: Selection, mode: SelectionCombineMode, label: string): void;
-  /**
-   * Reads raw source-texture tiles for one layer, or `null` when no compositor
-   * is attached (headless tests, a torn-down canvas). The slice never touches
-   * WebGL itself; this is the whole of its GPU dependency.
-   */
-  captureLayerTiles(
-    layerId: string,
-    rects: readonly AlphaSelectionTileRect[],
-  ): RawTextureTileSnapshot[] | null;
-}
-
 export function savedSelectionRequestIsCurrent(request: SavedSelectionDialogRequest, state: SavedSelectionSliceState): boolean {
   const document = state.document;
   return state.savedSelectionDialogRequest === request && state.savedSelectionDialog === request.mode
@@ -126,22 +91,6 @@ const SAVED_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   replace: 'Load saved selection',
   subtract: 'Subtract saved selection',
 };
-
-const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
-  add: 'Add alpha to selection',
-  intersect: 'Intersect alpha with selection',
-  replace: 'Alpha to selection',
-  subtract: 'Subtract alpha from selection',
-};
-
-/**
- * Ceiling on one readback batch. A 256x256 RGBA16F tile reads back as 1 MiB of
- * Float32, so a whole 4000x3000 layer would be a 192 MB transient allocation if
- * it were captured in a single call. Batching keeps the peak bounded while
- * still amortizing the framebuffer setup over many tiles.
- */
-const MAX_ALPHA_READBACK_CHUNK_BYTES = 16 * 1024 * 1024;
-const WORST_CASE_READBACK_BYTES_PER_PIXEL = 16;
 
 export function createSavedSelectionSlice<State extends SavedSelectionSliceState>(
   ports: SavedSelectionPorts<State>,
@@ -297,135 +246,4 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
       entriesFor(documentId === undefined ? ports.get().document?.id ?? null : documentId)
     ),
   };
-}
-
-export function createAlphaSelectionSlice<State extends AlphaSelectionSliceState>(
-  ports: AlphaSelectionPorts<State>,
-): AlphaSelectionSlice {
-  return {
-    alphaToSelection: (layerId, mode = 'replace') => {
-      const document = ports.get().document;
-
-      if (!document) {
-        return 'no-document';
-      }
-
-      const targetId = layerId ?? document.activeLayerId ?? null;
-      const layer = findLayerById(document.layers, targetId) ?? null;
-
-      // Only raster layers own a source texture with meaningful alpha; groups
-      // and adjustment layers are composited, not stored.
-      if (!targetId || layer?.type !== 'raster') {
-        return 'no-layer';
-      }
-
-      const size = layerSourceSize(layer);
-
-      if (size.w <= 0 || size.h <= 0) {
-        return 'no-layer';
-      }
-
-      const coverage = new Float32Array(size.w * size.h);
-      const rects = tileRectsForDirtyRect({ x: 0, y: 0, w: size.w, h: size.h }, size.w, size.h);
-
-      if (rects.length === 0) {
-        return 'no-layer';
-      }
-
-      let chunk: AlphaSelectionTileRect[] = [];
-      let chunkBytes = 0;
-
-      for (const rect of rects) {
-        const rectBytes = rect.width * rect.height * WORST_CASE_READBACK_BYTES_PER_PIXEL;
-
-        if (chunk.length > 0 && chunkBytes + rectBytes > MAX_ALPHA_READBACK_CHUNK_BYTES) {
-          const tiles = ports.captureLayerTiles(targetId, chunk);
-
-          if (!tiles) {
-            return 'unavailable';
-          }
-
-          writeTileAlphaCoverage(coverage, size.w, size.h, tiles);
-          chunk = [];
-          chunkBytes = 0;
-        }
-
-        chunk.push(rect);
-        chunkBytes += rectBytes;
-      }
-
-      if (chunk.length > 0) {
-        const tiles = ports.captureLayerTiles(targetId, chunk);
-
-        if (!tiles) {
-          return 'unavailable';
-        }
-
-        writeTileAlphaCoverage(coverage, size.w, size.h, tiles);
-      }
-
-      const localSelection = createSelectionFromNormalizedMask(size.w, size.h, coverage);
-
-      if (!localSelection.bounds) {
-        return 'empty';
-      }
-
-      const selection = sourceSelectionToDocument(localSelection, layer, document);
-
-      if (!selection.bounds) {
-        return 'empty';
-      }
-
-      ports.applySelection(selection, mode, ALPHA_SELECTION_LABELS[mode]);
-      return 'applied';
-    },
-  };
-}
-
-/**
- * Scatter the alpha channel of raw texture tiles into a source-space coverage
- * buffer.
- *
- * Two conversions matter here. WebGL `readPixels` returns rows bottom-up, so a
- * tile's first row is its *last* editor row — hence the `tile.height - 1 - row`
- * flip. And the layer model stores non-premultiplied alpha (AGENTS.md), so the
- * alpha channel is already the coverage the selection wants, with no divide by
- * the color channels. Single-channel tiles (`r8`/`r16f-half` masks) carry no
- * alpha and are skipped rather than misread as coverage.
- */
-export function writeTileAlphaCoverage(
-  coverage: Float32Array,
-  width: number,
-  height: number,
-  tiles: readonly RawTextureTileSnapshot[],
-): void {
-  for (const tile of tiles) {
-    if (tile.storage === 'r8' || tile.storage === 'r16f-half') {
-      continue;
-    }
-
-    const scale = tile.storage === 'rgba8' ? 1 / 255 : 1;
-    const data = tile.data;
-
-    for (let row = 0; row < tile.height; row += 1) {
-      const targetY = tile.y + tile.height - 1 - row;
-
-      if (targetY < 0 || targetY >= height) {
-        continue;
-      }
-
-      const sourceRow = row * tile.width * 4;
-      const targetRow = targetY * width;
-
-      for (let column = 0; column < tile.width; column += 1) {
-        const x = tile.x + column;
-
-        if (x < 0 || x >= width) {
-          continue;
-        }
-
-        coverage[targetRow + x] = clamp01((data[sourceRow + column * 4 + 3] ?? 0) * scale);
-      }
-    }
-  }
 }

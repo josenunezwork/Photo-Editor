@@ -104,6 +104,15 @@ describe('selectedLayerPixelsToClipboardBuffer', () => {
     });
   });
 
+  it('matches full-source resampling when Cut reads only the intersecting source region', () => {
+    const layer = createRasterLayer({ id: 'clipboard-region', name: 'Region', width: 2, height: 2 });
+    const selection = selectionWith(2, 2, { 3: 0.5 });
+    const bounded = { width: 1, height: 1, data: source.data.slice(12, 16) };
+    expect(selectedLayerPixelsToClipboardBuffer(layer, bounded, selection, { x: 1, y: 1 }))
+      .toEqual(selectedLayerPixelsToClipboardBuffer(layer, source, selection));
+    expect(selectedLayerPixelsToClipboardBuffer(layer, source, null)).toBe(source);
+  });
+
   it('uses the displayed fractional bounds and leaves samples beyond the source transparent', () => {
     const layer = createRasterLayer({
       id: 'fractional-layer',

@@ -22,6 +22,7 @@ function bridgeRecorder() {
     flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
     copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(), replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
     applyCoverage: vi.fn<LayerResourceBridge['applyCoverage']>(), applyCoverageRegion: vi.fn(), applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+    applySelectionCoverage: vi.fn<NonNullable<LayerResourceBridge['applySelectionCoverage']>>(() => true),
     invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null), captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
   } satisfies LayerResourceBridge;
 }
@@ -45,7 +46,10 @@ function useHarness(showToast: CanvasInteractionPorts['showToast'] = vi.fn()) {
 describe('Delete and Backspace selection clear and fill behaviours', () => {
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
+    // The store starts on the Project Hub, where the canvas leaves every key alone;
+    // these keys are pressed in the editor.
     useEditorStore.setState({
+      hubOpen: false,
       resourceBridge: null,
       foregroundColor: '#ff0000',
       backgroundColor: '#0000ff',
@@ -85,6 +89,7 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
     expect(event.defaultPrevented).toBe(true);
     expect(bridge.copyLayer).not.toHaveBeenCalled();
     expect(bridge.applyCoverage).not.toHaveBeenCalled();
+    expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(history);
     unmount();
   });
@@ -110,6 +115,7 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
       expect(showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.pending, 'info');
       expect(bridge.copyLayer).not.toHaveBeenCalled();
       expect(bridge.applyCoverage).not.toHaveBeenCalled();
+      expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     } finally {
       window.removeEventListener('error', pageError);
@@ -133,61 +139,58 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
     });
-    expect(bridge.applyCoverage).toHaveBeenLastCalledWith(
+    expect(bridge.applySelectionCoverage).toHaveBeenLastCalledWith(
       expect.any(String),
       'layer',
+      expect.any(String),
       8,
       8,
-      expect.any(Uint8Array),
+      { x: 0, y: 0, w: 1, h: 1 },
+      null,
       expect.any(Array),
-      1,
       true,
-      'normal',
-      undefined,
     );
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Delete Selected Pixels');
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, bubbles: true, cancelable: true }));
     });
-    expect(bridge.applyCoverage).toHaveBeenLastCalledWith(
+    expect(bridge.applySelectionCoverage).toHaveBeenLastCalledWith(
       expect.any(String),
       'layer',
+      expect.any(String),
       8,
       8,
-      expect.any(Uint8Array),
+      { x: 0, y: 0, w: 1, h: 1 },
+      null,
       [1, 0, 0, 1],
-      1,
       false,
-      'normal',
-      undefined,
     );
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with Foreground Color');
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, bubbles: true, cancelable: true }));
     });
-    expect(bridge.applyCoverage).toHaveBeenLastCalledWith(
+    expect(bridge.applySelectionCoverage).toHaveBeenLastCalledWith(
       expect.any(String),
       'layer',
+      expect.any(String),
       8,
       8,
-      expect.any(Uint8Array),
+      { x: 0, y: 0, w: 1, h: 1 },
+      null,
       [0, 0, 1, 1],
-      1,
       false,
-      'normal',
-      undefined,
     );
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with Background Color');
 
     const input = document.createElement('input');
     document.body.appendChild(input);
-    const beforeCalls = bridge.applyCoverage.mock.calls.length;
     act(() => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, bubbles: true, cancelable: true }));
     });
-    expect(bridge.applyCoverage.mock.calls.length).toBe(beforeCalls);
+    expect(bridge.applySelectionCoverage).toHaveBeenCalledTimes(3);
+    expect(bridge.applyCoverage).not.toHaveBeenCalled();
     input.remove();
 
     unmount();

@@ -1,5 +1,5 @@
 import { downsamplePixelBuffer, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { measureCataloguePhoto } from './catalogueMeasurement';
 import type { CatalogueMeasurement } from './catalogueFindings';
@@ -21,7 +21,7 @@ async function measure(request: Extract<CatalogueRequest, { kind: 'snapshot' | '
     if (!fitted || Math.min(fitted.pixels.width, fitted.pixels.height) < 3) return null;
     return measureCataloguePhoto(fitted.pixels, fitted.sourceWidth, fitted.sourceHeight);
   }
-  const size = await probeImageDimensionsFast(request.file);
+  const size = await probeImageMetadataDimensionsFast(request.file);
   if (!size || size.width * size.height > 64_000_000) return null;
   const bitmap = await createImageBitmap(request.file);
   try {

@@ -7,7 +7,7 @@ type Scenario = 'fade-alpha' | 'selection-alpha' | 'gradient-map' | 'scaled' | '
 /** Native shader readback: no display encoding or Canvas2D alpha round trip. */
 async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
   return page.evaluate(async input => {
-    const [{ Program }, { Texture }, { FboPool }, { FullscreenQuad }, { OpExecutor }, common, composite, regional] = await Promise.all([
+    const [{ Program }, { Texture }, { FboPool }, { FullscreenQuad }, { OpExecutor }, common, composite, regional, { ResourceManager }] = await Promise.all([
       (0, eval)('import("/src/engine/gl/program.ts")') as Promise<typeof import('@/engine/gl/program')>,
       (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
       (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
@@ -16,6 +16,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       (0, eval)('import("/src/engine/shaders/common.ts")') as Promise<typeof import('@/engine/shaders/common')>,
       (0, eval)('import("/src/engine/shaders/ops/composite.ts")') as Promise<typeof import('./composite')>,
       (0, eval)('import("/src/engine/shaders/ops/regionalGaussianBlur.ts")') as Promise<typeof import('./regionalGaussianBlur')>,
+      (0, eval)('import("/src/engine/ResourceManager.ts")') as Promise<typeof import('@/engine/ResourceManager')>,
     ]);
     type Pixel = readonly [number, number, number, number];
     type Uniform = import('@/engine/gl/program').UniformValue;
@@ -29,6 +30,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       type: input.fallback ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT };
     const pool = new FboPool(gl, formats), quad = new FullscreenQuad(gl);
     const executor = new OpExecutor(gl, formats, pool, quad);
+    const resources = new ResourceManager(gl, formats);
     const textures: GpuTexture[] = [];
     const programs: InstanceType<typeof Program>[] = [];
     let checkedChannels = 0;
@@ -148,13 +150,12 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
         const original = texture(width, height, Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 1 : 0));
         const adjusted = texture(width, height, Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 0 || i % 4 === 3 ? 1 : 0));
         const mask = Array.from({ length: docWidth * docHeight }, (_, i) => ((i % docWidth) * 37 + Math.floor(i / docWidth) * 71 + 19) % 256 / 255);
-        const maskPixels = (flip: boolean) => Array.from({ length: mask.length * 4 }, (_, i) => {
-          const pixel = Math.floor(i / 4), x = pixel % docWidth, y = Math.floor(pixel / docWidth);
-          return i % 4 === 0 ? mask[(flip ? docHeight - 1 - y : y) * docWidth + x] : i % 4 === 3 ? 1 : 0;
-        });
-        // Selection texture rows are bottom-up; raw reviewed alpha8 rows are top-down.
-        const selection = texture(docWidth, docHeight, maskPixels(true), true);
-        const reviewed = texture(docWidth, docHeight, maskPixels(false), true);
+        resources.updateSelectionTexture(docWidth, docHeight, Float32Array.from(mask));
+        const selection = resources.getSelectionTexture();
+        if (!selection) throw new Error('Selection upload unavailable');
+        assert(selection.internalFormat === (input.fallback ? gl.R8 : gl.R16F), 'Actual selection storage');
+        const reviewed = texture(docWidth, docHeight, Array.from({ length: mask.length * 4 }, (_, i) =>
+          i % 4 === 0 ? mask[Math.floor(i / 4)] : i % 4 === 3 ? 1 : 0), true);
         for (const offset of [[2.25, 1.25], [-4.25, -2.25]] as const) {
           const uniforms: Record<string, Uniform> = { ...geometry(width, height), uDocumentSize: [docWidth, docHeight],
             uLayerSize: [layerWidth, layerHeight], uLayerOffset: offset, uLayerRotation: angle };
@@ -182,7 +183,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       return { checkedChannels, storage: input.fallback ? 'RGBA8' : 'RGBA16F' };
     } finally {
       programs.forEach(program => program.destroy());
-      executor.dispose(); pool.dispose(); quad.destroy(); textures.forEach(value => value.destroy());
+      executor.dispose(); resources.disposeAll(); pool.dispose(); quad.destroy(); textures.forEach(value => value.destroy());
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
   }, { fallback, scenario });

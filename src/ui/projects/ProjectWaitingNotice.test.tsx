@@ -185,6 +185,38 @@ it('opens the original and follow-up check sections from one Review menu', async
   expect(onOpen).toHaveBeenLastCalledWith({ reviewJobId: later.id, reviewSection: 'checks' });
 });
 
+it('opens the Ready and checks sections separately when both are in the same run', async () => {
+  const job: AutomationJobRecord = {
+    ...lookApplication,
+    plan: { ...lookApplication.plan, projectMethod: { ...lookApplication.plan.projectMethod!, targets: project.documents.map(ref => ({
+      documentRefId: ref.id, headTileDocumentId: ref.id, revisionAtAdd: null, versionCount: 0, sourceJson: '{}',
+    })) } },
+  };
+  listItems.mockResolvedValue({
+    items: project.documents.map((ref, ordinal) => ({
+      ordinal, documentRefId: ref.id, startedAt: 2, status: ordinal === 0 ? 'succeeded' : 'skipped',
+      methodResult: ordinal === 0 ? {} : undefined,
+    })),
+    corruptCount: 0,
+  });
+  const onOpen = vi.fn();
+  const user = userEvent.setup();
+  render(<Notice inputs={{ jobs: [job], looks }} onOpen={onOpen} />);
+  const notice = within(await screen.findByRole('group', { name: COPY.ready(1) }));
+  const readyButton = notice.getByRole('button', { name: COPY.reviewWaitingFor(COPY.ready(1)) });
+  const checksButton = notice.getByRole('button', { name: COPY.reviewWaitingFor(COPY.checks(2)) });
+  await user.tab();
+  expect(document.activeElement).toBe(readyButton);
+  await user.keyboard('{Enter}');
+  await user.tab();
+  expect(document.activeElement).toBe(checksButton);
+  await user.keyboard('{Enter}');
+  expect(onOpen.mock.calls).toEqual([
+    [{ reviewJobId: job.id, reviewSection: 'ready' }],
+    [{ reviewJobId: job.id, reviewSection: 'checks' }],
+  ]);
+});
+
 it('labels an in-flight run with View and opens its progress region', async () => {
   record('changed');
   const onOpen = vi.fn();

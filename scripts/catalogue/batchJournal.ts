@@ -113,6 +113,14 @@ export async function batchArtifact(root: string, name: string): Promise<BatchAr
   return { path: name, sha256: hash(await batchRead(path)) };
 }
 
+export async function verifyBatchArtifacts(root: string, artifacts: readonly BatchArtifact[]): Promise<boolean> {
+  for (const artifact of artifacts) {
+    const actual = await batchArtifact(root, artifact.path).catch(() => null);
+    if (!actual || actual.sha256 !== artifact.sha256) return false;
+  }
+  return true;
+}
+
 export async function batchOutputRoot(path: string, source: string): Promise<string> {
   const root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(path)));
   if (inside(source, root) || inside(root, source)) throw new Error('Output must be separate from input');
@@ -155,11 +163,7 @@ export class BatchJournal<T> {
   async reuse(key: string, inputSha256: string | null, configSha256: string): Promise<BatchRow<T> | undefined> {
     const row = this.latest.get(key);
     if (!row || !inputSha256 || row.inputSha256 !== inputSha256 || row.configSha256 !== configSha256 || row.status === 'failed') return;
-    for (const artifact of row.outputs) {
-      const actual = await batchArtifact(this.root, artifact.path).catch(() => null);
-      if (actual?.sha256 !== artifact.sha256) return;
-    }
-    return row;
+    if (await verifyBatchArtifacts(this.root, row.outputs)) return row;
   }
 
   append(row: BatchRow<T>): Promise<void> {

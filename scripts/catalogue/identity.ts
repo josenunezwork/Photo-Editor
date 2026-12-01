@@ -22,6 +22,13 @@ export const slug = (value: string): string => value.normalize('NFKD').toLowerCa
 export interface Listing extends Record<string, unknown> { id: string; title: string; images: ListingImage[] }
 export interface ListingImage extends Record<string, unknown> { path: string; id?: string }
 export interface PlannedImage { id: string; listing: Listing; image: ListingImage; index: number; originalFilename: string; filenames: string[] }
+export interface CatalogueRenderIdentity { fingerprint: string; renderFingerprint: string }
+
+export function listingRenderDigest(listing: Listing): string {
+  // Only listing price is known to be unused by rendering, naming and QC. Keep unknown fields bound.
+  const { price: _price, ...renderListing } = listing;
+  return hash(canonical(renderListing));
+}
 
 export function parseListings(value: unknown): Listing[] {
   if (!isRecord(value) || !Array.isArray(value.listings) || !value.listings.length) throw new CatalogueUsageError('listings: expected { listings: [ … ] }');
@@ -80,5 +87,12 @@ export function selectImages(planned: PlannedImage[], selection: Selection): Pla
     && (!selection.shard || Number.parseInt(hash(item.listing.id).slice(0, 8), 16) % selection.shard.count === selection.shard.index - 1));
 }
 
-export const shouldResume = (resume: boolean, only: string[], listingId: string, fingerprint: string, previous: { fingerprint: string; complete: boolean; status: string } | undefined): boolean =>
-  resume && !only.includes(listingId) && previous?.complete === true && ['prepared', 'held'].includes(previous.status) && previous.fingerprint === fingerprint;
+export function shouldResume(
+  resume: boolean, only: readonly string[], listingId: string, identity: CatalogueRenderIdentity,
+  previous: { fingerprint: string; renderFingerprint?: string; complete: boolean; status: string } | undefined, legacyExact: boolean,
+): boolean {
+  return resume && !only.includes(listingId) && previous?.complete === true && ['prepared', 'held'].includes(previous.status)
+    && (previous.renderFingerprint === undefined
+      ? legacyExact && previous.fingerprint === identity.fingerprint
+      : previous.renderFingerprint === identity.renderFingerprint);
+}

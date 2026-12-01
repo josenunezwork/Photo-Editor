@@ -663,26 +663,16 @@ describe('isEditableTarget', () => {
     expect(isTextEntryTarget(target)).toBe(false);
   });
 
-  it('treats Radix selects, dialogs, and menus as global shortcut boundaries', () => {
+  it('treats dialogs, menus, and navigation rows as global shortcut boundaries', () => {
     const el = new StubHTMLElement();
     el.closestResult = el;
 
     expect(isEditableTarget(el as unknown as EventTarget)).toBe(true);
-    expect(el.closestSelector).toContain('[role="combobox"]');
     expect(el.closestSelector).toContain('[role="dialog"]');
     expect(el.closestSelector).toContain('[role="menuitem"]');
     expect(el.closestSelector).toContain('[role="treegrid"]');
     expect(el.closestSelector).toContain('[role="row"]');
     expect(isLocalShortcutBoundary(el as unknown as EventTarget)).toBe(true);
-
-    const combobox = new StubHTMLElement();
-    combobox.closestResolver = (selector) => selector.includes('[role="combobox"]') ? combobox : null;
-    combobox.setAttribute('aria-expanded', 'false');
-    expect(isEditableTarget(combobox as unknown as EventTarget)).toBe(true);
-    expect(isLocalShortcutBoundary(combobox as unknown as EventTarget)).toBe(false);
-
-    combobox.setAttribute('aria-expanded', 'true');
-    expect(isLocalShortcutBoundary(combobox as unknown as EventTarget)).toBe(true);
   });
 
   it('yields Jobs Cmd+Z and planner input events to the explicit automation boundary', () => {

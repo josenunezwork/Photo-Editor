@@ -8,7 +8,8 @@ import {
   readProductFramingRequestV1,
 } from './backgroundReplacement';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
-import { readSubjectRecolor, type SubjectRecolorOperation } from './subjectRecolor';
+import { readSubjectRecolor, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from './subjectRecolor';
+import { SUBJECT_PERSON_NOUN_SOURCE, SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './subjectNouns';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
@@ -56,12 +57,12 @@ export function readSubjectBackgroundRequest(
   const recolor = readSubjectRecolor(text);
   if (recolor) return Object.freeze([{ target: 'subject', operations: [], recolor }]);
   // Face words name the face target below; "the face" is not the whole subject.
-  const personSubject = '(?:(?:the )?(?:subject|person|people|portrait)|them)';
-  const productNoun = '(?:product|item|shoes?|sneakers?|bottle|watch|bag|lockers?|mailbox(?:es)?)';
+  const personSubject = `(?:(?:the )?(?:${SUBJECT_PERSON_NOUN_SOURCE})|them)`;
+  const productNoun = `(?:${SUBJECT_PRODUCT_NOUN_SOURCE})`;
   const productSubject = `(?:the )?${productNoun}`;
-  const sceneSubject = '(?:the )?(?:dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
+  const sceneSubject = `(?:the )?(?:${SUBJECT_SCENE_NOUN_SOURCE})`;
   const subject = `(?:${personSubject}|${productSubject}|${sceneSubject})`;
-  const bareSubjectNoun = `(?:subject|person|people|portrait|${productNoun}|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)`;
+  const bareSubjectNoun = `(?:${SUBJECT_PERSON_NOUN_SOURCE}|${productNoun}|${SUBJECT_SCENE_NOUN_SOURCE})`;
   const facePhrase = '(?:(?:just|only) )?(?:the )?faces?(?: only)?';
   const background = '(?:the )?background';
   const at = (target: SubjectBackgroundTarget, operations: readonly CreativeAssignmentOperationValueV1[], protectMarkedLettering = false): SubjectBackgroundRequest =>
@@ -147,8 +148,12 @@ export function readSubjectBackgroundRequest(
       { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -400 },
     ])]);
   }
-  if (new RegExp(`^(?:(?:brighten|lighten) ${subject}|make ${subject} (?:brighter|lighter)|(?:brighter|lighter) (?:the )?${bareSubjectNoun})(?: (?:a little|a bit|slightly))?$`, 'u').test(text)) {
-    const exposureMilliEv = / (?:a little|a bit|slightly)$/u.test(text) ? 120 : 350;
+  // Darker is the same subject-only exposure as brighter; the whole-photo fallback would grey a white backdrop.
+  const toneTarget = `(?:(?:the |this |that |my |our )?(?:(?:whole|entire) )?${bareSubjectNoun}|them)`;
+  const subjectTone = new RegExp(`^(?:(?<verb>brighten|lighten|darken|dim) ${toneTarget}|make ${toneTarget} (?:(?<before>a little|a bit|slightly) )?(?<comparative>brighter|lighter|darker|dimmer)|(?<bare>brighter|lighter|darker|dimmer) (?:the )?${bareSubjectNoun})(?: (?<after>a little|a bit|slightly))?$`, 'u').exec(text)?.groups;
+  if (subjectTone) {
+    const darker = /^(?:darken|dim|darker|dimmer)$/u.test(subjectTone.verb ?? subjectTone.comparative ?? subjectTone.bare ?? '');
+    const exposureMilliEv = (darker ? -1 : 1) * (subjectTone.before || subjectTone.after ? 120 : 350);
     return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv }])]);
   }
   if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?)$/u.test(text)) {
@@ -198,13 +203,16 @@ export function interpretSubjectBackgroundRequestV1(
     studioLightBackground?: boolean;
     nearWhiteBackground?: boolean;
     supersededBackgroundRegionIds?: ReadonlySet<string>;
+    recolorRevision?: SubjectRecolorRequest;
   }>,
   bindings: readonly Readonly<{ target: SubjectBackgroundTarget; region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1; recolorOperation?: SubjectRecolorOperation }>[],
 ): import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentSubmittedInterpretationV1 | import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRefusedV1 {
-  const descriptions = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
-    studioLightBackground: request.studioLightBackground,
-    nearWhiteBackground: request.nearWhiteBackground,
-  });
+  const descriptions: readonly SubjectBackgroundRequest[] | null = request.recolorRevision && request.attempt.origin === 'local'
+    ? [{ target: 'subject', operations: [], recolor: request.recolorRevision }]
+    : readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
+      studioLightBackground: request.studioLightBackground,
+      nearWhiteBackground: request.nearWhiteBackground,
+    });
   if (!descriptions || descriptions.length !== bindings.length) return { code: 'refused', reason: 'invalid-input' };
   const regions = [...request.graph.regions];
   const localMatchRegionIds = new Set(regions.filter(r => r.provenance === 'local-match').map(r => r.regionId));
@@ -251,6 +259,18 @@ export function interpretSubjectBackgroundRequestV1(
     }
     const values = description.recolor && binding.recolorOperation ? [binding.recolorOperation] : description.operations;
     for (const value of values) {
+      if (description.recolor) {
+        const oldKind = value.kind === 'recolor' ? 'color-range' : 'recolor';
+        const sameRegion = (scope: typeof clauses[number]['scope']) => scope.kind === 'region' && scope.regionId === regionId;
+        const previousRecolor = (clause: typeof clauses[number]) => clause.operation?.kind === oldKind
+          && sameRegion(clause.scope) && (readSubjectRecolor(clause.wording) !== null || readSubjectRecolorFollowUp(clause.wording) !== null);
+        // The measured treatment can change with the destination. A second colour on the same
+        // admitted finish replaces its old treatment so their shaders cannot stack.
+        if (clauses.some(previousRecolor)) {
+          operations = operations.filter(op => op.kind !== oldKind || !sameRegion(op.scope));
+          clauses = clauses.filter(clause => !previousRecolor(clause));
+        }
+      }
       submittedSlotKeys.add(`region:${regionId}:${value.kind}`);
       const previous = clauses.findIndex(clause =>
         clause.operation?.kind === value.kind

@@ -497,3 +497,39 @@ it('reuses source alpha directly for transparent cutout PNGs without running IS-
   expect([composited.rgba[mid], composited.rgba[mid + 1], composited.rgba[mid + 2], composited.rgba[mid + 3]]).toEqual([45, 100, 180, 255]);
   cache.dispose();
 });
+
+it.each([
+  { busy: true, subjectWidth: 10, blocked: true },
+  { busy: false, subjectWidth: 10, blocked: false },
+  { busy: true, subjectWidth: 60, blocked: false },
+])('requires confirmation only for a small portrait matte in a busy scene (%j)', async ({ busy, subjectWidth, blocked }) => {
+  const width = 300, height = 200;
+  const alpha = new Uint8Array(width * height);
+  const rgba = new Uint8Array(alpha.length * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const index = y * width + x;
+    const person = x >= 205 && x < 205 + subjectWidth && y >= 55 && y < 160;
+    const panel = busy && x < 183 && y >= 35 && y < 165;
+    const value = person ? 35 : panel ? (x % 20 < 3 ? 65 : 138) : busy && y >= 165 ? 94 : 238;
+    rgba.set([value, value, value, 255], index * 4);
+    alpha[index] = person ? 255 : 0;
+  }
+  const source = { identity: {}, width, height, revision: 1, versionKey: 'scene', sourceTier: 'S0' as const };
+  const faceGrid = { grid: new Float32Array(256 * 256), portraitEvidence: true, preprocess: {
+    kind: 'rgba8-aspect-fit-letterbox-256-v1' as const, sourceWidth: width, sourceHeight: height,
+    resizedWidth: 256, resizedHeight: 171, padLeft: 0, padTop: 42,
+  } };
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba,
+    cutout: async () => ({ alpha, method: 'portrait', faceGrid }),
+  });
+  const signal = new AbortController().signal;
+  const pending = cache.getReplacementBackgroundDraft(signal);
+  await vi.runAllTimersAsync();
+  const draft = await pending;
+  if (blocked) expect(draft === null).toBe(true);
+  else expect(draft?.alpha).toEqual(Uint8Array.from(alpha, value => 255 - value));
+  cache.invalidate();
+  expect(await cache.getReplacementBackground(signal)).toEqual(draft?.alpha ?? null);
+  expect(await cache.get('subject', 'local', signal)).toEqual(alpha);
+  cache.dispose();
+});

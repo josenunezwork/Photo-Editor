@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AUTOMATION_MINTED_RECIPE_TAG } from './recipeValidation';
 import { HISTORY_RECIPE_MINT_TAG, mintHistoryRecipeV1 } from './historyRecipeRecorder';
-import { bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
+import { bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1, readHistoryRecipeMintTransitionV1 } from './historyRecipeMintWitness';
 import { createBlankDocument } from '@/model/Document';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -286,6 +286,52 @@ describe('mintHistoryRecipeV1', () => {
       { type: 'minted-layer-property', blendMode: 'multiply' },
       { type: 'minted-layer-property', opacityBps: 6_300 },
     ]);
+  });
+
+  it('mints every operator commit on a selected document without serializing the document', () => {
+    const layer = installOperatorDocument();
+    useEditorStore.getState().selectAll();
+    const selection = useEditorStore.getState().document!.selection;
+    expect(selection?.data).toBeInstanceOf(Float32Array);
+    const serialize = vi.spyOn(JSON, 'stringify');
+    let previousHistoryLength = useEditorStore.getState().history.undoStack.length;
+    const expectWitnessedCommit = (label: string) => {
+      const { document, history } = useEditorStore.getState();
+      expect(history.undoStack, label).toHaveLength(++previousHistoryLength);
+      const command = history.undoStack.at(-1)!;
+      const transition = readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command);
+      expect(transition?.successor, label).toBe(document);
+      expect(document!.selection, label).toBe(selection);
+    };
+    try {
+      // Digit keys: the direct opacity command.
+      useEditorStore.getState().setLayerOpacity(layer.id, 0.5);
+      expectWitnessedCommit('opacity digit');
+      // Opacity slider: a settled gesture.
+      const opacity = useEditorStore.getState().beginLayerOpacityChange(layer.id);
+      if (opacity.status !== 'started') throw new Error('Expected an opacity token.');
+      useEditorStore.getState().previewLayerOpacity(opacity.token, 0.3);
+      useEditorStore.getState().commitLayerOpacityChange(opacity.token);
+      expectWitnessedCommit('opacity gesture');
+      // Filter menu / Inspector: add an effect node.
+      useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+      expectWitnessedCommit('add effect');
+      // Cmd+U: an adjustment layer.
+      useEditorStore.getState().addAdjustmentLayer('hue-saturation');
+      expectWitnessedCommit('add adjustment');
+      // Effect slider release.
+      const adjustment = useEditorStore.getState().document!.layers.find(candidate => candidate.type === 'adjustment')!;
+      const draft = useEditorStore.getState().beginEffectParamChange(adjustment.id, adjustment.effects[0]!.id);
+      if (draft.status !== 'started') throw new Error('Expected an effect parameter draft.');
+      useEditorStore.getState().previewEffectParam(draft.token, 'saturation', [0.4, 0, 0, 0, 0, 0, 0]);
+      expect(useEditorStore.getState().commitEffectParamChange(draft.token).status).toBe('committed');
+      expectWitnessedCommit('effect slider release');
+      const serializedDocuments = serialize.mock.calls.filter(([value]) => value instanceof Float32Array
+        || (typeof value === 'object' && value !== null && 'layers' in value && 'selection' in value));
+      expect(serializedDocuments.length, 'JSON.stringify calls that received a document or pixel buffer').toBe(0);
+    } finally {
+      serialize.mockRestore();
+    }
   });
 
   it('keeps a genuine duplicate command blocked after supersession support', () => {

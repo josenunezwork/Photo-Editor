@@ -318,6 +318,26 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     unsubscribe();
   });
 
+  it.each([ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool])('Escape from %s cancels manual marking and returns focus to the canvas', (name) => {
+    workspace.tabIndex = -1;
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+    const composerRef = createRef<HTMLTextAreaElement>();
+    render(<>
+      <textarea ref={composerRef} aria-label="Ask composer" />
+      <AskAreaComposerBar includeTools />
+      <AskAreaCanvasOverlay active returnManualMarkingFocusToCanvas composerRef={composerRef} />
+    </>);
+
+    const control = screen.getByRole('button', { name });
+    control.focus();
+    fireEvent.click(control);
+    expect(control.getAttribute('aria-pressed')).toBe('true');
+    expect(fireEvent.keyDown(control, { key: 'Escape' })).toBe(false);
+    expect(control.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(workspace);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {
     const w = 200;
     const h = 150;
@@ -344,7 +364,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
       <>
         <textarea ref={composerRef} aria-label="Ask composer" />
         <AskAreaComposerBar />
-        <AskAreaCanvasOverlay active composerRef={composerRef} />
+        <AskAreaCanvasOverlay active returnManualMarkingFocusToCanvas composerRef={composerRef} />
       </>,
     );
 

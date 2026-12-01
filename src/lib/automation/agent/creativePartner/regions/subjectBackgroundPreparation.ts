@@ -87,6 +87,7 @@ type CachedCutoutVersion =
       readonly faceGrid: FaceConfidenceGridV1 | null;
       readonly backgroundFeatureless: boolean;
       readonly lowConfidence: boolean;
+      readonly ambiguousReplacementSubject: boolean;
       expandedSubjectMask: Uint8Array | null;
       fullSubjectMask: Uint8Array | null;
     }
@@ -181,6 +182,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let fullPending: Promise<void> | null = null;
   let backgroundFeatureless = false;
   let lowConfidence = false;
+  let ambiguousReplacementSubject = false;
   let status: SubjectBackgroundStatus = 'idle';
   let disposed = false;
 
@@ -191,7 +193,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : a.identity === b.identity && a.revision === b.revision);
 
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; status = 'idle';
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; status = 'idle';
   }
 
   function prepare() {
@@ -224,6 +226,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       controller = new AbortController();
       backgroundFeatureless = cached.backgroundFeatureless;
       lowConfidence = cached.lowConfidence;
+      ambiguousReplacementSubject = cached.ambiguousReplacementSubject;
       working = { guidedByRegion: cached.guidedByRegion, sourceAlphaCutout: cached.sourceAlphaCutout, width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
       details = cached.details;
       faceGrid = cached.faceGrid;
@@ -309,6 +312,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
               faceGrid: null,
               backgroundFeatureless: true,
               lowConfidence: false,
+              ambiguousReplacementSubject: false,
               expandedSubjectMask: fullMask ? null : mask,
               fullSubjectMask: fullMask,
             });
@@ -369,6 +373,16 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion };
         backgroundFeatureless = isBackgroundFeaturelessV1(workingSource.width, workingSource.height, rgba, alpha);
+        if (!guidedByRegion && cutoutMethod === 'portrait' && faceGrid !== null && !backgroundFeatureless) {
+          // A small person in a detailed scene may be incidental. Replacing everything outside
+          // that portrait matte would erase any other plausible subject.
+          let coveredPixels = 0;
+          const minorFigureLimit = alpha.length * 0.06;
+          for (let i = 0; i < alpha.length && coveredPixels < minorFigureLimit; i += 1) {
+            if (alpha[i]! >= 128) coveredPixels += 1;
+          }
+          ambiguousReplacementSubject = coveredPixels < minorFigureLimit;
+        }
         const methodForConfidence = guidedByRegion && cutoutMethod === 'contrast' ? 'plain-background' : cutoutMethod;
         lowConfidence = assessSubjectMatteConfidenceV1({
           width: workingSource.width,
@@ -411,6 +425,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             faceGrid,
             backgroundFeatureless,
             lowConfidence,
+            ambiguousReplacementSubject,
             expandedSubjectMask: fullMask ? null : mask,
             fullSubjectMask: fullMask,
           });
@@ -428,6 +443,10 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     getRefusalReason(): SubjectCutoutRefusalReason | null { if (!matches(source, ports.read())) invalidate(); return refusalReason; },
     hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
     isSubjectLowConfidence(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence; },
+    replacementNeedsSubjectConfirmation(): boolean {
+      if (!matches(source, ports.read())) invalidate();
+      return status === 'ready' && (lowConfidence || ambiguousReplacementSubject);
+    },
     isBackgroundFeatureless(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && backgroundFeatureless; },
     isSourceAlphaCutout(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && working?.sourceAlphaCutout === true; },
     hasRefinedMask(): boolean {
@@ -585,7 +604,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const work = await preparation.getWorking(signal);
       const expected = source;
       const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());
-      if (!work || !expected || !current() || lowConfidence) return null;
+      if (!work || !expected || !current() || preparation.replacementNeedsSubjectConfirmation()) return null;
       const { width, height } = work;
       if (width === expected.width && height === expected.height) {
         const alpha = await preparation.getReplacementBackground(signal);
@@ -611,7 +630,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const work = await preparation.getWorking(signal);
       const expected = source;
       if (!work || !expected || signal.aborted || disposed || !matches(expected, ports.read())) return null;
-      if (lowConfidence) return null;
+      if (preparation.replacementNeedsSubjectConfirmation()) return null;
       if (replacementBackgroundMask && replacementBackgroundMask.length === expected.width * expected.height) {
         return replacementBackgroundMask.slice();
       }

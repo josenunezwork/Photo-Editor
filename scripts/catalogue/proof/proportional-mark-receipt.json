@@ -1,0 +1,343 @@
+{
+  "scope": "Catalogue proportional corner placement",
+  "base": "ff38c6b6229a958f3be63faa7f44fb71206a93f1",
+  "implementation": "134a08af7a678f45661ec31d8876f151d89cf161",
+  "providerCalls": 0,
+  "typecheck": "passed",
+  "tests": {
+    "red": {
+      "failure": "spec.mark.inset: required",
+      "passed": 0,
+      "failed": 1,
+      "skipped": 8
+    },
+    "focused": {
+      "passed": 5,
+      "failed": 0,
+      "skipped": 19
+    },
+    "folderRun": {
+      "testFiles": 38,
+      "passed": 282,
+      "failed": 0,
+      "skipped": 0
+    },
+    "packingAndWire": {
+      "passed": 11,
+      "failed": 0,
+      "skipped": 12,
+      "minimumWorkerHeadroomCharacters": 1500
+    }
+  },
+  "nativeGeometry": {
+    "artworkAndSizeCombinations": 9,
+    "packedClearanceSupportCells": 135,
+    "cliVariantReceipts": 12,
+    "cliMinimumApplied": 2,
+    "cliOverlapHolds": 4,
+    "cliOutOfBoundsHolds": 4,
+    "cliUnmarkedHashesMatched": 8,
+    "emptyAfterResample": 1
+  },
+  "catalogueIdentity": {
+    "savedLookMatches": 30,
+    "roleProgramMatches": 30,
+    "unexpectedDifferences": [],
+    "allowChanged": [],
+    "wallSeconds": 576.19,
+    "comparisonReceiptSha256": "099082f3785e3802a72fddbd4bd30dfc75380958767c130409f747a1b8cb1c74",
+    "matchedDigests": {
+      "saved-look/1/01-61362GY-A_f1.jpg": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+      "saved-look/1/02-62362TN-A_f.jpg": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+      "saved-look/1/03-63362BL-A_f1.jpg": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+      "saved-look/1/05-66362GY-A_f.jpg": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+      "saved-look/1/06-66016TN-A_f.jpg": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+      "saved-look/1/07-51365GY-A_f.jpg": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+      "saved-look/1/08-52365TN-A_f1.jpg": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+      "saved-look/1/09-53365BL-A_f1.jpg": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+      "saved-look/1/10-54368TN-A_f.jpg": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+      "saved-look/1/20-S-61362GY-A_f3.jpg": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932",
+      "role-program/1/01-61362GY-A_f1.jpg": "7fbbc4425ea839c84d0ae4dcfb1747a02c3f2358ec3e33cc4be9d761c3f0f990",
+      "role-program/1/02-62362TN-A_f.jpg": "a06b8960df7cb641b7fe4a847a7fadfbb70997c9c70644ede1517b6d92623001",
+      "role-program/1/03-63362BL-A_f1.jpg": "e40e700108655cc4c7777de360ba23cc50d28d0a339731dbe06fd6a4c8b035be",
+      "role-program/1/05-66362GY-A_f.jpg": "4a2e9d9b94abe1bc97d280da20ef10361e12e7369f61e64b37f332a24ae3f839",
+      "role-program/1/06-66016TN-A_f.jpg": "b063ea8ac8e46e269842638efc56abfc86e10d7e488c1e00c04e9577f681d890",
+      "role-program/1/07-51365GY-A_f.jpg": "c98f75f9173a98a8c75365eece6ce6ab34601bdfe6666b34ac5e124126555da6",
+      "role-program/1/08-52365TN-A_f1.jpg": "119f5b43ca1ec6b0485575fea29041ffe80e7fb584c10801c5eaf143cb7d98e2",
+      "role-program/1/09-53365BL-A_f1.jpg": "3902bd4ef777adff907fe0875693d1c7236a614a884c38431a17d0cb96e0dafc",
+      "role-program/1/10-54368TN-A_f.jpg": "d0b796cd69c35bdac9b6cb4a61866f5b479c2094876ebc1091f073c000d1e8cd",
+      "role-program/1/20-S-61362GY-A_f3.jpg": "b3bc15bccae5b9f2fe44f6ba6827357a6b77118724d76481a7bf6beb8d98f348",
+      "saved-look/2/01-61362GY-A_f1.jpg": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+      "saved-look/2/02-62362TN-A_f.jpg": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+      "saved-look/2/03-63362BL-A_f1.jpg": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+      "saved-look/2/05-66362GY-A_f.jpg": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+      "saved-look/2/06-66016TN-A_f.jpg": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+      "saved-look/2/07-51365GY-A_f.jpg": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+      "saved-look/2/08-52365TN-A_f1.jpg": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+      "saved-look/2/09-53365BL-A_f1.jpg": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+      "saved-look/2/10-54368TN-A_f.jpg": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+      "saved-look/2/20-S-61362GY-A_f3.jpg": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932",
+      "role-program/2/01-61362GY-A_f1.jpg": "7fbbc4425ea839c84d0ae4dcfb1747a02c3f2358ec3e33cc4be9d761c3f0f990",
+      "role-program/2/02-62362TN-A_f.jpg": "a06b8960df7cb641b7fe4a847a7fadfbb70997c9c70644ede1517b6d92623001",
+      "role-program/2/03-63362BL-A_f1.jpg": "e40e700108655cc4c7777de360ba23cc50d28d0a339731dbe06fd6a4c8b035be",
+      "role-program/2/05-66362GY-A_f.jpg": "4a2e9d9b94abe1bc97d280da20ef10361e12e7369f61e64b37f332a24ae3f839",
+      "role-program/2/06-66016TN-A_f.jpg": "b063ea8ac8e46e269842638efc56abfc86e10d7e488c1e00c04e9577f681d890",
+      "role-program/2/07-51365GY-A_f.jpg": "c98f75f9173a98a8c75365eece6ce6ab34601bdfe6666b34ac5e124126555da6",
+      "role-program/2/08-52365TN-A_f1.jpg": "119f5b43ca1ec6b0485575fea29041ffe80e7fb584c10801c5eaf143cb7d98e2",
+      "role-program/2/09-53365BL-A_f1.jpg": "3902bd4ef777adff907fe0875693d1c7236a614a884c38431a17d0cb96e0dafc",
+      "role-program/2/10-54368TN-A_f.jpg": "d0b796cd69c35bdac9b6cb4a61866f5b479c2094876ebc1091f073c000d1e8cd",
+      "role-program/2/20-S-61362GY-A_f3.jpg": "b3bc15bccae5b9f2fe44f6ba6827357a6b77118724d76481a7bf6beb8d98f348",
+      "saved-look/3/01-61362GY-A_f1.jpg": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+      "saved-look/3/02-62362TN-A_f.jpg": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+      "saved-look/3/03-63362BL-A_f1.jpg": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+      "saved-look/3/05-66362GY-A_f.jpg": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+      "saved-look/3/06-66016TN-A_f.jpg": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+      "saved-look/3/07-51365GY-A_f.jpg": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+      "saved-look/3/08-52365TN-A_f1.jpg": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+      "saved-look/3/09-53365BL-A_f1.jpg": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+      "saved-look/3/10-54368TN-A_f.jpg": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+      "saved-look/3/20-S-61362GY-A_f3.jpg": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932",
+      "role-program/3/01-61362GY-A_f1.jpg": "7fbbc4425ea839c84d0ae4dcfb1747a02c3f2358ec3e33cc4be9d761c3f0f990",
+      "role-program/3/02-62362TN-A_f.jpg": "a06b8960df7cb641b7fe4a847a7fadfbb70997c9c70644ede1517b6d92623001",
+      "role-program/3/03-63362BL-A_f1.jpg": "e40e700108655cc4c7777de360ba23cc50d28d0a339731dbe06fd6a4c8b035be",
+      "role-program/3/05-66362GY-A_f.jpg": "4a2e9d9b94abe1bc97d280da20ef10361e12e7369f61e64b37f332a24ae3f839",
+      "role-program/3/06-66016TN-A_f.jpg": "b063ea8ac8e46e269842638efc56abfc86e10d7e488c1e00c04e9577f681d890",
+      "role-program/3/07-51365GY-A_f.jpg": "c98f75f9173a98a8c75365eece6ce6ab34601bdfe6666b34ac5e124126555da6",
+      "role-program/3/08-52365TN-A_f1.jpg": "119f5b43ca1ec6b0485575fea29041ffe80e7fb584c10801c5eaf143cb7d98e2",
+      "role-program/3/09-53365BL-A_f1.jpg": "3902bd4ef777adff907fe0875693d1c7236a614a884c38431a17d0cb96e0dafc",
+      "role-program/3/10-54368TN-A_f.jpg": "d0b796cd69c35bdac9b6cb4a61866f5b479c2094876ebc1091f073c000d1e8cd",
+      "role-program/3/20-S-61362GY-A_f3.jpg": "b3bc15bccae5b9f2fe44f6ba6827357a6b77118724d76481a7bf6beb8d98f348"
+    }
+  },
+  "fixedPixelMarkIdentity": {
+    "matches": 2,
+    "matchedDigests": {
+      "im-ce0ef339eeca67195b286bec/shop": "0137b18fe769a9f580db1a673e10a28269402c6783df9c7bf8e3bca1ddc9b948",
+      "im-4420755fb459fe35936d3807/shop": "540d1a0050436523f5bd9a8f26fe48cfbfe2efd0d2de8b55b21d2bbb13cfb7f3"
+    }
+  },
+  "realPhotoPairs": [
+    {
+      "path": "smb/lockers-1000/01-61362GY-A_f1.jpg",
+      "sourceSize": [
+        1000,
+        1000
+      ],
+      "markStageMs": 1761,
+      "qcReasonsInBothRuns": [
+        "debris:fail",
+        "sourceFrame:fail",
+        "subjectContrast:warn",
+        "segmentation:fail"
+      ],
+      "variants": [
+        {
+          "name": "thumb",
+          "outputSize": [
+            257,
+            259
+          ],
+          "placement": {
+            "x": 196,
+            "y": 234,
+            "width": 51,
+            "height": 15
+          },
+          "insetPx": 10,
+          "visibleChangedPixels": 733,
+          "changedPixels": 755,
+          "exteriorChanges": 0
+        },
+        {
+          "name": "shop",
+          "outputSize": [
+            1001,
+            997
+          ],
+          "placement": {
+            "x": 762,
+            "y": 900,
+            "width": 199,
+            "height": 57
+          },
+          "insetPx": 40,
+          "visibleChangedPixels": 10917,
+          "changedPixels": 11208,
+          "exteriorChanges": 0
+        },
+        {
+          "name": "hero",
+          "outputSize": [
+            1999,
+            1501
+          ],
+          "placement": {
+            "x": 1639,
+            "y": 1355,
+            "width": 300,
+            "height": 86
+          },
+          "insetPx": 60,
+          "visibleChangedPixels": 24931,
+          "changedPixels": 25402,
+          "exteriorChanges": 0
+        }
+      ]
+    },
+    {
+      "path": "stores/www.studioneat.com/adapter-d1-1.jpg",
+      "sourceSize": [
+        4000,
+        4000
+      ],
+      "markStageMs": 2152,
+      "qcReasonsInBothRuns": [
+        "segmentation:fail"
+      ],
+      "variants": [
+        {
+          "name": "thumb",
+          "outputSize": [
+            257,
+            259
+          ],
+          "placement": {
+            "x": 196,
+            "y": 234,
+            "width": 51,
+            "height": 15
+          },
+          "insetPx": 10,
+          "visibleChangedPixels": 733,
+          "changedPixels": 755,
+          "exteriorChanges": 0
+        },
+        {
+          "name": "shop",
+          "outputSize": [
+            1001,
+            997
+          ],
+          "placement": {
+            "x": 762,
+            "y": 900,
+            "width": 199,
+            "height": 57
+          },
+          "insetPx": 40,
+          "visibleChangedPixels": 10917,
+          "changedPixels": 11208,
+          "exteriorChanges": 0
+        },
+        {
+          "name": "hero",
+          "outputSize": [
+            1999,
+            1501
+          ],
+          "placement": {
+            "x": 1639,
+            "y": 1355,
+            "width": 300,
+            "height": 86
+          },
+          "insetPx": 60,
+          "visibleChangedPixels": 24931,
+          "changedPixels": 25402,
+          "exteriorChanges": 0
+        }
+      ]
+    },
+    {
+      "path": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+      "sourceSize": [
+        4000,
+        4000
+      ],
+      "markStageMs": 3769,
+      "qcReasonsInBothRuns": [
+        "debris:fail",
+        "segmentation:fail"
+      ],
+      "variants": [
+        {
+          "name": "thumb",
+          "outputSize": [
+            257,
+            259
+          ],
+          "placement": {
+            "x": 196,
+            "y": 234,
+            "width": 51,
+            "height": 15
+          },
+          "insetPx": 10,
+          "visibleChangedPixels": 733,
+          "changedPixels": 755,
+          "exteriorChanges": 0
+        },
+        {
+          "name": "shop",
+          "outputSize": [
+            1001,
+            997
+          ],
+          "placement": {
+            "x": 762,
+            "y": 900,
+            "width": 199,
+            "height": 57
+          },
+          "insetPx": 40,
+          "visibleChangedPixels": 10917,
+          "changedPixels": 11208,
+          "exteriorChanges": 0
+        },
+        {
+          "name": "hero",
+          "outputSize": [
+            1999,
+            1501
+          ],
+          "placement": {
+            "x": 1639,
+            "y": 1355,
+            "width": 300,
+            "height": 86
+          },
+          "insetPx": 60,
+          "visibleChangedPixels": 24931,
+          "changedPixels": 25402,
+          "exteriorChanges": 0
+        }
+      ]
+    }
+  ],
+  "browser": {
+    "browser": "Chromium",
+    "viewport": [
+      1440,
+      900
+    ],
+    "localPort": 6321,
+    "input": [
+      "mouse selected each photo",
+      "Space toggled to the unmarked comparison"
+    ],
+    "screenshots": {
+      "locker-1440.png": "0b55a9a457e8099890f8e2fd9a69ae5ee5ebd24c1ebfc4ba52879f3f9036a53b",
+      "locker-unmarked-1440.png": "cef5ead11f183e8f3bdd12e72ac9e976321f98370f6f5ecb9e0a89a3b9edcca7",
+      "adapter-1440.png": "175882ebbc108a1e389ba6c861d3037dc4b53e42d2d5afe9a60a86294bebfb12",
+      "adapter-unmarked-1440.png": "aa8cf0e0804d4f36c085cfd85714181d316bf766e972df735c52fb56cdcdc361",
+      "tuna-1440.png": "e68d2d1278ffb78b17bfec708d92079ac73c1b6847f5a4d8cdba8827806ddfc8",
+      "tuna-unmarked-1440.png": "559b0069a172a6adae37bb9210212a09a98d80b2a196cb9ae275952d5983bdb3"
+    },
+    "observations": [
+      "The three sizes kept a consistent lower-right badge proportion on all photos.",
+      "Thumbnail lettering was soft at native scale. The shop and hero wordmarks were clearer.",
+      "The existing locker badge and the gaps in the tuna label were present before the proportional stamp."
+    ],
+    "firstAttempts": "Shared port 6321 was occupied or changed owners during startup. The final attempt used one private Vite server and closed it on exit."
+  }
+}

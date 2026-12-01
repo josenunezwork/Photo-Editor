@@ -1,5 +1,5 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { encodeThumbnailDataUrl, type CompositorReadback, type ReadbackPixels, type PendingPboRead } from './CompositorReadback';
+import { encodeThumbnailDataUrl, type CompositorReadback, type LayerSelectionPixels, type ReadbackPixels, type PendingPboRead } from './CompositorReadback';
 import { Framebuffer } from './gl/framebuffer';
 import type { Texture } from './gl/texture';
 import { waitGpuFenceAsync } from './gl/waitGpuFence';
@@ -10,7 +10,7 @@ export interface AsyncReadbackPorts {
   assertNoGlError(stage: string): void;
   readTextureSrgb: CompositorReadback['readTextureSrgb'];
   readTextureRegionSrgb: CompositorReadback['readTextureRegionSrgb'];
-  renderRegionSample(texture: Texture, x: number, y: number, width: number, height: number, sourceWidth: number, sourceHeight: number, maskOnly: boolean, targetX?: number, targetY?: number): void;
+  renderRegionSample(texture: Texture, x: number, y: number, width: number, height: number, sourceWidth: number, sourceHeight: number, maskOnly: boolean, targetX?: number, targetY?: number, packedAlpha?: boolean): void;
   renderThumbnail(texture: Texture, maskOnly: boolean, exact?: boolean): void;
   captureThumbnail: CompositorReadback['captureThumbnail'];
   submitBoundFramebufferPboRead: CompositorReadback['submitBoundFramebufferPboRead'];
@@ -166,6 +166,38 @@ export async function readTextureSrgbAsync(
     }
   }
 
+const SELECTION_READBACK_BAND_BYTES = 2 * 1024 * 1024;
+
+export async function readTextureSelectionAsync(
+  ports: AsyncReadbackPorts,
+  resolveSource: () => Texture | null,
+  alpha: boolean,
+  signal: AbortSignal,
+): Promise<LayerSelectionPixels | null> {
+  const gl = ports.gl;
+  if (signal.aborted || typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') return null;
+  const texture = resolveSource();
+  if (!texture) return null;
+  const { width, height } = texture;
+  const packedAlpha = alpha && texture.internalFormat !== gl.RGBA8;
+  const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Selection source'));
+  const rowBytes = width * 4;
+  const bandRows = Math.max(1, Math.floor(SELECTION_READBACK_BAND_BYTES / rowBytes));
+
+  // Bounded submissions and copies yield independently of the driver's fence timing.
+  for (let y = 0; y < height; y += bandRows) {
+    if (signal.aborted || resolveSource() !== texture) return null;
+    const rows = Math.min(bandRows, height - y);
+    const pixels = await readTextureRegionSrgbAsync(
+      ports, texture, width, height, { x: 0, y, w: width, h: rows }, false, signal, undefined, packedAlpha,
+    );
+    if (!pixels || signal.aborted) return null;
+    data.set(pixels.data, y * rowBytes);
+    if (y + rows < height) await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }
+  return { width, height, data, packedAlpha };
+}
+
 export async function readTextureRegionSrgbAsync(
     ports: AsyncReadbackPorts,
     texture: Texture,
@@ -175,6 +207,7 @@ export async function readTextureRegionSrgbAsync(
     maskOnly = false,
     signal?: AbortSignal,
     regions?: readonly { x: number; y: number; w: number; h: number }[],
+    packedAlpha = false,
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted) return null;
     const x = Math.floor(rect.x);
@@ -247,7 +280,7 @@ export async function readTextureRegionSrgbAsync(
               gl.viewport(targetX, targetY, region.w, region.h);
               ports.renderRegionSample(texture, region.x, region.y, region.w, region.h, sourceWidth, sourceHeight, maskOnly, targetX, targetY);
             }
-          } else ports.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly);
+          } else ports.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly, 0, 0, packedAlpha);
           pbo = gl.createBuffer();
           if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);

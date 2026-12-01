@@ -5,6 +5,7 @@ import type {
   CreativeAssignmentSourceV1,
 } from './assignmentTypes';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { SUBJECT_PHRASE_V1 } from './regions/subjectPhrase';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 
 export interface CreativeAssignmentSubjectBoundsV1 {
@@ -71,9 +72,9 @@ export function subjectBoundsFromRgbaAlphaV1(
 }
 
 export type CropIntentV1 =
-  | Readonly<{ kind: 'instagram' }>
-  | Readonly<{ kind: 'aspect'; aspectWidth: number; aspectHeight: number; orientation?: 'landscape' | 'portrait' }>
-  | Readonly<{ kind: 'sized-square'; pixels: number; centered: boolean }>
+  | Readonly<{ kind: 'instagram'; centerSubject?: true }>
+  | Readonly<{ kind: 'aspect'; aspectWidth: number; aspectHeight: number; orientation?: 'landscape' | 'portrait'; centerSubject?: true }>
+  | Readonly<{ kind: 'sized-square'; pixels: number; centered: boolean; centerSubject?: true }>
   | Readonly<{ kind: 'tighter'; scale: 'small' | 'normal' | 'large' }>
   | Readonly<{ kind: 'wider'; scale: 'small' | 'normal' | 'large' }>;
 
@@ -225,6 +226,7 @@ export function placeCropRectForSubjectV1(
   aspectWidth: number,
   aspectHeight: number,
   subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null,
+  centerSubject = false,
 ): CropOperationValueV1 {
   const targetAspect = aspectWidth / aspectHeight;
   let w: number;
@@ -244,26 +246,31 @@ export function placeCropRectForSubjectV1(
     && Number.isFinite(subjectBounds.x) && Number.isFinite(subjectBounds.y)
     && subjectBounds.width > 0 && subjectBounds.height > 0
   ) {
-    const padX = Math.round(subjectBounds.width * 0.05);
-    const padTop = Math.round(subjectBounds.height * 0.08);
-    const padBottom = Math.round(subjectBounds.height * 0.04);
-    const sLeft = Math.max(0, subjectBounds.x - padX);
-    const sRight = Math.min(source.width, subjectBounds.x + subjectBounds.width + padX);
-    const sTop = Math.max(0, subjectBounds.y - padTop);
-    const sBottom = Math.min(source.height, subjectBounds.y + subjectBounds.height + padBottom);
-
-    if (sRight - sLeft <= w) {
-      if (x > sLeft) x = sLeft;
-      if (x + w < sRight) x = sRight - w;
+    if (centerSubject) {
+      x = Math.round(subjectBounds.x + (subjectBounds.width - w) / 2);
+      y = Math.round(subjectBounds.y + (subjectBounds.height - h) / 2);
     } else {
-      x = Math.round(subjectBounds.x + subjectBounds.width / 2 - w / 2);
-    }
+      const padX = Math.round(subjectBounds.width * 0.05);
+      const padTop = Math.round(subjectBounds.height * 0.08);
+      const padBottom = Math.round(subjectBounds.height * 0.04);
+      const sLeft = Math.max(0, subjectBounds.x - padX);
+      const sRight = Math.min(source.width, subjectBounds.x + subjectBounds.width + padX);
+      const sTop = Math.max(0, subjectBounds.y - padTop);
+      const sBottom = Math.min(source.height, subjectBounds.y + subjectBounds.height + padBottom);
 
-    if (sBottom - sTop <= h) {
-      if (y > sTop) y = sTop;
-      if (y + h < sBottom) y = sBottom - h;
-    } else {
-      y = Math.min(sTop, Math.round(subjectBounds.y + subjectBounds.height * 0.38 - h * 0.42));
+      if (sRight - sLeft <= w) {
+        if (x > sLeft) x = sLeft;
+        if (x + w < sRight) x = sRight - w;
+      } else {
+        x = Math.round(subjectBounds.x + subjectBounds.width / 2 - w / 2);
+      }
+
+      if (sBottom - sTop <= h) {
+        if (y > sTop) y = sTop;
+        if (y + h < sBottom) y = sBottom - h;
+      } else {
+        y = Math.min(sTop, Math.round(subjectBounds.y + subjectBounds.height * 0.38 - h * 0.42));
+      }
     }
   }
 
@@ -278,9 +285,26 @@ function cleanClause(wording: string): string {
 }
 
 const KNOWN_RATIOS = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4', '21:9']);
+const LISTING_PURPOSE = /(?:,\s*| )for (?:(?:my|our|the|a|an|this) )?(?:(?!(?:and|or|but|then|with|without|except|keep|preserve|only)\b)[\p{L}\d'-]+ ){0,3}(?:listings?|product pages?|catalog(?:ue)?s?|marketplace|shop|store|website)$/u;
+const REVISION_TAIL = /(?:,\s*| )instead$/u;
+// A subject placement clause belongs to the crop and uses the same estimated subject bounds.
+const CROP_SUBJECT_CENTER = new RegExp(
+  '(?:,\\s*| )(?:and |while )?keep(?:ing)? ' + SUBJECT_PHRASE_V1 + ' (?:cent(?:ered|red)|in the (?:cent(?:er|re)|middle))$', 'u',
+);
 
 export function readCropIntentV1(wording: string): CropIntentV1 | null {
-  const text = cleanClause(wording);
+  const words = cleanClause(wording).replace(REVISION_TAIL, '').replace(LISTING_PURPOSE, '');
+  const center = CROP_SUBJECT_CENTER.exec(words);
+  const shape = center ? words.slice(0, center.index).replace(LISTING_PURPOSE, '') : words;
+  const intent = readCropShape(shape.replace(REVISION_TAIL, ''));
+  if (!center || !intent) return intent;
+  if (intent.kind === 'aspect' || intent.kind === 'instagram' || (intent.kind === 'sized-square' && !intent.centered)) {
+    return { ...intent, centerSubject: true };
+  }
+  return null;
+}
+
+function readCropShape(text: string): CropIntentV1 | null {
   const sizedSquare = /^crop(?: (?:it|this|the (?:photo|image|picture)))? (?:to |into |as )?(?:a )?(?:(?<centered>cent(?:ered|red)) )?square(?: (?:at|to|and make (?:it|the (?:photo|image))|and resize(?: it)? to))? (?<edge>[1-9]\d{1,4})(?:\s*(?:[x×]|by)\s*(?<height>[1-9]\d{1,4}))?(?: (?:px|pixels?))?(?: for (?:the |my )?(?:product page|listing|catalogue|catalog|shop))?$/u.exec(text)?.groups;
   const requestedSquare = /^(?:make|set) (?:it|this|the (?:photo|image|picture)) (?:to )?(?:a )?(?<edge>[1-9]\d{1,4})\s*(?:[x×]|by)\s*(?<height>[1-9]\d{1,4})(?: (?:px|pixels?))? square$/u.exec(text)?.groups;
   const square = sizedSquare ?? requestedSquare;
@@ -314,11 +338,12 @@ export function readCropIntentV1(wording: string): CropIntentV1 | null {
     return { kind: 'aspect', aspectWidth: 4, aspectHeight: 5, orientation: 'portrait' };
   }
 
-  const ratioMatch = /^(?:(crop|make|set|frame|format|change)(?: (?:it|this|that|the (?:photo|image|picture)))?(?: (?:to|at|into|in|as))?\s+)?(\d{1,2})\s*[:x]\s*(\d{1,2})(?:\s+(crop|aspect|aspect ratio|ratio))?$/u.exec(text);
+  const ratioMatch = /^(?:(?<verb>crop|make|set|frame|format|change)(?: (?:it|this|that|the (?:photo|image|picture)))?(?: (?:to|at|into|in|as))?(?: a)?\s+)?(?<width>\d{1,2})\s*[:x]\s*(?<height>\d{1,2})(?: (?<orientation>portrait|landscape))?(?: (?<noun>crop|aspect|aspect ratio|ratio))?$/u.exec(text)?.groups;
   if (ratioMatch) {
-    const aw = Number(ratioMatch[2]);
-    const ah = Number(ratioMatch[3]);
-    const hasVerbOrNoun = Boolean(ratioMatch[1] || ratioMatch[4]);
+    const aw = Number(ratioMatch.width);
+    const ah = Number(ratioMatch.height);
+    if (ratioMatch.orientation === 'portrait' && aw >= ah || ratioMatch.orientation === 'landscape' && aw <= ah) return null;
+    const hasVerbOrNoun = Boolean(ratioMatch.verb || ratioMatch.noun || ratioMatch.orientation);
     if (aw >= 1 && aw <= 32 && ah >= 1 && ah <= 32 && (hasVerbOrNoun || KNOWN_RATIOS.has(`${aw}:${ah}`))) {
       const reduced = reduceAspectRatioV1(aw, ah);
       return { kind: 'aspect', aspectWidth: reduced.aspectWidth, aspectHeight: reduced.aspectHeight };
@@ -359,14 +384,14 @@ export function applyCropIntentV1(
 
   if (intent.kind === 'sized-square') {
     if (!hasCurrentCrop && source.width === intent.pixels && source.height === intent.pixels) return { operation: null, support: 'already-satisfied' };
-    const placed = placeCropRectForSubjectV1(source, 1, 1, intent.centered ? null : subjectBounds);
+    const placed = placeCropRectForSubjectV1(source, 1, 1, intent.centered ? null : subjectBounds, intent.centerSubject);
     return { operation: { ...placed, outputSquarePixels: intent.pixels }, support: 'executable' };
   }
 
   if (intent.kind === 'instagram' || intent.kind === 'aspect') {
     const aspectWidth = intent.kind === 'instagram' ? (source.height > source.width ? 4 : 1) : intent.aspectWidth;
     const aspectHeight = intent.kind === 'instagram' ? (source.height > source.width ? 5 : 1) : intent.aspectHeight;
-    const placed = placeCropRectForSubjectV1(source, aspectWidth, aspectHeight, subjectBounds);
+    const placed = placeCropRectForSubjectV1(source, aspectWidth, aspectHeight, subjectBounds, intent.centerSubject);
     const nextIsFull = placed.leftPixels === 0 && placed.topPixels === 0 && placed.rightPixels === 0 && placed.bottomPixels === 0;
     if (nextIsFull && !hasCurrentCrop) {
       return { operation: null, support: 'already-satisfied' };

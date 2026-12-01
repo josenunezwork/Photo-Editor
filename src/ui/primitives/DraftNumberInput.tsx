@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
+
+import { isInsideOpenModalLayer } from '@/lib/shell/focusLayer';
 
 import { resolveNumericDraft } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
@@ -60,13 +63,7 @@ export function DraftNumberInput({ onCommit, onEnterCommit, value, ...rest }: Dr
     }
   }, [rest.disabled]);
 
-  const handleBlur = () => {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      setDraft(null);
-      return;
-    }
-
+  const commitDraft = () => {
     const next = resolveNumericDraft(draft, value);
     setDraft(null);
     if (next === null) {
@@ -82,17 +79,48 @@ export function DraftNumberInput({ onCommit, onEnterCommit, value, ...rest }: Dr
     }
   };
 
+  const handleBlur = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      setDraft(null);
+      return;
+    }
+
+    commitDraft();
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+
+    const field = event.currentTarget;
+    const inModal = isInsideOpenModalLayer(field);
     if (event.key === 'Enter') {
-      if (event.nativeEvent.isComposing) return;
+      const entered = field.valueAsNumber;
+      if (!onEnterCommit && inModal && field.form?.querySelector('[data-dialog-form-submit]')) {
+        // Render the typed value before native submission reads the form.
+        // An unfinished draft restores the field without applying the dialog.
+        if (!Number.isFinite(entered)) event.preventDefault();
+        flushSync(commitDraft);
+        return;
+      }
+
       event.preventDefault();
-      const entered = event.currentTarget.valueAsNumber;
-      event.currentTarget.blur();
+      if (inModal) commitDraft();
+      else field.blur();
       if (Number.isFinite(entered)) onEnterCommit?.(clampToFieldBounds(entered, rest.min, rest.max));
-    } else if (event.key === 'Escape') {
+    } else if (inModal) {
+      // Dialog lets the first Escape revert the draft. Keep the field focused
+      // so the next key still belongs to the dialog.
+      if (draft !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        setDraft(null);
+      }
+    } else {
       event.preventDefault();
       cancelledRef.current = true;
-      event.currentTarget.blur();
+      field.blur();
     }
   };
 

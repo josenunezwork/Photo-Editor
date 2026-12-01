@@ -144,6 +144,26 @@ describe('shared set tone matching', () => {
     }
   });
 
+  it('keeps white balance at identity when shifted highlights expose a tiny neutral patch', () => {
+    const width = 1024, height = 512;
+    for (const phase of [0, 1]) {
+      const rgba = new Uint8Array(width * height * 4);
+      for (let i = 0; i < width * height; i++) {
+        rgba.set((i + phase) % 16 === 0 ? [255, 255, 255, 255] : [180, 50, 45, 255], i * 4);
+      }
+      for (let y = 301; y < 309; y++) for (let x = 301 + phase; x < 309 + phase; x++) {
+        rgba.set([125, 120, 118, 255], (y * width + x) * 4);
+      }
+      const passes: ToneSamplingPass[] = [];
+      const sample = measureProductToneSample({ id: 'sparse-neutral', width, height, rgba,
+        onSampling: (_, pass) => passes.push(pass) });
+      expect.soft(sample.neutralSource).toBe('identity');
+      expect.soft(sample.neutralPoint).toEqual([1, 1, 1]);
+      expect(sample.p99ChannelLinear).toBe(1);
+      expect(passes).toEqual([phase === 0 ? 'legacy' : 'stratified']);
+    }
+  });
+
   it('uses the same matte, glass and clipping rules on the full fallback, including neutral evidence', async () => {
     const width = 1024, height = 512;
     const scene = makeSyntheticScene({ id: 'sweep', bgRgb: [220, 220, 220], fgRgb: [92, 94, 96] });

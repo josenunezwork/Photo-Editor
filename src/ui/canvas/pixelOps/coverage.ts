@@ -3,7 +3,7 @@ import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { RgbaColor } from '@/lib/color/color';
 import { coverageToTextureBytes } from '@/tools/paint/brush';
-import { layerDocumentBounds, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { integerSourceToDocumentOffset, layerDocumentBounds, prepareSourceToDocumentPoint, sourceToDocumentPoint, tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
 import { resampleBilinear, type CarveImage } from '@/lib/bilinearResample';
 import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -29,6 +29,84 @@ export function selectionValue(selection: Selection | null, x: number, y: number
   }
 
   return selection.data[iy * selection.width + ix] ?? 0;
+}
+
+/** Top-left source extent of the document region, including its boundary samples. */
+export function selectionSourceRect(
+  layer: Layer,
+  width: number,
+  height: number,
+  bounds: RectShape,
+  sampleOffset: number,
+): RectShape | null {
+  const full = { x: 0, y: 0, w: width, h: height };
+  if (layer.size.w <= 0 || layer.size.h <= 0) return full;
+  const right = bounds.x + bounds.w;
+  const bottom = bounds.y + bounds.h;
+  const corners = [
+    tryDocumentToSourcePoint(layer, { x: bounds.x, y: bounds.y }),
+    tryDocumentToSourcePoint(layer, { x: right, y: bounds.y }),
+    tryDocumentToSourcePoint(layer, { x: right, y: bottom }),
+    tryDocumentToSourcePoint(layer, { x: bounds.x, y: bottom }),
+  ];
+  // A projective horizon crossing invalidates the corner bound. The forward
+  // map still decides each sample, so keep the full candidate extent then.
+  if (!corners.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y))) return full;
+  const points = corners.filter((point) => point !== null);
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  // Leave room for rounding in the inverse when a sample is on an edge.
+  const pad = 1e-6;
+  const x0 = Math.max(0, Math.ceil(Math.min(...xs) - sampleOffset - pad));
+  const y0 = Math.max(0, Math.ceil(Math.min(...ys) - sampleOffset - pad));
+  const x1 = Math.min(width, Math.floor(Math.max(...xs) - sampleOffset + pad) + 1);
+  const y1 = Math.min(height, Math.floor(Math.max(...ys) - sampleOffset + pad) + 1);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+export interface SelectionEditCoverage {
+  readonly rect: RectShape;
+  /** One byte per source pixel. Null represents solid coverage. */
+  readonly bytes: Uint8Array | null;
+}
+
+export function eraseCoverageForTarget(target: DrawableTarget, selection: Selection | null): SelectionEditCoverage | null {
+  const { layer, width, height } = target;
+  if (!selection) return { rect: { x: 0, y: 0, w: width, h: height }, bytes: null };
+  if (!selection.bounds) return null;
+  const rect = selectionSourceRect(layer, width, height, selection.bounds, 0.5);
+  if (!rect) return null;
+
+  const bytes = new Uint8Array(rect.w * rect.h);
+  const mapPoint = prepareSourceToDocumentPoint(layer);
+  const translation = integerSourceToDocumentOffset(layer);
+  const offset = translation
+    && rect.x + translation.x >= 0 && rect.y + translation.y >= 0
+    && rect.x + translation.x + rect.w <= selection.width
+    && rect.y + translation.y + rect.h <= selection.height
+    ? translation : null;
+  const point = { x: 0, y: 0 };
+  let hasCoverage = false;
+  let allSolid = true;
+
+  for (let y = 0; y < rect.h; y += 1) {
+    const sourceY = rect.y + y;
+    const row = y * rect.w;
+    const docY = offset ? sourceY + offset.y : 0;
+    const docRow = docY * selection.width;
+    for (let x = 0; x < rect.w; x += 1) {
+      const sourceX = rect.x + x;
+      const coverage = offset
+        ? selection.data[docRow + sourceX + offset.x] ?? 0
+        : mapPoint(sourceX + 0.5, sourceY + 0.5, point) ? selectionValue(selection, point.x, point.y) : 0;
+      const value = Math.round(Math.min(1, Math.max(0, coverage)) * 255) || 0;
+      bytes[row + x] = value;
+      hasCoverage ||= value > 0;
+      allSolid &&= value === 255;
+    }
+  }
+
+  return hasCoverage ? { rect, bytes: allSolid ? null : bytes } : null;
 }
 
 export function coverageFromSelection(

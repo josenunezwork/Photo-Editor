@@ -12,6 +12,7 @@ import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
@@ -147,6 +148,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
   markRemovalReady?: boolean;
+  markRemovalInMarkedArea?: boolean;
   stepOffset?: number;
 }>;
 
@@ -391,7 +393,9 @@ export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 = Object.freeze(Object.fromEnt
     Object.freeze(params.map(([f]) => f).filter(f => f !== 'radiusPixels'
       && !(kind === 'sharpen' && f !== 'scalePermille')
       && !(kind === 'crop' && (f === 'aspectWidth' || f === 'aspectHeight'))
-      && !(kind === 'color-fill' && f !== 'opacityPermille'))),
+      && !(kind === 'color-fill' && f !== 'opacityPermille')
+      // A recolour's colour and measured luma say what it paints; only its amount steps.
+      && !(kind === 'recolor' && f !== 'amountPermille'))),
   ]),
 )) as Readonly<Record<OperationKind, readonly string[]>>;
 /**
@@ -407,7 +411,8 @@ const NEUTRAL = Object.freeze(Object.fromEntries(
       ...(kind === K_CL ? { radiusPixels: 8 }
         : kind === 'sharpen' ? { stdDevMilliPixels: 1500, thresholdPermille: 0 }
           : kind === 'crop' ? { aspectWidth: 0, aspectHeight: 0 }
-            : kind === 'color-fill' ? { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 } : {}),
+            : kind === 'color-fill' ? { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 }
+              : kind === 'recolor' ? { redByte: 0, greenByte: 0, blueByte: 0, referenceLumaPermille: 500 } : {}),
     }),
   ]),
 )) as Readonly<Record<OperationKind, Readonly<Record<string, number>>>>;
@@ -471,6 +476,13 @@ export function creativeAssignmentFieldChangesV1(before: PlanSnapshot, after: Pl
       for (const field of ['redByte', 'greenByte', 'blueByte', 'transparentPermille'] as const) {
         if ((from[field] ?? 0) !== (to[field] ?? 0)) {
           changes.push(Object.freeze({ scope: operation.scope, kind: 'color-fill', field, from: from[field] ?? 0, to: to[field] ?? 0 }));
+        }
+      }
+    }
+    if (operation.kind === 'recolor' && (from.amountPermille ?? 0) > 0 && (to.amountPermille ?? 0) > 0 && from.amountPermille === to.amountPermille) {
+      for (const field of ['redByte', 'greenByte', 'blueByte', 'referenceLumaPermille'] as const) {
+        if ((from[field] ?? 0) !== (to[field] ?? 0)) {
+          changes.push(Object.freeze({ scope: operation.scope, kind: 'recolor', field, from: from[field] ?? 0, to: to[field] ?? 0 }));
         }
       }
     }
@@ -727,7 +739,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     && !/\b(?:bright|dark|light|dim|exposure|contrast|flat|pop|punch|vintage|retro|cinematic|filmic|moody|moodier|golden|sunset|winter|pastel|noir|key|soft|softer|natural|matte|fade)\b/iu.test(wordings[0]!);
   const changes = keepColourFocus
     ? rawChanges.filter(c => !(c.kind === 'brightness-contrast' && c.from === 0 && c.to <= 0))
-    : rawChanges.filter(c => kind === 'undo' || c.kind !== 'color-fill' || c.field === 'opacityPermille');
+    : rawChanges.filter(c => kind === 'undo'
+      || (c.kind !== 'color-fill' || c.field === 'opacityPermille') && (c.kind !== 'recolor' || c.field === 'amountPermille'));
   const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
     operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.program, change.scope) }, scope: change.scope,
     support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
@@ -1320,10 +1333,12 @@ function readNamedExposureRequest(text: string): string | null {
     request = [verb, 'the', scene, amount].filter(Boolean).join(' ');
   }
   const match = NAMED_EXPOSURE_REQUEST.exec(request);
-  // An unqualified scene name may be new to Ask. Explicit parts and modifiers still use their own scope.
+  // Scene names can name the whole frame. A known subject or its parts need their own scope to preserve the backdrop.
   if (!match || /\b(?:only|without|except|excluding|while|with|by|in|on|from|less|more|down|up|or|and|but|stops?|ev)\b/u.test(match[2]!)
     || (comparison && /\bof\b/u.test(match[2]!))
     || /^(?:(?:whole|entire) )?(?:left|right|upper|lower|top|bottom|front|back|edges?|corners?)\b/u.test(match[2]!)) return null;
+  const target = match[2]!.split(' ');
+  if (!/^(?:room|scene|space)$/u.test(target.at(-1)!) && target.some(word => SUBJECT_NOUN_RE.test(word))) return null;
   return [match[1], 'it', match[3]].filter(Boolean).join(' ');
 }
 
@@ -1404,7 +1419,7 @@ function readShopOperation(wording: string, request: Pick<ProgramInput, 'program
     if (stepped) return stepped;
   }
   const activeShadow = findOperation(request.program, 'floor-shadow', whole);
-  if (isContactShadowV1(activeShadow)) {
+  if (activeShadow?.kind === 'floor-shadow') {
     const last = request.conversation?.lastChange;
     const wasLast = last ? creativeAssignmentFieldChangesV1(last.before, last.after).some(change => change.kind === 'floor-shadow') : false;
     const stepped = stepContactShadowV1(wording, activeShadow, wasLast);
@@ -1444,7 +1459,8 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : inherited ?? request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   if (isCompositeIntegrationRequestV1(wording)) return failure('unsupported');
-  if (request.attempt.origin === 'local' && singleClause && request.markRemovalReady && readMarkRemovalRequest(wording)?.supported) {
+  if (request.attempt.origin === 'local' && singleClause && request.markRemovalReady
+    && readMarkRemovalRequest(wording, { markedArea: request.markRemovalInMarkedArea === true })?.supported) {
     const operation = { kind: 'mark-removal', retouchPermille: MARK_REMOVAL_INITIAL_PERMILLE } as const;
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
@@ -1541,9 +1557,6 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.program, scope) };
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
-  // A semantic noun never supplies a mask. The region review owns that identity.
-  const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
-  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
   const cropIntent = readCropIntentV1(wording);
   if (cropIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -1553,6 +1566,9 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (!applied.operation || applied.support !== 'executable') return one({ operation: null, scope: wholeScope, support: applied.support });
     return one({ operation: applied.operation, scope: wholeScope, support: supportAt(request, applied.operation, wholeScope) });
   }
+  // A semantic noun never supplies a mask. The region review owns that identity.
+  const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
+  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
   const straightenIntent = readStraightenIntentV1(wording);
   if (straightenIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -1808,7 +1824,7 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
   if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
-    || (/\d{2}/u.test(text) && readCropIntentV1(text)?.kind === 'sized-square')
+    || readCropIntentV1(text)
     || readMarkRemovalRequest(text)?.supported) return [text.trim()];
   // “With marble” belongs to the replacement, so the engine receives the complete edit.
   const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,
@@ -2017,7 +2033,9 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });
   if (!scopeProbe || (route === 'model' && attempt.origin !== 'model')) return refuse('invalid-input');
-  const words = route === 'local'
+  const readyMarkedRemoval = route === 'local' && input.markRemovalReady && input.markRemovalInMarkedArea
+    && readMarkRemovalRequest(input.text, { markedArea: true })?.supported;
+  const words = readyMarkedRemoval ? [input.text.trim()] : route === 'local'
     ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
     : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {

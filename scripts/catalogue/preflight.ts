@@ -1,11 +1,12 @@
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { hasAspectVariants } from '@/lib/automation/generalImage/framing';
 import { decodeSource } from '../graphicsPack/decode';
 import { CutoutChild } from '../marketplaceBatch/pythonChild';
 import { verifyHeadlessEditorAvailable } from './editorSession';
 import { batchInput } from './batchJournal';
-import { CatalogueUsageError, type PresentationSpec } from './spec';
+import { hash } from './identity';
+import type { ApprovedPresentationMark } from './presentationMarkProgram';
+import { CatalogueUsageError, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, type StageRegistry } from './stages';
 
 export interface PreflightRow { stage: string; status: 'ready' | 'unused' | 'error'; requirement: string; remedy: string }
@@ -16,7 +17,7 @@ export async function preflight(
   log: (line: string) => void,
   registry: StageRegistry = builtinStages,
   hardwareTone = false,
-): Promise<{ rows: PreflightRow[]; markFile: string | null; markSize: { width: number; height: number } | null }> {
+): Promise<{ rows: PreflightRow[]; markFile: string | null; mark: ApprovedPresentationMark | null }> {
   const rows: PreflightRow[] = [];
   const [major, minor] = process.versions.node.split('.').map(Number);
   rows.push({
@@ -99,26 +100,30 @@ export async function preflight(
   });
 
   let markFile: string | null = null;
-  let markSize: { width: number; height: number } | null = null;
+  let mark: ApprovedPresentationMark | null = null;
   if (spec.mark) {
     try {
       markFile = await batchInput(resolve(specFile, '..', spec.mark.file));
       if ((await stat(markFile)).size > 32 * 1024 ** 2) throw new Error('mark exceeds 32 MiB');
-      const image = await decodeSource(await readFile(markFile));
+      const bytes = await readFile(markFile);
+      const image = await decodeSource(bytes);
       let visible = false, transparent = false;
       for (let i = 3; i < image.data.length; i += 4) {
         visible ||= image.data[i]! > 0;
         transparent ||= image.data[i]! < 255;
       }
       if (!visible || !transparent) throw new Error('mark requires visible pixels and transparency');
-      const reviewVariantsSeparately = hasAspectVariants(spec.sizes) && Object.keys(spec.framing.approvedCropAnchors ?? {}).length > 0;
+      const reviewVariantsSeparately = reviewsAspectVariantsSeparately(spec);
       for (const size of spec.sizes) {
-        if (!reviewVariantsSeparately && (image.width + 2 * spec.mark.inset > size.width || image.height + 2 * spec.mark.inset > size.height)) {
+        if (spec.mark.mode !== 'relative' && !reviewVariantsSeparately
+          && (image.width + 2 * spec.mark.inset > size.width || image.height + 2 * spec.mark.inset > size.height)) {
           throw new Error('mark plus inset does not fit size ' + size.name);
         }
       }
-      markSize = { width: image.width, height: image.height };
-      rows.push({ stage: 'mark', status: 'ready', requirement: 'Supplied transparent PNG/JPEG decoder, native placement', remedy: 'None' });
+      mark = { sha256: hash(bytes), raster: image };
+      rows.push({ stage: 'mark', status: 'ready',
+        requirement: spec.mark.mode === 'relative' ? 'Supplied transparent artwork, relative placement reviewed per size'
+          : 'Supplied transparent PNG/JPEG decoder, native placement', remedy: 'None' });
     } catch (error) {
       rows.push({
         stage: 'mark',
@@ -136,5 +141,5 @@ export async function preflight(
   if (rows.some(row => row.status === 'error')) {
     throw new CatalogueUsageError('Environment preflight failed; follow the remedies above. No output work started.');
   }
-  return { rows, markFile, markSize };
+  return { rows, markFile, mark };
 }

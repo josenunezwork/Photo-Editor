@@ -12,6 +12,7 @@ import type {
   CandidateRankerFn,
   CandidateRankSummary,
   DetailTransferMode,
+  GroundedMarkTarget,
   Layer,
   LayerIntent,
   PixelRect,
@@ -36,6 +37,7 @@ import { fillAgreedSurround } from './fillSource';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
+import { pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -123,6 +125,7 @@ export interface RenderedLayerCandidate {
   readonly crop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: CompositedLayerSource['nativeReplay'];
+  readonly seamFitScope?: Readonly<{ matte: ResolvedMatte; limit: Uint8Array | undefined }>;
   readonly preserveCoverage?: true;
   readonly score: CandidateMeasuredScore;
 }
@@ -142,6 +145,7 @@ export interface LayerCompetitionResult {
   readonly usedReviewer: boolean;
   readonly contactSheet: CandidateContactSheetResult | null;
   readonly rankDecision: CandidateRankDecision | null;
+  readonly boundaryFluxWitnesses?: number;
 }
 
 /** True strictly for on-device Sources (never paid generative image-service Sources). */
@@ -408,6 +412,7 @@ export interface RunLayerCompetitionInput {
   readonly recolorTarget?: RecolorTarget | null;
   readonly baseRaster: Raster;
   readonly matte: ResolvedMatte;
+  readonly groundedMarkTargets?: readonly GroundedMarkTarget[];
   readonly runSource: RunSourceFn;
   readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
@@ -458,8 +463,8 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         const limit = input.writeLimit?.(proposal.source);
         let matte = input.matte;
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
-        const rail = 'fill' in proposal.source && proposal.source.fill === 'extrude-rail';
-        if ((settings || rail) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        const structural = 'fill' in proposal.source && isStructuralRemovalFill(proposal.source.fill);
+        if ((settings || structural) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
         const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail,
           undefined, input.structuralExclusion ?? input.matte.alpha);
         results[index] = { proposal, composited, matte, limit, targetLab: settings ? swatch?.lab : undefined };
@@ -486,10 +491,13 @@ async function competeStructuralFill(
   input: RunLayerCompetitionInput, crop: RgbCrop, winner: RenderedLayerCandidate | undefined,
   fill: 'continue-seam' | 'extrude-rail',
 ): Promise<RenderedLayerCandidate | undefined> {
-  const { matte, layer, baseRaster, signal } = input;
+  const { layer, baseRaster, signal } = input;
   const source = { fill } as const;
   const sourceKind = describeSourceKind(source);
-  if (!matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
+  if (!input.matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
+  const limit = input.writeLimit?.(source);
+  const matte = fill === 'continue-seam' && limit
+    ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte;
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
@@ -500,7 +508,6 @@ async function competeStructuralFill(
   }
   const { nativeReplay } = composited;
   if (signal?.aborted || (nativeReplay?.kind !== 'seam' && nativeReplay?.kind !== 'rail')) return;
-  const limit = input.writeLimit?.(source);
   // Protected pixels can be useful context. Their colour never enters the retained write footprint.
   const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
   const raster = limit ? constrainMatteWrites(baseRaster, composited.raster, matte.roi, alpha) : composited.raster;
@@ -513,6 +520,7 @@ async function competeStructuralFill(
   }
   const score = scoreLayerCandidate({
     kind: 'removal', before: baseRaster, after: raster, matte,
+    groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
     personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
   });
   if (!score.passedHardChecks) return;
@@ -527,6 +535,7 @@ async function competeStructuralFill(
         : 'Reconstruct the moulding from matching cross-sections on both sides of the mark.',
     }),
     raster, crop: composited.patch, alpha, nativeReplay, score,
+    ...(nativeReplay.kind === 'seam' ? { seamFitScope: { matte, limit } } : {}),
   });
 }
 
@@ -583,6 +592,8 @@ export async function runLayerCompetition(
       before: input.baseRaster,
       after: raster,
       matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
+      groundedMarkTargets: input.groundedMarkTargets,
+      writeLimit: limit,
       targetRgb: recolorReviewTarget(proposal.source, swatch),
       targetLab,
       personMask: input.personMask,
@@ -595,6 +606,7 @@ export async function runLayerCompetition(
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,
+      ...(composited.nativeReplay?.kind === 'seam' ? { seamFitScope: { matte, limit } } : {}),
       ...(boundedFill ? { preserveCoverage: true as const } : {}),
       score,
     }));
@@ -611,9 +623,10 @@ export async function runLayerCompetition(
     }
   }
 
-  // Default winner: highest `$0` measured composite score (tie-breaking in proposal order so baseline wins exact ties).
+  // Keep proposal order for exact score ties.
   const byMeasured = [...distinct].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
   let winner: RenderedLayerCandidate | undefined = byMeasured[0];
+  let boundaryFluxWitnesses: number | undefined;
   let usedReviewer = false;
   let contactSheet: CandidateContactSheetResult | null = null;
   let rankDecision: CandidateRankDecision | null = null;
@@ -681,6 +694,11 @@ export async function runLayerCompetition(
       rankDecision = null;
       if (rendered.length === CANDIDATE_LABELS.length) rendered.pop();
       rendered.push(continuation);
+    } else if (winner?.score.passedHardChecks && distinct.length > 1 && !contactSheet) {
+      // A fitted seam or rail retains priority, as does a comparison shared with a reviewer.
+      const witnesses = traceBoundaryFlux(input.baseRaster, input.matte);
+      boundaryFluxWitnesses = witnesses.length;
+      winner = pickBoundaryFluxDraft(winner, distinct, witnesses);
     }
   }
   if (!winner) return null;
@@ -693,5 +711,6 @@ export async function runLayerCompetition(
     usedReviewer,
     contactSheet,
     rankDecision,
+    ...(boundaryFluxWitnesses !== undefined ? { boundaryFluxWitnesses } : {}),
   });
 }
