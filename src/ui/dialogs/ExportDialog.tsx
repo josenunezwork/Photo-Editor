@@ -234,8 +234,7 @@ export function ExportDialog({
   const sizeTargets = useMemo(() => queue.items.map(({ scale, suffix }) => ({ scale, suffix })), [queue.items]);
   const [previewAt100, setPreviewAt100] = useState(false);
   const [quickPresets, setQuickPresets] = useState(loadQuickExportPresets);
-  const [appliedQuickPreset, setAppliedQuickPreset] = useState<QuickExportPreset | null>(null);
-  const quickPresetId = appliedQuickPreset?.id ?? '';
+  const [quickPresetId, setQuickPresetId] = useState('');
   const [presetSaveNotice, setPresetSaveNotice] = useState('');
   const [squareSize, setSquareSize] = useState<number | undefined>();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
@@ -292,7 +291,7 @@ export function ExportDialog({
   const comparisonCommitRef = useRef<{ encodingKey: string; visit: ExportDialogVisit } | null>(null);
   const widthSetCommitRef = useRef<ExportWidthSetContext | null>(null);
   const presetFormatApplyRef = useRef<{ visit: ExportDialogVisit; primary: ExportFormat } | null>(null);
-  const formatDraftsRef = useRef<Partial<Record<ExportFormat, ExportFlowSettings>>>({});
+  const formatDraftsRef = useRef<Partial<Record<ExportFormat, ExportFlowSettings & { repeatLongEdge?: number }>>>({});
   const retirePreview = useCallback(() => {
     comparisonOwnerRef.current?.retire();
     previewRequestRef.current += 1;
@@ -340,7 +339,8 @@ export function ExportDialog({
   // 16-bit is TIFF-only (ADR 0017); on other formats the stored choice is inert.
   const deepColor = exportFormat === 'tiff' && bitDepth === 16;
   const effectiveSizeTargets = deepColor ? DEEP_SIZE_TARGETS : sizeTargets;
-  const activeTarget = deepColor ? DEEP_SIZE_TARGETS[0]! : queue.items.find((item) => item.id === queue.activeId) ?? queue.items[0]!;
+  const activeQueueItem = queue.items.find((item) => item.id === queue.activeId) ?? queue.items[0]!;
+  const activeTarget = deepColor ? DEEP_SIZE_TARGETS[0]! : activeQueueItem;
   const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
   const losslessWebp = exportFormat === 'webp' && exportQuality === 1;
@@ -362,6 +362,7 @@ export function ExportDialog({
   const rememberFormatDraft = () => {
     formatDraftsRef.current[exportFormat] = {
       quality: exportQuality, scale: activeTarget.scale, background: exportBackground, metadataPolicy,
+      repeatLongEdge: deepColor ? undefined : activeQueueItem.repeatLongEdge,
     };
   };
   const applyQuickPreset = (preset: QuickExportPreset) => {
@@ -377,7 +378,8 @@ export function ExportDialog({
     setMetadataPolicy(preset.metadataPolicy);
     setSquareSize(preset.size.kind === 'square' ? preset.size.pixels : undefined);
     if (preset.sourceName === documentName && preset.fileName) onFileNameChange(preset.fileName);
-    setQueue(seedExportQueue([{ scale, suffix: '' }]));
+    const repeatLongEdge = scope === 'document' && preset.size.kind === 'long-edge' ? preset.size.pixels : undefined;
+    setQueue(seedExportQueue([{ scale, suffix: '', repeatLongEdge }]));
     setExportScope(scope);
     setScopeFallbackNotice(notice);
     if (preset.id === 'last-used') {
@@ -386,7 +388,7 @@ export function ExportDialog({
       if (values) setMetadataDraft({ replacementEpoch, values });
     }
     setBitDepth(preset.bitDepth ?? 8);
-    setAppliedQuickPreset(preset);
+    setQuickPresetId(preset.id);
     setPresetSaveNotice('');
 
     if (preset.id === 'last-used') {
@@ -406,7 +408,7 @@ export function ExportDialog({
     if (!draft) return;
     onQualityChange(draft.quality);
     onBackgroundChange(draft.background);
-    setQueue((current) => editExportQueue(current, { type: 'scale', scale: draft.scale }));
+    setQueue((current) => editExportQueue(current, { type: 'scale', scale: draft.scale, repeatLongEdge: draft.repeatLongEdge }));
     setMetadataPolicy(draft.metadataPolicy);
   };
 
@@ -485,7 +487,7 @@ export function ExportDialog({
     if (!committed || !committed.isLive() || !sameExportWidthSetContext(expected, committed)
       || !verify(committed, targets)) return null;
     setSquareSize(undefined);
-    setAppliedQuickPreset(null);
+    setQuickPresetId('');
     const replacement = seedExportQueue(targets.map(({ scale, suffix }) => ({ scale, suffix })), committed.queue.nextId);
     setQueue((current) => {
       const latest = widthSetCommitRef.current;
@@ -511,13 +513,9 @@ export function ExportDialog({
   const deepMeasurementNote = deepColor
     ? 'Encoded size is not measured for 16-bit TIFF: the live preview snapshot is 8-bit.'
     : null;
-  const repeatLongEdge = !deepColor && exportScope === 'document' && appliedQuickPreset?.size.kind === 'long-edge'
-    && scopedSourceWidth && scopedSourceHeight
-    ? { pixels: appliedQuickPreset.size.pixels, scale: quickPresetWorkspaceScale(appliedQuickPreset, scopedSourceWidth, scopedSourceHeight) }
-    : undefined;
   const formatPlan = buildExportFormatSetPlan({
     background: exportBackground, bitDepth: deepColor ? 16 : 8, fileName: exportFileName,
-    metadataPolicy, repeatLongEdge, squareSize: deepColor ? undefined : squareSize,
+    metadataPolicy, scope: exportScope, squareSize: deepColor ? undefined : squareSize,
     formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight,
     maxBytes: byteLimit.maxBytes, metadata: metadataPolicy === 'strip-all' ? EMPTY_EXPORT_METADATA : exportMetadata, quality: exportQuality,
     sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : queue.items,
@@ -730,7 +728,7 @@ export function ExportDialog({
     setMetadataDraft(null);
     setMetadataStatusMessage('');
     setBitDepth(8);
-    setAppliedQuickPreset(null);
+    setQuickPresetId('');
     setPresetName('');
     setPresetSaveNotice('');
     setPreviewBackdrop('transparent');
@@ -1117,14 +1115,11 @@ export function ExportDialog({
       size: quickExportSizeForTarget({
         scale: activeTarget.scale,
         squareSize: deepColor ? undefined : squareSize,
-        repeatLongEdge: repeatLongEdge?.scale === activeTarget.scale ? repeatLongEdge.pixels : undefined,
+        repeatLongEdge: !deepColor && exportScope === 'document' ? activeQueueItem.repeatLongEdge : undefined,
       }),
     };
     const saved = saveQuickExportPreset(updated);
-    if (saved) {
-      setQuickPresets(loadQuickExportPresets());
-      setAppliedQuickPreset(updated);
-    }
+    if (saved) setQuickPresets(loadQuickExportPresets());
     setPresetSaveNotice(saved ? EXPORT_FLOW_COPY.presetSaved : EXPORT_FLOW_COPY.presetFailed);
   };
 
@@ -1165,7 +1160,7 @@ export function ExportDialog({
     }
 
     setSquareSize(undefined);
-    setAppliedQuickPreset(null);
+    setQuickPresetId('');
     const delivery = exportPresetDelivery(preset);
     if (preset.format !== exportFormat) rememberFormatDraft();
     presetFormatApplyRef.current = preset.format !== exportFormat ? { visit, primary: preset.format } : null;
@@ -1469,7 +1464,12 @@ export function ExportDialog({
   ) : null;
   const queuePanel = {
     deepColor, documentId, error: displayedQueueError, open, queue, rows: queueRows, scaleInputRef,
-    onEdit: (action: ExportQueueAction) => { if (!deepColor) { setSquareSize(undefined); setQueue((current) => editExportQueue(current, action)); } },
+    onEdit: (action: ExportQueueAction) => {
+      if (deepColor) return;
+      setSquareSize(undefined);
+      setQueue((current) => editExportQueue(current,
+        action.type === 'scale' && exportScope !== 'document' ? { type: 'scale', scale: action.scale } : action));
+    },
     source: { width: scopedSourceWidth, height: scopedSourceHeight, unavailableReason: scopedDimensionsReason ?? displayedPreview.error
       ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) },
   };

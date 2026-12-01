@@ -1,0 +1,464 @@
+"""Build a development-only bank of native-pixel insertion and blend cases."""
+
+import argparse
+from dataclasses import dataclass
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import re
+from time import perf_counter
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+from scipy import ndimage
+
+PHOTO_ROOT = Path("/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos")
+DEVELOPMENT_COLLECTIONS = frozenset(
+    Path(name) for name in ("smb/mailboxes", "smb/lockers-1000",
+                           "stores/eatfishwife.com", "stores/www.studioneat.com")
+)
+FAMILIES = ("surface-graphic-add", "mark-replace", "cutout-composite-blend", "layer-paste-harmonize")
+FORBIDDEN = re.compile(r"holdout|heldout|held[-_]out|engine-baselines", re.I)
+WIDTH, HEIGHT = 320, 256
+ART_WIDTH, ART_HEIGHT = 96, 48
+SCHEMA = 1
+Y, X = np.mgrid[:HEIGHT, :WIDTH]
+SRGB = np.arange(256, dtype=np.float32) / 255
+LINEAR = np.where(SRGB <= .04045, SRGB / 12.92, ((SRGB + .055) / 1.055) ** 2.4)
+LUMA = np.array([.2126, .7152, .0722], dtype=np.float32)
+PLANAR_RING = (X < 28) | (X >= WIDTH - 28) | (Y < 24) | (Y >= HEIGHT - 24)
+
+
+@dataclass(frozen=True)
+class Photo:
+    relative: str
+    split: str
+    regime: str
+    variants: int
+    panel: tuple[float, float]
+    contact: tuple[float, float]
+    product_contrast: float
+
+
+# The two views of the same adapter share a split. Coordinates register usable
+# substrate and product/floor transitions without resizing or searching the bank.
+PHOTOS = (
+    Photo("smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+          "fit", "vendor", 4, (.49, .57), (.52, .75), 35),
+    Photo("smb/mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg",
+          "fit", "vendor", 3, (.50, .47), (.52, .84), 38),
+    Photo("smb/lockers-1000/29-41361SW_f.jpg",
+          "fit", "vendor", 3, (.56, .53), (.48, .88), 35),
+    Photo("smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
+          "test", "vendor", 4, (.53, .31), (.53, .86), 36),
+    Photo("smb/lockers-1000/02-62362TN-A_f.jpg",
+          "test", "vendor", 3, (.55, .51), (.53, .90), 36),
+    Photo("smb/lockers-1000/65-18-43361RO_f.jpg",
+          "test", "vendor", 3, (.54, .38), (.49, .88), 36),
+    Photo("stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+          "fit", "native", 4, (.37, .67), (.52, .855), 65),
+    Photo("stores/www.studioneat.com/adapter-d1-1.jpg",
+          "fit", "native", 3, (.50, .488), (.51, .516), 64),
+    Photo("stores/www.studioneat.com/adapter-d1-3.jpg",
+          "fit", "native", 3, (.52, .45), (.47, .485), 65),
+    Photo("stores/eatfishwife.com/bag-balm-x-fishwife-original-skin-moisturizer-tin-1.jpg",
+          "test", "native", 4, (.40, .55), (.52, .750), 65),
+    Photo("stores/eatfishwife.com/little-sardines-1-pack-1.png",
+          "test", "native", 3, (.56, .68), (.51, .850), 66),
+    Photo("stores/www.studioneat.com/limited-edition-021-1.jpg",
+          "test", "native", 3, (.52, .50), (.270, .825), 65),
+)
+
+
+class DevelopmentPaths:
+    def __init__(self):
+        self.reached = 0
+        self.admitted = 0
+        self.rejected = 0
+
+    def resolve(self, raw):
+        self.reached += 1
+
+        def check(path):
+            if FORBIDDEN.search(str(path)):
+                self.rejected += 1
+                raise ValueError("Insertion evaluation accepts development paths only.")
+
+        path = Path(raw).absolute()
+        check(raw)
+        check(path)
+        # Inspect links before realpath follows them, so a forbidden target is
+        # rejected even when it is missing or points through another link.
+        for _ in range(40):
+            current = Path(path.anchor)
+            for index, part in enumerate(path.parts[1:], 2):
+                current /= part
+                if current.is_symlink():
+                    target = current.readlink()
+                    check(target)
+                    path = current.parent / target / Path(*path.parts[index:])
+                    check(path)
+                    break
+            else:
+                actual = Path(os.path.realpath(path))
+                check(actual)
+                self.admitted += 1
+                return actual
+        raise ValueError("Too many development path redirects.")
+
+
+def encode(linear):
+    linear = np.clip(linear, 0, 1)
+    srgb = np.where(linear <= .003130804954, 12.92 * linear, 1.055 * linear ** (1 / 2.4) - .055)
+    return np.rint(255 * srgb).astype(np.uint8)
+
+
+def rgba(rgb, alpha=None):
+    image = np.full((*rgb.shape[:2], 4), 255, dtype=np.uint8)
+    image[..., :3] = rgb
+    if alpha is not None:
+        image[..., 3] = alpha
+    return image
+
+
+def crop_native(source, center):
+    # The benchmark's JPEG probes retain the source image's 8 px block alignment.
+    x = max(0, min(source.width - WIDTH, round((center[0] * source.width - WIDTH / 2) / 8) * 8))
+    y = max(0, min(source.height - HEIGHT, round((center[1] * source.height - HEIGHT / 2) / 8) * 8))
+    return np.asarray(source.crop((x, y, x + WIDTH, y + HEIGHT)).convert("RGB")), [x, y]
+
+
+def lowpass(rgb, sigma):
+    return ndimage.gaussian_filter(rgb, (sigma, sigma, 0), mode="reflect")
+
+
+def artwork(rng, old=False):
+    scale = 3
+    art = Image.new("RGBA", (ART_WIDTH * scale, ART_HEIGHT * scale))
+    draw = ImageDraw.Draw(art)
+    ink = tuple(int(x) for x in rng.integers(40, 230, 3))
+    serif = ImageFont.load_default(size=(17 if old else 14) * scale)
+    code = f"{rng.integers(10, 100)}"
+    if old:
+        draw.rounded_rectangle((0, 0, art.width - 1, art.height - 1), radius=8 * scale,
+                               fill=(*ink, 231), outline=(226, 210, 194, 255), width=2 * scale)
+        draw.text((art.width // 2, art.height // 2), f"LOT {code}", font=serif,
+                  anchor="mm", fill=(40, 31, 25, 255))
+    else:
+        draw.regular_polygon((24 * scale, 24 * scale, 23 * scale), int(rng.integers(3, 7)),
+                             rotation=int(rng.integers(-30, 30)), fill=(*ink, 236))
+        draw.text((69 * scale, 24 * scale), code, font=serif, anchor="mm", fill=(*ink, 255))
+        draw.line((43 * scale, 45 * scale, art.width - 1, 45 * scale), fill=(*ink, 215), width=2 * scale)
+    return np.asarray(art.resize((ART_WIDTH, ART_HEIGHT), Image.Resampling.LANCZOS))
+
+
+def projective_warp(asset, corners, *, baked=False):
+    # Map the observed pixel centres back to the source artwork. Warp coverage
+    # and premultiplied samples separately to keep transparent RGB out of ink.
+    rows, rhs = [], []
+    for (u, v), (x, y) in zip(((0, 0), (ART_WIDTH, 0), (ART_WIDTH, ART_HEIGHT), (0, ART_HEIGHT)), corners):
+        rows += [[u, v, 1, 0, 0, 0, -u * x, -v * x],
+                 [0, 0, 0, u, v, 1, -u * y, -v * y]]
+        rhs += [x, y]
+    homography = np.append(np.linalg.solve(rows, rhs), 1).reshape(3, 3)
+    inv = np.linalg.inv(homography)
+    denom = inv[2, 0] * (X + .5) + inv[2, 1] * (Y + .5) + inv[2, 2]
+    u = (inv[0, 0] * (X + .5) + inv[0, 1] * (Y + .5) + inv[0, 2]) / denom - .5
+    v = (inv[1, 0] * (X + .5) + inv[1, 1] * (Y + .5) + inv[1, 2]) / denom - .5
+    alpha = asset[..., 3].astype(np.float32) / 255
+    colours = asset[..., :3].astype(np.float32) / 255 if baked else LINEAR[asset[..., :3]]
+
+    def sample(grid):
+        return ndimage.map_coordinates(grid, (v, u), order=1, mode="grid-constant", cval=0)
+
+    premultiplied = np.stack([sample(colours[..., c] * alpha) for c in range(3)], axis=-1)
+    return premultiplied, sample(alpha), homography
+
+
+def graphic_case(clean, family, rng):
+    source = rgba(clean)
+    substrate = LINEAR[clean]
+    low = lowpass(substrate, 8)
+    light = low @ LUMA
+    ring_level = max(.04, float(np.median(light[PLANAR_RING])))
+    shading = np.clip((light / ring_level) ** .65, .58, 1.24)
+    ring_grain = substrate - lowpass(substrate, 1.1)
+    # Use sensor/substrate residuals from a real exterior strip, with no RNG
+    # noise added to the target graphic.
+    strip = ring_grain[8:24]
+    grain = strip[(Y + int(rng.integers(0, len(strip)))) % len(strip), X]
+    flip = int(rng.choice((-1, 1)))
+    dx, dy = rng.integers(-10, 11, 2)
+    corners = np.array([[53, 75 + 17 * flip], [264, 72 - 13 * flip],
+                        [246, 179 + 10 * flip], [72, 190 - 15 * flip]]) + [dx, dy]
+    asset = artwork(rng)
+    ink, a, transform = projective_warp(asset, corners)
+    edge_y, edge_x = np.gradient(a)
+    bevel = np.clip((-edge_x - edge_y) * .27, -.13, .13)
+    truth_rgb = encode(substrate * (1 - a[..., None])
+                       + ink * (shading + bevel)[..., None] + .55 * grain * a[..., None])
+    inside = a > 0
+    if family == "mark-replace":
+        old = corners + np.array([[-5, -9], [-11, -4], [7, 7], [5, 6]])
+        old_ink, old_alpha, old_transform = projective_warp(artwork(rng, old=True), old, baked=True)
+        source[..., :3] = np.rint(clean * (1 - old_alpha[..., None]) + 255 * old_ink).astype(np.uint8)
+        inside |= old_alpha > 0
+    else:
+        old_transform = None
+
+    # The route receives a rectangular target slot with a protected neighbour
+    # clipped out of its corner. The truth scorer uses separate support masks.
+    fit_box = [28, 34, 286, 224]
+    allowed = (X >= fit_box[0]) & (Y >= fit_box[1]) & (X < fit_box[2]) & (Y < fit_box[3])
+    protected = allowed & (X < 37) & (Y < 63)
+    allowed &= ~protected
+    masks = {
+        "authorized": allowed, "inside": inside, "protected": protected,
+        "grain": a > .84, "subject": a,
+    }
+    metadata = {
+        "corners": corners.tolist(), "homography": transform.tolist(),
+        "oldHomography": None if old_transform is None else old_transform.tolist(),
+        "assetFitBox": fit_box,
+    }
+    return source, rgba(truth_rgb), asset, masks, metadata, {}
+
+
+def illuminant(kelvin):
+    # Planckian RGB band samples, green-normalized to isolate colour from EV.
+    wave = np.array([610, 545, 465]) * 1e-9
+    glow = 1 / (wave**5 * np.expm1(.01438776877 / (wave * kelvin)))
+    return (glow / glow[1]).astype(np.float32)
+
+
+def shift_layer(foreground, ev, cct, variant, rng):
+    white_balance = illuminant(5500 + cct) / illuminant(5500)
+    low = lowpass(foreground, 1.2)
+    if variant % 2:
+        band = (foreground - low) * .25
+    else:
+        band = foreground - low + rng.normal(0, .004, foreground.shape).astype(np.float32)
+    return np.clip((low + band) * (2 ** ev) * white_balance, 0, 1)
+
+
+def observed_matte(scene, contrast):
+    # Infer a locally smooth floor plate from the bottom of a registered scene
+    # crop. The original, including its real penumbra, stays the RGB truth.
+    floor_strip = scene[-16:, :, :]
+    floor_colour = np.percentile(floor_strip.reshape(-1, 3), 80, axis=0)
+    plate = np.broadcast_to(floor_colour / 255, scene.shape)
+    plate = LINEAR[np.rint(255 * plate).astype(np.uint8)]
+    distance = np.max(np.abs(scene.astype(np.float32) - floor_colour), axis=-1)
+    subject = ndimage.binary_fill_holes(ndimage.binary_closing(distance > contrast, iterations=2)
+                                       | (distance > contrast))
+    labels, count = ndimage.label(subject)
+    if not count:
+        raise ValueError("Registered contact crop has no foreground.")
+    sizes = np.bincount(labels.ravel())[1:]
+    hard = labels == (int(np.argmax(sizes)) + 1)
+    if not hard.any() or hard.all() or not hard[:-15].any() or hard[-12:].any():
+        raise ValueError("Registered contact crop needs a product edge and clear floor.")
+    inward = ndimage.distance_transform_edt(hard)
+    outward = ndimage.distance_transform_edt(~hard)
+    signed = inward - outward
+    nominal = np.clip((signed + 2) / 4, 0, 1)
+    # The lowest observed subject contour seeds a nearby floor witness. Keeping
+    # the whole exterior photo would otherwise retain the cast shadow in input.
+    bottom = np.max(np.where(hard, Y, -1), axis=0)
+    known = np.flatnonzero(bottom >= 0)
+    base = np.interp(np.arange(WIDTH), known, bottom[known])
+    floor = (Y > base[None, :] - 3) & (Y < base[None, :] + 88) & (Y < HEIGHT - 8) & (outward > 0)
+    shadowed = LINEAR[scene].copy()
+    _, exterior = ndimage.distance_transform_edt(hard, return_indices=True)
+    shadowed[hard] = shadowed[exterior[0, hard], exterior[1, hard]]
+    observed = LINEAR[scene]
+    delta = observed - shadowed
+    # Minimal in-gamut alpha is the bound needed to unmix linear straight RGB.
+    required = np.max(np.where(delta < 0, -delta / np.maximum(shadowed, 1e-6),
+                               delta / np.maximum(1 - shadowed, 1e-6)), axis=-1)
+    alpha = np.clip(np.maximum(nominal, required), 0, 1)
+    foreground = shadowed + delta / np.maximum(alpha[..., None], 1e-6)
+    return foreground, alpha, signed, floor, plate, shadowed
+
+
+def cutout_case(clean, contrast, variant, rng):
+    foreground, alpha, signed, floor, plate, shadowed = observed_matte(clean, contrast)
+    present = alpha > 0
+    # Keep the original photograph outside the authorized floor and subject.
+    # Shadow is the measured RGB residual against the inferred clean plate.
+    shadow = floor & (alpha < 1) & (((plate - LINEAR[clean]) @ LUMA) > .009)
+    backdrop = np.where(shadow[..., None] | (floor & present)[..., None], plate, shadowed)
+    ev = (-1 if variant % 2 else 1) * (.24 + .12 * variant)
+    cct = (-1 if variant % 2 else 1) * (450 + 170 * variant)
+    fringe = (np.abs(signed) <= (1 + variant % 3))
+    dirty_fg = shift_layer(foreground, ev, cct, variant, rng)
+    dirty_fg = np.where(fringe[..., None], dirty_fg * .66 + plate * .34, dirty_fg)
+    composed = dirty_fg * alpha[..., None] + backdrop * (1 - alpha[..., None])
+    source = rgba(np.where((present | floor)[..., None], encode(composed), clean))
+    core = signed >= 5
+    reconstructed = foreground * alpha[..., None] + shadowed * (1 - alpha[..., None])
+    decomposition_error = int(np.max(np.abs(encode(reconstructed).astype(np.int16) - clean)))
+    masks = {
+        "authorized": present | floor, "inside": present | shadow,
+        "subject": alpha, "floor": floor, "halo": fringe, "shadow": shadow, "grain": core,
+    }
+    # Use the clean shadow-free plate for the studio shadow-only diagnostic.
+    shadow_input = rgba(np.where((shadow & ~present)[..., None], encode(plate), clean))
+    alpha8 = np.rint(255 * alpha).astype(np.uint8)
+    plates = {"foreground": rgba(encode(dirty_fg), alpha8),
+              "plate": rgba(np.where(floor[..., None], encode(plate), clean)),
+              "cleanForeground": rgba(encode(foreground), alpha8),
+              "shadowedPlate": rgba(encode(shadowed)),
+              "studio": shadow_input}
+    return source, rgba(clean), None, masks, {
+        "exposureEv": ev, "cctOffsetK": cct, "decompositionMaxRgbError": decomposition_error,
+    }, plates
+
+
+def harmonize_case(clean, variant, rng):
+    # A cut layer from the same registered native photograph gives exact target
+    # RGB under the whole paste, including fine structures crossing its boundary.
+    centre_x = rng.integers(137, 183)
+    centre_y = rng.integers(108, 147)
+    rx, ry = rng.integers(71, 99), rng.integers(44, 70)
+    radius = ((np.abs((X - centre_x) / rx) ** 4 + np.abs((Y - centre_y) / ry) ** 4) ** .25)
+    distance = (1 - radius) * min(rx, ry)
+    alpha = np.clip((distance + 1.5) / 3, 0, 1)
+    signs = ((1, -1), (-1, 1), (1, 1), (-1, -1))
+    ev, cct = signs[variant][0] * 1.2, signs[variant][1] * 1800
+    photo = LINEAR[clean]
+    shifted = shift_layer(photo, ev, cct, variant, rng)
+    source = rgba(encode(shifted * alpha[..., None] + photo * (1 - alpha[..., None])))
+    masks = {
+        "authorized": alpha > 0, "inside": alpha > 0, "subject": alpha,
+        "halo": np.abs(distance) < 3, "grain": distance > 5,
+        "protected": (distance <= -1.5) & (distance > -5),
+    }
+    return source, rgba(clean), None, masks, {"exposureEv": ev, "cctOffsetK": cct}, {
+        "foreground": rgba(encode(shifted), np.rint(alpha * 255).astype(np.uint8)),
+        "plate": rgba(clean),
+    }
+
+
+MASK_NAMES = ("authorized", "inside", "protected", "subject", "floor", "halo", "shadow", "grain")
+
+
+@dataclass
+class Case:
+    metadata: dict
+    source: np.ndarray
+    truth: np.ndarray
+    asset: np.ndarray | None
+    masks: dict
+    plates: dict
+
+    def packet(self):
+        fields = {"source": self.source, "truth": self.truth}
+        if self.asset is not None:
+            fields["asset"] = self.asset
+        fields.update(self.plates)
+        for key in MASK_NAMES:
+            if key in self.masks:
+                fields[key] = np.rint(255 * self.masks[key]).astype(np.uint8)
+        header = {}
+        offset = 0
+        for key, value in fields.items():
+            header[key] = [offset, value.nbytes]
+            offset += value.nbytes
+        return header, b"".join(value.tobytes() for value in fields.values())
+
+
+def cases(root, paths, photos=PHOTOS):
+    root = paths.resolve(root)
+    seen = set()
+    for photo_index, photo in enumerate(photos):
+        relative = Path(photo.relative)
+        if relative.parent not in DEVELOPMENT_COLLECTIONS or FORBIDDEN.search(relative.name):
+            raise ValueError("Source photo is outside the named development collections.")
+        file = paths.resolve(root / relative)
+        if file != root / relative:
+            raise ValueError("Source photo escaped its registered development path.")
+        original = file.read_bytes()
+        digest = sha256(original).hexdigest()
+        if digest in seen:
+            raise ValueError("Source photo bytes must be unique.")
+        seen.add(digest)
+        with Image.open(BytesIO(original)) as image:
+            source = ImageOps.exif_transpose(image)
+            native_pixels = source.width * source.height
+            if (photo.regime == "vendor" and native_pixels != 1_000_000
+                    or photo.regime == "native" and not 12_000_000 <= native_pixels <= 16_000_000):
+                raise ValueError(f"Wrong source photo size for {photo.relative}.")
+            native_size = list(source.size)
+            panel, panel_position = crop_native(source, photo.panel)
+            contact, contact_position = crop_native(source, photo.contact)
+        for family_index, family in enumerate(FAMILIES):
+            for variant in range(photo.variants):
+                seed = 26120100 + photo_index * 1_000 + family_index * 10 + variant
+                rng = np.random.default_rng(seed)
+                position = contact_position if family == "cutout-composite-blend" else panel_position
+                if family == "cutout-composite-blend":
+                    result = cutout_case(contact, photo.product_contrast, variant, rng)
+                elif family == "layer-paste-harmonize":
+                    result = harmonize_case(panel, variant, rng)
+                else:
+                    result = graphic_case(panel, family, rng)
+                source_rgba, truth, asset, masks, parameters, plates = result
+                yield Case({
+                    "id": f"{photo_index:02d}-{family}-{variant}", "family": family, "seed": seed,
+                    "split": photo.split, "regime": photo.regime, "photo": photo.relative,
+                    "sourceSha256": digest, "sourceSize": native_size, "nativeCropOrigin": position,
+                    "parameters": parameters,
+                }, source_rgba, truth, asset, masks, plates)
+
+
+def score(case, candidate):
+    if candidate.shape != case.truth.shape or candidate.dtype != np.uint8:
+        raise ValueError("Candidate must use the truth bank RGBA8 grid.")
+    inside = case.masks["inside"]
+    outside = ~case.masks["authorized"]
+    error = np.abs(candidate.astype(np.int16) - case.truth)
+    source_delta = np.abs(candidate.astype(np.int16) - case.source)
+    return {
+        "insideRgbMae": float(error[inside, :3].mean()),
+        "outsideAuthorizedMaxDelta": int(source_delta[outside].max()),
+        "alphaMaxDelta": int(source_delta[..., 3].max()),
+    }
+
+
+def build(root, destination):
+    started = perf_counter()
+    paths = DevelopmentPaths()
+    root = paths.resolve(root)
+    destination = paths.resolve(destination)
+    if destination == root or destination.is_relative_to(root):
+        raise ValueError("The truth bank output must be outside the photo fixtures.")
+    # Each build owns a fresh directory so packets cannot overwrite an earlier receipt.
+    destination.mkdir(parents=True)
+    rows = []
+    for case in cases(root, paths):
+        layout, packet = case.packet()
+        name = case.metadata["id"] + ".bin"
+        paths.resolve(destination / name).write_bytes(packet)
+        rows.append({**case.metadata, "file": name, "layout": layout,
+                     "sha256": sha256(packet).hexdigest(), "selfScore": score(case, case.truth)})
+    manifest = {"schema": SCHEMA, "width": WIDTH, "height": HEIGHT,
+                "assetWidth": ART_WIDTH, "assetHeight": ART_HEIGHT, "cases": rows}
+    paths.resolve(destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"generated={len(rows)} seconds={perf_counter() - started:.3f} "
+          f"pathReached={paths.reached} pathAdmitted={paths.admitted} pathRejected={paths.rejected}")
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--photos", type=Path, default=PHOTO_ROOT)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    build(args.photos, args.out)
+
+
+if __name__ == "__main__":
+    main()

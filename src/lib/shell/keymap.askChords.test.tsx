@@ -44,6 +44,7 @@ function AskFrame({ sheet = false, task = false }: { sheet?: boolean; task?: boo
   return <AskWorkspaceFrame
     presentation={sheet ? 'sheet-review' : 'column'}
     taskWorkspaceActive={task}
+    shareDocumentShortcuts
     titleId="ask-title"
     header={<><h2 id="ask-title">{ASK_COPY.title}</h2><button>{ASK_COPY.showPanels}</button></>}
     body={<>

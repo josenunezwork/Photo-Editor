@@ -36,6 +36,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectExportOriginalHandle } from '@/ui/projects/projectEditExport';
+import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -140,8 +141,9 @@ export function ProjectBatchExportReviewDialog({
   const scopeId = keptOnly ? 'kept' : chosenScopeId ?? defaultScopeId;
   const scopeTrigger = useRef<HTMLButtonElement>(null);
   const keptScope = useMemo<BatchExportScopeOption>(() => {
+    const shown = scopeOptions?.find(option => option.id === 'shown');
     const all = scopeOptions?.find(option => option.id === 'all');
-    const candidates = keptOnly ? documents : all?.documents ?? [];
+    const candidates = keptOnly ? documents : shown?.documents ?? all?.documents ?? [];
     const kept = lookStatus === 'ready' ? candidates.filter(photo => lookStates.get(photo.id) === 'kept') : [];
     return { id: 'kept', documents: kept };
   }, [documents, keptOnly, scopeOptions, lookStates, lookStatus]);
@@ -166,6 +168,7 @@ export function ProjectBatchExportReviewDialog({
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
   const appearance = useMemo(() => {
     let kept = 0;
+    let edited = 0;
     let needsCheck = 0;
     let withoutOriginal = 0;
     let distinctOriginal = false;
@@ -174,22 +177,24 @@ export function ProjectBatchExportReviewDialog({
       if (unsavedPhotoIds?.has(photo.id)) unsavedPhotos.push(photo);
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
+      else if (earlierVersionCount(photo) > 0) edited += 1;
       if (state === 'needs-check') needsCheck += 1;
       const original = projectExportOriginalHandle(photo);
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
-    return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
+    return { kept, edited, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
   }, [activeDocuments, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
-  const warnUnchanged = (appearance.kept > 0 || noFinishedPhotos) && appearance.kept < count
+  const unchanged = count - appearance.kept - appearance.edited;
+  const warnUnchanged = (appearance.kept > 0 || noFinishedPhotos) && unchanged > 0
     && (!canChooseSource || draft.sourceChoice === 'edited');
   const offerKeptOnly = warnUnchanged
-    && (activeScope?.id === 'all' || activeScope?.id === 'edited-kept')
-    && keptScope.documents.length > 0 && keptScope.documents.length === appearance.kept;
+    && (activeScope?.id === 'all' || activeScope?.id === 'shown')
+    && keptScope.documents.length > 0 && keptScope.documents.length === count - unchanged;
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
-      : warnUnchanged ? COPY.unchangedPhotos(count - appearance.kept)
+      : warnUnchanged ? COPY.unchangedPhotos(unchanged)
         : COPY.scopeAppearance(appearance.kept, appearance.needsCheck);
   const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged;
 
