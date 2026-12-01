@@ -5,28 +5,39 @@ import { describe, expect, it } from 'vitest';
 
 import { CANVAS_GUIDE_INSTRUCTIONS } from '@/lib/shell/guides';
 
-/**
- * `<section aria-label="Canvas workspace">` is described by
- * `#canvas-guide-instructions`, and the Project Hub renders inside that same
- * section. So on the Hub — where there is no ruler, no guide and no Move tool —
- * a screen reader heard the editor's four-sentence guide narration before any
- * of the product's own content.
- *
- * The fix is the text, never the element: the `<p>` and its id stay mounted so
- * the IDREF cannot dangle and the five always-mounted announcement channels
- * that follow keep their shape (see
- * `transientDocumentPreviewWiring.contract.test.ts`, which slices this literal
- * to the next `<canvas`).
- */
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 
-describe('canvas workspace description on the Project Hub', () => {
-  it('renders the guide instructions only while the Hub is closed', () => {
+describe('canvas workspace boundary on the Project Hub', () => {
+  it('makes the whole canvas workspace inert while the Hub is open', () => {
+    const workspaceStart = CANVAS_VIEW.indexOf('id="canvas-workspace"');
+    const workspaceEnd = CANVAS_VIEW.indexOf('</section>', workspaceStart);
+    const workspace = CANVAS_VIEW.slice(workspaceStart, workspaceEnd);
+
+    for (const overlay of ['data-inline-text-editor="true"', 'data-selection-hud=', '<CanvasViewBar ']) {
+      expect(workspace).toContain(overlay);
+    }
+    for (const sibling of ['<ProjectHub', '<CullMode />']) {
+      expect(CANVAS_VIEW.indexOf(sibling, workspaceStart), sibling).toBeGreaterThan(workspaceEnd);
+    }
+    expect(CANVAS_VIEW).toContain('containerRef.current.inert = hubOpen');
+  });
+
+  it('retains a text draft if a queued commit arrives after entering the Hub', () => {
+    const commitStart = CANVAS_VIEW.indexOf('  const commitInlineTextEdit = useCallback');
+    const commitEnd = CANVAS_VIEW.indexOf('  const applyInlineTextMutation', commitStart);
+    const commit = CANVAS_VIEW.slice(commitStart, commitEnd);
+
+    expect(commit).toMatch(/if \(useEditorStore.getState\(\).hubOpen\) return \{ kind: 'retained', status: 'hub-open' \};\s*if \(inlineTextComposingRef/);
+  });
+
+  it('keeps the guide instructions inside the workspace boundary', () => {
     const start = CANVAS_VIEW.indexOf('<p className="sr-only" id="canvas-guide-instructions">');
-    expect(start).toBeGreaterThan(-1);
+    const workspace = CANVAS_VIEW.indexOf('id="canvas-workspace"');
+    expect(start).toBeGreaterThan(workspace);
+    expect(start).toBeLessThan(CANVAS_VIEW.indexOf('</section>', workspace));
     const paragraph = CANVAS_VIEW.slice(start, CANVAS_VIEW.indexOf('</p>', start));
 
-    expect(paragraph).toContain("{hubOpen ? '' : CANVAS_GUIDE_INSTRUCTIONS}");
+    expect(paragraph).toContain('{CANVAS_GUIDE_INSTRUCTIONS}');
     // The sentence itself lives in the copy module, never inline in the JSX.
     expect(paragraph).not.toContain('When rulers and guides are visible');
     expect(CANVAS_VIEW).not.toContain(
@@ -36,7 +47,7 @@ describe('canvas workspace description on the Project Hub', () => {
 
   it('keeps the described element and its IDREF mounted unconditionally', () => {
     expect(CANVAS_VIEW).toContain('aria-describedby="canvas-guide-instructions"');
-    // No conditional wraps the paragraph itself — only its text is conditional.
+    // The editor's description remains attached across Hub visits.
     const start = CANVAS_VIEW.indexOf('<p className="sr-only" id="canvas-guide-instructions">');
     const preceding = CANVAS_VIEW.slice(start - 400, start);
     expect(preceding).not.toContain('hubOpen ?');

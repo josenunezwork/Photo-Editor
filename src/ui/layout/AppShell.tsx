@@ -695,7 +695,7 @@ export function AppShell() {
   const askManualCardPresent = agentManualPanelsActive && agentSheetMode.mode === 'peek';
   // Automatic Ask owns the space as soon as the photo is reserved. A brief appearance
   // of contextual actions would add their Fit inset for a frame before Ask takes over.
-  const contextualActionsHidden = askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
+  const contextualActionsHidden = hubOpen || askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
@@ -1245,11 +1245,11 @@ export function AppShell() {
                 37 Tab presses away and the tool rail reachable by no route but
                 the Window menu. Each link is published only while the landmark
                 it names is in the tree, so none of them can land on nothing,
-                and "Skip to canvas" stays first.
+                and the active workspace stays first.
               */}
               <div className={SKIP_LINK_ROW_CLASS}>
-                <a className={SKIP_LINK_CLASS} href="#canvas-workspace">
-                  Skip to canvas
+                <a className={SKIP_LINK_CLASS} href={hubOpen ? '#project-hub' : '#canvas-workspace'}>
+                  {hubOpen ? 'Skip to Project Hub' : 'Skip to canvas'}
                 </a>
                 {askSkipLinkMounted ? (
                   <a className={SKIP_LINK_CLASS} href="#ask-composer" onClick={focusAskComposer}>
@@ -1318,7 +1318,7 @@ export function AppShell() {
                     <Toolbar />
                   </Suspense>
                 )}
-                <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : 'flex min-h-0 min-w-0 flex-col overflow-hidden'} ref={canvasStageRef}>
+                <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : `flex min-h-0 min-w-0 flex-col overflow-hidden${hubOpen ? ' relative' : ''}`} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
                     <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
                       <DocumentTabStrip />

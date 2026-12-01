@@ -200,12 +200,10 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
 }
 
 /**
- * `ProjectHub` — the IMP8 PM-first landing surface. A route-free, full-bleed
- * layer rendered as a sibling of the WebGL canvas inside the always-mounted
- * `#canvas-workspace` section (so the GL branch never unmounts). It inverts the
- * app: you land here and *leave* to edit. Four nav-rail sections — Projects,
- * Recents, Start, Review — plus a Continue-editing strip above the active pane whenever a
- * document tab is live.
+ * Project Hub fills the stage beside the always-mounted `#canvas-workspace`.
+ * Keeping the two sections separate lets the Hub take focus without
+ * unmounting the WebGL canvas or drafts. The Continue editing strip returns
+ * people to a live document tab from any Hub section.
  *
  * The open/closed flag lives on {@link useEditorStore} (`hubOpen`); this component
  * only renders when the hub is open. The active section + detail selection live on
@@ -708,11 +706,8 @@ export function ProjectHub(props: ProjectHubProps) {
       className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
+      tabIndex={-1}
       onDragEnter={warmEditorEntry}
-      // The hub overlays the canvas section, whose pointer handlers run whenever
-      // a document is live; without this, real pointerdowns inside the hub reach
-      // the canvas pointer-capture path and swallow button clicks.
-      onPointerDown={(event) => event.stopPropagation()}
     >
       {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
