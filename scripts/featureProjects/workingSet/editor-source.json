@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5ed10ec9cdae54b5d5bfc9cbd8f4a74c98d924a3",
-  "editorRevision": "5ed10ec9cdae54b5d5bfc9cbd8f4a74c98d924a3",
+  "qualifiedBase": "8ce3a905cf55204b538181c4642f763764208d1f",
+  "editorRevision": "8ce3a905cf55204b538181c4642f763764208d1f",
   "files": [
     {
       "path": "index.html",
@@ -7766,8 +7766,8 @@
     },
     {
       "path": "src/lib/export/encode.ts",
-      "sha256": "938d02dd757ac2e255241cc11f84c1ddef4622481ebd7552b3aeb8ee1cf8b158",
-      "bytes": 12365
+      "sha256": "b03b42c08419ca7530a7877221b3102788073489621ccc859d814c425f7e8004",
+      "bytes": 13597
     },
     {
       "path": "src/lib/export/encoderWorker.ts",
@@ -9551,8 +9551,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "cb30988fe6e89656ac5eed7ff283cc5982a2f4cbb919822b858684d3be1d380e",
-      "bytes": 53488
+      "sha256": "0d02ecfda00c1cb4e19755354f50be9d9cf460cb9f5b2960ecbbd447a07bc453",
+      "bytes": 53583
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -9671,8 +9671,8 @@
     },
     {
       "path": "src/lib/shell/toneAdjustmentEntry.ts",
-      "sha256": "caccc5af5eda414e00053f63f9461c0d3dd284d0bd3a912a63fc2e8f955ca642",
-      "bytes": 1135
+      "sha256": "cd7b26497915dfa614ae103306da6b5e8fbea3fc97ef06d14ae20ce286275128",
+      "bytes": 3332
     },
     {
       "path": "src/lib/shell/toolHints.ts",
@@ -12696,8 +12696,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "735cf6732dc4054613461a848524ee88a1164f777289c1a846f5ec03fceda085",
-      "bytes": 11962
+      "sha256": "c1fb05e7ecf5c9c30f08c37f89839f88044266ffd222ef89bc649835e6b2a66e",
+      "bytes": 12202
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -12756,8 +12756,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "ceab015b0681de9d7a2fdcb81868190bb0188e904e964e85c99c9b77629c3bdc",
-      "bytes": 291567
+      "sha256": "a3a0bf8774e5cc5c25f94124d832706937aabc83cfa5b023c992c26573d73346",
+      "bytes": 292075
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -13050,6 +13050,11 @@
       "bytes": 4756
     },
     {
+      "path": "src/ui/canvas/pixelOps/cloneSourceTileCache.ts",
+      "sha256": "1c757c5fda398fc052579da74550be5b54b6eec367f7a3ad52679630bbf724e7",
+      "bytes": 5317
+    },
+    {
       "path": "src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts",
       "sha256": "7c36a852c8b5fbb9de8a00e18efd917beda65adab66e1b3c8545d369fa75777d",
       "bytes": 2132
@@ -13136,8 +13141,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/strokeSamples.ts",
-      "sha256": "78787671c42f3122ddaff13280e6c35e917821dc3f65aa7e445f725419ea061d",
-      "bytes": 14505
+      "sha256": "dd1de90569cd2eec707f8beb55ad42f511f47e95e07220f0481d590e4d1005a6",
+      "bytes": 14678
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
@@ -14236,8 +14241,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "0bfd521d4183453188a7f8fbdfb64208c3bf763d9a8f8d2abb5ce2e713813eb4",
-      "bytes": 240782
+      "sha256": "39cf1c2a6ecf800c51a9367870e3eb860fb541ecd4533c1ed7312ae5c96327a1",
+      "bytes": 241135
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
