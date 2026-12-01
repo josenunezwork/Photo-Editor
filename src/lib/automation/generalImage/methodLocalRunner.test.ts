@@ -579,6 +579,25 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(replaced.receipt.derived?.markAction).toBe('replaced');
     }
 
+    const matte = new Uint8Array(40 * 16 * 4).fill(255);
+    for (let y = 2; y < 14; y++) for (let x = 2; x < 38; x++) matte.set([12, 65, 126, 255], (y * 40 + x) * 4);
+    const surfaceMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: matte, placement: 'surface-quad' });
+    const surfaceLook = { ...replaceMethod, artifact: { ...replaceMethod.artifact, logos: { policy: 'replace' as const, mark: surfaceMark } } };
+    const surface = await runLocalMethod(surfaceLook, { ...s1, markEvidence });
+    expect(surface.status).toBe('checks-passed');
+    if (surface.status === 'checks-passed') {
+      expect(surface.candidate.logo?.box).toEqual(markEvidence!.mark!.box);
+      expect(surface.candidate.logo?.rgba.some((value, index) => index % 4 === 3 && value > 128)).toBe(true);
+      expect(surface.receipt.derived?.markAction).toBe('replaced');
+    }
+    const square = new Uint8Array(20 * 20 * 4);
+    for (let y = 1; y < 19; y++) for (let x = 1; x < 19; x++) square.set([12, 65, 126, 255], (y * 20 + x) * 4);
+    const squareMark = await encodeReplacementMarkPng({ width: 20, height: 20, rgba: square, placement: 'surface-quad' });
+    const incompatibleLook = { ...surfaceLook, artifact: { ...surfaceLook.artifact, logos: { policy: 'replace' as const, mark: squareMark } } };
+    const incompatible = await runLocalMethod(incompatibleLook, { ...s1, markEvidence });
+    expect(incompatible.status).toBe('needs-check');
+    expect(incompatible.receipt.failures).toEqual(['logo-aspect-mismatch']);
+
     const whiteRgba = new Uint8Array(40 * 16 * 4);
     for (let i = 0; i < 40 * 16; i++) whiteRgba.set([255, 255, 255, 255], i * 4);
     const invisibleMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: whiteRgba, corner: 'bottom-right', size: 0.2 });
