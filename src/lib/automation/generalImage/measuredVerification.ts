@@ -15,6 +15,7 @@ import type {
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
 import { generalImageFrameMarginPixels, generalImageFramePreviewSize, isProportionalEnlargement, planGeneralImageExpansion } from './framing';
+import { planSelectiveCrop } from './selectiveCrop';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -215,6 +216,13 @@ export function deriveReframeChecks(
       kind: 'intent-met',
       deterministic: false,
       description: 'The straightened frame keeps verticals level without awkward cropping.',
+    });
+  } else if (reframe.kind === 'crop') {
+    push({
+      primitive: 'composition',
+      kind: 'intent-met',
+      deterministic: false,
+      description: 'The crop keeps the requested subject or detail intact with appropriate margins.',
     });
   } else {
     push({
@@ -835,6 +843,10 @@ function expectedReframeSize(
   reframe: ReframeSpec,
   requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): Readonly<{ width: number; height: number }> | null {
+  if (reframe.kind === 'crop') {
+    const geometry = planSelectiveCrop(before, reframe);
+    return 'transform' in geometry ? geometry.transform.output : null;
+  }
   if (reframe.width > 0 && reframe.height > 0) {
     return { width: reframe.width, height: reframe.height };
   }
@@ -1063,7 +1075,7 @@ export function evaluateProgramMeasuredChecks(
     const expected = expansion ? {
       width: nativeSource.width + expansion.left + expansion.right,
       height: nativeSource.height + expansion.top + expansion.bottom,
-    } : expectedReframeSize(reframe.kind === 'upscale' ? nativeSource : before, reframe, input.requestedOutputSize);
+    } : expectedReframeSize(reframe.kind === 'upscale' || reframe.kind === 'crop' ? nativeSource : before, reframe, input.requestedOutputSize);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;

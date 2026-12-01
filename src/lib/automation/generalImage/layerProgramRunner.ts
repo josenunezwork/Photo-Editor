@@ -6,7 +6,8 @@ import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
-import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { planSelectiveCrop } from './selectiveCrop';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -41,6 +42,7 @@ import type {
   Rgb,
   RgbCrop,
   RunSourceFn,
+  SelectiveCropSpec,
   Source,
 } from './layerProgramTypes';
 import type { GeneralImagePixels } from './types';
@@ -160,6 +162,7 @@ export interface LayerProgramRunnerDeps {
 
 export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
   const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
+  const transform = frame.crop?.transform ?? frame.transform;
   const warped = new Map<string, Uint8Array | null>();
   const projectMask = (ref: PartRef, field: 'edit' | 'mark', roi?: PixelRect) => {
     const key = 'part' in ref ? `${field}:part:${ref.part}` : `${field}:pick:${ref.pick}`;
@@ -168,7 +171,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
         warped.set(key, generalImageFrameExtensionMask(frame.transform, size));
       } else {
         const sourceMask = field === 'edit' ? atlas.getMask(ref, inputGrid) : atlas.getMarkCore?.(ref, inputGrid);
-        warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, frame.transform, inputSize, size) : null);
+        warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, transform, inputSize, size) : null);
       }
     }
     const mask = warped.get(key) ?? null;
@@ -185,7 +188,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     let mask = projectedScopes.get(key);
     if (!mask) {
       const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
-      mask = warpGeneralImageFrameMaskOnto(input, frame.transform, inputSize, size, true);
+      mask = warpGeneralImageFrameMaskOnto(input, transform, inputSize, size, true);
       projectedScopes.set(key, mask);
     }
     return projectWriteScope(mask, size, size, roi);
@@ -256,7 +259,10 @@ export function reframeLayerProgramPermission(
   inward = false,
 ): LayerProgramRunnerDeps['userPermissionMask'] {
   if (!permission) return null;
-  return Object.freeze({ alpha: warpGeneralImageFrameMaskOnto(permission.alpha, frame.transform, permission.size, output, inward), size: output });
+  return Object.freeze({
+    alpha: warpGeneralImageFrameMaskOnto(permission.alpha, frame.crop?.transform ?? frame.transform, permission.size, output, inward),
+    size: output,
+  });
 }
 
 export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
@@ -323,12 +329,14 @@ export function computeReframeHash(
   reframe: ReframeSpec,
   subjectMatteDigest: string | null,
   target: RenderTarget,
+  native?: Size,
 ): string {
   return canonicalJson({
     v: 1,
     target,
     reframe,
     subjectMatteDigest,
+    ...(reframe.kind === 'crop' && native ? { native } : {}),
   });
 }
 
@@ -568,6 +576,40 @@ function upscaleFrameSize(reframe: Extract<ReframeSpec, { kind: 'upscale' }>, na
   };
 }
 
+function requireCropGeometry(native: Size, spec: SelectiveCropSpec) {
+  const geometry = planSelectiveCrop(native, spec);
+  if (!('transform' in geometry)) {
+    throw new LayerSourceRefusedError('reframe', 'reframe:crop',
+      geometry.status === 'cannot-fit' ? COPY.cropCannotFit : COPY.cropTooLarge);
+  }
+  return geometry;
+}
+
+function planLayerCropFrame(source: Raster, spec: SelectiveCropSpec, target: RenderTarget, native: Size): GeneralImageRetainedFrame {
+  const geometry = requireCropGeometry(native, spec);
+  const { transform: nativeTransform } = geometry;
+  const output = target === 'preview' ? geometry.previewSize : nativeTransform.output;
+  const padding = geometry.status === 'pads'
+    ? spec.padding === 'auto' ? estimateBorderRgb(source) : spec.padding === 'refuse' ? null : spec.padding
+    : null;
+  // The public transform describes the preview grids. Raster and mask replay use the native
+  // transform so rounding a preview axis cannot shift the crop at Keep.
+  const transform = Object.freeze({
+    source: Object.freeze({ width: source.width, height: source.height }), output: Object.freeze(output),
+    centerX: nativeTransform.centerX * source.width / native.width,
+    centerY: nativeTransform.centerY * source.height / native.height,
+    scale: nativeTransform.scale * Math.min(
+      output.width * native.width / (nativeTransform.output.width * source.width),
+      output.height * native.height / (nativeTransform.output.height * source.height),
+    ),
+    rotation: 0,
+  });
+  return Object.freeze({
+    transform, requestedSize: nativeTransform.output, subjectMask: null,
+    crop: Object.freeze({ transform: nativeTransform, padding: padding && Object.freeze([...padding] as const) }),
+  });
+}
+
 function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
@@ -576,6 +618,7 @@ function planLayerReframeFrame(
   native: Size,
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
+  if (reframe.kind === 'crop') return planLayerCropFrame(source, reframe, target, native);
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
     const previewSize = generalImageFramePreviewSize(requestedSize);
@@ -691,7 +734,8 @@ export function resolveGenerativeProgramRegion(
     spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize));
   if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
   const postAlpha = frame
-    ? unwarpGeneralImageFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working'), reframeLayerProgramPermission(permission, frame, frame.transform.output, true)), frame.transform)
+    ? unwarpRetainedFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working'),
+      reframeLayerProgramPermission(permission, frame, frame.transform.output, true)), frame)
     : union(post, atlas);
   for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, postAlpha[index]!);
   return alpha;
@@ -719,6 +763,12 @@ export function applyLayerReframe(
   native: Size = source,
 ): Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }> {
   const sourceSize: Size = { width: source.width, height: source.height };
+
+  if (reframe.kind === 'crop') {
+    const frame = planLayerCropFrame(source, reframe, target, native);
+    const output = frame.transform.output;
+    return { raster: { ...output, data: renderSelectiveCrop(source, output, frame.crop!) }, frame };
+  }
 
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
@@ -893,6 +943,7 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
+  if (program.reframe?.kind === 'crop') requireCropGeometry(atlas.nativeSize, program.reframe);
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
   const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
@@ -969,7 +1020,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (extension) matte = { ...matte, edge: undefined, silhouetteProtection: undefined };
       const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
         const nativeFrame = frame?.nativeExpansion
-          ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
+          ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
         const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
         const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
         return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
@@ -998,7 +1049,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const effectiveMatte = (generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
-        ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
+        ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
       const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
         const nativeFrame = nativeFrameFor(output);
         if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
@@ -1207,7 +1258,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const resolvedReframe = program.reframe.kind === 'upscale'
       ? { ...program.reframe, ...upscaleFrameSize(program.reframe, atlas.nativeSize) }
       : program.reframe;
-    const reframeHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target);
+    const reframeHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, atlas.nativeSize);
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;

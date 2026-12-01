@@ -1415,6 +1415,8 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
 
   let reframe: RoleReframeSpec | null = null;
   if (program.reframe) {
+    // A crop box belongs to this photo. A saved look must ground its subject on every new photo.
+    if (program.reframe.kind === 'crop') return null;
     if (explicitOutputSize && (explicitOutputSize.width !== program.reframe.width
       || explicitOutputSize.height !== program.reframe.height)) return null;
     if (program.reframe.kind === 'frame') {

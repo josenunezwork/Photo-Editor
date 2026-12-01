@@ -113,6 +113,10 @@ export interface GeneralImageRetainedFrame {
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
   readonly nativeExpansion?: import('./layerProgramTypes').LayerFrameExpansion;
+  readonly crop?: Readonly<{
+    transform: GeneralImageFrameTransform;
+    padding: import('./layerProgramTypes').Rgb | null;
+  }>;
   readonly operationRaster?: import('./operationPlanRunner').GeneralImageRetainedOperationRaster;
   /** The issued LayerProgram receipt separates generative approval from the all-steps pixel-lock witness. */
   readonly generativeRegionScope?: Readonly<{ canonicalRegionKey: string; requiresWholePhotoGrant: boolean }>;

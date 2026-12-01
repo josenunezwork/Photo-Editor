@@ -14,6 +14,56 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     useEditorStore.setState({ resourceBridge: null });
   });
 
+  it('publishes a selective crop from native pixels as one undoable History command', async () => {
+    const nativeSize = { width: 4000, height: 3000 };
+    const native = makeLargeRgba(nativeSize.width, nativeSize.height);
+    const { port, originalDoc, installedRasters } = createLargeDocumentHost(nativeSize.width, nativeSize.height, native);
+    const signal = new AbortController().signal;
+    const capture = (await port.capture(signal))!;
+    const { width, height } = capture.asset;
+    const atlas: PartAtlas = {
+      workingSize: { width, height }, nativeSize,
+      getMask: () => null, isReliable: () => false, listPicks: () => [], listParts: () => [],
+    };
+    const program: LayerProgram = {
+      programId: 'crop-proof', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], pre: [], post: [], attempts: [],
+      reframe: { kind: 'crop', width: 4, height: 5, native: true, margin: 0, padding: 'refuse',
+        box: { left: 2000, top: 500, right: 8000, bottom: 9500 } },
+    };
+    const execution = await executeLayerProgram({
+      program, atlas, cache: createLayerRenderCache(), target: 'preview',
+      workingSource: { width, height, data: decodeGeneralImagePixels(capture.asset)! },
+      resolveMatte: () => { throw new Error('A selective crop uses a box.'); },
+      runSource: () => { throw new Error('A selective crop needs no pixel service.'); },
+    });
+    expect(execution.raster.width).toBeLessThan(2400);
+    expect(useEditorStore.getState().document).toBe(originalDoc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const { pixels, frameKeep } = issueLayerProgramFrameKeep({
+      binding: capture.binding, sourcePixels: capture.asset, execution, nativeSize,
+    })!;
+    const publish = (receipt: typeof frameKeep) => port.publish({
+      binding: capture.binding, pixels, frameKeep: receipt, signal, name: 'Selective crop', form: 'replacement',
+    });
+    expect(await publish({ ...frameKeep })).toMatchObject({ status: 'invalid' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(await publish(frameKeep)).toMatchObject({ status: 'published' });
+    const state = useEditorStore.getState();
+    expect(state.history.undoStack).toHaveLength(1);
+    expect(state.document).toMatchObject({ width: 2400, height: 3000 });
+    const installed = installedRasters.get(state.document!.layers.at(-1)!.id)!;
+    const expected = new Uint8Array(2400 * 3000 * 4);
+    for (let y = 0; y < 3000; y++) {
+      const start = (y * 4000 + 800) * 4;
+      expected.set(native.subarray(start, start + 2400 * 4), y * 2400 * 4);
+    }
+    expect(Buffer.compare(installed.data, expected)).toBe(0);
+    state.undo();
+    expect(useEditorStore.getState().document).toEqual(originalDoc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  }, 30_000);
+
   it.each([
     { label: '12 MP (4000x3000)', docW: 4000, docH: 3000 },
     { label: '16 MP (4608x3456)', docW: 4608, docH: 3456 },

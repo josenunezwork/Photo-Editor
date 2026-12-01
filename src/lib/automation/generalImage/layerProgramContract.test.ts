@@ -6,6 +6,7 @@ import {
   LAYER_PROGRAM_TONE_ADJUST_OPS,
   parseGeneralImageLayerProgramContext,
   parseGeneralImageLayerProgramReply,
+  parseReframeSpec,
   type GeneralImageLayerProgramContext,
   type LayerProgramWireScene,
 } from './layerProgramContract';
@@ -45,6 +46,26 @@ const planContext: GeneralImageLayerProgramContext = {
 };
 
 describe('layerProgramContract', () => {
+  it('admits a selective crop without image services or a whole-product matte', () => {
+    const reframe = {
+      kind: 'crop', box: { left: 2650, top: 2200, right: 4200, bottom: 6500 },
+      width: 1200, height: 1500, margin: 0.1, padding: 'refuse',
+    };
+    const reply = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', intent: [{ id: 'detail', layerId: 'reframe', say: 'Crop around the lock.' }],
+      queries: [], pre: [], reframe, post: [], summary: 'Crop around the lock.',
+    });
+    expect(reply).toMatchObject({ reframe });
+    expect(generalImageLayerProgramReplyAllowed(reply!, {
+      ...planContext, scene: { ...baseScene, subject: null, upscale: false },
+    }, false)).toBe(true);
+    expect(parseReframeSpec({ ...reframe, width: 0 })).toBeNull();
+    expect(parseReframeSpec({ ...reframe, margin: -0.01 })).toBeNull();
+    expect(parseReframeSpec({ ...reframe, padding: 'outpaint' })).toBeNull();
+    expect(parseReframeSpec({ ...reframe, box: { ...reframe.box, right: 10_001 } })).toBeNull();
+    expect(parseReframeSpec({ ...reframe, box: { ...reframe.box, right: 2650 } })).toBeNull();
+  });
+
   it.each([
     { op: 'remove-mark', params: { left: 2300, top: 2000, right: 2900, bottom: 3100 } },
     { inpaint: 'donor' }, { inpaint: 'lama' }, { fill: 'match-ring' },

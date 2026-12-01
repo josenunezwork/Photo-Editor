@@ -2,7 +2,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
-import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, warpGeneralImageFrameMask } from './framingRaster';
+import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
@@ -70,8 +70,9 @@ const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
 export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
+  if (frame.crop) return { ...output, data: renderSelectiveCrop(source, output, frame.crop) };
   const data = frame.nativeExpansion
-    ? renderGeneralImageFrameExtension(source, output, retainedExpansionTransform(frame, source, output), frame.localRaster?.padding ?? null)
+    ? renderGeneralImageFrameExtension(source, output, retainedFrameTransform(frame, source, output), frame.localRaster?.padding ?? null)
     : frame.localRaster
       ? renderRetainedLocalPhotoFrame(source, output, frame)
       : renderGeneralImageFrame(source, output, frame.transform, null);
@@ -350,7 +351,7 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
         const output = step.frame.requestedSize ?? step.frame.transform.output;
         if (step.frame.nativeExpansion) expansion = step.frame;
         if (hasExteriorPatch && expansion) {
-          exterior = generalImageFrameExtensionMask(retainedExpansionTransform(step.frame, current, output), output);
+          exterior = generalImageFrameExtensionMask(retainedFrameTransform(step.frame, current, output), output);
         }
         current = renderRetainedOperationFrame(current, output, step.frame);
       } else if (step.kind === 'masked-patch') {
