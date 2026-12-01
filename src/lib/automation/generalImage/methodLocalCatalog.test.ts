@@ -57,7 +57,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: 'aa12464e75838005fcccf3ac615714a3f552f29eae56c87ab9cdf98ea1973427',
+    equivalent: 'eedae8240377e75dee11e1d34bb40ca3410abb361975d8aad1376b8e2d8fa579',
   }],
   // Placement is opt-in. The visibility advisory measures new replacement artwork without changing its native composition.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {
@@ -126,9 +126,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '502f09d2a59edb125286eb07b6d754b11d9f1beed28f9cd08d87e22e88817545',
   }],
   ['src/lib/automation/generalImage/methodLocalFraming.ts', {
-    // Approved baseline placement is opt-in. Existing Looks keep their qualified framing path.
+    // Baseline approval and proved outline clearance preserve the qualified default framing path.
     qualified: '52cfc3208a08c41d3e065fe9834a0a878c6e0eecfdd5b4ba6c864d714c2491fa',
-    equivalent: 'ab2a759bbe2c914410a47b1d536825d8df11fa6104b9649a108de2c13c779244',
+    equivalent: '1224ba7d25eb6bdea73475cdb5fbf16ca79d3ce0779cb35dbed8137869aae4c5',
   }],
   ['src/lib/marketplace/layout.ts', {
     // Approved baseline placement is opt-in. Existing Looks keep their qualified framing path.
