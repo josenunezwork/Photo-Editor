@@ -61,7 +61,7 @@ const concurrency = concurrencyArg === '3' ? 3 : 1;
 async function forCases<T>(items: readonly T[], run: (item: T) => Promise<void>) {
   // Each photo still uses main's serial candidate loop. Independent recordings share the
   // same Docker runner, which bounds sandbox pressure while preserving request identity.
-  const width = recordedReplies && concurrency === 1 ? 3 : 1;
+  const width = recordedReplies && concurrency === 1 ? 2 : 1;
   for (let index = 0; index < items.length; index += width) {
     const results = await Promise.allSettled(items.slice(index, index + width).map(run));
     const failure = results.find(result => result.status === 'rejected');
@@ -97,6 +97,12 @@ async function recordedWorker(directory: string) {
   }
   let failure: unknown;
   let recordings = 0, reused = 0;
+  const checkReply = (response: GeneralImageExperimentOutcome) => {
+    if (response.kind === 'refused' && response.diagnostic.code === 'runtime-unavailable') {
+      throw new Error('Sandbox infrastructure was unavailable while recording a candidate.');
+    }
+    return response;
+  };
   const replay: GeneralImageComputeRunner = {
     available: async () => true,
     qualifiedPythonTools: () => qualifiedGeneralImagePythonTools(qualification),
@@ -108,11 +114,11 @@ async function recordedWorker(directory: string) {
         try {
           const response = JSON.parse(await readFile(file, 'utf8')) as GeneralImageExperimentOutcome;
           reused++;
-          return response;
+          return checkReply(response);
         } catch (error) {
           if (!docker || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
-        const response = await docker.experiment(request, signal);
+        const response = checkReply(await docker.experiment(request, signal));
         await writeFile(file, JSON.stringify(response), { flag: 'wx' });
         recordings++;
         return response;
@@ -202,6 +208,9 @@ try {
   if (physics && samV2) {
     await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics), '1024m', recording);
   }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Identity replay failed.');
+  throw error;
 } finally {
   await recording?.close();
 }
