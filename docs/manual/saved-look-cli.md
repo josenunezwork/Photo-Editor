@@ -50,7 +50,7 @@ errors. Keep `npm --silent` so npm does not add its own banner. Read the counts 
 `outputPath` is the verified PNG path relative to `--out`, or `null` when no
 complete pair was delivered. Only use `written` rows as batch output.
 `needs-check/` contains review drafts with both a PNG and editable `.gimpshop`
-project where the method produced a candidate. The full `receipt.json` has all
+project where the method produced a result. The full `receipt.json` has all
 output hashes and reasons. `exceptions.json` lists the failed checks.
 
 Use `--allow-smaller` to try one smaller frame at the same aspect ratio when enlargement is the

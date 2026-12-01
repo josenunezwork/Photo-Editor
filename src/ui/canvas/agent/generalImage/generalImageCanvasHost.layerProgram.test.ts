@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from '@/lib/automation/generalImage/detailTransfer';
 import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import { steerProgramParam } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { LayerProgram, PartAtlas, ResolveMatteFn, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { createLargeDocumentHost, makeLargeRgba } from '@/test/generalImageNativeCanvasFixture';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -12,6 +13,87 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
     useEditorStore.setState({ resourceBridge: null });
+  });
+
+  it('publishes a scaled implicit square frame at the native long edge with one exact Undo', async () => {
+    const size = { width: 2201, height: 2001 };
+    const native = makeLargeRgba(size.width, size.height);
+    const { port, originalDoc, installedRasters } = createLargeDocumentHost(size.width, size.height, native);
+    const signal = new AbortController().signal;
+    const capture = (await port.capture(signal))!;
+    expect(capture.scaledPhoto?.downscaled).toBe(true);
+    const workingSource = { width: capture.asset.width, height: capture.asset.height, data: decodeGeneralImagePixels(capture.asset)! };
+    const atlas: PartAtlas = {
+      workingSize: workingSource, nativeSize: size, getMask: () => null, isReliable: () => false,
+      listPicks: () => [], listParts: () => [],
+    };
+    const program: LayerProgram = {
+      programId: 'square-keep', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      queries: [], intent: [], attempts: [], pre: [], post: [],
+      reframe: { kind: 'frame', width: 0, height: 0, square: true, margin: 0, marginPixels: null, padding: 'auto' },
+    };
+    const execution = await executeLayerProgram({
+      program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource,
+      resolveMatte: vi.fn(), runSource: vi.fn(), signal,
+    });
+    const issued = issueLayerProgramFrameKeep({ binding: capture.binding, sourcePixels: capture.asset, execution, nativeSize: size })!;
+    const publish = (frameKeep: typeof issued.frameKeep) => port.publish({
+      binding: capture.binding, pixels: issued.pixels, frameKeep, name: 'Square photo', form: 'replacement', signal,
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(publish({ ...issued.frameKeep })).resolves.toEqual({ status: 'invalid' });
+    expect(installedRasters.size).toBe(0);
+    const kept = await publish(issued.frameKeep);
+    expect(kept.status).toBe('published');
+    expect(useEditorStore.getState().document).toMatchObject({ width: size.width, height: size.width });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toEqual(originalDoc);
+    expect(installedRasters.size).toBe(0);
+  }, 30_000);
+
+  it('discards native upscale inference when the document changes after Keep starts', async () => {
+    const size = { width: 16, height: 12 };
+    const native = makeLargeRgba(size.width, size.height);
+    const { port, originalDoc, installedRasters } = createLargeDocumentHost(size.width, size.height, native);
+    const signal = new AbortController().signal;
+    const capture = (await port.capture(signal))!;
+    const previewData = native.slice();
+    previewData[0] = previewData[0]! + 1;
+    const atlas: PartAtlas = {
+      workingSize: size, nativeSize: size, getMask: () => null, isReliable: () => false,
+      listPicks: () => [], listParts: () => [],
+    };
+    const program: LayerProgram = {
+      programId: 'upscale-keep', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      queries: [], intent: [], attempts: [], pre: [], post: [],
+      reframe: { kind: 'upscale', width: 0, height: 0, scale: 2 },
+    };
+    const modelPixels = encodeGeneralImagePixels(size.width * 2, size.height * 2, makeLargeRgba(size.width * 2, size.height * 2))!;
+    let finishInference!: (pixels: typeof modelPixels) => void;
+    let startedInference!: () => void;
+    const inferenceStarted = new Promise<void>(resolve => { startedInference = resolve; });
+    const pendingInference = new Promise<typeof modelPixels>(resolve => { finishInference = resolve; });
+    const upscaleReframe = vi.fn<GeneralImageUpscaler>()
+      .mockResolvedValueOnce(modelPixels)
+      .mockImplementationOnce(() => { startedInference(); return pendingInference; });
+    const execution = await executeLayerProgram({
+      program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: { ...size, data: previewData },
+      resolveMatte: vi.fn(), runSource: vi.fn(), signal, upscaleReframe,
+    });
+    const issued = issueLayerProgramFrameKeep({ binding: capture.binding, sourcePixels: capture.asset, execution, nativeSize: size })!;
+    const pendingKeep = port.publish({
+      binding: capture.binding, pixels: issued.pixels, frameKeep: issued.frameKeep, name: 'Upscaled photo', form: 'replacement', signal,
+    });
+    await Promise.race([inferenceStarted, pendingKeep.then(result => { throw new Error(`Keep finished before inference: ${result.status}`); })]);
+    const otherDocument = { ...originalDoc, id: 'other-document' };
+    useEditorStore.getState().setDocument(otherDocument);
+    finishInference(modelPixels);
+    await expect(pendingKeep).resolves.toEqual({ status: 'stale' });
+    expect(upscaleReframe).toHaveBeenCalledTimes(2);
+    expect(installedRasters.size).toBe(0);
+    expect(useEditorStore.getState().document?.id).toBe(otherDocument.id);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it.each([

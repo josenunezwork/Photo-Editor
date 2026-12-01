@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createFullSelection, documentPairSelectionBuffers } from '@/model/Selection';
+import { estimateRetainedMemory, type Command } from '@/state/history';
 
 import {
   DOCUMENT_BYTE_ADMISSION_CEILING_BYTES,
@@ -159,5 +161,41 @@ describe('admitDocumentByteGrowth', () => {
       expect(message, `copy for ${code}`).toBeTruthy();
       expect(message?.endsWith('.'), `copy for ${code} is a complete sentence`).toBe(true);
     }
+  });
+});
+
+describe('full-image Keep with a live selection', () => {
+  /** Engine Keep inputs: hidden source + new RGBA16F raster in the document, RGBA8 candidate kept for Redo. */
+  function keepAdmission(width: number, height: number, withSelection: boolean, passHistory: boolean) {
+    const source = createRasterLayer({ name: 'Photo', width, height });
+    const selection = withSelection ? createFullSelection(width, height) : null;
+    const target = { ...createDocument({ name: 'Keep', width, height, layers: [source] }), selection };
+    const command: Command = {
+      label: 'Select All', do: () => {}, undo: () => {},
+      retainedSelectionBuffers: documentPairSelectionBuffers(null, target),
+    };
+    const history = { undoStack: [command], redoStack: [] as Command[] };
+    const result = createRasterLayer({ name: 'Result', width, height });
+    const draft = { ...target, layers: [{ ...source, visible: false }, result] };
+    return admitPredictedDocumentByteGrowth({
+      beforeDocument: target,
+      predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
+      historyBytes: estimateRetainedMemory(history.undoStack, history.redoStack),
+      additionalCommandHistoryBytes: width * height * 4,
+      ...(passHistory ? { history, afterKeepsLiveSelection: true } : {}),
+    });
+  }
+
+  it('charges the live mask once, so a 42 MP Keep with a selection fits (24 B/px, was 28)', () => {
+    // 7,500×5,600: 1,008,000,000 B counted once; 1,176,000,000 B when the mask was billed twice.
+    expect(refusalOf(keepAdmission(7500, 5600, true, false)).predictedBytes).toBe(7500 * 5600 * 28);
+    expect(keepAdmission(7500, 5600, true, true).admitted).toBe(true);
+  });
+
+  it('records the true 50 MP need: 20 B/px fits, 24 B/px with a selection does not', () => {
+    // 5,792×8,688 (handbag fixture, 50.3 MP): source 8 + result 8 + Redo bytes 4 = 1,006,417,920 B.
+    expect(keepAdmission(5792, 8688, false, true).admitted).toBe(true);
+    // Plus the float32 selection mask the document really keeps: 1,207,701,504 B > 1 GiB.
+    expect(refusalOf(keepAdmission(5792, 8688, true, true)).predictedBytes).toBe(5792 * 8688 * 24);
   });
 });
