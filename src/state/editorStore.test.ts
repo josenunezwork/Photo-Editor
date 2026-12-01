@@ -4727,7 +4727,7 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it('maps mask and continuous luminosity source coverage into document selections', () => {
+  it('maps mask and continuous luminosity source coverage into document selections', async () => {
     const layer = createRasterLayer({ id: 'coverage', name: 'Coverage', width: 2, height: 1 });
     useEditorStore.getState().setDocument(createDocument({ name: 'Coverage', width: 2, height: 1, layers: [{ ...layer, hasMask: true }], activeLayerId: layer.id }));
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
@@ -4735,13 +4735,13 @@ describe('editorStore layer properties', () => {
       readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([64, 64, 64, 255, 192, 192, 192, 255]) }),
     }));
 
-    useEditorStore.getState().selectFromActiveLayerMask();
+    await useEditorStore.getState().selectFromActiveLayerMask();
     expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual(expect.arrayContaining([expect.closeTo(64 / 255), expect.closeTo(192 / 255)]));
     useEditorStore.getState().selectLuminosity();
     expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([expect.closeTo(0.21586, 4), 0]);
   });
 
-  it('refuses an all-black layer mask instead of replacing the selection with nothing', () => {
+  it('refuses an all-black layer mask instead of replacing the selection with nothing', async () => {
     // f8-2 — `sourceSelectionToDocument` yields a bounds-less selection for an
     // all-zero mask, and committing it wiped the user's selection, dropped the
     // HUD and left a History entry without a word.
@@ -4764,7 +4764,7 @@ describe('editorStore layer properties', () => {
     const kept = useEditorStore.getState().document?.selection;
     const historyDepth = useEditorStore.getState().history.undoStack.length;
 
-    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('empty');
+    expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('empty');
     expect(useEditorStore.getState().document?.selection).toBe(kept);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
@@ -4794,7 +4794,7 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
 
-  it('refuses a covered mask whose layer maps entirely outside the document', () => {
+  it('refuses a covered mask whose layer maps entirely outside the document', async () => {
     // The mask itself has coverage, so the early bounds check passes; the
     // document-space mapping is what comes back empty. Committing that wiped
     // the selection just as surely as an all-black mask did.
@@ -4825,13 +4825,13 @@ describe('editorStore layer properties', () => {
     const kept = useEditorStore.getState().document?.selection;
     const historyDepth = useEditorStore.getState().history.undoStack.length;
 
-    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('empty');
+    expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('empty');
     expect(useEditorStore.getState().selectLuminosity()).toBe('empty');
     expect(useEditorStore.getState().document?.selection).toBe(kept);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
 
-  it('reports applied for a mask and a layer that do have coverage', () => {
+  it('reports applied for a mask and a layer that do have coverage', async () => {
     const layer = createRasterLayer({ id: 'covered', name: 'Covered', width: 2, height: 1 });
     useEditorStore.getState().setDocument(createDocument({
       activeLayerId: layer.id,
@@ -4845,14 +4845,14 @@ describe('editorStore layer properties', () => {
       readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
     }));
 
-    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('applied');
+    expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('applied');
     expect(useEditorStore.getState().selectLuminosity()).toBe('applied');
   });
 
-  it('names which precondition is missing rather than returning silently', () => {
+  it('names which precondition is missing rather than returning silently', async () => {
     useEditorStore.getState().setDocument(null);
 
-    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-document');
+    expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-document');
     expect(useEditorStore.getState().selectLuminosity()).toBe('no-document');
 
     const layer = createRasterLayer({ id: 'unmasked', name: 'Unmasked', width: 2, height: 1 });
@@ -4865,7 +4865,7 @@ describe('editorStore layer properties', () => {
     }));
 
     // No mask on the active layer, and no compositor behind either command.
-    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-layer');
+    expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-layer');
     expect(useEditorStore.getState().selectLuminosity()).toBe('unavailable');
   });
 

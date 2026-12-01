@@ -47,4 +47,20 @@ describe('readback first-use boundaries', () => {
     expect(calls.verify).not.toHaveBeenCalled();
     expect(calls.read).not.toHaveBeenCalled();
   });
+
+  it('resolves recyclable mask textures only when ready to submit the full-resolution read', async () => {
+    const instance = await readback();
+    const texture = { width: 37, height: 23 } as Texture;
+    const source = vi.fn(() => texture);
+    const controller = new AbortController();
+    const abandoned = instance.readResolvedTextureSrgbAsync(source, true, controller.signal);
+    expect(source).not.toHaveBeenCalled();
+    controller.abort();
+    await expect(abandoned).resolves.toBeNull();
+    expect(source).not.toHaveBeenCalled();
+    expect(calls.read).not.toHaveBeenCalled();
+    await instance.readResolvedTextureSrgbAsync(source, true);
+    expect(source).toHaveBeenCalledOnce();
+    expect(calls.read).toHaveBeenCalledExactlyOnceWith(expect.any(Object), texture, 37, 23, true, undefined);
+  });
 });
