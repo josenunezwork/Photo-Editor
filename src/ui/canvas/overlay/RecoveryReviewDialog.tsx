@@ -117,7 +117,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                 {rows.map((row) => <li className="rounded border border-border bg-panel px-2 py-1.5" key={row.key}>
                   <label className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
                     {choosing ? <input
-                      aria-label={copy.selectionLabel(row.summary, row.age)}
+                      aria-label={copy.selectionLabel(row.summary, row.age, row.mayMissLatestEdits)}
                       checked={row.selected}
                       className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
                       disabled={!actionable}
@@ -126,7 +126,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                     /> : null}
                     <span className="min-w-0">
                       <span className="numeric block break-words text-[12px] text-primary">{row.summary}</span>
-                      <span className="mt-1 block text-[11px] text-muted">{copy.autosave(row.age)}</span>
+                      <span className="mt-1 block text-[11px] text-muted">{copy.autosave(row.age, row.mayMissLatestEdits)}</span>
                     </span>
                   </label>
                 </li>)}
