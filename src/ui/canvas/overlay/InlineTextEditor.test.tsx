@@ -1,14 +1,28 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRef } from 'react';
+import { createRef, lazy, Suspense, useState, type ComponentProps } from 'react';
 
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
+import { createTextContent } from '@/model/Layer';
 
-import { InlineTextEditor } from './InlineTextEditor';
+import { InlineTextEditor as InlineTextPresentation } from './InlineTextEditor';
+import { InlineTextInput } from './InlineTextInput';
 
 afterEach(cleanup);
+
+type EditorProps = ComponentProps<typeof InlineTextPresentation>
+  & Pick<ComponentProps<typeof InlineTextInput>, 'ariaLabel' | 'inputRef' | 'onCancel' | 'onCommit'>
+  & { readonly onChange: (value: string) => void };
+
+function InlineTextEditor({ ariaLabel, inputRef, onCancel, onChange, onCommit, ...props }: EditorProps) {
+  return <InlineTextInput ariaLabel={ariaLabel} inputRef={inputRef} onCancel={onCancel} onCommit={onCommit}
+    onInputMutation={(mutation) => { onChange(mutation.afterValue); return { ok: true }; }}
+    origin={{ x: 0, y: 0 }} value={props.value}>
+    <InlineTextPresentation {...props} />
+  </InlineTextInput>;
+}
 
 function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'pointermove' | 'pointerup', x: number, pointerId = 7, isPrimary = true) {
   const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 5 });
@@ -20,6 +34,63 @@ function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'p
 }
 
 describe('InlineTextEditor deferred mount', () => {
+  it.each(['', 'Existing title'])('accepts the first native character before the presentation loads with starting value %j', async (startingValue) => {
+    let loadPresentation!: () => void;
+    const pending = new Promise<void>(resolve => { loadPresentation = resolve; });
+    const DeferredEditor = lazy(async () => {
+      await pending;
+      return { default: InlineTextPresentation };
+    });
+    const inputRef = createRef<HTMLTextAreaElement>();
+    const text = createTextContent(200, 100);
+    const onSplice = vi.fn();
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    function Draft({ editing }: { readonly editing: boolean }) {
+      const [value, setValue] = useState(startingValue);
+      return <>
+        <button type="button">Text</button>
+        {editing ? <InlineTextInput ariaLabel="Edit text" inputRef={inputRef} onCancel={vi.fn()} onCommit={vi.fn()}
+          onInputMutation={(mutation) => {
+            onSplice(mutation.splice);
+            setValue(mutation.afterValue);
+            return { ok: true };
+          }}
+          origin={{ x: 0, y: 0 }} value={value}>
+          <Suspense fallback={null}>
+            <DeferredEditor fallbackHeight={24} text={text} value={value} zoom={1} />
+          </Suspense>
+        </InlineTextInput> : null}
+      </>;
+    }
+
+    try {
+      const { rerender } = render(<Draft editing={false} />);
+      screen.getByRole('button', { name: 'Text' }).focus();
+      rerender(<Draft editing />);
+
+      expect(document.querySelector('[data-inline-text-layout-preview]')).toBeNull();
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit text' });
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, startingValue.length]);
+      act(() => {
+        input.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: 'O' }));
+        input.value = 'O';
+        input.setSelectionRange(1, 1);
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'O' }));
+      });
+      expect(onSplice).toHaveBeenCalledExactlyOnceWith({ start: 0, end: startingValue.length, insert: 'O' });
+
+      await act(async () => { loadPresentation(); });
+      expect(document.querySelector('[data-inline-text-layout-preview]')).toBeTruthy();
+      expect(screen.getByRole('textbox', { name: 'Edit text' })).toBe(input);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('O');
+      expect([input.selectionStart, input.selectionEnd]).toEqual([1, 1]);
+    } finally {
+      getContext.mockRestore();
+    }
+  });
+
   it('measures text without assigning percentage canvas font stretch', () => {
     const assignments = vi.fn();
     const context = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: vi.fn(), clearRect: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray(0) }), translate: vi.fn(), fillText: vi.fn(), font: '', set fontStretch(value: string) { assignments(value); },
@@ -86,7 +157,7 @@ describe('InlineTextEditor deferred mount', () => {
         onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align: 'left', bold: false, color: '#fff', content: 'First\nSecond', fontFamily: 'Arial', fontSize: 24,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value={'First\nSecond'} zoom={1} />);
-      const editor = screen.getByRole('textbox').closest('[data-inline-text-editor]') as HTMLElement;
+      const editor = document.querySelector<HTMLElement>('[data-inline-text-editor]')!;
       expect(editor.style.height).toBe('60px');
     } finally { getContext.mockRestore(); }
   });
@@ -144,7 +215,7 @@ describe('InlineTextEditor deferred mount', () => {
         zoom={1}
       />,
     );
-    const editor = screen.getByRole('textbox', { name: 'Edit text' }).closest('[data-inline-text-editor="true"]') as HTMLElement;
+    const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
     const input = inputRef.current!;
     let captured: number | null = null;
     Object.defineProperties(editor, {
@@ -182,7 +253,7 @@ describe('InlineTextEditor deferred mount', () => {
       />,
     );
     const input = inputRef.current!;
-    const editor = input.closest('[data-inline-text-editor="true"]') as HTMLElement;
+    const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
     const capture = vi.fn();
     Object.defineProperty(editor, 'setPointerCapture', { configurable: true, value: capture });
     fireEvent.compositionStart(input);
@@ -194,7 +265,7 @@ describe('InlineTextEditor deferred mount', () => {
     getContext.mockRestore();
   });
 
-  it('focuses its textarea as it mounts so the first typed character is not lost', () => {
+  it('focuses and selects the native textarea when the edit starts', () => {
     const inputRef = createRef<HTMLTextAreaElement>();
     const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus');
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -231,10 +302,7 @@ describe('InlineTextEditor deferred mount', () => {
     );
     expect(focus).toHaveBeenCalledTimes(1);
 
-    // Typing re-renders with a new value. The focus-and-select effect is keyed
-    // on the textarea ref alone: refocusing here would move a caret the typist
-    // placed, so a selection-reading callback that changed identity per render
-    // would be a defect.
+    // An ordinary value update preserves the caret the typist placed.
     rerender(
       <InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef} onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} text={text} value="Hello!" zoom={1} />,
     );

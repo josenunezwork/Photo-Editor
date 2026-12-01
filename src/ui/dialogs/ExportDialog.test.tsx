@@ -74,6 +74,7 @@ import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
+import { EXPORT_PRESET_INVENTORY_COPY } from './exportPresetInventoryCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
 import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from './exportCompletionCopy';
@@ -386,6 +387,96 @@ describe('ExportDialog', () => {
     id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
     background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 1_200 },
   };
+
+  it.each([
+    { dismissal: 'Cancel', button: 'Cancel' },
+    { dismissal: 'Close', button: EXPORT_IMAGE_COPY.close },
+    { dismissal: 'Escape', button: null },
+  ])('discards size and preset changes after $dismissal before exporting the next photo', async ({ button }) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(requestDownloads);
+    const onOpenChange = vi.fn();
+    const props = {
+      actions: createCanvasActions(), initialFormat: 'jpeg' as const, onOpenChange, onSubmit,
+      documentWidth: 1_000, documentHeight: 1_000,
+    };
+    const view = render(<ExportHarness {...props} />);
+    const width = () => screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width });
+    const preset = () => screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
+
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
+    await user.click(width());
+    fireEvent.change(width(), { target: { value: '600' } });
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', '600');
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
+      expect.anything(), expect.objectContaining({ scale: 0.6 }),
+    ));
+    if (button) await user.click(screen.getByRole('button', { name: button }));
+    else {
+      await user.click(screen.getByRole('textbox', { name: 'File name' }));
+      await user.keyboard('{Escape}');
+    }
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    view.rerender(<ExportHarness {...props} open={false} />);
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
+    view.rerender(<ExportHarness {...props} />);
+    expect(width()).toHaveProperty('value', '1000');
+    expect(preset()).toHaveProperty('value', '');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(onSubmit.mock.calls[0]?.[0].targets).toMatchObject([{ width: 1_000, height: 1_000, scale: 1, format: 'jpeg' }]);
+  });
+
+  it('ignores legacy autosaved drafts, while remembering per-format edits during the current visit', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('gimpshop:export-last:jpeg', JSON.stringify({
+      quality: 0.65, scale: 0.6, background: 'black', metadataPolicy: 'strip-all',
+    }));
+    renderExportDialog({ initialFormat: 'jpeg', documentWidth: 1_000, documentHeight: 1_000 });
+    const width = () => screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width });
+    const metadata = () => screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata });
+    expect(width()).toHaveProperty('value', '1000');
+    expect(metadata()).toHaveProperty('value', 'strip-location');
+
+    await user.click(width());
+    fireEvent.change(width(), { target: { value: '700' } });
+    await user.keyboard('{Enter}');
+    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
+    await selectValue(user, 'Export format', 'png');
+    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'keep');
+    await selectValue(user, 'Export format', 'jpeg');
+    expect(width()).toHaveProperty('value', '700');
+    expect(metadata()).toHaveProperty('value', 'strip-all');
+  });
+
+  it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
+    const user = userEvent.setup();
+    const actions = createCanvasActions();
+    const onOpenChange = vi.fn();
+    const props = { actions, onOpenChange, onSubmit: vi.fn(requestDownloads) };
+    const view = renderExportDialog(props);
+    await fillExportQueue(user, 2);
+    await user.type(screen.getByRole('textbox', { name: EXPORT_WORKSPACE_COPY.presetName }), 'Two sizes');
+    await user.click(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.save }));
+    const inventory = () => screen.getByRole('combobox', { name: EXPORT_PRESET_INVENTORY_COPY.label });
+    const saved = () => within(inventory()).getByRole('option', { name: /Two sizes/u });
+    expect((saved() as HTMLOptionElement).selected).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    view.rerender(<ExportHarness {...props} open={false} />);
+    view.rerender(<ExportHarness {...props} />);
+    const disclosure = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.presetOptions });
+    if (disclosure.getAttribute('aria-expanded') === 'false') await user.click(disclosure);
+
+    expect((saved() as HTMLOptionElement).selected).toBe(false);
+    expect(screen.getByRole('textbox', { name: EXPORT_WORKSPACE_COPY.presetName })).toHaveProperty('value', '');
+    expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBeTruthy();
+    await user.selectOptions(inventory(), saved());
+    expect(screen.getByRole('button', { name: exportSelectedActionLabel(2) })).toBeTruthy();
+  });
 
   it('applies the remembered long edge once per visit and preserves edits on source refresh', async () => {
     const user = userEvent.setup();
