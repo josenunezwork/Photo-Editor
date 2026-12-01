@@ -76,5 +76,82 @@
       "02-transparent-new.png": "8230e7f0f5b208c9692a11423ca133c9d4858851f60e8dd71ed75a2654186c9f",
       "texture-after.png": "df28488e8ed056d23f73a4f2cb414ce844ffba34249bb6b20d3d70ef7967fa30"
     }
+  },
+  "landingIdentity": {
+    "base": "eacd3cdfbe05bcc8e3bfe9504eac83cdd0566139",
+    "candidate": "8908d3474ff0b7ff71ccdb05e13a84ff8b3c6230",
+    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "mode": "landing",
+    "banks": {
+      "retained": 14,
+      "v1": 52,
+      "physics-v2": 28
+    },
+    "removalCases": 94,
+    "renderedRasters": 94,
+    "nativeKeepCases": [
+      "v2-native-3"
+    ],
+    "allowedDifferences": [],
+    "unexpectedDifferences": [],
+    "wallSeconds": 305.28,
+    "fullReceiptSha256": "6326bf71459443e92aa8cb6e1b6f21c9b0c9bbc725806747c3dfc98747895686"
+  },
+  "checks": {
+    "directTestRevision": "b8909d588",
+    "vitestNode": "24.20.0",
+    "typecheck": "passed",
+    "scriptTypecheck": "passed",
+    "touched": {
+      "files": "9 passed (9)",
+      "tests": "136 passed | 1 todo (137)",
+      "logSha256": "3986cc98fe142e96b1c38392c995b3c1dd070d5406703f25edcf7692c407fbe7"
+    },
+    "studioPixels": {
+      "files": "2 passed (2)",
+      "tests": "61 passed (61)",
+      "logSha256": "715857e4795692e516f481e762ef8adca7fc0529453e50de9b1bed8500513158"
+    },
+    "catalogue": {
+      "files": "33 passed (33)",
+      "tests": "216 passed (216)",
+      "logSha256": "57d5390bcb673503140bc121d4d879b4eca535166c51f96051f7fe54f3a7e726"
+    },
+    "runtime": {
+      "files": "41 passed (41)",
+      "tests": "559 passed (559)",
+      "logSha256": "57d4ca73346270467a3fdffd849362a72bea2c9b23311cdc753c89fd8a62097b"
+    },
+    "worker": {
+      "files": "1 failed | 145 passed (146)",
+      "tests": "1 failed | 1876 passed (1877)",
+      "logSha256": "421a51df17b07c4033d40c27809b0d6e50e62701f37335f13357bceb76040aba"
+    },
+    "packing": {
+      "originalMain": {
+        "files": "1 failed (1)",
+        "tests": "1 failed | 3 skipped (4)",
+        "logSha256": "3ece11428c017bc81ff2830b48bec21bcb424d8f6c116c240b74b14a93690a9e"
+      },
+      "originalLane": {
+        "files": "1 failed | 1 passed (2)",
+        "tests": "1 failed | 10 passed | 10 skipped (21)",
+        "logSha256": "ce7357f577905cbcca8608c686b09f74cc1aeed4df5cfbbe9e749ecdd79986b1"
+      },
+      "originalHeadroomCharacters": 1479,
+      "requiredHeadroomCharacters": 1500,
+      "dryMergeMain": "0573b249fe7e89763808f0092690703b6b9892c2",
+      "dryMergeTree": "d17bd5f3174787cd0c4de9b6eba63553ee8c7265",
+      "dryMerge": {
+        "files": "2 passed (2)",
+        "tests": "11 passed | 10 skipped (21)",
+        "logSha256": "bd50b19b2164d061a4c9734b2bbc8e80fe1f85c813bd7f66c21a46e11f9ab8f0"
+      }
+    },
+    "newerMainFingerprint": {
+      "checkedMain": "0573b249fe7e89763808f0092690703b6b9892c2",
+      "recomputedOnMainAndDryMerge": "cf01e72f64d97aff7b598d121858d28b6d95be5a0c88a5a48ad8d4307f58af09",
+      "installed": "9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1"
+    }
   }
 }
