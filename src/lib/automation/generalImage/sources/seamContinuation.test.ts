@@ -3,7 +3,7 @@ import type { LayerProgram, PartAtlas, Raster, ResolvedMatte, RunSourceFn } from
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
-import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { computeRing, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { proposeLayerCandidates, runLayerCompetition } from './compete';
 import { SourceUnavailableError } from './types';
@@ -50,15 +50,17 @@ function fixture(pattern: Pattern, width = 79, height = 61, handle = false) {
   return { truth, marked, matte, protectedPixels };
 }
 
-function error(actual: Raster, expected: Raster, alpha: Uint8Array, gradients = false) {
+function error(actual: Raster, expected: Raster, alpha: Uint8Array, across?: 'x' | 'y') {
   let sum = 0, count = 0;
   for (let i = 0; i < alpha.length; i++) {
     if (!alpha[i]) continue;
     for (let c = 0; c < 3; c++) {
       const d = actual.data[i * 4 + c]! - expected.data[i * 4 + c]!;
-      const below = i + actual.width;
-      const reference = !gradients || below >= alpha.length ? 0
-        : actual.data[below * 4 + c]! - expected.data[below * 4 + c]!;
+      const neighbour = across === 'x'
+        ? (i % actual.width === actual.width - 1 ? alpha.length : i + 1)
+        : i + actual.width;
+      const reference = !across || neighbour >= alpha.length ? 0
+        : actual.data[neighbour * 4 + c]! - expected.data[neighbour * 4 + c]!;
       sum += Math.abs(d - reference);
       count++;
     }
@@ -77,9 +79,11 @@ const localSource: RunSourceFn = (source, crop, alpha, band) => {
 
 describe('single witnessed seam continuation', () => {
   it.each(['straight', 'vertical', 'angled'] as const)('restores the %s edge across an opaque label at preview and native Keep', async (pattern) => {
-    const { marked, truth, matte } = fixture(pattern);
-    const native = fixture(pattern, 239, 183);
-    expect(fitSeamContinuation({ ...marked, roi: matte.roi }, matte.alpha)?.transposed).toBe(pattern === 'vertical');
+    const vertical = pattern === 'vertical';
+    const { marked, truth, matte } = vertical ? fixture(pattern, 61, 79) : fixture(pattern);
+    const native = vertical ? fixture(pattern, 183, 239) : fixture(pattern, 239, 183);
+    const across = vertical ? 'x' : 'y';
+    expect(fitSeamContinuation({ ...marked, roi: matte.roi }, matte.alpha)?.transposed).toBe(vertical);
     const input = { layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals, sharePreviews: false };
     const result = await runLayerCompetition(input);
     const winner = result!.winner;
@@ -88,7 +92,7 @@ describe('single witnessed seam continuation', () => {
     expect(winner.nativeReplay?.kind).toBe('seam');
     expect(exteriorWrites(marked, winner.raster, matte.alpha)).toBe(0);
     expect(error(winner.raster, truth, matte.alpha)).toBeLessThan(2);
-    expect(error(winner.raster, truth, matte.alpha, true)).toBeLessThan(2);
+    expect(error(winner.raster, truth, matte.alpha, across)).toBeLessThan(2);
 
     const kept = applyRetainedMaskedPatch(native.marked, {
       sourceSize: marked, roi: matte.roi, patch: winner.crop, mask: winner.alpha,
@@ -96,7 +100,7 @@ describe('single witnessed seam continuation', () => {
     }, native.matte.alpha);
     expect(exteriorWrites(native.marked, kept, native.matte.alpha)).toBe(0);
     expect(error(kept, native.truth, native.matte.alpha)).toBeLessThan(4);
-    expect(error(kept, native.truth, native.matte.alpha, true)).toBeLessThan(3);
+    expect(error(kept, native.truth, native.matte.alpha, across)).toBeLessThan(3);
   });
 
   it('does not admit any extra band coverage for a witnessed seam', () => {
@@ -154,6 +158,10 @@ describe('single witnessed seam continuation', () => {
     });
     const allowed = restrict(working), nativeAllowed = restrict(native);
     const workingSource = working.marked;
+    const interior = projectWriteScope(nativeAllowed, native.marked, workingSource, working.matte.roi)
+      .map((value, i) => Math.min(value, allowed[i]!));
+    const nativeInterior = projectWriteScope(interior, workingSource, native.marked, native.matte.roi)
+      .map((value, i) => Math.min(value, nativeAllowed[i]!));
     const atlas: PartAtlas = {
       workingSize: workingSource, nativeSize: native.marked,
       getMask(ref, grid, roi) {
@@ -203,12 +211,13 @@ describe('single witnessed seam continuation', () => {
     expect(result.program.pre[0]).toMatchObject({ source: { fill: 'continue-seam' } });
     expect(parseLayerProgram(result.program)).toEqual(result.program);
     expect(exteriorWrites(workingSource, result.execution.raster, allowed)).toBe(0);
-    expect(error(result.execution.raster, working.truth, allowed)).toBeLessThan(2);
+    expect(exteriorWrites(workingSource, result.execution.raster, interior)).toBe(0);
+    expect(error(result.execution.raster, working.truth, interior)).toBeLessThan(2);
     const steps = buildLayerProgramOperationRaster(result.execution).programSteps!;
     expect(steps[0]).toMatchObject({ kind: 'masked-patch', patch: { nativeReplay: { kind: 'seam' } } });
     const kept = renderLayerProgramPublication(native.marked, steps, nativeAllowed).after;
     expect(exteriorWrites(native.marked, kept, nativeAllowed)).toBe(0);
-    expect(error(kept, native.truth, nativeAllowed)).toBeLessThan(4);
+    expect(error(kept, native.truth, nativeInterior)).toBeLessThan(4);
   });
 
 });
