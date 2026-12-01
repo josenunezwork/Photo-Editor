@@ -146,6 +146,50 @@ describe('selective crop geometry and retained replay', () => {
       .toEqual(new Uint8Array(4));
   });
 
+  it('continues a noisy gradient only outside the photo at preview and native Keep', () => {
+    const width = 96, height = 137;
+    const source = { width, height, data: new Uint8Array(width * height * 4) };
+    const subject = { left: 3200, top: 0, right: 6800, bottom: 10_000 };
+    const label = { left: 0, top: 4300, right: 650, bottom: 5500 };
+    const trend = (x: number, y: number) => 90 + 0.32 * x + 0.21 * y;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const grain = ((Math.imul(x + 17, 1979339339) ^ Math.imul(y + 9, 1820609017)) >>> 0) % 7 - 3;
+        const value = Math.round(trend(x, y) + grain);
+        source.data.set(x <= 6 && y >= 58 && y <= 74 || x >= 32 && x <= 64
+          ? [20, 30, 50, 255] : [value, value + 8, value + 16, 255], (y * width + x) * 4);
+      }
+    }
+    const spec = { ...base, box: subject, width: 1, height: 1, native: true, padding: 'auto' } as const;
+    const { raster: preview, frame } = applyLayerReframe(source, spec, null, 'preview', source, [label]);
+    const keep = renderRetainedOperationFrame(source, frame!.requestedSize!, frame!);
+    expect(keep).toEqual(preview);
+    expect(frame?.crop?.backdrop?.marks).toEqual([label]);
+    const left = frame!.crop!.transform.centerX - keep.width / 2;
+    const residuals: number[] = [];
+    let oldError = 0;
+    for (let y = 0; y < height; y++) {
+      const begin = (y * keep.width - left) * 4;
+      expect(keep.data.subarray(begin, begin + width * 4))
+        .toEqual(source.data.subarray(y * width * 4, (y + 1) * width * 4));
+      for (let col = 0; col < keep.width; col++) {
+        const x = col + left;
+        if (x >= 0 && x < width) continue;
+        const datum = (y * keep.width + col) * 4;
+        const value = keep.data[datum]!;
+        residuals.push(value - trend(x, y));
+        oldError += (frame!.crop!.padding![0] - trend(x, y)) ** 2;
+        expect(keep.data[datum + 3]).toBe(255);
+      }
+    }
+    const error = residuals.reduce((sum, value) => sum + value ** 2, 0);
+    expect(error).toBeLessThan(oldError / 10);
+    expect(Math.sqrt(error / residuals.length)).toBeGreaterThan(1);
+    expect(Math.sqrt(error / residuals.length)).toBeLessThan(5);
+    const solid = applyLayerReframe(source, { ...spec, padding: [11, 31, 51] }, null, 'native-keep').raster;
+    expect(solid.data.slice(0, 4)).toEqual(Uint8Array.of(11, 31, 51, 255));
+  });
+
   it('keeps a uniform backdrop opaque across a resampled padding seam', () => {
     const source = { width: 13, height: 31, data: new Uint8Array(13 * 31 * 4).fill(255) };
     const spec = { ...base, width: 16, height: 9, padding: 'auto' } as const;

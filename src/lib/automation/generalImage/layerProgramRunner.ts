@@ -644,7 +644,15 @@ function planLayerCropFrame(source: Raster, spec: SelectiveCropSpec, target: Ren
   });
   return Object.freeze({
     transform, requestedSize: nativeTransform.output, subjectMask: null,
-    crop: Object.freeze({ transform: nativeTransform, padding: padding && Object.freeze([...padding] as const) }),
+    crop: Object.freeze({
+      transform: nativeTransform, padding: padding && Object.freeze([...padding] as const),
+      ...(geometry.status === 'pads' && spec.padding === 'auto' ? {
+        backdrop: Object.freeze({
+          subject: Object.freeze({ ...spec.box }),
+          marks: Object.freeze(cropMarks.map(box => Object.freeze({ ...box }))),
+        }),
+      } : {}),
+    }),
   });
 }
 

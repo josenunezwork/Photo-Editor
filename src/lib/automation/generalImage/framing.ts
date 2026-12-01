@@ -116,6 +116,10 @@ export interface GeneralImageRetainedFrame {
   readonly crop?: Readonly<{
     transform: GeneralImageFrameTransform;
     padding: import('./layerProgramTypes').Rgb | null;
+    backdrop?: Readonly<{
+      subject: import('./layerProgramTypes').NormRect;
+      marks: readonly import('./layerProgramTypes').NormRect[];
+    }>;
   }>;
   readonly operationRaster?: import('./operationPlanRunner').GeneralImageRetainedOperationRaster;
   /** The issued LayerProgram receipt separates generative approval from the all-steps pixel-lock witness. */

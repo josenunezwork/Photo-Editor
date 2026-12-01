@@ -3,6 +3,7 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
 import { decodeGeneralImageBytes } from './pixels';
+import { createCropBackdropSampler, type CropExteriorSampler } from './selectiveCropBackdrop';
 
 function rotationComponents(rotation: number) {
   const radians = rotation * Math.PI / 180;
@@ -41,14 +42,14 @@ function inverse(transform: GeneralImageFrameTransform, source: Size, output: Si
 export function renderGeneralImageFrame(
   source: RgbaImage, output: Size, transform: GeneralImageFrameTransform,
   matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height },
-  padding?: readonly [number, number, number], exterior?: readonly [number, number, number],
+  padding?: readonly [number, number, number], exterior?: CropExteriorSampler,
 ): Uint8Array {
   const result = new Uint8Array(output.width * strip.height * 4);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
   const taps = Math.max(1, Math.min(4, Math.ceil(Math.max(Math.hypot(a, c), Math.hypot(b, d)) - 1e-9)));
   const matteScaleX = matte ? matte.size.width / source.width : 0;
   const matteScaleY = matte ? matte.size.height / source.height : 0;
-  const outside = exterior?.map(channel => SRGB8_TO_LINEAR[channel]!);
+  const outside = exterior ? new Float64Array(3) : null;
   const totals = new Float64Array(4);
   for (let row = strip.y; row < strip.y + strip.height; row++) {
     for (let col = 0; col < output.width; col++) {
@@ -59,10 +60,11 @@ export function renderGeneralImageFrame(
           const dy = row + (ty + 0.5) / taps - output.height / 2;
           const u = x + a * dx + b * dy, v = y + c * dx + d * dy;
           if (u < 0 || v < 0 || u >= source.width || v >= source.height) {
-            if (outside) {
-              totals[0]! += outside[0]!;
-              totals[1]! += outside[1]!;
-              totals[2]! += outside[2]!;
+            if (outside && exterior) {
+              exterior(u, v, outside);
+              totals[0]! += SRGB8_TO_LINEAR[outside[0]!]!;
+              totals[1]! += SRGB8_TO_LINEAR[outside[1]!]!;
+              totals[2]! += SRGB8_TO_LINEAR[outside[2]!]!;
               totals[3]! += 1;
             }
             continue;
@@ -102,12 +104,16 @@ export function renderGeneralImageFrame(
 
 /** Fill only the area outside the photo, preserving the alpha of pixels inside it. */
 export function renderSelectiveCrop(source: RgbaImage, output: Size, crop: NonNullable<GeneralImageRetainedFrame['crop']>): Uint8Array {
-  const { transform, padding } = crop;
+  const { transform, padding, backdrop } = crop;
   const { a, d, x, y } = inverse(transform, source, output);
   const left = x - a * output.width / 2;
   const top = y - d * output.height / 2;
+  const exterior = backdrop && padding
+    ? createCropBackdropSampler(source, backdrop.subject, backdrop.marks, padding,
+      { left, top, right: left + a * output.width, bottom: top + d * output.height })
+    : padding ? (_x: number, _y: number, rgb: Float64Array) => rgb.set(padding) : undefined;
   if (a !== 1 || d !== 1 || !Number.isInteger(left) || !Number.isInteger(top)) {
-    return renderGeneralImageFrame(source, output, transform, null, undefined, undefined, padding ?? undefined);
+    return renderGeneralImageFrame(source, output, transform, null, undefined, undefined, exterior);
   }
 
   const data = new Uint8Array(output.width * output.height * 4);
@@ -115,21 +121,23 @@ export function renderSelectiveCrop(source: RgbaImage, output: Size, crop: NonNu
   const y0 = Math.max(0, -top);
   const x1 = Math.min(output.width, source.width - left);
   const y1 = Math.min(output.height, source.height - top);
-  const fill = (start: number, end: number) => {
-    if (!padding) return;
-    const [r, g, b] = padding;
-    for (let offset = start * 4; offset < end * 4; offset += 4) {
-      data[offset] = r; data[offset + 1] = g; data[offset + 2] = b; data[offset + 3] = 255;
+  const rgb = new Float64Array(3);
+  const fill = (row: number, start: number, end: number) => {
+    if (!exterior) return;
+    for (let col = start; col < end; col++) {
+      exterior(col + left + 0.5, row + top + 0.5, rgb);
+      const p = (row * output.width + col) * 4;
+      data[p] = rgb[0]!; data[p + 1] = rgb[1]!; data[p + 2] = rgb[2]!; data[p + 3] = 255;
     }
   };
   for (let row = 0; row < output.height; row++) {
     const dst = row * output.width;
     if (row < y0 || row >= y1 || x0 >= x1) {
-      fill(dst, dst + output.width);
+      fill(row, 0, output.width);
       continue;
     }
-    fill(dst, dst + x0);
-    fill(dst + x1, dst + output.width);
+    fill(row, 0, x0);
+    fill(row, x1, output.width);
     const src = (row + top) * source.width + x0 + left;
     data.set(source.data.subarray(src * 4, (src + x1 - x0) * 4), (dst + x0) * 4);
   }
