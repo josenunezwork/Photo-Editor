@@ -1529,9 +1529,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       && layerPhotoReframeUsesWorkingGrid(spec, preReframe);
     const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
     const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid, atlas.nativeSize, cropMarks);
-    const reframeHash = perspective ? `${baseHash}:${atlas.nativeSize.width}x${atlas.nativeSize.height}`
+    const reframeHash = retained ? `${baseHash}:retained`
+      : perspective ? `${baseHash}:${atlas.nativeSize.width}x${atlas.nativeSize.height}`
       : model ? `${baseHash}:model` : baseHash;
-    const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
+    const cacheReframe = !input.executeReframe && (!retained || target === 'preview');
+    const cached = cacheReframe ? cache.get(parentDigest, reframeHash) : null;
+    // A local frame can carry an admitted transform and masks beyond the serialized spec.
+    const cachedReframe = !retained || cached?.reframe === retained ? cached : null;
     if (cachedReframe) {
       reframeFromCache = true;
       cacheHits += 1;
@@ -1561,9 +1565,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize, cropMarks);
       }
       reframeFrame = reframed.frame;
-      if (!input.executeReframe && !retained && !isStale()) {
+      if (cacheReframe && !isStale()) {
         cache.set(parentDigest, reframeHash, { raster: reframed.raster,
-          ...((model || perspective) && reframeFrame ? { reframe: reframeFrame } : {}) });
+          ...((retained || model || perspective) && reframeFrame ? { reframe: reframeFrame } : {}) });
       }
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
