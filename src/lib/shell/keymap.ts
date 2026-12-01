@@ -9,7 +9,7 @@ import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
-import { openToneAdjustment } from './toneAdjustmentEntry';
+import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -1116,7 +1116,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'l') {
           if (hasDocument && admitEdit()) {
-            openToneAdjustment(() => store.addEffectToActiveLayer('levels'));
+            openToneAdjustmentOfType('levels', () => store.addEffectToActiveLayer('levels'));
           }
           event.preventDefault();
           return;
@@ -1124,7 +1124,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'm') {
           if (hasDocument && admitEdit()) {
-            openToneAdjustment(() => store.addEffectToActiveLayer('curves'));
+            openToneAdjustmentOfType('curves', () => store.addEffectToActiveLayer('curves'));
           }
           event.preventDefault();
           return;
@@ -1132,7 +1132,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'u') {
           if (hasDocument && admitEdit()) {
-            store.addEffectToActiveLayer('hue-saturation');
+            openToneAdjustmentOfType('hue-saturation', () => store.addEffectToActiveLayer('hue-saturation'), false);
           }
           event.preventDefault();
           return;
