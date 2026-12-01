@@ -208,6 +208,11 @@ interface FluxCandidate {
   readonly score: { readonly compositeScore: number };
 }
 
+function scoreWithFlux({ score }: FluxCandidate, { penalty }: FluxMeasurement): number {
+  const { compositeScore } = score;
+  return penalty ? 1 / (1 / compositeScore + penalty) : compositeScore;
+}
+
 export function pickBoundaryFluxDraft<T extends FluxCandidate>(
   baseline: T, candidates: readonly T[], witnesses: readonly FluxWitness[],
 ): T {
@@ -215,17 +220,15 @@ export function pickBoundaryFluxDraft<T extends FluxCandidate>(
   const baselineFlux = measureBoundaryFlux(baseline.raster, witnesses);
   let winner = baseline;
   let winnerFlux = baselineFlux;
-  let bestPenalty = 1 / baseline.score.compositeScore + baselineFlux.penalty;
+  let bestScore = scoreWithFlux(baseline, baselineFlux);
   for (const candidate of candidates) {
     if (candidate === baseline) continue;
-    const measuredPenalty = 1 / candidate.score.compositeScore;
-    if (measuredPenalty >= bestPenalty) continue;
     const flux = measureBoundaryFlux(candidate.raster, witnesses);
-    const penalty = measuredPenalty + flux.penalty;
-    if (penalty < bestPenalty) {
+    const score = scoreWithFlux(candidate, flux);
+    if (score > bestScore) {
       winner = candidate;
       winnerFlux = flux;
-      bestPenalty = penalty;
+      bestScore = score;
     }
   }
   return winner !== baseline && corroboratesBoundaryFlux(witnesses, baselineFlux, winnerFlux) ? winner : baseline;
