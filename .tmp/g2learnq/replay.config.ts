@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
@@ -7,15 +8,22 @@ if (arm !== 'baseline' && arm !== 'strict' && arm !== 'revised') throw new Error
 const originalStrictCommit = '663828de97b2d6d6edb9c577aa5a7c2f0e8dee1e';
 const strictPaths = ['catalogueLayerRunner.ts', 'projectMethodSynthesis.ts', 'roleProgramTypes.ts']
   .map(name => 'src/lib/automation/generalImage/' + name);
-const gitShow = (revision: string, path: string) =>
-  execFileSync('git', ['show', `${revision}:${path}`], { encoding: 'utf8' });
-
-const baseline = new Map(arm === 'baseline' ? strictPaths.map(path => {
-  if (gitShow('HEAD', path) !== gitShow(originalStrictCommit, path)) {
-    throw new Error(`Merged main or another commit changed a strict-check file: ${path}`);
+function controlSources(): Map<string, string> {
+  const directory = mkdtempSync(resolve('.tmp/g2learnq/control-index-'));
+  const env = { ...process.env, GIT_INDEX_FILE: resolve(directory, 'index') };
+  try {
+    execFileSync('git', ['read-tree', 'HEAD'], { env });
+    const patch = execFileSync('git', ['diff', '--binary', originalStrictCommit + '^', originalStrictCommit, '--', ...strictPaths]);
+    execFileSync('git', ['apply', '--cached', '--reverse'], { env, input: patch });
+    return new Map(strictPaths.map(path => [
+      resolve(path), execFileSync('git', ['show', ':' + path], { env, encoding: 'utf8' }),
+    ]));
+  } finally {
+    rmSync(directory, { recursive: true });
   }
-  return [resolve(path), gitShow(originalStrictCommit + '^', path)] as const;
-}) : []);
+}
+
+const baseline = arm === 'baseline' ? controlSources() : new Map<string, string>();
 
 export default defineConfig({
   cacheDir: resolve('.tmp/g2learnq/vite-cache', arm),
@@ -26,7 +34,7 @@ export default defineConfig({
     load(id) {
       const path = id.split('?')[0]!;
       if (!baseline.has(path)) return null;
-      console.log('Baseline source from ' + originalStrictCommit.slice(0, 9) + '^: ' + path.split('/').at(-1));
+      console.log('Reversed strict patch on current source: ' + path.split('/').at(-1));
       return baseline.get(path);
     },
   }],
