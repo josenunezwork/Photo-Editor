@@ -1,0 +1,163 @@
+{
+  "main": "cd6a3231a",
+  "candidate": "3930e296c",
+  "node": "v24.20.0",
+  "baselineAssertion": {
+    "raster": "100 × 90 with a bright step outside the left matte boundary",
+    "tightVersusFullFrameDifferentPixels": {
+      "gaussianBlur": 205,
+      "unsharpMask": 164,
+      "sharpen": 41,
+      "clarity": 369
+    }
+  },
+  "deterministicKernel": {
+    "fullFrameSpatialByteIdenticalToMain": 36,
+    "croppedSpatialByteIdenticalToMainFullFrame": 108,
+    "nonspatialCropsByteIdenticalToMain": 36
+  },
+  "typecheck": {
+    "command": "npm run typecheck",
+    "exitCode": 0
+  },
+  "browser": {
+    "chromium": "149.0.7827.55",
+    "viewport": "1440 × 900",
+    "sourceDigests": {
+      "s32": "f810a198cf611efbc0e29971474759728a6ec5fa87dae083772e78accd611d86",
+      "retainedDraft": "0ccbb982f3bef1fbf07474aad4c533428fb5b398e1be948c73277fb2b1f688e4",
+      "native": "407ab18ff0b5a87070dcdb7b4938ee7dcdf41f8e8591b92791d08d6b801f071b"
+    },
+    "offOrigin": [],
+    "results": {
+      "s32": {
+        "workingSize": {
+          "width": 1000,
+          "height": 1000
+        },
+        "nativeSize": {
+          "width": 1000,
+          "height": 1000
+        },
+        "rect": {
+          "x": 82,
+          "y": 313,
+          "width": 848,
+          "height": 330
+        },
+        "nativeRect": {
+          "x": 82,
+          "y": 313,
+          "width": 848,
+          "height": 330
+        },
+        "previewFromSource": {
+          "changed": 89109,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 107
+        },
+        "keepFromSource": {
+          "changed": 89109,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 107
+        },
+        "previewFromMain": {
+          "changed": 54104,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 100
+        },
+        "keepFromMain": {
+          "changed": 54104,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 100
+        },
+        "previewKernel": {
+          "mainMs": 50.80000001192093,
+          "candidateMs": 52.00000001490116
+        },
+        "nativeKernel": null
+      },
+      "native": {
+        "workingSize": {
+          "width": 1200,
+          "height": 1200
+        },
+        "nativeSize": {
+          "width": 4000,
+          "height": 4000
+        },
+        "rect": {
+          "x": 317,
+          "y": 333,
+          "width": 337,
+          "height": 493
+        },
+        "nativeRect": {
+          "x": 1056,
+          "y": 1110,
+          "width": 1124,
+          "height": 1644
+        },
+        "previewFromSource": {
+          "changed": 165274,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 116
+        },
+        "keepFromSource": {
+          "changed": 1726395,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 118
+        },
+        "previewFromMain": {
+          "changed": 19946,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 56
+        },
+        "keepFromMain": {
+          "changed": 50036,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 63
+        },
+        "previewKernel": {
+          "mainMs": 29.299999997019768,
+          "candidateMs": 30.75
+        },
+        "nativeKernel": {
+          "mainMs": 317.3500000089407,
+          "candidateMs": 325.6499999910593
+        }
+      }
+    },
+    "photos": {
+      "s32": "smb/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+      "native": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg"
+    },
+    "layer": {
+      "type": "clarity",
+      "radius": 40,
+      "amount": 0.6
+    },
+    "sampleOrder": "Three main-first and three candidate-first kernel timings after one warm-up pair per grid, summarized by median.",
+    "pathway": "Vite browser diagnostic using executeLayerProgram and renderLayerProgramPublication with fixed mattes.",
+    "findings": {
+      "s32": "At fit and 1:1, reading across the dark door and white backdrop makes the inner clarity halo darker. The historical S32 source and final draft were retained but its exact program and matte were absent. This is a diagnostic matte on the saved photo.",
+      "native": "The composition looks similar at fit. At 1:1 the hard diagnostic matte still leaves a visible transition. The same edit preserves exterior and alpha bytes at working and native resolution."
+    },
+    "screenshots": {
+      "s32-browser-detail.png": "a6a9513cb4e179f3630a97aedff33ab80202910038f3bca814f36c1373724ba3",
+      "s32-browser-whole.png": "9b79ddfd9681fe21b97ba98ada4a87cb62bcdc0ed8e76f9d49263df8fbf234bc",
+      "native-browser-detail.png": "51bc7f8523c62f8a1c142fa76ea82d8d48223fedb54a546f3615eae868452f9e",
+      "native-browser-whole.png": "013c3e2723e8d96b23e487394f0aa7727393a429250cdec148022676ef374cef"
+    }
+  },
+  "modelRequests": 0,
+  "paidCalls": 0
+}
