@@ -44,6 +44,11 @@ it('updates price snapshots and only reruns stages for a changed dependency, dam
     expect(before.rows.map(row => row.outputs.length)).toEqual([1, 1]);
     expect(separation).toHaveBeenCalledTimes(2);
     expect(tone).toHaveBeenCalledTimes(2);
+    const journalRows = async () => [...(await BatchJournal.read<ImageRow>(await batchInput(options.out), false)).rows()]
+      .map(row => row.result!);
+    const beforeReceipts = await journalRows();
+    expect(beforeReceipts.every(row => /^[a-f0-9]{64}$/u.test(row.renderFingerprint ?? ''))).toBe(true);
+    expect(before.rows.every(row => !Object.hasOwn(row, 'renderFingerprint'))).toBe(true);
 
     const revised: Listing[] = listings.map(listing => ({ ...listing, price: 123.45 }));
     await writeListings(revised);
@@ -64,15 +69,15 @@ it('updates price snapshots and only reruns stages for a changed dependency, dam
       const original = before.rows[index]!;
       expect(row).toMatchObject({ status: original.status, approvedForRelease: original.approvedForRelease,
         outputs: original.outputs, exceptions: original.exceptions, evidenceDirectory: original.evidenceDirectory,
-        renderFingerprint: original.renderFingerprint,
         renderOrigin: { fingerprint: original.fingerprint, listingSnapshotSha256: original.listingSnapshotSha256 } });
       expect(row.fingerprint).not.toBe(original.fingerprint);
       expect(row.listingSnapshotSha256).not.toBe(original.listingSnapshotSha256);
       expect(after.listingSnapshots[row.listingSnapshotSha256]).toEqual(revised[index]);
       for (const output of row.outputs) expect(hash(await readFile(join(options.out, output.path)))).toBe(output.sha256);
     }
-    const journal = await BatchJournal.read<ImageRow>(await batchInput(options.out), false);
-    expect([...journal.rows()].map(row => row.result)).toEqual(after.rows);
+    const afterReceipts = await journalRows();
+    expect(afterReceipts.map(row => row.renderFingerprint)).toEqual(beforeReceipts.map(row => row.renderFingerprint));
+    expect(afterReceipts.map(({ renderFingerprint: _renderFingerprint, ...row }) => row)).toEqual(after.rows);
     // The journal and snapshot sidecars must recover a price revision before manifest publication.
     await writeFile(join(options.out, 'manifest.json'), JSON.stringify(before));
     expect((await resume([], 'interrupted manifest publication')).rows).toEqual(after.rows);
@@ -117,7 +122,7 @@ it('updates price snapshots and only reruns stages for a changed dependency, dam
     await writeListings(revised);
     const current = await resume([heldId], 'unclassified listing metadata');
 
-    const legacy = { ...current, rows: current.rows.map(({ renderFingerprint: _fingerprint, renderOrigin: _origin, ...row }) => row) };
+    const legacy = { ...current, rows: current.rows.map(({ renderOrigin: _origin, ...row }) => row) };
     await writeFile(join(options.out, 'manifest.json'), JSON.stringify(legacy));
     await rm(join(options.out, 'rows.ndjson'));
     await resume([], 'unchanged legacy snapshot');
@@ -181,7 +186,6 @@ it('preserves editor approval on a price edit and reruns an unchanged source whe
     const previous = revised.rows.find(row => row.imageId === prepared.imageId)!;
     expect(rerendered.sourceSha256).toBe(previous.sourceSha256);
     expect(rerendered.listingSnapshotSha256).toBe(previous.listingSnapshotSha256);
-    expect(rerendered.renderFingerprint).not.toBe(previous.renderFingerprint);
     expect(separation.mock.calls.filter(([, context]) => context.sourceSha256 === prepared.sourceSha256)).toHaveLength(1);
     expect(tone.mock.calls.filter(([, context]) => context.sourceSha256 === prepared.sourceSha256)).toHaveLength(1);
     expect(rerendered.evidenceDirectory).not.toBe(previous.evidenceDirectory);

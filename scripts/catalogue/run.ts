@@ -737,7 +737,8 @@ export async function runCatalogue(
 
     const currentRows = (): ImageRow[] => planned.flatMap(item => rows.get(item.id) ?? []);
     const manifest = (): Manifest => {
-      const selectedRows = currentRows();
+      // The journal and stage receipts carry resume proof. Existing manifest consumers see the same rows on a fresh render.
+      const selectedRows = currentRows().map(({ renderFingerprint: _renderFingerprint, ...row }) => row);
       const listingSnapshots = Object.fromEntries([...new Set(selectedRows.map(row => row.listingSnapshotSha256))].map(key => [key, snapshots[key]!]));
       return {
         schema: 'catalogue-manifest-v1',
