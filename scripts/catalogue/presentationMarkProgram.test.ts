@@ -187,6 +187,36 @@ it('tests the exact resampled alpha and four-pixel clearance around hollow, soli
   console.log(`Art alpha scanner visited ${checkedPixels.size} resampled ink pixels, with one enlarged-edge hold and seven buffer controls.`);
 });
 
+it('distinguishes native clearance from JPEG spill in a shared block after four clear rows', () => {
+  const output = { width: 401, height: 403 };
+  const source = { ...output, data: new Uint8Array(output.width * output.height * 4).fill(255) };
+  const artwork = { width: 112, height: 84, data: new Uint8Array(112 * 84 * 4) };
+  const firstProductRow = 69;
+  for (let y = firstProductRow; y < 263; y++) for (let x = 24; x < 290; x++) {
+    source.data.set([177, 26, 68, 255], (y * output.width + x) * 4);
+  }
+  for (let y = 12; y < 62; y++) for (let x = 12; x < 101; x++) {
+    artwork.data.set([25, 55, 90, 255], (y * artwork.width + x) * 4);
+  }
+  const placement = { x: 3, y: 3, width: artwork.width, height: artwork.height };
+  const options = { anchor: 'top-left', inset: 3, opacity: 100 } as const;
+  const productAt = (x: number, y: number) => x >= 24 && x < 290 && y >= firstProductRow && y < 263;
+  expect(placement.y + placement.height).toBeGreaterThan(firstProductRow);
+  expect(checkPresentationMarkInkClearance({ sha256: '5'.repeat(64), raster: artwork }, placement, output, productAt, 4)).not.toBeNull();
+  const stamped = markPhoto(source, artwork, options).image.data;
+  const decode = (pixels: Uint8Array) => redecode(encodeOutput(pixels, output.width, output.height, 'jpeg', 95)).rgba;
+  const plainJpeg = decode(source.data), markedJpeg = decode(stamped);
+  let nativeProductWrites = 0, decodedProductWrites = 0;
+  for (let y = firstProductRow; y < 263; y++) for (let x = 24; x < 290; x++) {
+    const p = (y * output.width + x) * 4;
+    nativeProductWrites += Number([0, 1, 2, 3].some(c => source.data[p + c] !== stamped[p + c]));
+    decodedProductWrites += Number([0, 1, 2, 3].some(c => plainJpeg[p + c] !== markedJpeg[p + c]));
+  }
+  expect(nativeProductWrites).toBe(0);
+  expect(decodedProductWrites).toBeGreaterThan(0);
+  console.log(`Shared-block JPEG control: ${nativeProductWrites} native product writes, ${decodedProductWrites} decoded product deltas.`);
+});
+
 it('shares one corner box across clearance and the native render for three artwork geometries', async () => {
   const fixtureBytes = await readFile('scripts/catalogue/fixtures/shop-mark.png');
   const fixture = await decodeSource(fixtureBytes);
