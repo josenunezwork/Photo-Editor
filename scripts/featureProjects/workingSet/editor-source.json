@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "96c42839cd5747c93fd2faa80e444ac5a27a75c1",
-  "editorRevision": "96c42839cd5747c93fd2faa80e444ac5a27a75c1",
+  "qualifiedBase": "8db50782e4d7ebfa8230ae8c76aa774f56d9aa2f",
+  "editorRevision": "8db50782e4d7ebfa8230ae8c76aa774f56d9aa2f",
   "files": [
     {
       "path": "index.html",
@@ -2951,13 +2951,13 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "5409bb829447511cc87eeab5a34bf8b2a4043056bab9dbb0acb359f0f013680e",
-      "bytes": 285019
+      "sha256": "5b06c14bf39859b9caf99f3f2df47210b9c3c9dc44938a1b059eb33b0c5e16c2",
+      "bytes": 285187
     },
     {
       "path": "src/engine/CompositorReadback.ts",
-      "sha256": "8c14d203e036904c6375d65ba31736416ab77d72a3d463168a624ae3b005763a",
-      "bytes": 41693
+      "sha256": "72a3d689a68abefd3a9c8b52f7b7237061e25555396e6bc9ddf5b7a1d4625107",
+      "bytes": 42298
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
@@ -9305,6 +9305,21 @@
       "bytes": 727
     },
     {
+      "path": "src/lib/selection/maskSelection.ts",
+      "sha256": "51636174e793448967ffeb6c5e3d47723e5cfcf6995ebb73bf67b0782d256e6d",
+      "bytes": 1618
+    },
+    {
+      "path": "src/lib/selection/maskSelection.worker.ts",
+      "sha256": "5190fc53ac1a3a6726eec0b3d346f185bc05580ad000215d4e5dbcf8b5ac2c86",
+      "bytes": 540
+    },
+    {
+      "path": "src/lib/selection/maskSelectionWorker.ts",
+      "sha256": "a8f7c69904d544090cb19ab74ba3db5c50ff29a6df46a3a2dd856a86b95b588e",
+      "bytes": 2179
+    },
+    {
       "path": "src/lib/selection/refinementMask.ts",
       "sha256": "1a00e8b79179a8a0fb05f0cc18d4e38d1ba6958d23568483993aa2849c2ebfeb",
       "bytes": 3615
@@ -10031,8 +10046,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "7d8c9205508bcd8cd71856bbc291a85120c1d95af2de0a71dc80162edc6290ae",
-      "bytes": 371182
+      "sha256": "5da3a9d16c85c8cb97890e22dbc67c8e86f2722ef7d1699c91bcc5709162d4dd",
+      "bytes": 373007
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -12321,8 +12336,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "9323913195a85c3f4fb59c116f57ac61cbbeebf6fd7471e6111e87c6f66ebec5",
-      "bytes": 545290
+      "sha256": "d35cde8e9d585cfc05645dd7c67bed01f51c93ba942061d5a983ab92854c353e",
+      "bytes": 545421
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14311,8 +14326,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "d3937caf858fa86e642c464477b675ba10e54c39f6264743050b89e372cce26d",
-      "bytes": 241220
+      "sha256": "4fcc191a33e823dc5515b3a07ece9168b0cff57b6680cf3ae77965b438e7ed40",
+      "bytes": 241259
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -14606,8 +14621,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "1be53c899a4ffabe022253d0191bfcd63290eac54090931d87afeefed3b98787",
-      "bytes": 165787
+      "sha256": "dc60e5ebd1cdf02f840c6a9c53d55e2f130d685fdd0b6e140c5db651392299cc",
+      "bytes": 165812
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -15581,8 +15596,8 @@
     },
     {
       "path": "src/ui/panels/useMaskReuseWorkflow.ts",
-      "sha256": "f98c0b1126ca4b292362f63a0012bd5a7d4f585f8f4103567fbc4affa7136d3a",
-      "bytes": 23611
+      "sha256": "d9b6a31ad142e31d82b1623bb2f690fb5dadbcbd09d5ee31973d5c6d391df889",
+      "bytes": 23813
     },
     {
       "path": "src/ui/panels/useNavigatorViewMemory.ts",
