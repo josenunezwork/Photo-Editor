@@ -49,7 +49,7 @@ import {
   CANDIDATE_LABELS,
   parseCandidateRankResponse,
   parseReviewModelResponse,
-  REVIEW_PRIMITIVES,
+  reviewDefectArraySchema,
   type ReviewModelFinding,
 } from './reviewContract';
 import { UPSCALE_MODEL_SCALE } from './upscale';
@@ -2377,25 +2377,7 @@ export function generalImageLayerProgramSchema(
     const delta = context.review?.deltaReview;
     const reviewProps: Record<string, unknown> = {
       kind: { type: 'string', enum: ['layer-program-review'] },
-      findings: {
-        type: 'array',
-        maxItems: 24,
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
-          properties: {
-            layerId: !compactPrompt && allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
-            primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
-            about: { type: 'string', enum: ['where', 'what', 'intent'] },
-            result: { type: 'string', enum: delta ? ['fail', 'unclear'] : ['pass', 'fail', 'unclear'] },
-            box: delta ? NORM_RECT_SCHEMA : { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
-            preExisting: { type: 'boolean' },
-            matchesControl: { type: 'boolean' },
-            note: { type: 'string' },
-          },
-        },
-      },
+      findings: reviewDefectArraySchema(compactPrompt ? [] : allowedIds, Boolean(delta)),
       summary: { type: 'string' },
     };
     const requiredReviewFields = ['kind', 'findings', 'summary'];

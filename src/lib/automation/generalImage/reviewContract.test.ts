@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseGeneralImageLayerProgramReply } from './layerProgramContract';
 import {
   GENERAL_IMAGE_VERIFIER_CALIBRATION,
   generalImageVerificationPreviewsAllowed,
@@ -682,5 +683,58 @@ describe('reviewing a repaired region', () => {
       .toMatchObject({ state: 'look', doubts: [second], worsenedFindingIds: ['f2'] });
     expect(mergeDeltaReviewVerdict(delta, resolutions.slice(0, 1), [], overview, {}, CALIBRATED_PRIMITIVE_CALIBRATION))
       .toMatchObject({ reviewIncomplete: true, doubts: [finding, second] });
+  });
+});
+
+describe('defect-only critic output and on-device repair hits', () => {
+  it('preserves defects and uncertainty through the worker parser and the controller parser', () => {
+    const photo = texturedRaster(24, 24);
+    const payload = buildReviewPromptPayload({ before: photo, after: photo, maxEdge: 24 }, [], []);
+    expect(payload.instructions).toContain('Omit passed checks');
+    const box = { left: 200, top: 100, right: 1500, bottom: 1400 };
+    const seam = { layerId: 'patch', primitive: 'seam', about: 'where', result: 'fail', box, note: 'Hard edge.' };
+    const prior = { ...seam, preExisting: false, matchesControl: false };
+    const passed = { ...prior, box: null, result: 'pass', note: 'The check passed.' };
+    const cases = Array.from({ length: 52 }, (_, index) => {
+      const defects = index % 4 === 0 ? [] : [{ ...seam, result: index % 4 === 1 ? 'unclear' : 'fail' }];
+      const full = [
+        ...['protected-detail', 'surface', 'composition', 'intent', 'edit-effect'].map(primitive => ({ ...passed, primitive })),
+        ...defects.map(row => ({ ...prior, result: row.result })),
+      ];
+      return { legacy: full, defects };
+    });
+    let before = 0;
+    let after = 0;
+    for (const { legacy, defects } of cases) {
+      const envelope = { kind: 'layer-program-review', summary: 'Edge review.' };
+      const compact = { ...envelope, findings: defects };
+      const expanded = { ...envelope, findings: legacy };
+      before += JSON.stringify(expanded).length;
+      after += JSON.stringify(compact).length;
+      const worker = parseGeneralImageLayerProgramReply(compact);
+      if (worker?.kind !== 'layer-program-review') throw new Error('Compact review refused by worker');
+      expect(parseReviewModelResponse({ findings: worker.findings }, ['patch']))
+        .toEqual(parseReviewModelResponse({ findings: legacy }, ['patch'])?.filter(row => row.result !== 'pass'));
+    }
+    expect(after).toBeLessThanOrEqual(before / 2);
+    const rejected = [
+      { ...seam, result: 'pass' }, { ...seam, box: { ...box, top: box.bottom } },
+      { ...seam, detectorHits: [seam] }, { ...seam, preExisting: true },
+    ];
+    for (const row of rejected) expect(parseReviewModelResponse({ findings: [row] }, ['patch'])).toBeNull();
+    expect(parseReviewModelResponse({ findings: [seam] }, ['unknown'])).toBeNull();
+    console.info(`defect wire: reached=${cases.length} triggered=${cases.filter(row => row.defects.length).length} adversarialRejected=${rejected.length + 1} accepted=52/52 bytes=${before}→${after}`);
+  });
+
+  it('keeps pixel-detector hits gating with empty, adverse, or uncalibrated semantic input', () => {
+    const hit = { layerId: 'patch', primitive: 'seam', about: 'where',
+      box: { left: 1000, top: 2000, right: 3000, bottom: 4000 }, note: 'Measured tone step.' } as const;
+    const review = [{ ...hit, from: 'review', gating: false }] as const;
+    for (const reviewDoubts of [[], review]) {
+      expect(synthesizeVerdict({ measuredDoubts: [], detectorHits: [hit], reviewDoubts, binaryFallback: true }))
+        .toMatchObject({ state: 'partial', doubts: [{ ...hit, gating: true, repairable: true, from: 'measured' }, ...reviewDoubts] });
+    }
+    expect(synthesizeVerdict({ measuredDoubts: [], detectorHits: [], reviewDoubts: review, binaryFallback: true }).state).toBe('clean');
+    console.info('detector review separation: reached=3 triggered=2 adversarialRejected=1');
   });
 });
