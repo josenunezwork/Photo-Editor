@@ -179,4 +179,23 @@ describe('studio shadow planner program', () => {
     }
     await expect(preview(shot, shot)).rejects.toMatchObject({ sourceKind: 'op:studio-shadow' });
   });
+
+  it('casts from a pedestal foot while leaving the floor below the raised cabinet and overlaid lettering unchanged', async () => {
+    const shot = studio(150, 150, false);
+    const addPart = (left: number, top: number, right: number, bottom: number) => {
+      for (let y = top; y < bottom; y++) {
+        const row = y * shot.raster.width;
+        shot.parts.product!.fill(255, row + left, row + right);
+        for (let x = left; x < right; x++) shot.raster.data.fill(90, (row + x) * 4, (row + x) * 4 + 3);
+      }
+    };
+    addPart(35, 20, 115, 85);
+    addPart(62, 85, 88, 113);
+    addPart(20, 46, 35, 56);
+    const result = await preview(shot, shot);
+    const red = (x: number, y: number) => result.raster.data[(y * shot.raster.width + x) * 4];
+    expect(red(26, 57)).toBe(250);
+    expect(red(44, 87)).toBe(250);
+    expect(red(75, 114)).toBeLessThan(235);
+  });
 });

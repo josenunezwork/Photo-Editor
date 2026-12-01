@@ -32,15 +32,44 @@ function subjectCrop(atlas: PartAtlas, grid: MatteGrid, image: Raster): { roi: P
   return alpha?.length === roi.width * roi.height ? { roi, alpha } : null;
 }
 
+function groundSupports(traced: Int32Array, scale: number) {
+  const minWidth = Math.max(3, Math.round(scale * 0.024));
+  const maxStep = Math.max(2, Math.round(scale * 0.015));
+  const segments: { start: number; end: number; bottom: number }[] = [];
+  let deepest = -1;
+  for (let x = 0; x < traced.length;) {
+    const start = x++;
+    let bottom = traced[start]!;
+    if (bottom < 0) continue;
+    while (x < traced.length && traced[x]! >= 0 && Math.abs(traced[x]! - traced[x - 1]!) <= maxStep) {
+      bottom = Math.max(bottom, traced[x]!);
+      x++;
+    }
+    if (x - start < minWidth) continue;
+    segments.push({ start, end: x, bottom });
+    deepest = Math.max(deepest, bottom);
+  }
+
+  // A sharp height jump identifies a raised part of the silhouette, such as a cabinet over its feet.
+  // Keep the continuous slopes near the lowest credible support and the separate feet on that plane.
+  const raw = new Int32Array(traced.length).fill(-1);
+  let first = traced.length, last = -1, count = 0;
+  for (const { start, end, bottom } of segments) {
+    if (deepest - bottom > scale * 0.18) continue;
+    raw.set(traced.subarray(start, end), start);
+    first = Math.min(first, start);
+    last = Math.max(last, end - 1);
+    count += end - start;
+  }
+  return count >= Math.max(5, scale * 0.05) ? { raw, first, last } : null;
+}
+
 function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
   const box = alphaBoundingBox(alpha, roi, 128);
-  if (!box || box.width < 8 || box.height < 8) return null;
+  if (!box || box.width < 8 || box.height < 8 || roi.y + box.y + box.height >= sourceHeight) return null;
   const scale = Math.min(box.width, box.height);
   const depth = Math.max(2, Math.round(scale * 0.012));
-  const raw = new Int32Array(box.width).fill(-1);
-  let first = -1;
-  let last = -1;
-  let count = 0;
+  const traced = new Int32Array(box.width).fill(-1);
   for (let x = 0; x < box.width; x++) {
     const column = box.x + x;
     let run = 0;
@@ -49,17 +78,17 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
       if (run < depth) continue;
       const bottom = roi.y + y + depth - 1;
       if (sourceHeight - bottom <= depth) break;
-      raw[x] = bottom;
-      if (first === -1) first = x;
-      last = x;
-      count++;
+      traced[x] = bottom;
       break;
     }
   }
-  if (count < box.width * 0.5 || last - first < box.width * 0.55) return null;
+  const supports = groundSupports(traced, scale);
+  if (!supports) return null;
+  const { raw, first, last } = supports;
 
-  // Interpolate across feet and small gaps, then smooth steps introduced by matte quantization.
+  // The diffuse shadow bridges the gaps between feet. The contact shadow stays at the nearest foot.
   const prefix = new Float64Array(box.width + 1);
+  const nearest = new Int32Array(box.width);
   let low = first;
   let high = first;
   for (let x = first; x <= last; x++) {
@@ -69,6 +98,7 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
     }
     const value = x === high ? raw[high]! : raw[low]! + (raw[high]! - raw[low]!) * (x - low) / (high - low);
     prefix[x + 1] = prefix[x]! + value;
+    nearest[x] = x - low < high - x ? low : high;
   }
   const radius = Math.max(1, Math.round(scale * 0.012));
   const curve = new Float64Array(box.width);
@@ -77,7 +107,7 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
     const hi = Math.min(last + 1, x + radius + 1);
     curve[x] = (prefix[hi]! - prefix[lo]!) / (hi - lo);
   }
-  return { raw, curve, first, last, x: roi.x + box.x, scale };
+  return { raw, curve, nearest, first, last, x: roi.x + box.x, scale };
 }
 
 function sampleBackdrop(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>): Rgb | null {
@@ -161,14 +191,14 @@ export function renderStudioShadowPatch(
   for (let x = firstX; x < endX; x++) {
     const globalX = roi.x + x;
     const relative = globalX - base.x;
-    const contact = Math.max(base.first, Math.min(base.last, relative));
+    const contact = base.nearest[Math.max(base.first, Math.min(base.last, relative))]!;
     const shifted = relative - dropOffsetX;
     const drop = Math.max(base.first, Math.min(base.last, Math.round(shifted)));
     const contactBase = base.curve[contact]!;
     const dropBase = base.curve[drop]! + dropOffsetY;
     const contactWeight = 0.26 * gaussian((relative - contact) / contactX);
     const dropWeight = 0.25 * gaussian((shifted - drop) / dropX);
-    const floor = relative >= base.first && relative <= base.last ? Math.max(base.raw[relative]!, Math.floor(contactBase)) : -1;
+    const floor = base.raw[relative] ?? -1;
     const startY = Math.max(firstY, floor + 1 - roi.y, Math.floor(Math.min(contactBase - 3.5 * contactY, dropBase - 3.5 * dropY)) - roi.y);
     const stopY = Math.min(endY, Math.ceil(Math.max(contactBase + 3.5 * contactY, dropBase + 3.5 * dropY)) - roi.y);
 
