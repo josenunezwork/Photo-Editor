@@ -142,6 +142,8 @@ export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
+  /** The native grid for a full-frame resample, whose rounded axes can have different scales. */
+  readonly resizeSource?: Size;
   readonly nativeExpansion?: import('./layerProgramTypes').LayerFrameExpansion;
   readonly crop?: Readonly<{
     transform: GeneralImageFrameTransform;
@@ -186,6 +188,12 @@ export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding
     || !sameFrameSize(source, keep.transform.source) || !sameFrameSize(pixels, keep.transform.output)) return false;
   const expansion = keep.operationRaster?.programSteps?.find(step => step.kind === 'frame')?.frame.nativeExpansion;
   const requested = keep.requestedSize;
+  if (keep.resizeSource) {
+    if (!requested || requested.width > keep.resizeSource.width || requested.height > keep.resizeSource.height
+      || sameFrameSize(requested, keep.resizeSource)) return false;
+    const preview = generalImageResizePreviewSize(source, requested);
+    return !!preview && sameFrameSize(pixels, preview) && !keep.subjectMask;
+  }
   const expansionPreview = expansion && requested && planGeneralImageExpansion(source, {
     width: requested.width - expansion.left - expansion.right,
     height: requested.height - expansion.top - expansion.bottom,
@@ -266,6 +274,13 @@ export function generalImageFramePreviewSize(size: Size): Size | null {
   if (generalImageByteLength(width, height) !== null) return { width, height };
   const scale = Math.sqrt(GENERAL_IMAGE_LIMITS.maxPixels / (width * height));
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+}
+
+/** The working capture already covers the full original frame. Avoid enlarging it for a preview. */
+export function generalImageResizePreviewSize(source: Size, requested: Size): Size | null {
+  if (!generalImageFramePreviewSize(requested)) return null;
+  const scale = Math.min(1, source.width / requested.width, source.height / requested.height);
+  return { width: Math.max(1, Math.round(requested.width * scale)), height: Math.max(1, Math.round(requested.height * scale)) };
 }
 
 /** A perspective preview uses the same crop as Keep within the captured sampling grid. */

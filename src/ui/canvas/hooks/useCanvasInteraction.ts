@@ -1718,6 +1718,7 @@ interface CachedWandPreview {
 
 const WAND_WORKER_PIXEL_THRESHOLD = 1_000_000;
 const WAND_PROGRESS_HINT_DELAY_MS = 200;
+const GRADIENT_MIN_DRAG_CSS_PIXELS = 4;
 
 function snapshotRasterLayerGeometry(layer: Layer): RasterLayerGeometry {
   return {
@@ -4888,6 +4889,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         start: documentToSourcePoint(target.layer, line.start),
         end: documentToSourcePoint(target.layer, line.end),
       };
+      if (layerLine.start.x === layerLine.end.x && layerLine.start.y === layerLine.end.y) return;
       const pixels = createGradientPixels(
         target.width,
         target.height,
@@ -5194,7 +5196,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSelectedGuideId(guideId);
   };
 
+  const retireGradientGesture = useCallback((pointerId?: number): boolean => {
+    const live = interactionRef.current;
+    if (live?.type !== 'gradient' || (pointerId !== undefined && live.pointerId !== pointerId)) return false;
+    interactionRef.current = null;
+    setInteraction(null);
+    const container = containerRef.current;
+    if (container?.hasPointerCapture(live.pointerId)) container.releasePointerCapture(live.pointerId);
+    return true;
+  }, [containerRef, interactionRef, setInteraction]);
+
+  useEffect(() => {
+    const live = interactionRef.current;
+    if (live?.type === 'gradient' && (activeTool !== 'gradient' || live.expectedDocument !== document)) {
+      retireGradientGesture(live.pointerId);
+    }
+  }, [activeTool, document, interactionRef, retireGradientGesture]);
+
   const cancelPaintGesture = useCallback((pointerId?: number): boolean => {
+    if (retireGradientGesture(pointerId)) return true;
     const stroke = strokeRef.current;
     if (!stroke?.straightPaintPointer || (pointerId !== undefined && stroke.pointerId !== pointerId)) return false;
     straightPaintGesture?.retire();
@@ -5207,7 +5227,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const container = containerRef.current;
     if (container?.hasPointerCapture(stroke.pointerId)) container.releasePointerCapture(stroke.pointerId);
     return true;
-  }, [containerRef, dirtyRef, straightPaintGesture, strokeRef]);
+  }, [containerRef, dirtyRef, retireGradientGesture, straightPaintGesture, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
     straightPaintGesture?.retire();
@@ -5477,7 +5497,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // beside a finger, either order, which never enters `touchPointersRef` —
     // reach here. It must also stay ABOVE every tool branch, because those are
     // what would otherwise mint the orphan session.
-    const liveSession = activeDrawableStroke() ?? quickMaskStrokeRef.current;
+    const liveInteraction = interactionRef.current;
+    const liveSession = activeDrawableStroke() ?? quickMaskStrokeRef.current
+      ?? (liveInteraction?.type === 'gradient' ? liveInteraction : null);
     if (liveSession && liveSession.pointerId !== event.pointerId) {
       event.preventDefault();
       return;
@@ -6042,14 +6064,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'gradient') {
+      if (event.button !== 0) return;
       const target = getDrawableTarget();
       if (!target) {
         showToast(GRADIENT_TARGET_REQUIRED_TOAST, 'info');
         event.preventDefault();
         return;
       }
+      event.currentTarget.focus({ preventScroll: true });
       setInteraction({
         type: 'gradient',
+        pointerId: event.pointerId,
+        pressClient: { x: event.clientX, y: event.clientY },
         start: docPoint,
         current: docPoint,
         expectedDocument: document,
@@ -6600,7 +6626,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (interaction?.type === 'gradient') {
+    if (interaction?.type === 'gradient' && interaction.pointerId === event.pointerId) {
       setInteraction({ ...interaction, current: docPoint });
       event.preventDefault();
     }
@@ -6718,6 +6744,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const hidden = event.type !== 'pointercancel' && (cancelledBecauseHidden || drawableStrokeIsHidden(event.pointerId));
     const cancelled = event.type === 'pointercancel' || hidden;
+    const live = interactionRef.current;
+    if (live?.type === 'gradient') {
+      if (live.pointerId !== event.pointerId) return;
+      retireGradientGesture(event.pointerId);
+      // Screen distance filters click jitter even when zoomed far out. The
+      // release event supplies the endpoint if the browser skipped a move.
+      const distance = Math.hypot(event.clientX - live.pressClient.x, event.clientY - live.pressClient.y);
+      if (!cancelled && event.type === 'pointerup' && distance >= GRADIENT_MIN_DRAG_CSS_PIXELS) {
+        const end = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+        commitGradient({ start: live.start, end }, live);
+      }
+      return;
+    }
     if (cancelled) {
       if (healStrokeRef.current?.pointerId === event.pointerId) cancelHealStroke();
       straightPaintGesture?.retire();
@@ -6954,9 +6993,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         setInteraction(null);
       }
-    } else if (interaction?.type === 'gradient') {
-      commitGradient({ start: interaction.start, end: interaction.current }, interaction);
-      setInteraction(null);
     } else if (interaction?.type === 'crop') {
       if (interaction.horizon?.pointerId === event.pointerId) {
         setInteraction({ ...interaction, horizon: undefined, drawHorizon: false });
@@ -7066,6 +7102,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const liveInteraction = interactionRef.current;
+      if (event.key === 'Escape' && liveInteraction?.type === 'gradient') {
+        cancelPaintGesture(liveInteraction.pointerId);
+        event.preventDefault();
+        return;
+      }
       if (liveInteraction?.type === 'magneticLasso') {
         if (event.key === 'Escape') {
           finishLassoTrace();

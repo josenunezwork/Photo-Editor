@@ -15,7 +15,7 @@ export interface SourceObjectEnvelope {
   readonly borderContact: number;
 }
 
-export type QualificationCheckId = 'srgb' | 'size' | 'background' | 'coverage' | 'halo' | 'framing';
+export type QualificationCheckId = 'srgb' | 'size' | 'mark' | 'background' | 'coverage' | 'halo' | 'framing';
 
 export interface QualificationCheckResult {
   readonly check: QualificationCheckId;
@@ -46,6 +46,14 @@ export interface ProductQualificationResult {
   };
 }
 
+export interface EncodedMarkReference {
+  /** Whole PNG frame, or a block-aligned JPEG region encoded with the final settings. */
+  readonly region: Rect;
+  readonly unmarked: Uint8Array;
+  readonly marked: Uint8Array;
+  readonly nativeChangedPixels: number;
+}
+
 export interface QualifyEncodedProductInput {
   /** Raw bytes read back from the written JPEG or PNG file on disk. */
   readonly encodedBytes: Uint8Array;
@@ -62,8 +70,7 @@ export interface QualifyEncodedProductInput {
   readonly canvasAlpha: Float32Array;
   /** `1` where a kept or rebuilt contact shadow intentionally darkens the background. */
   readonly shadowFootprint?: Uint8Array | null;
-  /** Optional corner watermark box on the output canvas excluded from background/ink checks. */
-  readonly markBox?: Rect | null;
+  readonly markReference?: EncodedMarkReference;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason?: string | null;
   readonly sourceBorderContact: number;
@@ -296,9 +303,57 @@ export function measureMaxSourceEdgeContact(alpha: ArrayLike<number>, size: Size
   return Math.max(top, bottom, left, right);
 }
 
-function isInsideRect(x: number, y: number, rect: Rect | null | undefined): boolean {
-  if (!rect) return false;
-  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+function samePixel(a: Uint8Array, ap: number, b: Uint8Array, bp: number): boolean {
+  return a[ap] === b[bp] && a[ap + 1] === b[bp + 1] && a[ap + 2] === b[bp + 2] && a[ap + 3] === b[bp + 3];
+}
+
+function verifyEncodedMark(
+  decoded: QualifyEncodedProductInput['decoded'],
+  format: QualifyEncodedProductInput['expectedFormat'],
+  reference: EncodedMarkReference,
+): { rgba: Uint8Array; check: QualificationCheckResult } {
+  const { region: { x, y, width, height }, marked, unmarked, nativeChangedPixels } = reference;
+  const { rgba } = decoded;
+  const pixels = width * height;
+  const exact = format === 'png';
+  const limit = '0 pixels differ from the verified mark reference';
+  if (![x, y, width, height, nativeChangedPixels].every(Number.isSafeInteger)
+    || x < 0 || y < 0 || width <= 0 || height <= 0 || nativeChangedPixels <= 0 || nativeChangedPixels > pixels
+    || x + width > decoded.width || y + height > decoded.height
+    || (exact && (width !== decoded.width || height !== decoded.height))
+    || unmarked.length !== pixels * 4 || marked.length !== pixels * 4) {
+    return { rgba, check: { check: 'mark', passed: false, value: null, limit, detail: 'invalid mark reference' } };
+  }
+  const base = exact ? unmarked : rgba;
+  let inspection = base;
+  let mismatches = 0;
+  let encodedSupport = exact ? nativeChangedPixels : 0;
+  for (let row = 0; row < height; row++) {
+    for (let col = 0; col < width; col++) {
+      const p = ((y + row) * decoded.width + x + col) * 4;
+      const q = (row * width + col) * 4;
+      if (!samePixel(rgba, p, marked, q)) {
+        mismatches++;
+        // Keep unexplained PNG pixels visible to the ordinary product and backdrop checks.
+        if (exact) {
+          if (inspection === base) inspection = new Uint8Array(base);
+          inspection.set(rgba.subarray(p, p + 4), p);
+        }
+      } else if (!exact && !samePixel(marked, q, unmarked, q)) {
+        encodedSupport++;
+        // Subtract only the confirmed mark contribution, including legitimate codec ringing.
+        if (inspection === base) inspection = new Uint8Array(base);
+        inspection.set(unmarked.subarray(q, q + 4), p);
+      }
+    }
+  }
+  return {
+    rgba: inspection,
+    check: {
+      check: 'mark', passed: mismatches === 0, value: mismatches, limit,
+      detail: `native=${nativeChangedPixels},encoded=${encodedSupport},checked=${pixels},mismatched=${mismatches}`,
+    },
+  };
 }
 
 /**
@@ -322,10 +377,9 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     sourceCutoutCoverage = null,
     sourceCutoutNormBbox = null,
     sourceEnvelope = null,
-    markBox = null,
   } = input;
 
-  const { width: W, height: H, rgba } = decoded;
+  const { width: W, height: H } = decoded;
   const N = W * H;
   const footprint = input.shadowFootprint ?? new Uint8Array(N);
   const checks: QualificationCheckResult[] = [];
@@ -341,7 +395,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
   });
 
   // 2. Exact pixel dimensions.
-  const sizeOk = W === expectedSize.width && H === expectedSize.height && canvasAlpha.length === N && rgba.length === N * 4;
+  const sizeOk = W === expectedSize.width && H === expectedSize.height && canvasAlpha.length === N && decoded.rgba.length === N * 4;
   checks.push({
     check: 'size',
     passed: sizeOk,
@@ -374,6 +428,10 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     };
   }
 
+  const mark = input.markReference && verifyEncodedMark(decoded, expectedFormat, input.markReference);
+  if (mark) checks.push(mark.check);
+  const rgba = mark?.rgba ?? decoded.rgba;
+
   // 3. Border-band background purity in the re-decoded output.
   const borderBand = Math.max(6, Math.round(Math.min(W, H) * 0.03));
   const anyAlpha = new Uint8Array(N);
@@ -396,7 +454,6 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     const inBorderY = y < borderBand || y >= H - borderBand;
     for (let x = 0; x < W; x += 1) {
       if (!inBorderY && x >= borderBand && x < W - borderBand) continue;
-      if (isInsideRect(x, y, markBox)) continue;
       const i = y * W + x;
       if (nearProduct[i] || footprint[i]) continue;
       const p = i * 4;
@@ -433,7 +490,6 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
   const visibleInk = new Uint8Array(N);
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
-      if (isInsideRect(x, y, markBox)) continue;
       const i = y * W + x;
       if (footprint[i]) continue;
       const p = i * 4;
@@ -508,7 +564,6 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
 
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
-      if (isInsideRect(x, y, markBox)) continue;
       const i = y * W + x;
       if (footprint[i]) continue;
       const p = i * 4;

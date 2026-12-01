@@ -271,12 +271,15 @@ export const MAX_RECOVERY_METADATA_BYTES = 4 * 1024 * 1024;
 const MAX_BINARY_METADATA_BYTES = 256 * 1024 * 1024;
 const EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES = 16 * 1024 * 1024;
 
-interface SavedTabResourceState {
+interface RecoveryCaptureIdentity {
   checkpointId: string;
   document: Document;
+  savedSelections: WeakRef<readonly SavedSelection[]>;
+}
+
+interface SavedTabResourceState extends RecoveryCaptureIdentity {
   layerMaskRevisions: ReadonlyMap<string, string>;
   layerSourceRevisions: ReadonlyMap<string, string>;
-  savedSelections: WeakRef<readonly SavedSelection[]>;
   selectionData: WeakRef<Float32Array> | null;
   selectionHeight: number;
   selectionWidth: number;
@@ -290,7 +293,25 @@ const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
 const TILED_PAYLOAD_KIND = 'tiled-v2';
 const tileStore = new IndexedDbTileStore();
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
+let pendingRecoveryCapture: (RecoveryCaptureIdentity & { tabId: string }) | null = null;
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
+
+/** Startup must verify which of these matching captures actually landed on disk. */
+export function recoveryCheckpointIdsForDeparture(
+  tabId: string,
+  matchesDocument: (captured: Document) => boolean,
+  savedSelections: readonly SavedSelection[],
+): string[] {
+  const pending = pendingRecoveryCapture?.tabId === tabId ? pendingRecoveryCapture : null;
+  const saved = lastSavedDocumentByTab.get(tabId);
+  const ids = new Set<string>();
+  for (const capture of [saved, pending]) {
+    if (capture && capture.savedSelections.deref() === savedSelections && matchesDocument(capture.document)) {
+      ids.add(capture.checkpointId);
+    }
+  }
+  return [...ids];
+}
 
 function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -560,6 +581,7 @@ async function runTiledRecoverySave({
   }
 
   let requiredBytes: number | undefined;
+  let departureCandidate: typeof pendingRecoveryCapture = null;
   try {
     return await enqueueRecoveryMutation(async () => {
       const tileDocumentId = recoveryTileDocumentId(tabId);
@@ -600,6 +622,10 @@ async function runTiledRecoverySave({
         : null;
       const savedAt = Date.now();
       const checkpointId = createRecoveryCheckpointId();
+      const savedSelectionsRef = new WeakRef(savedSelections);
+      // A capture can finish during departure. Its identity lets the next page check what landed.
+      departureCandidate = { tabId, checkpointId, document, savedSelections: savedSelectionsRef };
+      pendingRecoveryCapture = departureCandidate;
       const capturedSavedSelections = captureRecoverySavedSelections(savedSelections);
       const initialSession: StoredTiledSession = {
         checkpointId,
@@ -753,7 +779,7 @@ async function runTiledRecoverySave({
         document,
         layerMaskRevisions: captured.layerMaskRevisions,
         layerSourceRevisions: captured.layerSourceRevisions,
-        savedSelections: new WeakRef(savedSelections),
+        savedSelections: savedSelectionsRef,
         selectionData: document.selection ? new WeakRef(document.selection.data) : null,
         selectionHeight: document.selection?.height ?? 0,
         selectionWidth: document.selection?.width ?? 0,
@@ -786,6 +812,8 @@ async function runTiledRecoverySave({
       ...(quota && requiredBytes !== undefined ? { requiredBytes } : {}),
       elapsedMs: elapsedMilliseconds(startedAt),
     };
+  } finally {
+    if (pendingRecoveryCapture === departureCandidate) pendingRecoveryCapture = null;
   }
 }
 

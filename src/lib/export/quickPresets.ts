@@ -13,7 +13,6 @@ export interface QuickExportPreset {
   background: ExportBackground;
   metadataPolicy: ExportMetadataPolicy;
   size: QuickExportSize;
-  metadata?: ExportMetadata;
   scope?: 'document' | 'selection' | 'active-layer';
   scopedScale?: number;
   bitDepth?: 8 | 16;
@@ -31,6 +30,18 @@ export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
 const PRESETS_KEY = 'gimpshop:export-quick-presets:v1';
 const LAST_KEY = 'gimpshop:export-last-used:v1';
 
+interface ExportMetadataOwner {
+  readonly documentId: string;
+  readonly replacementEpoch: number;
+}
+
+interface AuthoredExportMetadata extends ExportMetadataOwner {
+  readonly values: ExportMetadata;
+}
+
+// Last used can repeat authorship within the open document. A filename in storage cannot establish that ownership.
+let lastAuthoredMetadata: AuthoredExportMetadata | undefined;
+
 function parsePreset(value: unknown): QuickExportPreset | null {
   if (!isRecord(value) || typeof value.id !== 'string' || !value.id || value.id.length > 80
     || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 160
@@ -47,12 +58,9 @@ function parsePreset(value: unknown): QuickExportPreset | null {
   if (value.fileName !== undefined && (typeof value.fileName !== 'string' || value.fileName.length > 512)) return null;
   if (value.sourceName !== undefined && (typeof value.sourceName !== 'string' || value.sourceName.length > 512)) return null;
   if (value.maxBytes !== undefined && (typeof value.maxBytes !== 'number' || !Number.isSafeInteger(value.maxBytes) || value.maxBytes < 1)) return null;
-  let metadata: ExportMetadata | undefined;
-  try { metadata = value.metadata === undefined ? undefined : normalizeExportMetadata(value.metadata as ExportMetadata) ?? undefined; }
-  catch { return null; }
   return { ...(value.fileName ? { fileName: value.fileName as string } : {}),
     ...(value.sourceName ? { sourceName: value.sourceName as string } : {}),
-    ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}), ...(metadata ? { metadata } : {}),
+    ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}),
     ...(value.scope ? { scope: value.scope as QuickExportPreset['scope'] } : {}),
     ...(value.scopedScale !== undefined ? { scopedScale: value.scopedScale as number } : {}),
     ...(value.bitDepth ? { bitDepth: value.bitDepth as 8 | 16 } : {}), id: value.id, name: value.name, format: value.format as ExportFormat, quality: value.quality,
@@ -71,11 +79,28 @@ export function loadQuickExportPresets(): QuickExportPreset[] {
   return QUICK_EXPORT_PRESETS.map(preset => overrides.find(value => value.id === preset.id) ?? { ...preset, size: { ...preset.size } });
 }
 export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
-  if (!parsePreset(preset) || !QUICK_EXPORT_PRESETS.some(value => value.id === preset.id)) return false;
-  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === preset.id ? preset : value));
+  const settings = parsePreset(preset);
+  if (!settings || !QUICK_EXPORT_PRESETS.some(value => value.id === settings.id)) return false;
+  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === settings.id ? settings : value));
 }
 export function loadLastExportPreset(): QuickExportPreset | null { return parsePreset(read(LAST_KEY)); }
-export function saveLastExportPreset(preset: QuickExportPreset): boolean { return parsePreset(preset) !== null && write(LAST_KEY, preset); }
+export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetadata | undefined {
+  const authored = lastAuthoredMetadata;
+  if (authored?.documentId === owner.documentId && authored.replacementEpoch === owner.replacementEpoch) {
+    return authored.values;
+  }
+  return undefined;
+}
+export function saveLastExportPreset(preset: QuickExportPreset, authored?: AuthoredExportMetadata): boolean {
+  const settings = parsePreset(preset);
+  if (!settings) return false;
+  let values: ExportMetadata | null;
+  try { values = normalizeExportMetadata(authored?.values); }
+  catch { return false; }
+  if (!write(LAST_KEY, settings)) return false;
+  lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
+  return true;
+}
 export function quickExportScale(preset: QuickExportPreset, width: number, height: number): number {
   return preset.size.kind === 'full' ? 1 : preset.size.pixels / Math.max(width, height);
 }

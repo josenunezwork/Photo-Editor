@@ -388,6 +388,28 @@ describe('ExportDialog', () => {
     background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 1_200 },
   };
 
+  it('loads legacy Last used settings without admitting another photo’s authored metadata', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({
+      ...rememberedJpeg, sourceName: 'Campaign', metadataPolicy: 'keep',
+      metadata: { author: 'Previous author', copyright: 'Previous rights', description: 'Previous description' },
+    }));
+    try {
+      const { onSubmit } = renderExportDialog({ initialFormat: 'jpeg' });
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toHaveProperty('value', 'keep');
+      await user.click(screen.getByRole('button', { name: /^Metadata/u }));
+      expect(screen.getByRole('textbox', { name: 'Author' })).toHaveProperty('value', '');
+      expect(screen.getByRole('textbox', { name: 'Copyright' })).toHaveProperty('value', '');
+      expect(screen.getByRole('textbox', { name: 'Description' })).toHaveProperty('value', '');
+
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([{ format: 'jpeg', metadata: undefined }]);
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
   it.each([
     { dismissal: 'Cancel', button: 'Cancel' },
     { dismissal: 'Close', button: EXPORT_IMAGE_COPY.close },
@@ -512,6 +534,68 @@ describe('ExportDialog', () => {
       expectSize(1_200, 1_200, 120);
       await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
       expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 1_200, height: 1_200, scale: 1.2 });
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
+  it.each(['reopen', 'reselect'] as const)('restores the Last used byte limit on %s and submits it after scaling', async (route) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(requestDownloads);
+    const props = { actions: createCanvasActions(), onOpenChange: vi.fn(), onSubmit };
+    const view = render(<ExportHarness {...props} />);
+    expect(saveLastExportPreset({ ...rememberedJpeg, quality: 0.92, size: { kind: 'full' }, maxBytes: 230_000 })).toBe(true);
+    try {
+      if (route === 'reopen') {
+        view.rerender(<ExportHarness {...props} open={false} />);
+        view.rerender(<ExportHarness {...props} />);
+      } else {
+        view.rerender(<ExportHarness {...props} />);
+        await selectValue(user, EXPORT_FLOW_COPY.presets, 'last-used');
+      }
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
+      if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
+      const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
+      expect(limitEnabled.checked).toBe(true);
+      expect(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value })).toHaveProperty('value', '230000');
+      expect(screen.getByRole('combobox', { name: EXPORT_BYTE_LIMIT_COPY.unit })).toHaveProperty('value', 'bytes');
+
+      if (route === 'reselect') {
+        await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
+        expect(limitEnabled.checked).toBe(true);
+      }
+
+      const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+      await user.click(scale);
+      fireEvent.change(scale, { target: { value: '200' } });
+      await user.tab();
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+        maxBytes: 230_000, quality: 0.92,
+        targets: [{ format: 'jpeg', scale: 2, width: 2_400, height: 1_600, maxBytes: 230_000 }],
+      });
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
+  it('applies a Last used preset saved without a byte limit', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(requestDownloads);
+    expect(saveLastExportPreset(rememberedJpeg)).toBe(true);
+    try {
+      renderExportDialog({ onSubmit });
+      await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
+      const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
+      await user.click(limitEnabled);
+      await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
+      await selectValue(user, EXPORT_FLOW_COPY.presets, 'last-used');
+      expect(limitEnabled.checked).toBe(false);
+      expect(screen.getByText(EXPORT_BYTE_LIMIT_COPY.unlimited)).toBeTruthy();
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBeUndefined();
+      expect(onSubmit.mock.calls[0]?.[0].targets[0]?.maxBytes).toBeUndefined();
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
     }
@@ -1604,6 +1688,21 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
 
 
 describe('ExportDialog exact source and visit ownership', () => {
+  it('drops authored fields when refreshing to a replacement with the same name and ID', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog();
+    await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
+    const author = screen.getByRole('textbox', { name: 'Author' });
+    await user.type(author, 'Previous author');
+    const source = useEditorStore.getState().document!;
+    act(() => useEditorStore.getState().setDocument({ ...source }));
+    await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
+
+    expect(author).toHaveProperty('value', '');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([{ metadata: undefined }]);
+  });
+
   it('retires an away-and-back source until explicit refresh while preserving settings', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn<ExportDialogProps['onSubmit']>(async () => undefined);

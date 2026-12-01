@@ -34,6 +34,7 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
 import { groundNativeChromaticMark, nativeMarkMaskInRoi } from './nativeMarkGrounding';
+import { isNeutralOverlayQuery, measureNeutralOverlay, remeasureNativeOverlay } from './neutralOverlayGrounding';
 import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
 import { decodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
@@ -1224,7 +1225,7 @@ class SceneModelImpl implements SceneModel {
       coverage: part.coverage,
       dominantRgb: part.surface.dominantRgb,
       reliable: !part.unreliable,
-      ...(part.metadata?.nativeMarkColour ? { nativeMarkGrounded: true as const } : {}),
+      ...(part.metadata?.nativeMarkColour || part.metadata?.nativeMarkMeasured ? { nativeMarkGrounded: true as const } : {}),
       grid: part.grid,
     };
   }
@@ -1568,19 +1569,68 @@ class SceneModelImpl implements SceneModel {
         }
         const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes,
           writeScope, context);
-        if (ordinary.status !== 'missing' || !this.tools.segmentText || context?.hasExternalWriteScope) return ordinary;
-        const prompts = markDetectorPrompts(query.noun, Boolean(nearBox || withinPart)).filter(prompt => prompt !== query.noun);
-        if (!prompts.length) return ordinary;
-        const extraAttributes = parseExtraMarkAttributes({ noun: query.noun, ...context });
-        if (!extraAttributes || (extraAttributes.count ?? 0) > (query.count === 'one' ? 1 : 8)) return ordinary;
-        for (const prompt of prompts) {
-          const extra = await this.confirmFindQuery(id, query, extraAttributes, withinPart, textMasks, activeSignal,
-            writeScope, { prompt, nearBox });
-          if (extra?.status === 'resolved') return extra;
+        if (ordinary.status !== 'missing' || context?.hasExternalWriteScope) return ordinary;
+        if (this.tools.segmentText) {
+          const prompts = markDetectorPrompts(query.noun, Boolean(nearBox || withinPart)).filter(prompt => prompt !== query.noun);
+          const extraAttributes = prompts.length && parseExtraMarkAttributes({ noun: query.noun, ...context });
+          if (extraAttributes && (extraAttributes.count ?? 0) <= (query.count === 'one' ? 1 : 8)) {
+            for (const prompt of prompts) {
+              const extra = await this.confirmFindQuery(id, query, extraAttributes, withinPart, textMasks, activeSignal,
+                writeScope, { prompt, nearBox });
+              if (extra?.status === 'resolved') return extra;
+            }
+          }
         }
-        return ordinary;
+        if (query.within || query.near || hasGroundingAttributes(attributes)
+          || !isNeutralOverlayQuery(query.noun, context?.goal ?? context?.intent)) return ordinary;
+        return await this.recoverNeutralOverlay(id, query.noun, context?.nativeMarkRead, activeSignal) ?? ordinary;
       }
     }
+  }
+
+  private async recoverNeutralOverlay(
+    id: PartId, noun: string, port: PartGroundingContext['nativeMarkRead'], signal: AbortSignal,
+  ): Promise<PartGroundingResult | null> {
+    signal.throwIfAborted();
+    const backdrop = this.parts.get('backdrop');
+    const product = this.parts.get('product');
+    if (!backdrop || backdrop.unreliable || !product || product.unreliable) return null;
+    const shadow = this.parts.get('cast-shadow');
+    const castShadow = shadow?.kind === 'cast-shadow' && shadow.tier === 0 && !shadow.unreliable
+      ? shadow.mask.resolveWorkingMask() : null;
+    // Margin contrast also sees cast shadows. Any pigment the shadow leaves unexplained still competes.
+    const hypotheses = this.listParts().filter(part => part.provenance === 'tier0-margin-mark'
+      && (!castShadow || !part.markCore || part.markCore.some((alpha, i) => alpha && !castShadow[i])));
+    if (hypotheses.length !== 1) return null;
+    const candidate = hypotheses[0]!;
+    const permission = this.overlayWritePermission(backdrop.mask.resolveWorkingMask())!;
+    const working = measureNeutralOverlay(this.source, candidate.bounds.working, permission);
+    if (!working) return null;
+    // A margin witness must lie outside the product's full extent, including any openings in its matte.
+    const extent = product.bounds.working;
+    const box = working.box;
+    if (box.x < extent.x + extent.width && extent.x < box.x + box.width
+      && box.y < extent.y + extent.height && extent.y < box.y + box.height) return null;
+    const sameSize = sameFrameSize(this.workingSize, this.nativeSize);
+    const native = sameSize ? working
+      : port && sameFrameSize(port.size, this.nativeSize) ? await remeasureNativeOverlay(working, this.source, port, signal) : null;
+    signal.throwIfAborted();
+    if (!native) return null;
+    const frame = { x: 0, y: 0, ...this.workingSize };
+    const alpha = nativeMarkMaskInRoi(working, frame);
+    const exact: MatteWriteScope = (grid, roi, size) => {
+      const measuredSize = grid === 'working' ? this.workingSize : this.nativeSize;
+      return sameFrameSize(size ?? measuredSize, measuredSize)
+        ? nativeMarkMaskInRoi(grid === 'working' ? working : native, roi) : new Uint8Array(roi.width * roi.height);
+    };
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: 'text', label: noun, tier: 1, alpha, markCore: alpha, nativeRoi: native, writeScope: exact,
+      confidence: candidate.confidence, scoreKind: 'classical', provenance: 'tier1-mark-stroke', alreadyGrown: true,
+      metadata: { nativeMarkMeasured: true },
+    });
+    if (!part) return null;
+    this.partDependencies.set(id, [candidate.name, backdrop.name, product.name, ...(castShadow ? ['cast-shadow'] : [])]);
+    return { status: 'resolved', parts: [this.registerPart(part)], unconfirmed: true };
   }
 
   private indexGroundingParts(id: PartId, parts: readonly ScenePart[]): PartGridIndex | null {
