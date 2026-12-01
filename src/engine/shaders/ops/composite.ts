@@ -56,7 +56,8 @@ export const selectionClipFragmentShader = [
   '  if (docPx.x < 0.0 || docPx.y < 0.0 || docPx.x >= uDocumentSize.x || docPx.y >= uDocumentSize.y) {',
   '    return 0.0;',
   '  }',
-  '  vec2 selectionUv = vec2(docPx.x / uDocumentSize.x, 1.0 - docPx.y / uDocumentSize.y);',
+  // ResourceManager uploads selection rows in document order, with the top row at v = 0.
+  '  vec2 selectionUv = docPx / uDocumentSize;',
   '  return texture(uSelection, selectionUv).r;',
   '}',
   'void main() {',

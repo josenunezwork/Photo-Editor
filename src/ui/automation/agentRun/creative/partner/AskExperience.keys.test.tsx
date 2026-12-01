@@ -125,6 +125,18 @@ describe('Ask review keys', () => {
     expect(onInput).not.toHaveBeenCalled();
   });
 
+  it.each(['column', 'sheet-review'] as const)('Esc on an idle Ask control respects the %s focus boundary', (presentation) => {
+    workspace.tabIndex = -1;
+    const onInput = vi.fn();
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { presentation, onInput })} />);
+    const control = screen.getByText(ASK_COPY.moreOptions);
+    control.focus();
+    const inColumn = presentation === 'column';
+    expect(fireEvent.keyDown(control, { key: 'Escape' })).toBe(!inColumn);
+    expect(document.activeElement).toBe(inColumn ? workspace : control);
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
   it('Esc inside an open More Options closes it rather than discarding', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onInput = vi.fn();

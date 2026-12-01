@@ -1,3 +1,4 @@
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -11,7 +12,7 @@ import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation
 import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 
 function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kind: 'silhouette' }>, 'backdrop' | 'softness'> | null {
-  if ('fill' in source && source.fill !== 'match-ring' && source.fill !== 'continue-seam') {
+  if ('fill' in source && source.fill !== 'match-ring' && !isStructuralRemovalFill(source.fill)) {
     return { backdrop: source.fill === 'transparent' ? null : source.fill, softness: 1 };
   }
   if ('op' in source && (source.op === 'cutout-background' || source.op === 'replace-background')) {
@@ -24,7 +25,7 @@ function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kin
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   if ('inpaint' in source) return 'repair';
   if ('fill' in source) {
-    if (source.fill === 'continue-seam') return null;
+    if (isStructuralRemovalFill(source.fill)) return null;
     return source.fill === 'match-ring' ? 'repair' : 'surface';
   }
   if ('op' in source) {
@@ -69,6 +70,7 @@ export async function renderLayerSource(
   destination: Raster,
   detail: DetailTransferMode,
   excludeDetailMask?: Uint8Array,
+  structuralExclusion?: Uint8Array,
 ): Promise<CompositedLayerSource> {
   const settings = physicalRecolorSettings(source, stage?.recolorTarget ?? null, Boolean(matte.edge));
   if (settings) {
@@ -88,7 +90,7 @@ export async function renderLayerSource(
       nativeReplay: { kind: 'studio-shadow', atlas: stage.atlas, source,
         targetsBackdrop: !!stage.where && 'part' in stage.where && stage.where.part === 'backdrop' } };
   }
-  const seam = 'fill' in source && source.fill === 'continue-seam';
+  const structural = 'fill' in source && isStructuralRemovalFill(source.fill);
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const ref = stage?.where;
   // A full-resolution footprint already resolves the stroke boundary. Fitting its
@@ -181,13 +183,19 @@ export async function renderLayerSource(
       patch = { ...raw, data: output };
     }
   } else {
-    if (seam) {
+    if (structural) {
       // A geometric continuation has no permission to fit or write the surrounding edge band.
       alpha = alpha.map(value => value === 255 ? 255 : 0);
     }
-    patch = await runSource(source, crop, alpha, matte.band, stage);
-    if (seam && patch.seamContinuation) {
+    const rail = 'fill' in source && source.fill === 'extrude-rail';
+    // An excluded part of the mark may still be dirty. Never learn its colour from a clipped selection.
+    const excluded = rail ? structuralExclusion ?? matte.alpha : alpha;
+    patch = await runSource(source, crop, excluded, matte.band, stage);
+    if (structural && patch.seamContinuation) {
       nativeReplay = { kind: 'seam', continuation: patch.seamContinuation };
+    }
+    if (structural && patch.railExtrusion) {
+      nativeReplay = { kind: 'rail', extrusion: patch.railExtrusion, excluded };
     }
     if ('op' in source && (source.op === 'replace-background' || source.op === 'cutout-background')) {
       nativeReplay = { kind: 'background', source, bounded: matte.edge === 'bounded' };

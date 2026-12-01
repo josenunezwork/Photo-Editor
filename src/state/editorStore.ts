@@ -24,7 +24,7 @@ import {
   type HistoryRecipeMintWitnessV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type SavedPaletteMutationReceipt } from './slices/workspaceSlice';
+import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -455,6 +455,23 @@ export interface LayerResourceBridge {
     blendMode?: BlendMode,
     effect?: PaintCoverageEffect,
   ) => void;
+  applySelectionCoverage?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    coverage: Uint8Array | null,
+    color: readonly [number, number, number, number],
+    erase: boolean,
+  ) => boolean;
+  beginSelectionEditDifference?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    rect: { x: number; y: number; w: number; h: number },
+  ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
   /**
    * Dirty-rect image composite: writes only `rect` (drawable pixel space) while
@@ -1043,8 +1060,8 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   setAppearanceAccent: (accent: string) => void;
   setExperienceMode: (mode: ExperienceMode) => void;
   toggleExperienceMode: () => void;
-  setForegroundColor: (color: string, publishRecent?: boolean) => void;
-  setBackgroundColor: (color: string, publishRecent?: boolean) => void;
+  setForegroundColor: WorkspaceSliceActions['setForegroundColor'];
+  setBackgroundColor: WorkspaceSliceActions['setBackgroundColor'];
   publishRecentColor: (color: string) => void;
   clearRecentColors: () => void;
   addSavedColor: (color: string) => SavedPaletteMutationReceipt;
@@ -1054,13 +1071,13 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   sortSavedColorsByHue: () => SavedPaletteMutationReceipt;
   undoSavedPaletteChange: () => boolean;
   swapColors: () => void;
-  resetColors: () => void;
+  resetColors: WorkspaceSliceActions['resetColors'];
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
   setCloneSource: (source: CloneSource | null) => void;
   setActiveEssentialPanel: (panel: EssentialPanelDockPanelId) => void;
   setAllPanelsCollapsed: (collapsed: boolean) => void;
   focusPanel: (panel: PanelId) => void;
-  requestPanelDockFocus: (panel: PanelId, effect?: PanelDockFocusRequest['effect']) => void;
+  requestPanelDockFocus: (panel: PanelId, target?: PanelDockFocusRequest['target']) => void;
   acknowledgePanelDockFocus: (generation: number) => void;
   setPanelWidth: (width: number) => void;
   togglePanel: (panel: PanelId) => void;
@@ -4633,6 +4650,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
 
         const replayToken = activeHistoryReplay?.isolationToken;
+        const predecessor = get().document;
         const assertReplayAdmitted = (): void => {
           const replay = activeHistoryReplay;
           const history = get().history;
@@ -4642,12 +4660,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             && replay.direction === direction
             && replay.sourceHistory === history
             && replay.phase === 'replaying';
+          // A neighboring replay or layer focus change can republish the same
+          // History checkpoint. Once replay starts, its predecessor must stay exact.
           const isExpectedDirection = direction === 'undo'
             ? history.undoStack[history.undoStack.length - 1] === transaction
-              && (currentDocument === commandWitness.initialPublishedAfter || currentDocument === commandWitness.after)
+              && (documentMatchesHistoryCheckpoint(currentDocument, commandWitness.after)
+                || documentMatchesHistoryCheckpoint(currentDocument, commandWitness.initialPublishedAfter))
             : history.redoStack[history.redoStack.length - 1] === transaction
-              && currentDocument === commandWitness.before;
-          if (!ownsTransaction || !ownsReplay || !isExpectedDirection
+              && documentMatchesHistoryCheckpoint(currentDocument, commandWitness.before);
+          if (!ownsTransaction || !ownsReplay || !isExpectedDirection || currentDocument !== predecessor
             || (replayToken ? !commandWitness.supportsIsolatedResourceReplay || !isActiveIsolationToken(replayToken) : activeDocumentIsolation !== null)) {
             throw new Error('An undo or redo transition is already running.');
           }
@@ -4660,7 +4681,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
         replayDirection = direction;
         commandWitness.resourceReplayPublication = null;
-        const predecessor = get().document;
         try {
           try {
             // The active History replay owns this direction. The original
@@ -5810,6 +5830,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     flipLayer: (layerId, axis) => {
+      // A pending stroke must capture its postimage before the flip changes it.
+      flushPendingRasterCommit();
       const document = get().document;
       const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
@@ -5825,17 +5847,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
 
       bridge.flipLayer(layer.id, horizontal, vertical);
-      pushCompletedCommand({
-        label,
-        do: () => {
-          runFlip();
-          bumpCurrentDocument();
-        },
-        undo: () => {
-          runFlip();
-          bumpCurrentDocument();
-        },
-      });
+      get().commitCompletedResourceCommand(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;

@@ -11,6 +11,7 @@ import {
   type WorkerOutputFileKind,
 } from './chunk-policy';
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
+import { isInstallPrecachedImageDecodeAssetPath } from './sw-build';
 import { isRecord } from '@/lib/guards';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
@@ -1020,6 +1021,8 @@ export interface BundleReport {
   entryChunk: string;
   /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
   chunkGzipBytes: Record<string, number>;
+  /** Install-precached image decoder chunks outside `dist/assets/`, keyed by emitted path. */
+  precachedImageDecodeChunkGzipBytes?: Record<string, number>;
   /**
    * gzip byte sizes grouped by every Agent-family on-demand root
    * (`AGENT_ON_DEMAND_JS_ROOTS`), keyed root → file name → bytes. Retained as
@@ -1292,6 +1295,7 @@ export function evaluatePrecacheManifest(
 
   for (const url of report.urls) {
     const normalized = url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+    if (isInstallPrecachedImageDecodeAssetPath(normalized)) continue;
     const segment = policy.onDemandPathSegments.find((candidate) => normalized.startsWith(candidate));
     if (segment !== undefined) {
       errors.push(
@@ -1364,7 +1368,12 @@ export function evaluatePrecacheStaticImportBoundary(
   const errors: string[] = [];
 
   for (const [path, source] of Object.entries(artifacts)) {
-    if (!precached.has(path)) continue;
+    if (!precached.has(path)) {
+      if (isInstallPrecachedImageDecodeAssetPath(path)) {
+        errors.push(`Install precache is missing ${path}, which is required for the first offline Open File.`);
+      }
+      continue;
+    }
     const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
     for (const specifier of parseStaticImportSpecifiers(source)) {
       if (!specifier.startsWith('.')) continue;
@@ -1376,6 +1385,7 @@ export function evaluatePrecacheStaticImportBoundary(
         else segments.push(part);
       }
       const resolved = segments.join('/');
+      if (isInstallPrecachedImageDecodeAssetPath(resolved) && precached.has(resolved)) continue;
       const root = policy.onDemandPathSegments.find((candidate) => resolved.startsWith(candidate));
       if (root !== undefined) {
         errors.push(
@@ -1547,7 +1557,7 @@ export function summarizeStartupResidency(
   artifacts: Readonly<Record<string, string>>,
   roots: readonly StartupResidentDynamicRoot[],
 ): StartupResidencySummary {
-  const gzipByPath = new Map<string, number>();
+  const gzipByPath = new Map(Object.entries(report.precachedImageDecodeChunkGzipBytes ?? {}));
   for (const [name, bytes] of Object.entries(report.chunkGzipBytes)) {
     gzipByPath.set(`assets/${name}`, bytes);
   }
@@ -1678,6 +1688,7 @@ export function evaluateStartupResidency(
   }
 
   for (const path of summary.residentChunkPaths) {
+    if (isInstallPrecachedImageDecodeAssetPath(path)) continue;
     const root = policy.onDemandPathSegments.find((segment) => path.startsWith(segment));
     if (root === undefined) continue;
     errors.push(
@@ -1717,7 +1728,7 @@ export interface FirstUseClosureOptions {
  * Computes every first-use chunk's own gzip size and its static-import closure
  * (what one click downloads across transitive static `import`/`export ... from`
  * edges that are not already loaded before the click: excluding install-
- * precached `assets/` chunks when `hasInstallPrecache` is true, or excluding
+ * precached chunks when `hasInstallPrecache` is true, or excluding
  * only boot + startup-resident chunks in hosted builds with no precache).
  */
 export function computeFirstUseStaticClosures(
@@ -1736,6 +1747,10 @@ export function computeFirstUseStaticClosures(
   const gzipByPath = new Map<string, number>();
   for (const [name, bytes] of Object.entries(report.chunkGzipBytes)) {
     gzipByPath.set(`assets/${name}`, bytes);
+  }
+  const precachedImageDecodeChunks = report.precachedImageDecodeChunkGzipBytes ?? {};
+  for (const [path, bytes] of Object.entries(precachedImageDecodeChunks)) {
+    gzipByPath.set(path, bytes);
   }
   const firstUseEntries: { path: string; root: string; family: 'agent' | 'non-agent'; ownGzipBytes: number }[] = [];
   for (const [root, chunks] of Object.entries(report.onDemandChunkGzipBytes)) {
@@ -1777,7 +1792,9 @@ export function computeFirstUseStaticClosures(
       }
     }
     const closureChunkPaths = [...seen]
-      .filter((path) => (hasInstallPrecache ? !path.startsWith('assets/') : !alreadyLoadedPaths!.has(path)))
+      .filter((path) => (hasInstallPrecache
+        ? !path.startsWith('assets/') && !Object.hasOwn(precachedImageDecodeChunks, path)
+        : !alreadyLoadedPaths!.has(path)))
       .sort();
     const closureGzipBytes = closureChunkPaths.reduce(
       (sum, path) => sum + (gzipByPath.get(path) ?? 0),
@@ -2736,11 +2753,13 @@ export function evaluateBundleBudget(
     );
   }
 
-  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, 0);
+  const additionalPrecached = Object.values(report.precachedImageDecodeChunkGzipBytes ?? {});
+  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, 0)
+    + additionalPrecached.reduce((sum, bytes) => sum + bytes, 0);
   if (precachedBytes > budget.precachedGzipBytes) {
     const label = mode === 'hosted' ? 'Hosted assets/ JavaScript' : 'Install-precached JavaScript';
     errors.push(
-      `${label} is ${kb(precachedBytes)} gzip across ${chunks.length.toString()} chunks, over the ${kb(
+      `${label} is ${kb(precachedBytes)} gzip across ${(chunks.length + additionalPrecached.length).toString()} chunks, over the ${kb(
         budget.precachedGzipBytes,
       )} hard ceiling by ${kb(precachedBytes - budget.precachedGzipBytes)}.`,
     );
@@ -3028,11 +3047,26 @@ export function readBundleReport(dist: string): BundleReport {
     onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
   };
   const precacheReport = readPrecacheReport(dist);
+  const precachedImageDecodeChunkGzipBytes: Record<string, number> = {};
+  if (precacheReport.offlineArtifact) {
+    for (const url of precacheReport.urls ?? []) {
+      const path = url.replace(/^\.\//u, '');
+      if (!isInstallPrecachedImageDecodeAssetPath(path)) continue;
+      const [root, name] = path.split('/');
+      if (!root || !name) continue;
+      const chunks = nonAgentOnDemandChunkGzipBytes[root];
+      const bytes = chunks?.[name];
+      if (bytes === undefined) continue;
+      precachedImageDecodeChunkGzipBytes[path] = bytes;
+      delete chunks[name];
+    }
+  }
   const precacheStorage = readPrecacheStorageTotals(dist, precacheReport, precachePolicy);
   const javaScriptArtifacts = readJavaScriptArtifacts(dist);
   const baseReport: BundleReport = {
     entryChunk,
     chunkGzipBytes,
+    precachedImageDecodeChunkGzipBytes,
     onDemandChunkGzipBytes,
     nonAgentOnDemandChunkGzipBytes,
     unknownOnDemandRoots,
@@ -3111,7 +3145,8 @@ export function readPrecacheStorageTotals(
       continue;
     }
 
-    const isExcluded = policy.onDemandPathSegments.some((segment) => normalized.startsWith(segment))
+    const isExcluded = (!isInstallPrecachedImageDecodeAssetPath(normalized)
+      && policy.onDemandPathSegments.some((segment) => normalized.startsWith(segment)))
       || policy.onDemandExtensions.some((extension) => normalized.toLowerCase().endsWith(extension));
 
     if (!existsSync(absolute)) {
@@ -3256,6 +3291,9 @@ function readDistAttribution(
     if (bootSet.has(name)) groups.push('boot');
     if (name === report.entryChunk) groups.push('entry');
     processChunk(`assets/${name}`, gzipBytes, groups, true);
+  }
+  for (const [path, gzipBytes] of Object.entries(report.precachedImageDecodeChunkGzipBytes ?? {})) {
+    processChunk(path, gzipBytes, ['precache'], true);
   }
   for (const [root, chunks] of Object.entries(report.onDemandChunkGzipBytes)) {
     for (const [name, gzipBytes] of Object.entries(chunks)) {
@@ -3884,7 +3922,8 @@ function run(): void {
     (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
     0,
   );
-  const precacheJsGzipBytes = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
+  const precacheJsGzipBytes = [...Object.values(report.chunkGzipBytes), ...Object.values(report.precachedImageDecodeChunkGzipBytes ?? {})]
+    .reduce((sum, bytes) => sum + bytes, 0);
   const agentOnDemandGzipBytes = Object.values(report.onDemandChunkGzipBytes)
     .flatMap((chunks) => Object.values(chunks))
     .reduce((sum, bytes) => sum + bytes, 0);

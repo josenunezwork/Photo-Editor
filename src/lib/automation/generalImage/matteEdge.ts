@@ -398,6 +398,7 @@ export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
 function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
   if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
   if (replay.kind === 'seam') return { ...replay, continuation: structuredClone(replay.continuation) };
+  if (replay.kind === 'rail') return { ...replay, extrusion: structuredClone(replay.extrusion), excluded: replay.excluded.slice() };
   if (replay.kind === 'recolor') return { ...replay, allowed: replay.allowed.slice() };
   return {
     ...replay,

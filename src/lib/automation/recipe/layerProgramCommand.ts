@@ -5,7 +5,7 @@ import {
   parseMarkedSpotHealOperation,
   SPOT_HEAL_MAX_POINTS,
   type MarkedSpotHealOperation,
-} from '@/lib/automation/generalImage/operationRegistry';
+} from '@/lib/automation/generalImage/markedSpotHealContract';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 
 export interface AutomationLayerProgramSource {

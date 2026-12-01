@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { hash } from './identity';
+import { redecode } from '../marketplaceBatch/exportImage';
 import type { Manifest } from './report';
 
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
@@ -213,8 +214,12 @@ it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved cro
     data.set([200, 90, 55, 255], (85 * width + 103) * 4);
     await writeFile(join(assets, 'other.png'), encodeRgba8Png({ width, height, data }));
     const mark = new Uint8Array(43 * 46 * 4);
-    for (let i = 0; i < mark.length; i += 4) mark.set([175, 23, 38, 255], i);
-    mark[3] = 0;
+    for (let y = 0; y < 46; y++) {
+      for (let x = 0; x < 43; x++) {
+        const edge = Math.min(x, y, 42 - x, 45 - y);
+        mark.set([175, 23, 38, edge === 0 ? 128 : edge < 3 ? 255 : 0], (y * 43 + x) * 4);
+      }
+    }
     await writeFile(join(assets, 'mark.png'), encodeRgba8Png({ width: 43, height: 46, data: mark }));
     await writeFile(listings, JSON.stringify({ listings: [{ id: 'product', title: 'Product', images: [
       { path: 'front.png', role: 'product', view: 'front' },
@@ -245,6 +250,18 @@ it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved cro
     const [shop, narrow, portrait, mini] = front!.outputs;
     expect(shop!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
     expect(portrait!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 * (180 / 160) } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
+    for (const output of [shop!, portrait!]) {
+      expect(output.evidence).toMatchObject({
+        mark: { mark: { status: 'delivered', visibleChangedPixels: 498 } },
+        qualification: { checks: expect.arrayContaining([expect.objectContaining({
+          check: 'mark', passed: true, value: 0, detail: expect.stringContaining('native=498,encoded=498'),
+        })]) },
+      });
+    }
+    const shopRaster = redecode({ format: 'png', bytes: await readFile(join(out, shop!.path)), encoder: { name: 'disk-reopen' } });
+    const pixel = (x: number, y: number) => [...shopRaster.rgba.subarray((y * 160 + x) * 4, (y * 160 + x + 1) * 4)];
+    expect(pixel(117, 114)).toEqual([175, 23, 38, 255]);
+    expect(pixel(130, 130)).toEqual([255, 255, 255, 255]);
     expect(narrow!.evidence).toMatchObject({ cropAnchor: { mode: 'independent', reason: 'product-margins' } });
     expect(narrow!.evidence).not.toHaveProperty('mark');
     expect(mini!.evidence).toMatchObject({ cropAnchor: { mode: 'independent', reason: 'mark-clearance' } });

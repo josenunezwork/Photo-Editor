@@ -78,7 +78,7 @@ import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSu
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { useEditorStore } from '@/state/editorStore';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { loadQuickExportPresets, loadLastExportMetadata, loadLastExportPreset, saveQuickExportPreset, quickExportScale, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { loadQuickExportPresets, loadLastExportMetadata, loadLastExportPreset, saveQuickExportPreset, quickExportScale, quickExportSizeForTarget, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
@@ -95,6 +95,16 @@ import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/expo
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
+
+function quickPresetWorkspaceScale(preset: QuickExportPreset, width: number, height: number): number {
+  const scale = quickExportScale(preset, width, height);
+  const rounded = clampExportScale(scale);
+  // Keep rounding to the queue's percentage precision from crossing a preset's pixel limit.
+  if (preset.size.kind === 'long-edge' && Math.round(rounded * Math.max(width, height)) > preset.size.pixels) {
+    return clampExportScale(Math.floor(scale * 10_000) / 10_000);
+  }
+  return rounded;
+}
 
 function availableExportScope(
   requested: ExportScope,
@@ -221,7 +231,8 @@ export function ExportDialog({
   const sizeTargets = useMemo(() => queue.items.map(({ scale, suffix }) => ({ scale, suffix })), [queue.items]);
   const [previewAt100, setPreviewAt100] = useState(false);
   const [quickPresets, setQuickPresets] = useState(loadQuickExportPresets);
-  const [quickPresetId, setQuickPresetId] = useState('');
+  const [appliedQuickPreset, setAppliedQuickPreset] = useState<QuickExportPreset | null>(null);
+  const quickPresetId = appliedQuickPreset?.id ?? '';
   const [presetSaveNotice, setPresetSaveNotice] = useState('');
   const [squareSize, setSquareSize] = useState<number | undefined>();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
@@ -355,7 +366,7 @@ export function ExportDialog({
     const { scope, notice } = availableExportScope(preset.scope ?? 'document', hasSelection, activeLayerExportable);
     const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
     const { documentWidth: width, documentHeight: height } = review.summary;
-    const scale = clampExportScale(scopedScale ?? quickExportScale(preset, width, height));
+    const scale = scopedScale === undefined ? quickPresetWorkspaceScale(preset, width, height) : clampExportScale(scopedScale);
     onFormatChange(preset.format);
     onQualityChange(preset.quality);
     onBackgroundChange(preset.background);
@@ -371,8 +382,18 @@ export function ExportDialog({
       if (values) setMetadataDraft({ replacementEpoch, values });
     }
     setBitDepth(preset.bitDepth ?? 8);
-    setQuickPresetId(preset.id);
+    setAppliedQuickPreset(preset);
     setPresetSaveNotice('');
+
+    if (preset.id === 'last-used') {
+      const { maxBytes } = preset;
+      setByteLimitDraft(maxBytes === undefined ? INITIAL_EXPORT_BYTE_LIMIT_DRAFT : {
+        ...INITIAL_EXPORT_BYTE_LIMIT_DRAFT,
+        enabled: true,
+        value: maxBytes.toString(),
+        unit: 'bytes',
+      });
+    }
   };
   const chooseFormat = (format: ExportFormat) => {
     rememberFormatDraft();
@@ -460,7 +481,7 @@ export function ExportDialog({
     if (!committed || !committed.isLive() || !sameExportWidthSetContext(expected, committed)
       || !verify(committed, targets)) return null;
     setSquareSize(undefined);
-    setQuickPresetId('');
+    setAppliedQuickPreset(null);
     const replacement = seedExportQueue(targets.map(({ scale, suffix }) => ({ scale, suffix })), committed.queue.nextId);
     setQueue((current) => {
       const latest = widthSetCommitRef.current;
@@ -486,9 +507,13 @@ export function ExportDialog({
   const deepMeasurementNote = deepColor
     ? 'Encoded size is not measured for 16-bit TIFF: the live preview snapshot is 8-bit.'
     : null;
+  const repeatLongEdge = !deepColor && exportScope === 'document' && appliedQuickPreset?.size.kind === 'long-edge'
+    && scopedSourceWidth && scopedSourceHeight
+    ? { pixels: appliedQuickPreset.size.pixels, scale: quickPresetWorkspaceScale(appliedQuickPreset, scopedSourceWidth, scopedSourceHeight) }
+    : undefined;
   const formatPlan = buildExportFormatSetPlan({
     background: exportBackground, bitDepth: deepColor ? 16 : 8, fileName: exportFileName,
-    metadataPolicy, squareSize: deepColor ? undefined : squareSize,
+    metadataPolicy, repeatLongEdge, squareSize: deepColor ? undefined : squareSize,
     formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight,
     maxBytes: byteLimit.maxBytes, metadata: metadataPolicy === 'strip-all' ? EMPTY_EXPORT_METADATA : exportMetadata, quality: exportQuality,
     sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : queue.items,
@@ -691,7 +716,7 @@ export function ExportDialog({
     setMetadataDraft(null);
     setMetadataStatusMessage('');
     setBitDepth(8);
-    setQuickPresetId('');
+    setAppliedQuickPreset(null);
     setPresetName('');
     setPresetSaveNotice('');
     setPreviewBackdrop('transparent');
@@ -1107,7 +1132,7 @@ export function ExportDialog({
     }
 
     setSquareSize(undefined);
-    setQuickPresetId('');
+    setAppliedQuickPreset(null);
     const delivery = exportPresetDelivery(preset);
     if (preset.format !== exportFormat) rememberFormatDraft();
     presetFormatApplyRef.current = preset.format !== exportFormat ? { visit, primary: preset.format } : null;
@@ -1568,11 +1593,15 @@ export function ExportDialog({
                     const preset = quickPresets.find(value => value.id === quickPresetId);
                     if (!preset) return;
                     const updated: QuickExportPreset = { ...preset, format: exportFormat, quality: exportQuality,
-                      background: exportBackground, metadataPolicy, size: squareSize !== undefined ? { kind: 'square', pixels: squareSize }
-                        : activeTarget.scale === 1 ? { kind: 'full' }
-                          : { kind: 'long-edge', pixels: Math.max(activeDimensions.width ?? 1, activeDimensions.height ?? 1) } };
+                      background: exportBackground, metadataPolicy, size: quickExportSizeForTarget({
+                        scale: activeTarget.scale, squareSize,
+                        repeatLongEdge: repeatLongEdge?.scale === activeTarget.scale ? repeatLongEdge.pixels : undefined,
+                      }) };
                     const saved = saveQuickExportPreset(updated);
-                    if (saved) setQuickPresets(loadQuickExportPresets());
+                    if (saved) {
+                      setQuickPresets(loadQuickExportPresets());
+                      setAppliedQuickPreset(updated);
+                    }
                     setPresetSaveNotice(saved ? EXPORT_FLOW_COPY.presetSaved : EXPORT_FLOW_COPY.presetFailed);
                   }}>{EXPORT_FLOW_COPY.savePreset}</button>
               </label>

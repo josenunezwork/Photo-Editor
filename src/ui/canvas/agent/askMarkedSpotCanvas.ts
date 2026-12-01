@@ -1,6 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import { solveMarkedSpotHeal, type SpotHealComponentReceipt, type SpotHealPatch } from '@/lib/automation/generalImage/markedSpotHeal';
-import type { MarkedHealPoint, SpotHealRect } from '@/lib/automation/generalImage/operationRegistry';
+import type { MarkedHealPoint, SpotHealRect } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type {

@@ -12,17 +12,18 @@ import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, decodedToneCaptureIdentity, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
-import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
+import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
-import { writeBatchTriage } from './batchTriage';
+import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 import { readComparableViews } from './comparableViews';
 import { presentationMarkClearance, presentationMarkOverlapsSubject } from './presentationFrameProgram';
+import { presentationMarkReference, type PresentationMarkResult } from './presentationMarkProgram';
 
 const REVISION = 'catalogue-prepare-v1';
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
@@ -65,6 +66,7 @@ async function sourceFor(
   const fingerprintPayload: Record<string, unknown> = {
     revision: REVISION,
     separationRevision,
+    ...(spec.stages.separation === 'editor' && spec.mark ? { markQualification: 'encoded-footprint-v1' } : {}),
     sourceSha256,
     sourceError,
     specSha256,
@@ -197,6 +199,26 @@ function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | 
 
 function exception(row: ImageRow, stage: string, reason: string, evidence: unknown, blocking = true): void {
   row.exceptions.push({ imageId: row.imageId, listingId: row.listingId, sourceImage: row.sourceImage, stage, reason, blocking, evidence });
+}
+
+function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriagePhoto['detail'] {
+  if (!isRecord(output.evidence) || !isRecord(output.evidence.mark)) return;
+  const marked = output.evidence.mark;
+  const receipt = isRecord(marked.mark) ? marked.mark : marked;
+  if (receipt.status !== 'delivered' || typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name
+    || typeof receipt.sourceSha256 !== 'string' || !isRecord(receipt.inspectionBox) || !isRecord(receipt.outputSize)) return;
+  const { x, y, width, height } = receipt.inspectionBox;
+  const { width: imageWidth, height: imageHeight } = receipt.outputSize;
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
+    || typeof imageWidth !== 'number' || typeof imageHeight !== 'number') return;
+  // Marking keeps the framed raster on the same grid as the final export. The original photo can have a different frame.
+  return {
+    box: { x, y, width, height },
+    size: { width: imageWidth, height: imageHeight },
+    before: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name),
+    beforeSha256: receipt.sourceSha256,
+    afterSha256: output.sha256,
+  };
 }
 
 function computeMarkBox(
@@ -342,6 +364,7 @@ async function processRow(
           let finalSha256: string;
           let encoderInfo: unknown;
           let markEvidence: unknown = null;
+          let markRaster: PresentationMarkResult | undefined;
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -377,6 +400,8 @@ async function processRow(
             };
             const marked = await timed('mark', () => markOutput(sizedItem, context));
             markEvidence = marked.evidence;
+            markRaster = marked.markRaster;
+            if (!markRaster) throw new StageFailure('mark', 'missing-native-mark-evidence', null);
             const finalEncoded = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
             finalBytes = finalEncoded.bytes;
             finalSha256 = finalEncoded.sha256;
@@ -417,7 +442,7 @@ async function processRow(
               ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
               canvasAlpha: renderedSize.canvasAlpha,
               shadowFootprint: renderedSize.shadowFootprint,
-              markBox: markBlocked ? null : markBox,
+              markReference: markRaster && presentationMarkReference(markRaster, row.presentationSpec.format, row.presentationSpec.quality),
               expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
               segmentationStatus: rendered.segmentationStatus,
               segmentationReason: rendered.segmentationReason,
@@ -814,6 +839,7 @@ export async function runCatalogue(
       photo: row.sourceImage,
       before: row.sourceSha256 ? join(assets, row.sourceImage) : undefined,
       after: row.outputs[0] && join(root, row.outputs[0].path),
+      detail: row.outputs[0] && triageMarkDetail(root, row.evidenceDirectory, row.outputs[0]),
       status: row.status === 'error' ? 'failed' : row.approvedForRelease ? 'completed' : 'review',
       stage: row.exceptions[0]?.stage ?? 'prepare',
       action: row.outputs.length ? 'Prepared ' + row.outputs.map(output => output.size).join(', ') : 'No candidate',

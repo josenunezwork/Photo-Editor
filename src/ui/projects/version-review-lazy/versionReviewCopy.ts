@@ -10,8 +10,8 @@ function timeText(time: number): string {
 }
 
 export const VERSION_REVIEW_COPY = {
-  head: 'Current version',
-  version: 'Selected version',
+  head: 'After (current)',
+  version: 'Before',
   details: 'Details',
   original: 'Original',
   originalNotice: 'The linked original is read-only. No copy of the original is stored.',
@@ -31,7 +31,7 @@ export const VERSION_REVIEW_COPY = {
   zoomPercent: (scale: number, fitted: boolean) =>
     `${Math.max(1, Math.round(scale * 100)).toString()}%${fitted ? ' · Fit' : ''}`,
   splitSliderLabel: 'Before and after split position',
-  splitValueText: (percent: number) => `${Math.round(percent).toString()}% current version`,
+  splitValueText: (percent: number) => `${Math.round(percent).toString()}% after`,
   panHint: 'Drag either preview or use Arrow keys to pan both versions together. Scroll to zoom.',
   loading: 'Reading the saved preview…',
   missing: 'This version’s preview is unavailable on this device.',

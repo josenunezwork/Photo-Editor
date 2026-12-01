@@ -29,7 +29,7 @@ import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -286,6 +286,7 @@ interface ProjectDetailProps {
   onLooksChanged?: () => void;
   cardIngest?: ProjectDetailCardIngest;
   importResults?: ProjectImportResultPublisher;
+  importNotice?: ReactNode;
   project: LibraryProject;
   /** Returns to the projects grid (`selectHubProject(null)`). */
   onBack: () => void;
@@ -332,7 +333,7 @@ interface DetailIngestOwner {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -634,12 +635,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     else if (next === 'rename') photoRename.undo();
   };
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
+  const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
     projectId: project.id, documents: project.documents, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
-    reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef,
+    reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
-    open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
+    open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin, undo: gridUndo,
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
@@ -703,6 +705,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reserve: selection.reserveWork, isCurrentView: selection.isCurrentView,
   });
   useProjectEditingSession(project, openSession.sessions);
+  const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+    if (ref.source.kind === 'placeholder') return;
+    // The grid opens the same session it uses for the photo's live appearance.
+    const shown = editSession(ref);
+    const target = openSession.sessions.get(ref.id)?.find(session => session.tabId === shown?.tabId);
+    if (target) openSession.begin([target], opener);
+    else void handleOpenDocument(ref);
+  };
   const canContinueProject = project.documents.length > 0 && hasProjectContinueHistory(project, openSession.sessions);
   const titleRow = useProjectTitleRow(project.documents.length > 0, canContinueProject);
   const detailTitleRef = titleRow.title;
@@ -1731,7 +1741,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photosOnly = useMemo(() => projectContainsOnlyPhotos(project.documents), [project.documents]);
   const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} photosOnly={photosOnly}
     onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
-  const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const continueInOptions = canContinueProject && titleRow.layout !== 'full';
   const continueProject = (opener: HTMLButtonElement) => {
     if (openSessionBlocked) return;
@@ -1829,7 +1838,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
       },
-      open: ref => { void handleOpenDocument(ref); },
+      open: openGridPhoto,
       keyDown: grid.keyDown,
       focus: grid.focus,
       blur: grid.blur,
@@ -1852,11 +1861,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   return (
     <div
-      className={`relative min-h-0 flex-1 overflow-y-auto p-4${selectionBarVisible ? ' scroll-pt-14' : ''}`}
+      className="relative min-h-0 flex-1 overflow-y-auto p-4"
+      style={{
+        scrollPaddingTop: 'var(--project-sticky-h, 0px)',
+        scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
+      }}
       data-project-detail={project.id}
       data-project-ingest-drop="true"
       onPointerDownCapture={tileCull.cancelFocus}
       ref={tileCull.paneRef}
+      tabIndex={-1}
       onScroll={grid.onScroll}
       onDragLeave={(event) => {
         if (event.currentTarget === event.target) {
@@ -1975,140 +1989,201 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </span>
         </div>
       ) : null}
-      <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
-        <button
-          aria-label="Back to all projects"
-          className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-          data-project-detail-back="true"
-          onClick={onBack}
-          ref={detailBackRef}
-          type="button"
-        >
-          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-          All projects
-        </button>
-        <input
-          aria-label="Project title"
-          aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
-          aria-busy={rename.busy}
-          className="focus-ring h-8 min-w-0 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
-          data-project-detail-title="true"
-          onBlur={commitTitle}
-          onChange={(event) => {
-            rename.changeName(project.id, project.name, event.currentTarget.value);
-          }}
-          onFocus={() => {
-            suppressTitleBlurRef.current = false;
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-              if (event.key === 'Escape') event.stopPropagation();
-              return;
-            }
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              event.currentTarget.blur();
-            } else if (event.key === 'Escape') {
-              // An editable draft owns Escape and its following blur. Pending
-              // and uncertain requests keep their text until explicit recovery.
-              event.preventDefault();
-              event.stopPropagation();
-              suppressTitleBlurRef.current = true;
-              if (!rename.readOnly) {
-                rename.cancelDraft();
-                event.currentTarget.blur();
+      <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[55%] overflow-y-auto bg-app px-4 pb-2 pt-4" data-project-sticky-top="true">
+        <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
+          <button
+            aria-label="Back to all projects"
+            className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            data-project-detail-back="true"
+            onClick={onBack}
+            ref={detailBackRef}
+            type="button"
+          >
+            <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+            All projects
+          </button>
+          <input
+            aria-label="Project title"
+            aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
+            aria-busy={rename.busy}
+            className="focus-ring h-8 min-w-0 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
+            data-project-detail-title="true"
+            onBlur={commitTitle}
+            onChange={(event) => {
+              rename.changeName(project.id, project.name, event.currentTarget.value);
+            }}
+            onFocus={() => {
+              suppressTitleBlurRef.current = false;
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                if (event.key === 'Escape') event.stopPropagation();
+                return;
               }
-            }
-          }}
-          ref={detailTitleRef}
-          readOnly={rename.readOnly}
-          title={rename.view?.name ?? project.name}
-          value={rename.view?.name ?? project.name}
-        />
-        <div className={`relative flex min-w-0 items-center gap-x-1 gap-y-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
-          <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
-            <button
-              aria-disabled={ingestBusy || undefined}
-              aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-              className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
-              data-project-add-photos="true"
-              onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
-              type="button"
-            >
-              <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
-            </button>
-          </Tooltip>
-          {canPickFolder ? (
-            <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === 'Escape') {
+                // An editable draft owns Escape and its following blur. Pending
+                // and uncertain requests keep their text until explicit recovery.
+                event.preventDefault();
+                event.stopPropagation();
+                suppressTitleBlurRef.current = true;
+                if (!rename.readOnly) {
+                  rename.cancelDraft();
+                  event.currentTarget.blur();
+                }
+              }
+            }}
+            ref={detailTitleRef}
+            readOnly={rename.readOnly}
+            title={rename.view?.name ?? project.name}
+            value={rename.view?.name ?? project.name}
+          />
+          <div className={`relative flex min-w-0 items-center gap-x-1 gap-y-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
+            <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
               <button
                 aria-disabled={ingestBusy || undefined}
-                aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
-                className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-                data-project-ingest-add-folder="true"
-                onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
+                aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+                className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
+                data-project-add-photos="true"
+                onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
                 type="button"
               >
-                <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
-                {PROJECT_DETAIL_COPY.addFolder}
+                <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+                <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
               </button>
             </Tooltip>
-          ) : null}
-          {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
-            aria-disabled={openSessionBlocked}
-            className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
-            onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
-          {hasPhotos ? (
-            <button
-              className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-              data-project-export-photos="true"
-              disabled={working || !actions || exportableProjectDocuments.length === 0}
-              onClick={beginProjectExportReview}
-              type="button"
-            >
-              <Download aria-hidden="true" className="h-3.5 w-3.5" />
-              {PROJECT_DETAIL_COPY.exportPhotos}
-            </button>
-          ) : null}
-          {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
-            onOpenChange={next => setMethodsTooltipOpen(methodsOpen ? false : next)} side="bottom">
-            <button
-              aria-disabled={methodsRefusal !== null || undefined}
-              aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
-              className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-2 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
-              data-project-methods-open="true"
-              ref={methodsTriggerRef}
-              onClick={() => {
-                if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
-                  setMethodsTooltipOpen(false);
-                  setMethodsOpen({ reviewJobId: null });
-                }
+            {canPickFolder ? (
+              <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
+                <button
+                  aria-disabled={ingestBusy || undefined}
+                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
+                  className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                  data-project-ingest-add-folder="true"
+                  onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
+                  type="button"
+                >
+                  <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                  {PROJECT_DETAIL_COPY.addFolder}
+                </button>
+              </Tooltip>
+            ) : null}
+            {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
+              aria-disabled={openSessionBlocked}
+              className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
+              onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
+            {hasPhotos ? (
+              <button
+                className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                data-project-export-photos="true"
+                disabled={working || !actions || exportableProjectDocuments.length === 0}
+                onClick={beginProjectExportReview}
+                type="button"
+              >
+                <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                {PROJECT_DETAIL_COPY.exportPhotos}
+              </button>
+            ) : null}
+            {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
+              onOpenChange={next => setMethodsTooltipOpen(methodsOpen ? false : next)} side="bottom">
+              <button
+                aria-disabled={methodsRefusal !== null || undefined}
+                aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
+                className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-2 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
+                data-project-methods-open="true"
+                ref={methodsTriggerRef}
+                onClick={() => {
+                  if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
+                    setMethodsTooltipOpen(false);
+                    setMethodsOpen({ reviewJobId: null });
+                  }
+                }}
+                type="button"
+              >{PROJECT_METHODS_LAUNCH}</button>
+            </Tooltip> : null}
+            <ProjectOptionsMenu
+              actions={projectOptionActions}
+              colorTag={project.colorTag}
+              onColor={(colorTag) => {
+                void setProjectColor(project.id, colorTag).catch(() => {
+                  actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
+                });
               }}
-              type="button"
-            >{PROJECT_METHODS_LAUNCH}</button>
-          </Tooltip> : null}
-          <ProjectOptionsMenu
-            actions={projectOptionActions}
-            colorTag={project.colorTag}
-            onColor={(colorTag) => {
-              void setProjectColor(project.id, colorTag).catch(() => {
-                actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
-              });
-            }}
-            onDelete={openDeleteDialog}
-            onOpenChange={setOptionsOpen}
-            onRename={() => {
-              const title = detailTitleRef.current;
-              if (title && !title.readOnly) title.select();
-            }}
-            triggerRef={archiveExportTriggerRef}
-          />
-          {__AGENTIC_PROVIDERS__ ? <span className="inline-flex shrink-0 whitespace-nowrap">
-            <ProjectEngineStatusLazy header />
-          </span> : null}
+              onDelete={openDeleteDialog}
+              onOpenChange={setOptionsOpen}
+              onRename={() => {
+                const title = detailTitleRef.current;
+                if (title && !title.readOnly) title.select();
+              }}
+              triggerRef={archiveExportTriggerRef}
+            />
+            {__AGENTIC_PROVIDERS__ ? <span className="inline-flex shrink-0 whitespace-nowrap">
+              <ProjectEngineStatusLazy header />
+            </span> : null}
+          </div>
+        </div>
+
+        <div className={project.documents.length > 0 ? 'mt-3' : undefined}>
+          {project.documents.length > 0 ? (
+            <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
+              dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
+              total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
+              onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
+              onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
+              stackGridControls={titleRow.layout === 'stacked'}>
+              {visibleDocuments.length > 0 ? (
+                <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)}
+                  open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
+                  <button
+                    aria-haspopup="dialog"
+                    aria-label="Cull documents"
+                    className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    data-cull-open="true"
+                    onClick={() => {
+                      if (visibleDocuments.length === 0) return;
+                      setCullTooltipOpen(false);
+                      const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
+                        ? groupedOrderRef.current : visibleDocuments;
+                      openCull(project.id, 0, ordered.map(ref => ref.id), true);
+                    }}
+                    type="button"
+                  >
+                    <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                    Cull
+                  </button>
+                </Tooltip>
+              ) : null}
+              <Tooltip content={PROJECT_DETAIL_COPY.checkTooltip} side="bottom">
+                <button
+                  aria-haspopup="dialog"
+                  className="focus-ring inline-flex h-8 items-center rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
+                  onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
+                  ref={catalogueTriggerRef}
+                  type="button"
+                >
+                  {PROJECT_DETAIL_COPY.check}
+                </button>
+              </Tooltip>
+              <div className="flex items-center gap-1.5" data-doc-sort="true">
+                <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
+                <Select
+                  className="h-8 [@media(pointer:coarse)]:min-h-11"
+                  label="Sort documents"
+                  onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
+                  options={DOCUMENT_SORT_OPTIONS}
+                  value={docSort}
+                />
+              </div>
+              {selectionToggle}
+              <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
+                onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
+            </ProjectPhotoFilterBar>
+          ) : null}
         </div>
       </div>
 
+      {importNotice}
       {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}
         secondaryWaiting={waiting ? secondaryWaiting : null}
         onDismissNewPhotos={() => {
@@ -2174,64 +2249,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
-      <div className="mt-3">
-        {project.documents.length > 0 ? (
-          <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
-            dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
-            total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
-            onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
-            onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
-            stackGridControls={titleRow.layout === 'stacked'}>
-            {visibleDocuments.length > 0 ? (
-              <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)}
-                open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
-                <button
-                  aria-haspopup="dialog"
-                  aria-label="Cull documents"
-                  className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  data-cull-open="true"
-                  onClick={() => {
-                    if (visibleDocuments.length === 0) return;
-                    setCullTooltipOpen(false);
-                    const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
-                      ? groupedOrderRef.current : visibleDocuments;
-                    openCull(project.id, 0, ordered.map(ref => ref.id), true);
-                  }}
-                  type="button"
-                >
-                  <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-                  Cull
-                </button>
-              </Tooltip>
-            ) : null}
-            <Tooltip content={PROJECT_DETAIL_COPY.checkTooltip} side="bottom">
-              <button
-                aria-haspopup="dialog"
-                className="focus-ring inline-flex h-8 items-center rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
-                onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
-                ref={catalogueTriggerRef}
-                type="button"
-              >
-                {PROJECT_DETAIL_COPY.check}
-              </button>
-            </Tooltip>
-            <div className="flex items-center gap-1.5" data-doc-sort="true">
-              <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
-              <Select
-                className="h-8 [@media(pointer:coarse)]:min-h-11"
-                label="Sort documents"
-                onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
-                options={DOCUMENT_SORT_OPTIONS}
-                value={docSort}
-              />
-            </div>
-            {selectionToggle}
-            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
-              onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
-          </ProjectPhotoFilterBar>
-        ) : null}
-      </div>
-
       {/* The batch bar exports the projection; reject removal always names its whole-project scope. */}
       {filterActive ? (
         <div
@@ -2294,55 +2311,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onClick={sourceRecovery.close} type="button">{PROJECT_SOURCE_RECOVERY_COPY.close}</button>
       </Dialog> : null}
 
-      <ProjectDocumentSelectionToolbar
-        onAddToProject={opener => {
-          if (documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null
-            || flattenedAddPending !== null || versionsPopover !== null) return;
-          const ids = captureSelectedDocuments().map(ref => ref.id);
-          const captured = new Set(ids);
-          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
-          collectionAppend.begin(ids, selection.ids.size - visibleSelectedCount, opener);
-        }}
-        onOpenSelected={opener => {
-          if (!actions || documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null) return;
-          const ids = captureSelectedDocuments().map(ref => ref.id);
-          const captured = new Set(ids);
-          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
-          snapshotOpen.begin(ids, selection.ids.size - visibleSelectedCount, opener);
-        }}
-        inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
-        onInspect={selection.toggleInspection}
-        onCreateProject={opener => {
-          if (documentWorkRef.current || !selection.isCurrentView()) return;
-          const ids = captureSelectedDocuments().map(ref => ref.id);
-          const captured = new Set(ids);
-          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
-          subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
-        }}
-        onRename={() => photoRename.begin(captureSelectedDocuments())}
-        enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
-        busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
-        onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
-        onReveal={photoQuery.clear}
-        onCull={() => {
-          if (documentWorkRef.current) return;
-          const refs = captureSelectedDocuments();
-          if (refs.length) openCull(project.id, 0, refs.map(ref => ref.id));
-        }}
-        onExport={beginSelectedExportReview}
-        onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
-        onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
-        onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
-        onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
-        onMakeConsistent={openMethods}
-        onAskSet={__AGENT_RUNS__ ? () => {
-          const ids = captureSelectedDocuments().map(ref => ref.id);
-          const captured = new Set(ids);
-          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
-          rememberProjectPhotoSelection(project.id, ids);
-          openHubAskEntry(__AGENT_RUNS__, project.id);
-        } : undefined}
-      />
       {snapshotOpen.view ? <Dialog open title={PROJECT_SNAPSHOT_OPEN_COPY.title} description={PROJECT_SNAPSHOT_OPEN_COPY.description}
         surfaceWidthClass="w-[min(560px,calc(100vw-24px))]" onOpenChange={open => { if (!open) snapshotOpen.close(); }}>
         <p role="status" aria-atomic="true" className="py-2 text-[12px] text-secondary">{snapshotOpen.view.message}</p>
@@ -2384,6 +2352,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
       {selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+          exportProjectName={batchExport.view?.projectName}
+          exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
           busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
           onRetry={() => {
             const operation = selection.result?.operation;
@@ -2451,7 +2421,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               if (opener) rememberDialogOpener(opener);
               setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id) });
             }}
-            onOpenPhoto={ref => gridTileHost.current?.open(ref)}
+            onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
             onQuickLookPhoto={grid.openQuickLook}
             onRatePhoto={(ref, value) => gridMetadata.rate(ref.id, value)}
@@ -2806,6 +2776,56 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           })}
         </div>
       )}
+
+      <ProjectDocumentSelectionToolbar
+        onAddToProject={opener => {
+          if (documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null
+            || flattenedAddPending !== null || versionsPopover !== null) return;
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          collectionAppend.begin(ids, selection.ids.size - visibleSelectedCount, opener);
+        }}
+        onOpenSelected={opener => {
+          if (!actions || documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null) return;
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          snapshotOpen.begin(ids, selection.ids.size - visibleSelectedCount, opener);
+        }}
+        inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
+        onInspect={selection.toggleInspection}
+        onCreateProject={opener => {
+          if (documentWorkRef.current || !selection.isCurrentView()) return;
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
+        }}
+        onRename={() => photoRename.begin(captureSelectedDocuments())}
+        enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
+        busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
+        onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
+        onReveal={photoQuery.clear}
+        onCull={() => {
+          if (documentWorkRef.current) return;
+          const refs = captureSelectedDocuments();
+          if (refs.length) openCull(project.id, 0, refs.map(ref => ref.id));
+        }}
+        onExport={beginSelectedExportReview}
+        onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
+        onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
+        onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
+        onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
+        onMakeConsistent={openMethods}
+        onAskSet={__AGENT_RUNS__ ? () => {
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          rememberProjectPhotoSelection(project.id, ids);
+          openHubAskEntry(__AGENT_RUNS__, project.id);
+        } : undefined}
+      />
 
       <section aria-label={PROJECT_FOOTER_COPY.region} className="mt-5" data-project-analytics="true">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
