@@ -10,7 +10,9 @@ import { buildToneChannelLuts, planBackdropToneCorrection } from '@/lib/marketpl
 import type { CurveControlPoint } from '@/model/AdjustmentNode';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import type { AdjustmentNodeValue, Raster } from './layerProgramTypes';
+import { separateFramingCastShadow } from './localFrameSubject';
 import { localMethodWorkingSource } from './methodLocalSubject';
+import { inwardFeatherWeights } from './pixelLock';
 
 const CHANNELS = ['red', 'green', 'blue'] as const;
 const CODES = Array.from({ length: 33 }, (_, i) => Math.round(i * 255 / 32));
@@ -21,6 +23,7 @@ interface ReferenceLookMeasurement {
   readonly evidence: ToneAnchorEvidence;
   readonly subject: Uint8Array;
   readonly backdrop: Uint8Array | null;
+  readonly backdropWrite: Uint8Array | null;
   readonly backdropRgb: ToneRgb | null;
   readonly backdropWhiteBalance: boolean;
 }
@@ -53,13 +56,16 @@ export function measureReferenceLook(source: Raster): ReferenceLookMeasurement |
   const sweep = hasAlpha ? null : cutout?.sweep ?? estimateStudioSweepField(grid);
   const subject = hasAlpha ? Uint8Array.from({ length: grid.width * grid.height }, (_, i) => grid.data[i * 4 + 3]!) : cutout?.alpha;
   if (!subject && !sweep) return null;
-  const subjectOrEmpty = subject ?? new Uint8Array(grid.width * grid.height);
+  const cast = subject && sweep ? separateFramingCastShadow(grid, subject, sweep, sweep.borderRgb)?.castShadow : undefined;
+  const subjectOrEmpty = subject
+    ? cast ? subject.map((coverage, index) => cast[index] ? 0 : coverage) : subject
+    : new Uint8Array(grid.width * grid.height);
   const border = sweep ? null : cutoutBorderStatistics(grid);
   const clean = sweep?.cleanSweep ?? (border && Uint8Array.from(subjectOrEmpty, (coverage, i) => Number(!coverage
     && border.mean.every((level, channel) => Math.abs(level - grid.data[i * 4 + channel]!) <= 12))));
   const backdrop = clean && backdropMask(grid, subjectOrEmpty, clean);
   const evidence = extractToneAnchors({
-    width: grid.width, height: grid.height, rgba: grid.data, subjectAlpha: subject ?? null,
+    width: grid.width, height: grid.height, rgba: grid.data, subjectAlpha: subject ? subjectOrEmpty : null,
     ...(backdrop ? { backdrop: { uniformFraction: 1, cleanSweep: backdrop } } : {}),
   });
   const paper = backdrop && measureToneBackdrop(grid.data, backdrop, grid.width, grid.height);
@@ -68,7 +74,13 @@ export function measureReferenceLook(source: Raster): ReferenceLookMeasurement |
   const appearance = paper?.appearance;
   // Near-white clipped channels still show the backdrop brightness. They cannot measure its illuminant.
   const backdropRgb = appearance ? paper.anchor ? appearance : rgb(() => luma(appearance)) : null;
-  return { grid, evidence, subject: subjectOrEmpty, backdrop, backdropRgb, backdropWhiteBalance: Boolean(paper?.anchor) };
+  const exterior = sweep && (cast ? sweep.sweepShadow.map((value, i) => value || cast[i] ? 1 : 0) : sweep.sweepShadow);
+  const write = exterior ? backdropMask(grid, subjectOrEmpty, exterior) : backdrop;
+  // Measure on clean paper. Apply through the connected shadow so its boundary does
+  // not become a hard step between corrected and original backdrop.
+  const backdropWrite = write && Uint8Array.from(inwardFeatherWeights(write, grid.width, grid.height),
+    coverage => Math.round(coverage * 255));
+  return { grid, evidence, subject: subjectOrEmpty, backdrop, backdropWrite, backdropRgb, backdropWhiteBalance: Boolean(paper?.anchor) };
 }
 
 function curves(map: (channel: 0 | 1 | 2, code: number) => number, anchor: ToneRgb): AdjustmentNodeValue {
@@ -119,7 +131,7 @@ function subjectTone(source: ReferenceLookMeasurement, reference: ReferenceLookM
 }
 
 function backdropTone(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement): ReferenceLookAdjustment | null {
-  const { backdrop, backdropRgb: from } = source;
+  const { backdropWrite: backdrop, backdropRgb: from } = source;
   const to = reference.backdropRgb;
   if (!backdrop || !from || !to) return null;
   const correction = planBackdropToneCorrection(from, {

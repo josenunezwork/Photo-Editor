@@ -124,4 +124,17 @@ describe('reference look match', () => {
     expect(tones[0]?.mask[20 * 300 + 20]).toBe(255);
     expect(tones[0]?.mask[297 * 300 + 145]).toBe(0);
   });
+
+  it('extends a backdrop adjustment into a connected neutral studio shadow while excluding the product', () => {
+    const shaded = { ...source, data: source.data.slice() };
+    for (let y = 241; y < 289; y++) for (let x = 100; x < 200; x++) {
+      const darken = 1 - 0.19 * Math.sin(Math.PI * (x - 100) / 100) * (289 - y) / 48;
+      shaded.data.set([205 * darken, 209 * darken, 214 * darken, 255], (y * 300 + x) * 4);
+    }
+    const measured = measureReferenceLook(shaded);
+    const shadow = 250 * 300 + 149;
+    expect(measured?.backdrop?.[shadow]).toBe(0);
+    expect(measured?.backdropWrite?.[shadow]).toBeGreaterThan(0);
+    expect(measured?.backdropWrite?.[220 * 300 + 149]).toBe(0);
+  });
 });
