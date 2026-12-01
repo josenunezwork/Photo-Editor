@@ -1,0 +1,93 @@
+{
+  "baseline": "a1d5643fc50397b98432238f827271b3ddfe7c5a",
+  "candidate": "792be04d398d4d3c5c8474ba234dbf763b55ed10",
+  "measuredRemovalSource": "06fe4b4b497f48b60b84c4aaf46fb0ded24e37d6",
+  "python": {
+    "testsPassed": 18,
+    "function": "_removal_opaque_context_fill",
+    "entered": 11,
+    "filled": 8,
+    "refused": 3
+  },
+  "workerAndRuntimeVitest": {
+    "filesPassed": 187,
+    "testsPassed": 2430
+  },
+  "types": {
+    "app": "pass",
+    "scripts": "pass"
+  },
+  "catalogue": {
+    "savedLookDigestsMatched": 30,
+    "roleProgramDigestsMatched": 30
+  },
+  "packing": {
+    "maximumCharacters": 32768,
+    "measuredProgramCharacters": [
+      19462,
+      19461,
+      19461,
+      19460
+    ],
+    "minimumRemainingCharacters": 13306
+  },
+  "developmentPhoto": {
+    "path": "tests/fixtures/photos/stores/eatfishwife.com/little-sardines-1-pack-1.png",
+    "width": 4496,
+    "height": 3297,
+    "preparation": "Extended the original transparent border before planting a mark. Seeded the same working matte and native permission in both arms.",
+    "worker": [
+      {
+        "revision": "base",
+        "kind": "refused",
+        "reason": "There is too little opaque context around the mark."
+      },
+      {
+        "revision": "candidate",
+        "kind": "pixels",
+        "removalMethod": 1,
+        "opaqueContextFill": 1
+      }
+    ],
+    "preview": {
+      "admitted": 432,
+      "alphaWrites": 0,
+      "outsideWrites": 0,
+      "innerWrites": 310,
+      "beforeMae": 86.02391975308642,
+      "afterMae": 0.15046296296296297
+    },
+    "nativeKeep": {
+      "admitted": 8374,
+      "alphaWrites": 0,
+      "outsideWrites": 0,
+      "innerWrites": 5221,
+      "beforeMae": 86.94996417482685,
+      "afterMae": 0.15703367566276571
+    },
+    "replayReceiptSha256": "05fd4d0f6095899425fec04260ad561b7fa58188492e19a83a9d98cfab4005a6"
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "checked": [
+      "A Marked Photo",
+      "B Worker Preview",
+      "C Native Keep Raster"
+    ],
+    "offOriginRequestsAllowed": 0,
+    "checkedBy": [
+      "mouse tab selection",
+      "focused tab ArrowLeft",
+      "visual review of imported output rasters"
+    ],
+    "screenshotSha256": [
+      "ad0e5425db9167ad01bc1d7b51a55f398c551b545a7f62c84a4a928ec5ced66c",
+      "d0953c513978b15100ef75a5a73eb3811f57e92c2e101a59377a20cbc0c24981",
+      "6878a2df535914eb9df7b612c6e2899d2cad627eb3acccadd58362c40b6b2d40"
+    ]
+  },
+  "paidCalls": 0
+}
