@@ -1,12 +1,6 @@
 import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourcePlugin } from './types';
 
-const COLLAR_OFFSETS = [
-  [0, -2], [-1, -1], [0, -1], [1, -1],
-  [-2, 0], [-1, 0], [1, 0], [2, 0],
-  [-1, 1], [0, 1], [1, 1], [0, 2],
-] as const;
-
 function percentileSorted(sorted: readonly number[], fraction: number, fallback: number): number {
   if (sorted.length === 0) return fallback;
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * fraction)));
@@ -58,6 +52,7 @@ function fitLinearPlane(
  */
 export function fillMatchRing(rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array): RgbCrop {
   const { width, height, data, roi } = rgbCrop;
+  const out = data.slice();
   const rs: number[] = [];
   const gs: number[] = [];
   const bs: number[] = [];
@@ -78,8 +73,7 @@ export function fillMatchRing(rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Ar
       ys.push(y);
     }
   }
-  const useCropSurround = rs.length === 0;
-  if (useCropSurround) {
+  if (rs.length === 0) {
     // Fallback to any unmasked opaque pixels inside the crop if ring is empty.
     for (let y = 0; y < height; y++) {
       const row = y * width;
@@ -119,52 +113,6 @@ export function fillMatchRing(rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Ar
   const planeR = usePlane ? fitLinearPlane(xs, ys, rs) : null;
   const planeG = usePlane ? fitLinearPlane(xs, ys, gs) : null;
   const planeB = usePlane ? fitLinearPlane(xs, ys, bs) : null;
-  // Colour spread alone also occurs on smooth shading. Require both unexplained
-  // colour differences and local edge energy before declining a flat fill.
-  if (spread > 12 && rs.length >= 16) {
-    // A missed mark collar can be sharply coloured even when the surface beyond it is uniform.
-    const textureSample = new Uint8Array(alpha.length);
-    for (let j = 0; j < rs.length; j++) {
-      const x = xs[j]!, y = ys[j]!;
-      let inCollar = false;
-      for (const [dx, dy] of COLLAR_OFFSETS) {
-        const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && nx < width && ny >= 0 && ny < height && alpha[ny * width + nx]! >= 128) {
-          inCollar = true;
-          break;
-        }
-      }
-      if (!inCollar) textureSample[y * width + x] = 1;
-    }
-    let samples = 0;
-    let contrasting = 0;
-    let pairs = 0;
-    let gradientEnergy = 0;
-    const measurePair = (offset: number, neighbour: number) => {
-      if (!textureSample[neighbour]) return;
-      const next = neighbour * 4;
-      const change = Math.max(Math.abs(data[offset]! - data[next]!),
-        Math.abs(data[offset + 1]! - data[next + 1]!), Math.abs(data[offset + 2]! - data[next + 2]!));
-      gradientEnergy += change * change;
-      pairs++;
-    };
-    for (let j = 0; j < rs.length; j++) {
-      const x = xs[j]!, y = ys[j]!;
-      const index = y * width + x;
-      if (!textureSample[index]) continue;
-      samples++;
-      const red = planeR ? planeR[0] + planeR[1] * x + planeR[2] * y : med[0];
-      const green = planeG ? planeG[0] + planeG[1] * x + planeG[2] * y : med[1];
-      const blue = planeB ? planeB[0] + planeB[1] * x + planeB[2] * y : med[2];
-      if (Math.max(Math.abs(rs[j]! - red), Math.abs(gs[j]! - green), Math.abs(bs[j]! - blue)) > 12) contrasting++;
-      if (x < width - 1) measurePair(index * 4, index + 1);
-      if (y < height - 1) measurePair(index * 4, index + width);
-    }
-    if (contrasting * 5 >= samples && pairs >= 16 && gradientEnergy >= 36 * pairs) {
-      throw new SourceUnavailableError('fill:match-ring', 'The surrounding surface has texture a colour fill cannot reproduce.');
-    }
-  }
-
   const loR = Math.max(0, percentileSorted(sortedR, 0.1, med[0]) - 6);
   const hiR = Math.min(255, percentileSorted(sortedR, 0.9, med[0]) + 6);
   const loG = Math.max(0, percentileSorted(sortedG, 0.1, med[1]) - 6);
@@ -172,7 +120,6 @@ export function fillMatchRing(rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Ar
   const loB = Math.max(0, percentileSorted(sortedB, 0.1, med[2]) - 6);
   const hiB = Math.min(255, percentileSorted(sortedB, 0.9, med[2]) + 6);
 
-  const out = data.slice();
   for (let y = 0; y < height; y++) {
     const row = y * width;
     for (let x = 0; x < width; x++) {

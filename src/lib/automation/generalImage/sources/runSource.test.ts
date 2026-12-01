@@ -39,35 +39,6 @@ describe('sources plug-in seam and runSource', () => {
       .rejects.toBeInstanceOf(SourceUnavailableError);
   });
 
-  it('refuses match-ring on a chromatic texture even when the surround has constant luma', async () => {
-    const crop = makeCrop(60, 60);
-    const alpha = makeMaskBox(60, 60, 16, 16, 44, 44);
-    const ring = computeRing(alpha, 60, 60, 8);
-    for (let y = 0; y < crop.height; y++) {
-      for (let x = 0; x < crop.width; x++) {
-        crop.data.set((x + y) % 2 ? [160, 109, 120, 255] : [80, 133, 120, 255], (y * crop.width + x) * 4);
-      }
-    }
-    const before = crop.data.slice();
-    await expect(runSource({ fill: 'match-ring' }, crop, alpha, ring)).rejects.toThrow(SourceUnavailableError);
-    expect(crop.data).toEqual(before);
-  });
-
-  it('preserves a smooth shading plane and permits low-amplitude grain', async () => {
-    const crop = makeCrop(60, 60);
-    const alpha = makeMaskBox(60, 60, 16, 16, 44, 44);
-    const ring = computeRing(alpha, 60, 60, 8);
-    for (let y = 0; y < crop.height; y++) {
-      for (let x = 0; x < crop.width; x++) {
-        const grain = (x + y) % 2 ? 2 : -2;
-        crop.data.set([120 + x + grain, 130 + x + grain, 140 + x + grain, 255], (y * crop.width + x) * 4);
-      }
-    }
-    const result = await runSource({ fill: 'match-ring' }, crop, alpha, ring);
-    expect(result.data.slice((30 * 60 + 30) * 4, (30 * 60 + 31) * 4)).toEqual(Uint8Array.of(150, 160, 170, 255));
-    expect(result.data.subarray(0, 4)).toEqual(crop.data.subarray(0, 4));
-  });
-
   it('uses a legacy remove-mark box only to recover missing local context', async () => {
     const crop = makeCrop(60, 60);
     const alpha = new Uint8Array(3600).fill(255);

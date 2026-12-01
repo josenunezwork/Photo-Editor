@@ -1947,7 +1947,6 @@ describe('runLayerProgramFlow', () => {
       signal: new AbortController().signal,
       resolveMatte,
       runSource: fullPhotoRunSource,
-      competitionConfig: { planCandidatesByLayerId: { 'l-mark': [{ fill: [85, 85, 85] }] } },
       groundQuery: okGroundQuery,
       rankLayerCandidates: rankSpy,
       onDraftArrived: () => { renderedAtArrival = fullPhotoRunSource.mock.calls.length; },
@@ -2014,7 +2013,6 @@ describe('runLayerProgramFlow', () => {
       signal: new AbortController().signal,
       resolveMatte,
       runSource: fullPhotoRunSource,
-      competitionConfig: { planCandidatesByLayerId: { 'l-mark': [{ fill: [85, 85, 85] }] } },
       groundQuery: okGroundQuery,
       rankLayerCandidates: privateRankSpy,
       review: async () => ({ state: 'clean', doubts: [] }),
@@ -2123,7 +2121,7 @@ describe('runLayerProgramFlow', () => {
   });
 
   it('keeps ranking active on an openProgram memory candidate without retiring it after a clean review', async () => {
-    // Periodic striped raster with a red mark in the post layer so solid fill and donor produce distinct outputs.
+    // Periodic striped raster with a red mark in the post layer so match-ring and donor produce distinct outputs.
     const width = 96;
     const height = 80;
     const data = new Uint8Array(width * height * 4);
@@ -2168,7 +2166,6 @@ describe('runLayerProgramFlow', () => {
       sharePreviews: true,
       imageServicesAllowed: false,
       openProgram,
-      competitionConfig: { planCandidatesByLayerId: { 'l-post-mark': [{ fill: [90, 90, 90] }] } },
       onOpenProgramFallback: onFallback,
       onOpenProgramSucceeded: onSucceeded,
       rankLayerCandidates: rankSpy,
@@ -2432,7 +2429,6 @@ describe('runLayerProgramFlow', () => {
       sharePreviews: true,
       imageServicesAllowed: false,
       rankLayerCandidates: rankSpy,
-      competitionConfig: { planCandidatesByLayerId: { 'l-mark': [{ fill: [90, 90, 90] }] } },
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,

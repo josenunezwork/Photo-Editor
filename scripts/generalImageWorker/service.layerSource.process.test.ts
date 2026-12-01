@@ -117,7 +117,7 @@ function createRealPythonRunner(options: { readonly includeLama?: boolean; reado
   };
 }
 
-function makePeriodicStripedPhoto(width: number, height: number, lowContrast = false): {
+function makePeriodicStripedPhoto(width: number, height: number): {
   readonly asset: GeneralImageAsset;
   readonly cleanData: Uint8Array;
   readonly markBox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
@@ -126,8 +126,7 @@ function makePeriodicStripedPhoto(width: number, height: number, lowContrast = f
   for (let y = 0; y < height; y += 1) {
     // Periodic horizontal louver stripes (period 12 px) across the full photo.
     const phase = y % 12;
-    const band = Math.floor(phase / 4);
-    const base = (lowContrast ? [126, 144, 136] : [72, 168, 132])[band]!;
+    const base = phase < 4 ? 72 : phase < 8 ? 168 : 132;
     for (let x = 0; x < width; x += 1) {
       const o = (y * width + x) * 4;
       const shade = Math.round(x * 0.08);
@@ -1082,7 +1081,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
   });
 
   it('ranks real-worker periodic removal Sources through one contact sheet and attaches a concrete look fix', async () => {
-    const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140, true);
+    const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140);
     const rankingRequests: GeneralImageModelRequest[] = [];
     let preferPlannedSource = false;
     const { worker } = await startLoopbackWorker({

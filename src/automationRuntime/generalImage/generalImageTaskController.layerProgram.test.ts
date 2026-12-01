@@ -897,13 +897,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     const runLayerSource = vi.fn(async (req: Parameters<NonNullable<GeneralImageWorkerPort['runLayerSource']>>[0]) => {
       if (req.kind === 'lama') {
         observedCropSizes.push({ kind: req.kind, width: req.crop.width, height: req.crop.height });
-        const painted = decodeGeneralImagePixels(req.crop)!;
-        const alpha = Buffer.from(req.alpha8Base64, 'base64');
-        for (let i = 0; i < alpha.length; i++) {
-          if (alpha[i]) painted.set([110, 130, 160], i * 4);
-        }
-        const pixels = encodeGeneralImagePixels(req.crop.width, req.crop.height, painted)!;
-        return { kind: 'pixels' as const, pixels, summary: 'Inpainted with context.', measurements: {} };
+        return { kind: 'pixels' as const, pixels: req.crop, summary: 'Inpainted with context.', measurements: {} };
       }
       return { kind: 'refused' as const, sourceKind: `worker:${req.kind}`, reason: 'Unused in test.' };
     });

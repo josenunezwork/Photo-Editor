@@ -67,15 +67,13 @@ function makePhotoAsset(options: {
   readonly cornerBadge?: boolean;
   readonly captions?: 0 | 1 | 2;
   readonly periodicSubject?: boolean;
-  readonly productInsetX?: number;
   readonly markBox?: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
 }): GeneralImageAsset {
   const { width, height, backdropRgb, productRgb } = options;
   const rgba = new Uint8Array(width * height * 4);
-  const insetX = options.productInsetX ?? 0.22;
-  const px0 = Math.round(width * insetX);
+  const px0 = Math.round(width * 0.22);
   const py0 = Math.round(height * 0.22);
-  const px1 = Math.round(width * (1 - insetX));
+  const px1 = Math.round(width * 0.78);
   const py1 = Math.round(height * 0.78);
 
   for (let y = 0; y < height; y += 1) {
@@ -84,7 +82,7 @@ function makePhotoAsset(options: {
       const inProduct = x >= px0 && x < px1 && y >= py0 && y < py1;
       if (inProduct) {
         if (options.periodicSubject) {
-          const stripe = (y % 8) < 4 ? 6 : -6;
+          const stripe = (y % 8) < 4 ? 18 : -18;
           rgba[o] = Math.max(0, Math.min(255, productRgb[0] + stripe));
           rgba[o + 1] = Math.max(0, Math.min(255, productRgb[1] + stripe));
           rgba[o + 2] = Math.max(0, Math.min(255, productRgb[2] + stripe));
@@ -709,7 +707,6 @@ describe('real loopback worker path: program memory safety, slider steering safe
       backdropRgb: [240, 240, 240],
       productRgb: [120, 125, 130],
       periodicSubject: true,
-      productInsetX: 0.1,
       markBox: { x0: 60, y0: 210, x1: 400, y1: 234 },
     });
 
