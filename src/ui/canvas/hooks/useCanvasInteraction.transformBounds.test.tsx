@@ -73,8 +73,10 @@ function pointer(
   type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
   point: LocalPoint,
   button = 0,
+  modifiers: Pick<MouseEventInit, 'shiftKey'> = {},
 ) {
   fireEvent(canvas, Object.assign(new MouseEvent(type, {
+    ...modifiers,
     bubbles: true, cancelable: true, button, buttons: type === 'pointerup' ? 0 : button === 1 ? 4 : 1,
     clientX: point.x * viewport.zoom + viewport.panX,
     clientY: point.y * viewport.zoom + viewport.panY,
@@ -194,18 +196,56 @@ describe('Free Transform pointer admission around the document edge', () => {
       expectUntouched(before);
     });
 
-    it('commits nothing when Enter settles a press that never moved', () => {
+    it.each([
+      { name: 'whole-pixel', layer: placed },
+      // Canvas rotate and resize can leave a layer on half pixels, which a
+      // commit of its own box would round into a stray undoable edit.
+      { name: 'fractional', layer: { offset: { x: 70.5, y: 70.5 }, size: { w: 60.5, h: 60.5 } } },
+    ] satisfies Array<{ name: string; layer: Partial<Layer> }>)(
+      'commits nothing when Enter settles a press that never moved, $name geometry',
+      ({ layer }) => {
+        const { canvas, before } = openCanvas(layer);
+        // The canvas key listener stands down while Project Hub owns the window.
+        act(() => useEditorStore.setState({ hubOpen: false }));
+
+        pointer(canvas, 'pointerdown', { x: 195, y: 195 });
+        expect(canvas.dataset.transform).toBe('scale');
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        });
+
+        expectUntouched(before);
+        expect(canvas.dataset.transform).toBeUndefined();
+      },
+    );
+
+    it('takes the endpoint from a release far from the press when the last move was skipped', () => {
       const { canvas, before } = openCanvas(placed);
-      // The canvas key listener stands down while Project Hub owns the window.
-      act(() => useEditorStore.setState({ hubOpen: false }));
 
       pointer(canvas, 'pointerdown', { x: 195, y: 195 });
-      expect(canvas.dataset.transform).toBe('scale');
-      act(() => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      });
+      pointer(canvas, 'pointerup', { x: 180, y: 170 });
 
-      expectUntouched(before);
+      const layer = activeLayerOf(useEditorStore.getState().document)!;
+      expect(layer.offset).toEqual({ x: 70, y: 70 });
+      expect(layer.size).toEqual({ w: 110, h: 100 });
+      expectOneCommandAndUndo(before);
+    });
+
+    it.each([
+      { name: 'Shift let go before release keeps the previewed square', moveShift: true, size: { w: 110, h: 110 } },
+      { name: 'Shift pressed before release keeps the previewed free box', moveShift: false, size: { w: 110, h: 80 } },
+    ])('commits the box the last move previewed: $name', ({ moveShift, size }) => {
+      const { canvas, before } = openCanvas(placed);
+      const end = { x: 180, y: 150 };
+
+      pointer(canvas, 'pointerdown', { x: 195, y: 195 });
+      pointer(canvas, 'pointermove', end, 0, { shiftKey: moveShift });
+      pointer(canvas, 'pointerup', end, 0, { shiftKey: !moveShift });
+
+      const layer = activeLayerOf(useEditorStore.getState().document)!;
+      expect(layer.offset).toEqual({ x: 70, y: 70 });
+      expect(layer.size).toEqual(size);
+      expectOneCommandAndUndo(before);
     });
 
     it('still rubber-bands the box from its offset on a deliberate drag', () => {

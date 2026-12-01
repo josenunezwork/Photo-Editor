@@ -5169,11 +5169,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         commitQuadTransform(draft);
       } else if (draft.mode === 'rotate') {
         commitRotation(draft);
+      } else if (draft.pendingPressClient) {
+        // A box press that never moved is a click: its rect is the layer's own
+        // box, and committing it would round a fractional offset or size into
+        // a stray undoable edit.
+        setInteraction(null);
       } else {
         commitTransform(draft.rect);
       }
     },
-    [commitQuadTransform, commitRotation, commitTransform],
+    [commitQuadTransform, commitRotation, commitTransform, setInteraction],
   );
 
   /** Abandon a Free Transform. Escape was likewise the only route out. */
@@ -6930,11 +6935,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
       commitRotation(interaction);
     } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
-      // A press that never travelled past jitter is a click and commits nothing.
-      // The release supplies the endpoint if the browser skipped the last move.
-      const rect = transformBoxPressIsDrag(interaction, event.clientX, event.clientY)
-        ? normalizedRect(interaction.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)), event.shiftKey, false)
-        : null;
+      // A drag commits the box its last move previewed, so pressing or letting
+      // go of Shift between that move and the release cannot reshape it. A
+      // press still pending is a click and commits nothing, unless the release
+      // itself is past jitter: the browser skipped the last move, so the
+      // release supplies the endpoint.
+      const rect = !interaction.pendingPressClient
+        ? interaction.rect
+        : transformBoxPressIsDrag(interaction, event.clientX, event.clientY)
+          ? normalizedRect(interaction.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)), event.shiftKey, false)
+          : null;
       if (rect && rectHasArea(rect)) {
         commitTransform(rect);
       } else {
