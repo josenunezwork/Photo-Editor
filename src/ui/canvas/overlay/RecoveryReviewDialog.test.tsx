@@ -17,7 +17,7 @@ import { RecoveryReviewDialog } from './RecoveryReviewDialog';
 afterEach(cleanup);
 
 function row(key: string, selected = false): RecoveryReviewRow {
-  return { key, summary: key + ' · 10 × 10 · 1 layer', age: 'just now', selected, refreshIdentity: null };
+  return { key, summary: key + ' · 10 × 10 · 1 layer', age: 'just now', mayMissLatestEdits: false, selected, refreshIdentity: null };
 }
 
 function renderReview(rows: RecoveryReviewRow[], overrides: Partial<Parameters<typeof RecoveryReviewDialog>[0]> = {}) {

@@ -1453,7 +1453,7 @@ function linkDocumentHistoryCheckpoint(target: Document, wrapper: Document): voi
   documentHistoryCheckpoints.set(wrapper, checkpoint);
 }
 
-function documentMatchesHistoryCheckpoint(document: Document | null, target: Document | null): boolean {
+export function documentMatchesHistoryCheckpoint(document: Document | null, target: Document | null): boolean {
   if (!document || !target) return false;
   if (document === target) return true;
   const checkpoint = documentHistoryCheckpoints.get(target);
