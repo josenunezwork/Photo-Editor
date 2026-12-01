@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "092c978bbc64247f56e2243eb10d7a9559ec0238",
-  "editorRevision": "092c978bbc64247f56e2243eb10d7a9559ec0238",
+  "qualifiedBase": "8d2b2409639b6bac2398a68ef180daaeede299d4",
+  "editorRevision": "8d2b2409639b6bac2398a68ef180daaeede299d4",
   "files": [
     {
       "path": "index.html",
@@ -9746,8 +9746,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "444b904d6a38b095497b8980f9e74a6bf823044d136cfcb73d989dff3fb3ab53",
-      "bytes": 56665
+      "sha256": "df2fc21af9b91d32eca0b58bf4642f9f114c1c7f7893bd18093878630144b98e",
+      "bytes": 56672
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -10186,8 +10186,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "9dc6af1e3b9a3f96604c8c6e87b49d58fa1a054e07297d71f82312b2552ee91b",
-      "bytes": 373178
+      "sha256": "4e725c67c02ea0f5cb99aaed1b4f001ec6e33ba8d4e3ed39eb759a091ed737c5",
+      "bytes": 377082
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -14486,8 +14486,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "987eed243ab54d534080dfb018697be3772f94e0bf100c6f109128dcb1a7eeaf",
-      "bytes": 244470
+      "sha256": "620f8ed9c8d32e5b63f07d1302518949873cdb382dff37962c0a97597a880b08",
+      "bytes": 244530
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -14731,8 +14731,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "cac5a7cadf27b4676a31e66c507fb47f719186e66963098842290a65bc120aee",
-      "bytes": 88849
+      "sha256": "4f51e7e3005d62f0ba9e053bad51fe8a68ce0c462718b80d2a93db4759a27d9e",
+      "bytes": 88879
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
