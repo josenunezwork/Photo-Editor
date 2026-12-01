@@ -1532,6 +1532,7 @@ export interface RoleProgramCompileContext {
   /** Measured backdrop RGB on the current photo for resolving scene-role backdrop colours. */
   readonly backdropRgb?: Rgb | null;
   readonly bindRememberedGeometry?: true;
+  readonly strictRoleBinding?: true;
   readonly sceneTilt?: number | null;
   readonly parameters?: RoleProgramParameters;
 }
@@ -1681,6 +1682,7 @@ export function compileRoleProgramToLayerProgram(
       if (availableParts.has(expr.part) || compiledQueryIds.has(expr.part)) {
         return { matte: { part: expr.part }, missing: [] };
       }
+      if (context.strictRoleBinding) incompatibleParameters.push(expr.part);
       return { matte: null, missing: [] };
     }
     if ('role' in expr) {
@@ -1716,6 +1718,7 @@ export function compileRoleProgramToLayerProgram(
       }
       const bound = resolveRole(expr.role, expr.role === 'capability-mask' ? expr.capabilityId : undefined);
       if (!bound) {
+        if (context.strictRoleBinding) incompatibleParameters.push(expr.role);
         return { matte: null, missing: optional ? [] : [expr.role] };
       }
       return { matte: { part: bound }, missing: [] };

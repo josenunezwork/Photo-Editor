@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
+import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 
 function makeGradientRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -67,6 +68,30 @@ function maxOutsideMatteDelta(a: Raster, b: Raster, roi: PixelRect, alpha: Uint8
 }
 
 describe('applyAdjustmentNodeToRaster', () => {
+  it('mixes adjacent black-and-white hue weights while preserving alpha and the exterior', () => {
+    const source: Raster = { width: 5, height: 1, data: Uint8Array.of(
+      255, 0, 0, 192,
+      255, 128, 0, 100,
+      255, 0, 128, 255,
+      96, 96, 96, 255,
+      255, 0, 0, 255,
+    ) };
+    const out = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 5, height: 1 },
+      Uint8Array.of(255, 255, 255, 255, 0), {
+        type: 'black-white', params: { red: 0.2, yellow: 0.6, magenta: 1 },
+      });
+    expect(out.data).toEqual(Uint8Array.of(
+      51, 51, 51, 192,
+      102, 102, 102, 100,
+      153, 153, 153, 255,
+      96, 96, 96, 255,
+      255, 0, 0, 255,
+    ));
+    const legacy = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 5, height: 1 }, null,
+      { type: 'black-white', params: {} }, ROLE_PROGRAM_SCHEMA);
+    expect(legacy.data).toEqual(source.data);
+  });
+
   it('preserves pixels outside ROI, where alpha is zero, and where source alpha is zero', () => {
     const source = makeGradientRaster(16, 16);
     // Mark one pixel inside the active matte as fully transparent.

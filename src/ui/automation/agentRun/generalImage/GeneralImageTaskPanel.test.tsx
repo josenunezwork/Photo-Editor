@@ -41,6 +41,8 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { generalImageConnection } from './generalImageConnection';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { completeAskAreaMarkedGesture, cancelAskAreaPendingRequest } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -1476,7 +1478,7 @@ describe('GeneralImageTaskPanel', () => {
       expect(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).queryByRole('button', { name: COPY.keep })).toBeNull();
       expect(keep).toHaveProperty('disabled', false);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.tryAgain }));
-      expect(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
+      expect(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
       fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
@@ -1487,11 +1489,63 @@ describe('GeneralImageTaskPanel', () => {
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 
+  it('projects a numbered grounding pick over the captured photo and answers through the waiting controller', async () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc', revision: 1 } }));
+    try {
+      const task = liveController(idle);
+      await pairTask(task.controller);
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      const pick = { pick: 2, label: 'Right subject', box: { left: 2500, top: 2000, right: 7500, bottom: 8000 } };
+      act(() => task.setView({ ...idle, taskId: 'task-pick', phase: 'needs-input', source,
+        question: { text: 'Pick the subject', options: [] }, groundingQuestion: { queryId: 'subject', noun: 'subject', picks: [pick] } }));
+      const box = within(workspace).getByRole('button', { name: CANVAS_COPY.groundingPick(pick.pick, pick.label) });
+      expect(box.style.left).toBe('25%');
+      expect(box.style.width).toBe('50%');
+      fireEvent.click(box);
+      expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith('2');
+      act(() => useEditorStore.setState(state => ({ document: { ...state.document!, revision: 2 } })));
+      expect(within(workspace).queryByRole('group', { name: CANVAS_COPY.groundingPicks })).toBeNull();
+    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('receives an engine area gesture without sending anything until the marked area is confirmed', async () => {
+    const doc = { ...createBlankDocument(4, 4, 'Photo'), id: 'doc', revision: 1 };
+    act(() => useEditorStore.setState({ document: doc }));
+    try {
+      const task = liveController({ ...idle, taskId: 'task-area', phase: 'needs-input', source,
+        question: { text: PIXEL_LOCK_COPY.showAreaHeadline, needsArea: true, options: [] } });
+      const pendingCrop = {
+        binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'src', asset: source,
+        selectionMask: { ...source, id: 'selection', role: 'mask' as const },
+        areaEdit: { documentWidth: 4, documentHeight: 4, requestWidth: 1, requestHeight: 1, cropped: true,
+          cropRect: { x: 1, y: 1, width: 1, height: 1 }, maskBounds: { x: 1, y: 1, width: 1, height: 1 },
+          scaleX: 1, scaleY: 1, linearScale: 1, pixelRetention: 1,
+          sourceAreaPixels: 1, effectiveAreaPixels: 1, effectiveAreaWidth: 1, effectiveAreaHeight: 1 },
+      };
+      const capture = vi.fn(async () => pendingCrop);
+      const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
+      render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => null)} captureCurrentPhoto={capture} /></TooltipProvider>);
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await waitFor(() => expect(screen.getByText(PIXEL_LOCK_COPY.showAreaHeadline)).toBeTruthy());
+      const alpha = new Float32Array(16); alpha[5] = 1;
+      act(() => completeAskAreaMarkedGesture({ documentId: doc.id, revision: doc.revision, width: 4, height: 4 }, alpha));
+      expect(task.controller.answer).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: PIXEL_LOCK_COPY.useMarkedArea }));
+      await waitFor(() => expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith(PIXEL_LOCK_COPY.markedAreaAnswer, [],
+        { capture: pendingCrop, taskId: 'task-area', intentRevision: 0 }));
+    } finally { act(() => { cancelAskAreaPendingRequest(); useEditorStore.setState({ document: null }); }); }
+  });
+
   it('offers the same request for other photos once a result is kept', async () => {
     const onEditCollection = vi.fn();
+    const onRepeatInProject = vi.fn();
     const task = liveController({ ...idle });
     const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="White background" onClose={vi.fn()} onEditCollection={onEditCollection} pairWorker={pairWorker}
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="White background" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onEditCollection={onEditCollection} {...{ onRepeatInProject }} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
@@ -1500,7 +1554,8 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.queryByRole('button', { name: COPY.repeat })).toBeNull();
     act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'published', goal: 'White background', source }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.repeat }));
-    expect(onEditCollection).toHaveBeenCalledExactlyOnceWith('pair', null, 'White background', worker);
+    expect(onRepeatInProject).toHaveBeenCalledExactlyOnceWith('project-1', 'White background');
+    expect(onEditCollection).not.toHaveBeenCalled();
   });
 
   describe('express start from Ask (ASK2)', () => {
@@ -1779,9 +1834,8 @@ describe('GeneralImageTaskPanel', () => {
         let words = 0;
         for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && visible(node.parentElement) && !node.parentElement.closest('[aria-live]')) words += (node.textContent ?? '').split(/\s+/).filter(Boolean).length;
         expect(inputs.length).toBeLessThanOrEqual(3);
-        const options = screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel });
-        expect(buttons.filter(button => options.contains(button)).map(button => button.textContent)).toEqual(['1', '3']);
-        expect(buttons.filter(button => !options.contains(button)).length).toBeLessThanOrEqual(4);
+        expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+        expect(buttons.length).toBeLessThanOrEqual(4);
         expect(words).toBeLessThanOrEqual(125);
       } finally { sessionStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
     });
@@ -1855,6 +1909,109 @@ it('shows a plain critic-rejected warning beside Keep, focuses the conversation 
     const visibleHeadline = body.querySelector('[data-general-image-result-headline]');
     expect(visibleHeadline?.textContent).toContain(reviewSummary);
   } finally {
+    workspace.remove();
+    act(() => useEditorStore.setState({ document: null }));
+  }
+});
+
+it('checks the live Keep decision when the selected alternate has the same id across a revision change', async () => {
+  const alternate = { ...candidate, id: 'candidate-1-runner', localVariant: { winnerId: 'candidate-1', option: 'donor' }, reviewRevision: 0 };
+  const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source,
+    candidates: [alternate], selectedCandidateId: alternate.id };
+  const task = liveController(ready);
+  await pairTask(task.controller);
+  const keep = screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
+  expect(keep.disabled).toBe(false);
+  const stale: GeneralImageTaskView = { ...ready, phase: 'planning', intentRevision: 1, selectedKeepCheck: 'failed' };
+  vi.spyOn(task.controller, 'getSnapshot').mockReturnValueOnce(stale);
+  fireEvent.click(keep);
+  expect(task.controller.keep).not.toHaveBeenCalled();
+});
+
+it.each(['', 'Keep the background'])('continues a stopped assignment with the exact on-photo correction (sidebar: %j)', async sidebar => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  const photo = createBlankDocument(1, 1, 'Photo');
+  act(() => useEditorStore.setState({ document: photo }));
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:stopped-draft');
+    static revokeObjectURL = vi.fn();
+  });
+  const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'idle', source, canContinue: true,
+    candidates: [candidate], selectedCandidateId: candidate.id };
+  const task = liveController(ready);
+  try {
+    const captureCurrentPhoto = vi.fn(async () => ({
+      asset: source, binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, sourceKey: null,
+    }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit photo" onClose={vi.fn()}
+      pairWorker={async () => ({ controller: task.controller, status: worker })}
+      readAsset={async () => null} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'fake-local' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    act(() => task.setView({ ...ready, phase: 'stopped' }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.continuationDirection }), { target: { value: sidebar } });
+    fireEvent.click(await within(workspace).findByRole('button', { name: CANVAS_COPY.tryAgain }));
+    const firstReason = GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!;
+    fireEvent.click(within(workspace).getByRole('button', { name: firstReason.label }));
+    expect(task.controller.continueAssignment).toHaveBeenCalledExactlyOnceWith(firstReason.text);
+  } finally {
+    workspace.remove();
+    act(() => useEditorStore.setState({ document: null }));
+  }
+});
+
+it('never hands Keep an undisplayed alternate after an image decode failure', async () => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  const photo = createBlankDocument(1, 1, 'Photo');
+  act(() => useEditorStore.setState({ document: photo }));
+  let urls = 0;
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:review-product-' + String(++urls));
+    static revokeObjectURL = vi.fn();
+  });
+  const winner = { ...candidate, reviewRevision: 0 };
+  const alternate = { ...winner, id: 'candidate-1-alternate', localVariant: { winnerId: winner.id, option: 'alternate' },
+    pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' } };
+  const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source,
+    candidates: [winner, alternate], selectedCandidateId: winner.id };
+  const task = liveController({ ...ready, phase: 'idle' });
+  vi.mocked(task.controller.selectCandidate).mockImplementation(id => task.setView({ ...ready, selectedCandidateId: id }));
+  try {
+    const captureCurrentPhoto = vi.fn(async () => ({
+      asset: source, binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, sourceKey: null,
+    }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit photo" onClose={vi.fn()}
+      pairWorker={async () => ({ controller: task.controller, status: worker })}
+      readAsset={async () => null} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'fake-local' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    act(() => task.setView(ready));
+    const strip = await within(workspace).findByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.drafts });
+    expect(workspace.querySelector('[data-general-image-canvas-result="candidate-1"]')).not.toBeNull();
+    const decode = vi.fn().mockRejectedValue(new DOMException('Decode failed', 'EncodingError'));
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode });
+    fireEvent.click(within(strip).getAllByRole('button')[1]!);
+    await waitFor(() => expect(decode).toHaveBeenCalled());
+    const result = workspace.querySelector<HTMLElement>('[data-general-image-canvas-result]');
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect({
+      selection: task.controller.getSnapshot().selectedCandidateId,
+      painted: result?.dataset.generalImageCanvasResult,
+      keptUnseenDraft: vi.mocked(task.controller.keep).mock.calls.length > 0
+        && task.controller.getSnapshot().selectedCandidateId === alternate.id,
+    }).toEqual({ selection: winner.id, painted: winner.id, keptUnseenDraft: false });
+  } finally {
+    Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
     workspace.remove();
     act(() => useEditorStore.setState({ document: null }));
   }

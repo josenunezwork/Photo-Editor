@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { allDevOperationTestScene, operationTestPhoto } from './operationTestFixtures';
 import { generalImageOperationPlanSchema, generalImageOperationPlanAllowed, GENERAL_IMAGE_MAX_OPERATIONS,
   GENERAL_IMAGE_OPERATIONS, parseGeneralImageOperationPlanReply, type GeneralImageOperation } from './operationRegistry';
-import { executeGeneralImageOperationPlan, renderRetainedOperationRaster } from './operationPlanRunner';
+import { applyRetainedMaskedPatch, executeGeneralImageOperationPlan, nativeRetainedAdjustmentMask, renderRetainedOperationRaster } from './operationPlanRunner';
 import { checkedGeneralImageRemovalPatch, generalImageRemovalWindow, refineGeneralImageRemovalMask, resolveGeneralImageRemovalMask } from './operationRemoval';
 import { measureGeneralImageOperationScene } from './operationSceneFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
@@ -15,6 +15,46 @@ const remove = { kind: 'remove-corner-mark', parameters: { corner: 'bottom-right
 const plan = (...operations: GeneralImageOperation[]) => ({ kind: 'operation-plan' as const, operations });
 
 describe('measured image operations', () => {
+  it('smooths the inside of native patch and adjustment mask edges without writing the exterior or protected pixels', () => {
+    const size = { width: 201, height: 203 };
+    const sourceSize = { width: 50, height: 50 };
+    const data = new Uint8Array(size.width * size.height * 4);
+    const mask = new Uint8Array(sourceSize.width * sourceSize.height);
+    const patch = new Uint8Array(mask.length * 4);
+    data.fill(255);
+    patch.fill(0);
+    for (let y = 0; y < sourceSize.height; y++) {
+      mask.fill(255, y * sourceSize.width + 25, (y + 1) * sourceSize.width);
+      for (let x = 0; x < sourceSize.width; x++) patch[(y * sourceSize.width + x) * 4 + 3] = 255;
+    }
+    const protectedIndex = 100 * size.width + 100;
+    const allowed = new Uint8Array(size.width * size.height).fill(255);
+    allowed[protectedIndex] = 0;
+    data[protectedIndex * 4 + 3] = 93;
+    const out = applyRetainedMaskedPatch({ ...size, data }, {
+      sourceSize, patch: { ...sourceSize, data: patch }, mask, detail: 'none', featherPx: 0,
+      nativeWriteLimit: () => allowed, preserveAlpha: true,
+    });
+    const adjustment = nativeRetainedAdjustmentMask({
+      id: 'tone', name: 'Tone', node: { type: 'exposure', params: { exposure: 1 } },
+      maskSize: sourceSize, mask, nativeWriteLimit: () => allowed,
+    }, size);
+    expect(adjustment[100]).toBeGreaterThan(0);
+    expect(adjustment[100]).toBeLessThan(adjustment[101]!);
+    expect(adjustment[101]).toBeLessThan(255);
+    expect(out.data[100 * 4]).toBeLessThan(255);
+    expect(out.data[100 * 4]).toBeGreaterThan(out.data[101 * 4]!);
+    expect(out.data[101 * 4]).toBeGreaterThan(0);
+    let exteriorChanges = 0;
+    let alphaChanges = 0;
+    for (let i = 0; i < adjustment.length; i++) {
+      if ((i % size.width < 100 || i === protectedIndex)
+        && (adjustment[i] !== 0 || out.data[i * 4] !== data[i * 4])) exteriorChanges++;
+      if (out.data[i * 4 + 3] !== data[i * 4 + 3]) alphaChanges++;
+    }
+    expect([exteriorChanges, alphaChanges]).toEqual([0, 0]);
+  });
+
   it('shares the schema and parser boundary for every declared parameter and the plan limit', () => {
     const schema = generalImageOperationPlanSchema({ ...allDevOperationTestScene, markRemoval: true, logoReference: false });
     const branch = schema.properties.proposal.anyOf[1]!;
