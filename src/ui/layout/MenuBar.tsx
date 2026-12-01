@@ -79,7 +79,7 @@ import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } 
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
@@ -100,9 +100,10 @@ import {
   experienceModeToggleMeta,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
-import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
+import { hubPaletteCommandAvailability, isHubMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
+import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
@@ -762,6 +763,16 @@ export function MenuBar() {
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
+  const openHistogram = useCallback(() => {
+    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const layer = activeLayerOf(document);
+    if (!document || !layer) return;
+    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
+      const ask = useAgentWorkspaceStore.getState();
+      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
+    }
+    goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
+  }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // Mount gate for the lazy `menuBarDialogs` group. The union
@@ -3741,23 +3752,15 @@ export function MenuBar() {
     toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
   ]);
 
-  // In hub mode only File and Help stay visible — the other menus are
-  // document-scoped and would re-assert editor framing on the PM-first landing
-  // surface. The File menu is further trimmed to its four library-relevant items
-  // (New…, Open…, Open Recent…, Open Folder…); Close Document, the Save/Export
-  // group, Quick Export, Export Image, and Place as Layer all drop out.
-  // The full command list remains registered while the Hub is open so search,
-  // shortcuts, and automation can describe the product consistently. The
-  // palette applies the same surface boundary below: only visible File/Help
-  // actions remain executable, and every obscured editor command explains why.
+  // Use the same Hub menu allowlist for rendering and command availability so
+  // workspace preferences stay reachable without exposing document actions.
   const visibleMenus = useMemo(() => (hubOpen
     ? menusWithDisabledReasons
-        .filter((menu) => menu.label === 'File' || menu.label === 'Help')
-        .map((menu) => (
-          menu.label === 'File'
-            ? { ...menu, items: menu.items.filter((item) => isHubFileMenuCommandTitle(menuCommandTitle(item))) }
-            : menu
-        ))
+        .map((menu) => ({
+          ...menu,
+          items: menu.items.filter((item) => isHubMenuCommandTitle(menu.label, menuCommandTitle(item))),
+        }))
+        .filter((menu) => menu.items.length > 0)
     : menusWithDisabledReasons), [hubOpen, menusWithDisabledReasons]);
 
   // ~330 commands, every one a fresh object with derived automation metadata.
@@ -3804,6 +3807,18 @@ export function MenuBar() {
         });
       });
     }
+
+    paletteCommands.push({
+      id: 'human:inspector:histogram',
+      title: HISTOGRAM_COPY.title,
+      group: 'View',
+      keywords: 'tone readout',
+      humanOnly: true,
+      managesFocusOnClose: true,
+      enabled: hasActiveLayer,
+      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? HISTOGRAM_COPY.needsLayer : menuCommandsCopy.openOrCreateDocument }),
+      run: openHistogram,
+    });
 
     for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
       paletteCommands.push({
@@ -3865,7 +3880,7 @@ export function MenuBar() {
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    menusWithDisabledReasons, setActiveTool, updateToolOptions, actions, hasDocument,
+    hasActiveLayer, menusWithDisabledReasons, openHistogram, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen
@@ -3949,13 +3964,9 @@ export function MenuBar() {
     if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
   };
 
-  // Registers the *full* hub-scoped list (see the surface-boundary comment
-  // above): in hub mode every editor command stays discoverable and only the
-  // visible File/Help actions stay executable. The declared scope travels with
-  // the registration so automation can report which surface it is describing
-  // without changing what is registered or enabled. Release is token-keyed, so
-  // an unmount that lands after another registration still retires only its own
-  // entry.
+  // Register the Hub-scoped list so automation can describe commands even when
+  // the Hub prevents them from running. Release is token-keyed so an unmount
+  // that lands after another registration still retires only its own entry.
   useLayoutEffect(() => {
     const registration = commandRegistry.registerCommands(agentSafePaletteCommands, {
       surfaceScope: hubOpen ? 'project-hub' : 'editor',
@@ -4512,12 +4523,12 @@ export function MenuBar() {
             foregroundColor={foregroundColor}
             canResetWorkspace={canResetWorkspace}
             onAccentChange={setAppearanceAccent}
-            onBackgroundChange={setBackgroundColor}
-            onForegroundChange={setForegroundColor}
+            onBackgroundChange={(color) => setBackgroundColor(color, true, 'preference')}
+            onForegroundChange={(color) => setForegroundColor(color, true, 'preference')}
             onExperienceModeChange={changeExperienceMode}
             onOpenChange={setPreferencesDialogOpen}
             onThemeChange={setAppearanceTheme}
-            onResetColors={resetColors}
+            onResetColors={() => resetColors('preference')}
             onResetWorkspace={openResetWorkspaceDialog}
             onTogglePanels={togglePanels}
             onTogglePixelGrid={togglePixelGrid}
