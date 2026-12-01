@@ -1,7 +1,7 @@
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 const RETOUCH_REMOVE_VERB_RE = /^(?:remove|erase|delete|retouch|clean\s+up|get\s+rid\s+of|take\s+off|wipe(?:\s+out)?)\s+/iu;
-const RETOUCH_REMOVE_TARGET_RE = /\b(?:text|lettering|words|promo(?:tional)?|watermark|watermarks|stamp|stamps|logo|logos|label|labels|mark|marks|object|objects)\b/iu;
+const RETOUCH_REMOVE_TARGET_RE = /\b(?:text|lettering|words|promo(?:tional)?|watermark|watermarks|stamp|stamps|logo|logos|badge|badges|emblem|emblems|label|labels|mark|marks|object|objects)\b/iu;
 
 const SMALL_DEFECT_RE = /^(?:(?:the|this|these|those|a|all|some|small|tiny|dark|pale|light|visible|sensor)\s+)*(?:spots?|blemish(?:es)?|dust(?:\s+(?:spots?|specks?))?|mold|mould|scuffs?|chips?)$/u;
 
@@ -30,7 +30,7 @@ export function readRetouchRemoveTarget(words: string): Readonly<{ target: strin
   const matched = RETOUCH_REMOVE_TARGET_RE.exec(directObject)?.[0];
   if (!matched) return null;
   const target = /^(?:lettering|words|promo(?:tional)?)$/u.test(matched) ? 'text' : matched;
-  const smallMark = /^(?:logo|mark|watermark|stamp|label)$/u.test(target)
+  const smallMark = /^(?:logo|badge|emblem|mark|watermark|stamp|label)$/u.test(target)
     && /\b(?:corner|small|tiny|top[- ]left|top[- ]right|bottom[- ]left|bottom[- ]right)\b/u.test(object);
   return { target, toolsOnly: smallMark };
 }

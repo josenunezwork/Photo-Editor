@@ -162,6 +162,7 @@ const fw = (quality: string, more: string, less = `Less ${quality}`, lessOfMore 
   ({ quality, more, less, lessOfMore, lessOfLess });
 const fwl = (quality: string, more: string, less: string, lm: string, ll: string): Words => fw(quality, more, less, `less ${lm}`, `less ${ll}`);
 const BRIGHT_WORDS = fwl('brightness', 'Brighter', 'Darker', 'bright', 'dark');
+const RECOLOR_WORDS = fw('recolour', 'Stronger recolour', 'Softer recolour', 'softer recolour');
 /** The words for each amount field, in the direction its value moves. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   blackPermille: fwl('shadow floor', 'Lifted blacks', 'Deeper blacks', 'black lift', 'black deepening'),
@@ -252,6 +253,7 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
   const actions = changes.map(change => {
     if (change.kind === 'crop') return 'crop change';
     const reduced = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) < Math.abs(change.to);
+    if (change.kind === 'recolor') return reduced ? 'reduction in recolour strength' : RECOLOR_WORDS.quality;
     const action = reduced ? `reduction in ${UNDO_ACTION[change.field]?.[change.to > 0 ? 0 : 1] ?? FIELD_WORDS[change.field]?.quality ?? 'the adjustment'}`
       : UNDO_ACTION[change.field]?.[change.from > change.to ? 0 : 1]
       ?? (change.kind === 'color-range' ? 'colour adjustment' : change.kind === 'split-tone' ? 'split toning' : 'draft change');
@@ -280,7 +282,7 @@ function phrases(changes: readonly CreativeAssignmentFieldChangeV1[], small: boo
     && Math.sign(changes.find(item => item.field === 'vibrancePermille')!.to - changes.find(item => item.field === 'vibrancePermille')!.from)
       === Math.sign(changes.find(item => item.field === 'saturationPermille')!.to - changes.find(item => item.field === 'saturationPermille')!.from);
   for (const change of changes) {
-    const words = FIELD_WORDS[change.field];
+    const words = change.kind === 'recolor' ? (change.field === 'amountPermille' ? RECOLOR_WORDS : undefined) : FIELD_WORDS[change.field];
     if (!words || vivid && change.field === 'saturationPermille') continue;
     const delta = change.to - change.from;
     const reduction = change.from !== 0 && Math.abs(change.to) < Math.abs(change.from) && Math.sign(change.to) !== -Math.sign(change.from);
@@ -385,7 +387,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const { from, to } = changes[0]!;
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
   }
-  if (target === 'subject' && changes.every(change => change.kind === 'color-range')) {
+  if (target === 'subject' && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
     const recolor = requests?.[0]?.recolor ?? readSubjectRecolorFollowUp(input.text);
     if (recolor) return reply(copy.surfaceRecolored(recolor.destinationText), false);
   }
@@ -733,7 +735,8 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
       const range = CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1[operation.kind]?.find(([name]) => name === field);
       const value = values[field];
-      const quality = FIELD_WORDS[field]?.quality ?? (operation.kind === 'color-range' ? COLOR_RANGES.find(range => field.startsWith(range)) : operation.kind === 'split-tone' ? copy.splitToneQuality : undefined);
+      const quality = operation.kind === 'recolor' ? RECOLOR_WORDS.quality
+        : FIELD_WORDS[field]?.quality ?? (operation.kind === 'color-range' ? COLOR_RANGES.find(range => field.startsWith(range)) : operation.kind === 'split-tone' ? copy.splitToneQuality : undefined);
       if (range && quality && value !== 0 && (value === range[1] || value === range[2]) && !qualities.includes(quality)) qualities.push(quality);
     }
   }
@@ -951,6 +954,9 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'split-tone':
         if (op.splitTonePermille !== 0) record('split toning', Math.abs(op.splitTonePermille) * 0.7);
+        break;
+      case 'recolor':
+        if (op.amountPermille > 0) record(`recoloured ${describeColorFillLabelV1(op.redByte, op.greenByte, op.blueByte, 0).toLowerCase()}`, 900 * (op.amountPermille / 1000));
         break;
       case 'color-range': {
         let bestRange: string | null = null;

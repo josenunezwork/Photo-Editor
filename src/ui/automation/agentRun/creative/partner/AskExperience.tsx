@@ -301,7 +301,7 @@ export function AskExperience(props: AskExperienceProps) {
     : subjectBackgroundFailure ?? followUpHint ?? (view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null);
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
-  const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
+  const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported || view.refusal === 'mark-removal-not-isolated';
   const noStraightenLineHint = view.reply?.kind === 'hint' && view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noStraightenLine;
   const specificLocalHint = view.reply?.kind === 'hint' && (view.reply.reason !== 'not-understood' || noStraightenLineHint);
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
@@ -645,8 +645,14 @@ export function AskExperience(props: AskExperienceProps) {
   // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
     : view.reply?.kind === 'hint' ? null : currentFailure);
-  const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalRequest) && !currentRequestDrafted && !markRemovalWorking
-    ? [markRemovalRequest ? markedAskArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(markRemovalRequest.target) : null,
+  const markRemovalReply = markRemovalRequest && retouchTarget
+    ? view.refusal === 'mark-removal-not-isolated'
+      ? (markedAskArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(retouchTarget.target))
+      : refusedUnsupported ? (markRemovalRequest.supported ? ASK_COPY.markRemovalUnavailable : ASK_COPY.markRemovalScope)(retouchTarget.target)
+        : currentFailure
+    : null;
+  const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
+    ? [markRemovalReply,
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
         canOfferEngine && (enginePrompt.kind !== 'none' || engineReply || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;

@@ -23,6 +23,36 @@ export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1: readonly CreativeAssignme
 
 const unit = (v: number): number => v / 1000;
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+/** The luma of a lit black finish (sRGB ≈ 23): darker, a recolour would print every shade as one black. */
+const RECOLOR_MIN_TARGET_LUMA = 0.09;
+
+/**
+ * Tritone knots (luma 0, ½, 1) that put `reference` luma exactly on `target` and scale every other
+ * luma by the same factor, as a new paint over the same light would. Where that would push a channel
+ * past white the top knot holds at white and the lower knots rise just enough to still meet the target.
+ * Black paint still shows the light on it, so a target darker than a lit black finish is lifted to one.
+ */
+function recolorTritoneKnots(target: readonly [number, number, number], reference: number): Readonly<{ shadow: number[]; midtone: number[]; highlight: number[] }> {
+  const ref = Math.max(0.001, Math.min(1, reference));
+  const lift = Math.max(0, RECOLOR_MIN_TARGET_LUMA - (0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2]) / 255);
+  const shadow: number[] = [], midtone: number[] = [], highlight: number[] = [];
+  for (const byte of target) {
+    const t = Math.min(1, byte / 255 + lift);
+    let s = 0, m: number, h: number;
+    if (ref <= 0.5) {
+      const along = ref / 0.5;
+      m = Math.min(1, t / along);
+      if (along < 1) s = Math.max(0, (t - m * along) / (1 - along));
+      h = Math.min(1, 2 * m - s);
+    } else {
+      const along = (ref - 0.5) / 0.5;
+      h = Math.min(1, t / ref);
+      m = along < 1 ? Math.max(0, Math.min(1, (t - h * along) / (1 - along))) : t / 2;
+    }
+    shadow.push(s); midtone.push(m); highlight.push(h);
+  }
+  return { shadow, midtone, highlight };
+}
 
 /**
  * Maps an admitted semantic value to one actual native node, never an accumulated
@@ -47,6 +77,14 @@ export function mapCreativeAssignmentTreatmentV1(
         saturation: [0, ...COLOR_RANGES.map(r => unit(admitted[`${r}SaturationPermille`]))],
         lightness: [0, ...COLOR_RANGES.map(r => unit(admitted[`${r}LightnessPermille`]))], overlap: 0 };
       break;
+    case 'recolor': {
+      // A Tritone map from the photo's luma: the measured finish luma lands on the named colour.
+      const knots = recolorTritoneKnots([admitted.redByte, admitted.greenByte, admitted.blueByte], unit(admitted.referenceLumaPermille));
+      const hexOf = (rgb: readonly number[]) => `#${rgb.map(v => Math.round(clamp01(v) * 255).toString(16).padStart(2, '0')).join('')}`;
+      type = 'tritone';
+      params = { shadow: hexOf(knots.shadow), midtone: hexOf(knots.midtone), highlight: hexOf(knots.highlight), amount: unit(admitted.amountPermille) };
+      break;
+    }
     case 'split-tone':
       type = 'split-toning';
       params = { shadowColor: admitted.splitTonePermille < 0 ? '#f0a050' : '#208c99',

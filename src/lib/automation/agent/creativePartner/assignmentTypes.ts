@@ -22,6 +22,8 @@ export interface CreativeAssignmentSourceV1 {
 export type CreativeAssignmentScopeV1 = Readonly<{ kind: 'whole-photo' }> | Readonly<{ kind: 'region'; regionId: string }>;
 export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'color-range' } & import('./colorTreatments').ColorRangeValues>
+  /** A measured on-device recolour of a private subject region: `referenceLumaPermille` is the finish's own luma, which lands on the named colour. */
+  | Readonly<{ kind: 'recolor'; redByte: number; greenByte: number; blueByte: number; referenceLumaPermille: number; amountPermille: number }>
   | Readonly<{ kind: 'split-tone'; splitTonePermille: number }>
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
   | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number }>
@@ -170,7 +172,7 @@ export interface CreativeAssignmentInputContextV1 {
  * splitting a request or withdrawing a part resolves the second and does nothing for the first.
  */
 export type CreativeAssignmentRefusalV1 =
-  | 'invalid-input' | 'unsupported' | 'needs-source' | 'needs-target' | 'needs-clarification'
+  | 'invalid-input' | 'unsupported' | 'mark-removal-not-isolated' | 'needs-source' | 'needs-target' | 'needs-clarification'
   | 'stale-source' | 'stale-attempt' | 'stale-frame' | 'stale-region' | 'stale-context'
   | 'ownership-changed' | 'proof-unavailable' | 'capacity' | 'clause-budget' | 'cancelled' | 'busy'
   | 'permission-required' | 'allowance-exhausted' | 'provider-unavailable'

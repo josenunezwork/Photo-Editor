@@ -1636,7 +1636,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         // it may not outlive it: keeping it would state a problem about a clause that is gone, and
         // it holds the one live region this withdrawal has to speak through. Refusals about the
         // source, the allowance or the provider say nothing about clauses and are left alone.
-        const answered = state.view.refusal === 'unsupported' || state.view.refusal === 'needs-clarification' || state.view.refusal === 'needs-target';
+        const answered = state.view.refusal === 'unsupported' || state.view.refusal === 'mark-removal-not-isolated'
+          || state.view.refusal === 'needs-clarification' || state.view.refusal === 'needs-target';
         update({ brief: next, refusal: answered ? null : state.view.refusal, announcement: announce('clause-withdrawn') });
         break;
       }
