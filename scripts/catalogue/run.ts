@@ -11,13 +11,13 @@ import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
-import { canonical, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
+import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
+import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
@@ -278,6 +278,7 @@ async function processRow(
   markBinding: PresentationMarkBinding | null,
   editorSession: CatalogueEditorSession | null,
   toneAdjustment: ImageToneAdjustment | null,
+  cpuCheckpoint: StageContext['cpuCheckpoint'],
 ): Promise<void> {
   if (isHardwareAdjustment(toneAdjustment)) {
     const { abstainReason, conflictFlags } = toneAdjustment;
@@ -324,6 +325,7 @@ async function processRow(
     editorRendered: null,
     markBinding,
     frameContinuation: null,
+    cpuCheckpoint,
     ...(baseline !== undefined ? {
       baseline,
       baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
@@ -735,6 +737,9 @@ export async function runCatalogue(
     const snapshots: Record<string, Listing> = { ...saved.listingSnapshots };
     for (const listing of listings) snapshots[hash(canonical(listing))] = listing;
     const rows = new Map(saved.rows.filter(row => planned.some(item => item.id === row.imageId)).map(row => [row.imageId, row]));
+    const implementation = spec.stages.separation === 'marketplace-cpu' && !options.only.length
+      ? await cpuSeparationImplementation() : undefined;
+    const cpuCheckpoint = implementation ? { storage: new SeparationCheckpoints(root), implementation } : undefined;
     let skipped = 0;
     const durableSnapshots = new Set<string>();
 
@@ -942,7 +947,7 @@ export async function runCatalogue(
         }
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
-        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj);
+        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }

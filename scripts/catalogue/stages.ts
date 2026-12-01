@@ -27,7 +27,8 @@ import {
   type RenderedCandidatePayload,
   type RenderedSizePayload,
 } from './editorSession';
-import { hash } from './identity';
+import { cpuSeparationKey, hash } from './identity';
+import type { SeparationCheckpoints } from './batchJournal';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, countNewClipping, isHardwareAdjustment, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
@@ -51,6 +52,7 @@ export interface StageContext {
   packedMarkMaster?: Size & { alpha: Float32Array };
   baseline?: number;
   baselineMarkBoxes?: Readonly<Record<string, Rect | null>>;
+  cpuCheckpoint?: { storage: SeparationCheckpoints; implementation: string };
 }
 
 export interface SeparationResult {
@@ -97,14 +99,29 @@ export const builtinStages: StageRegistry = {
         };
         const profileFile = join(directory, 'profile.json');
         await writeFile(profileFile, JSON.stringify(profile, null, 2) + '\n', { flag: 'wx' });
-        const result = await runMarketplaceBatch(parseBatchArgs([
+        const args = parseBatchArgs([
           '--in', join(directory, 'input'),
           '--out', join(directory, 'marketplace'),
           '--profile', profileFile,
           '--sam', 'none',
           '--format', 'png',
           '--concurrency', '1',
-        ]), { nested: true, frameProgram: async input => {
+        ]);
+        const { cpuCheckpoint, sourceSha256 } = context;
+        const key = cpuCheckpoint && sourceSha256 ? (tonedSourceSha256: string) => cpuSeparationKey({
+          implementation: cpuCheckpoint.implementation,
+          sourceSha256,
+          tonedSourceSha256,
+          toneStage: spec.stages.tone,
+          toneAdjustment: context.toneAdjustment ?? null,
+          settings: { subjectPolicy: args.subjectPolicy ?? 'auto', holePolicy: args.holePolicy ?? 'background' },
+        }) : null;
+        const result = await runMarketplaceBatch(args, { nested: true, ...(cpuCheckpoint && key ? {
+          separationCheckpoint: {
+            read: digest => cpuCheckpoint.storage.read(key(digest)),
+            write: (digest, value) => cpuCheckpoint.storage.write(key(digest), value),
+          },
+        } : {}), frameProgram: async input => {
           const result = await runPresentationFrame({ ...input, mark: context.markBinding });
           context.frameContinuation = result.continuation;
           if (context.markBinding?.relative) {
