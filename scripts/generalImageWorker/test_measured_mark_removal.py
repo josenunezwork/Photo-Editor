@@ -70,6 +70,17 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertEqual(result["measurements"]["opaqueContextFill"], 1)
         np.testing.assert_array_equal(result["pixels"], self.source)
 
+    def test_single_opaque_speck_can_have_support_beside_transparency(self):
+        self.source[..., :3] = (213, 209, 200)
+        self.source[:3, :, 3] = 0
+        self.mask[:] = False
+        self.mask[8, 81] = True
+        marked = self.source.copy()
+        marked[self.mask, :3] = (10, 15, 20)
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["opaqueContextFill"], 1)
+        np.testing.assert_array_equal(result["pixels"], self.source)
+
     def test_alpha_seam_cannot_supply_missing_opposing_context(self):
         self.source[..., :3] = 192
         self.source[61:124, 45, 3] = 0

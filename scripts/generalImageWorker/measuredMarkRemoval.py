@@ -5,6 +5,9 @@ from scipy import ndimage, spatial
 
 _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
 _MEASURED_REMOVAL_VENT_GUARD = False
+_REMOVAL_NEAR_RADIUS = 12
+_REMOVAL_FAR_RADIUS = 24
+_REMOVAL_MIN_CONTEXT_SAMPLES = 32
 
 
 def _removal_surface_faithful_fill(rgb, mask, far, med):
@@ -215,21 +218,32 @@ def _removal_opaque_context_fill(rgb, opaque, mask, distance, near, far):
     if component == 0 or np.any(boundary != component):
         return None
 
-    y, x = np.nonzero(labels == component)
+    support = labels == component
     target_y, target_x = np.nonzero(mask)
-    near_samples = near[y, x]
+    left, right = target_x.min(), target_x.max()
+    top, bottom = target_y.min(), target_y.max()
 
-    def sampled_on_both_sides(coords, target):
-        for side in (coords < target.min(), coords > target.max()):
-            if np.count_nonzero(side & near_samples) < 32 or np.count_nonzero(side & ~near_samples) < 32:
-                return False
-        return True
+    def side_has_support(rows, columns):
+        side = support[rows, columns]
+        seed = side & (distance[rows, columns] == 1)
+        connected = ndimage.binary_propagation(seed, mask=side)
+        return (np.count_nonzero(connected & near[rows, columns]) >= _REMOVAL_MIN_CONTEXT_SAMPLES
+                and np.count_nonzero(connected & far[rows, columns]) >= _REMOVAL_MIN_CONTEXT_SAMPLES)
 
-    if not (sampled_on_both_sides(x, target_x) or sampled_on_both_sides(y, target_y)):
+    # Reach each side from its own boundary. A route around a seam through another side
+    # cannot supply its samples. Two pixels of leeway give a speck room for enough support.
+    columns = slice(max(0, left - 2), right + 3)
+    rows = slice(max(0, top - 2), bottom + 3)
+    radius = _REMOVAL_FAR_RADIUS
+    horizontal = (side_has_support(rows, slice(max(0, left - radius), left))
+                  and side_has_support(rows, slice(right + 1, right + radius + 1)))
+    if not horizontal and not (side_has_support(slice(max(0, top - radius), top), columns)
+                               and side_has_support(slice(bottom + 1, bottom + radius + 1), columns)):
         return None
 
     # Fit the measured surface directly. Filtering or borrowing grain across the alpha edge
     # would depend on hidden RGB, and a robust average alone could conceal a narrow visible seam.
+    y, x = np.nonzero(support)
     design = np.column_stack((np.ones(x.size), x, y))
     samples = rgb[y, x]
     plane, _, rank, _ = np.linalg.lstsq(design, samples, rcond=None)
@@ -253,9 +267,9 @@ def edit(images, context):
     if not np.any(mask) or np.any(alpha[mask] != 255):
         return finish("The mark needs an opaque source region.")
     distance = ndimage.distance_transform_edt(~mask)
-    near = (distance > 0) & (distance <= 12)
-    far = (distance > 12) & (distance <= 24)
-    if near.sum() < 32 or far.sum() < 32:
+    near = (distance > 0) & (distance <= _REMOVAL_NEAR_RADIUS)
+    far = (distance > _REMOVAL_NEAR_RADIUS) & (distance <= _REMOVAL_FAR_RADIUS)
+    if min(near.sum(), far.sum()) < _REMOVAL_MIN_CONTEXT_SAMPLES:
         return finish("There is too little opaque context around the mark.")
     if np.any(alpha[near | far] != 255):
         patched = _removal_opaque_context_fill(rgb, alpha == 255, mask, distance, near, far)
@@ -271,9 +285,9 @@ def edit(images, context):
     if uniform_ring is None:
         # A mark or corner speck sitting 8..20 px from a product has uniform immediate context
         # even when the outer 12..24 px ring reaches the product. Keep the strict 1-px edge guard.
-        for radius in (12, 8):
+        for radius in (_REMOVAL_NEAR_RADIUS, 8):
             ring = (distance > 0) & (distance <= radius)
-            if ring.sum() >= 32 and _uot_robust_rgb_span(rgb[ring]) <= 12:
+            if ring.sum() >= _REMOVAL_MIN_CONTEXT_SAMPLES and _uot_robust_rgb_span(rgb[ring]) <= 12:
                 uniform_ring = ring
                 break
     if uniform_ring is not None:
