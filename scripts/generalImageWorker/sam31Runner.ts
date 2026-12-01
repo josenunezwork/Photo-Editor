@@ -33,7 +33,8 @@ export class Sam31Runner {
   private initialized: Promise<boolean> | null = null;
   private unavailable = false;
   private closed = false;
-  private restartCount = 0;
+  private failureCount = 0;
+  private nextRestartDelayMs: number | null = 0;
   private readyAt: number | null = null;
   private requestSequence = 0;
   private requestRecovery: (() => void) | undefined;
@@ -86,7 +87,7 @@ export class Sam31Runner {
     const correlationId = currentWorkerRequestId();
     const wireRequest = correlationId ? { ...request, requestId: `${correlationId}-${++this.requestSequence}` } : request;
     return await new Promise<Sam31Response>((resolveResult, rejectResult) => {
-      const cancel = () => { this.fail(new Error('sam31-cancelled')); };
+      const cancel = () => this.cancelRequest();
       const timer = setTimeout(() => this.fail(new Error('sam31-timeout')), 90_000);
       const clear = () => { clearTimeout(timer); signal.removeEventListener('abort', cancel); };
       signal.addEventListener('abort', cancel, { once: true });
@@ -110,18 +111,19 @@ export class Sam31Runner {
   }
   async close(): Promise<void> {
     this.closed = true;
-    await this.stop(new Error('sam31-closed'));
+    await this.stop(new Error('sam31-closed'), 'requested');
   }
   private async available(signal: AbortSignal): Promise<boolean> {
     if (signal.aborted) throw new Error('sam31-cancelled');
-    const cancel = () => this.fail(new Error('sam31-cancelled'));
+    const cancel = () => this.cancelRequest();
     signal.addEventListener('abort', cancel, { once: true });
     try {
       if (this.unavailable) {
         const stopped = this.shutdown;
         await stopped;
         if (signal.aborted) throw new Error('sam31-cancelled');
-        if (this.closed || this.restartCount >= RESTART_DELAYS_MS.length) return false;
+        const backoff = this.nextRestartDelayMs;
+        if (this.closed || backoff === null) return false;
         if (this.shutdown === stopped) {
           // Initialization may still be returning from verification. It must see the old
           // generation as unavailable before a new generation can clear that state.
@@ -132,7 +134,7 @@ export class Sam31Runner {
             this.shutdown = null;
             this.didExit = false;
             this.stderrBytes = 0;
-            this.initialized = this.initialize(RESTART_DELAYS_MS[this.restartCount++]!, signal);
+            this.initialized = this.initialize(backoff, signal);
           }
         }
       }
@@ -162,7 +164,10 @@ export class Sam31Runner {
         this.ready = { resolve: () => { clearTimeout(timer); resolveReady(); }, reject: error => { clearTimeout(timer); rejectReady(error); } };
       });
       this.modelReady = !this.unavailable;
-      if (this.modelReady) this.readyAt = performance.now();
+      if (this.modelReady) {
+        this.readyAt = performance.now();
+        this.nextRestartDelayMs = 0;
+      }
       return this.modelReady;
     } catch { await this.stop(new Error('sam31-startup-failed')); return false; }
   }
@@ -204,11 +209,14 @@ export class Sam31Runner {
       this.pending = null; pending.resolve(parsed);
     }
   }
+  private cancelRequest(): void { void this.stop(new Error('sam31-cancelled'), 'requested').catch(() => undefined); }
   private fail(error: Error): void { void this.stop(error).catch(() => undefined); }
-  private stop(error: Error): Promise<void> {
+  private stop(error: Error, cause: 'failure' | 'requested' = 'failure'): Promise<void> {
     if (this.shutdown) return this.shutdown;
     this.unavailable = true;
-    if (this.readyAt !== null && performance.now() - this.readyAt >= HEALTHY_UPTIME_MS) this.restartCount = 0;
+    if (this.readyAt !== null && performance.now() - this.readyAt >= HEALTHY_UPTIME_MS) this.failureCount = 0;
+    // A cancelled startup preserves any backoff already owed to an earlier failure.
+    if (cause === 'failure') this.nextRestartDelayMs = RESTART_DELAYS_MS[this.failureCount++] ?? null;
     this.readyAt = null;
     this.modelReady = false;
     this.encodedSourceKey = null;
@@ -226,7 +234,7 @@ export class Sam31Runner {
       finally { this.child = null; pending?.reject(failure); }
     });
     void this.shutdown.then(() => {
-      if (!this.closed && this.restartCount < RESTART_DELAYS_MS.length) this.requestRecovery?.();
+      if (!this.closed && this.nextRestartDelayMs !== null) this.requestRecovery?.();
     }, () => undefined);
     return this.shutdown;
   }
