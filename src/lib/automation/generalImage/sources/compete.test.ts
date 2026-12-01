@@ -148,7 +148,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(removalProps.map(p => p.sourceKind)).toContain('fill:match-ring');
   });
 
-  it('ranks donor above flat match-ring on periodic stripes at $0, skips unavailable candidates, and calls contact-sheet reviewer at most once', async () => {
+  it('refuses match-ring on periodic stripes, ranks donor above solid fill, and calls the reviewer at most once', async () => {
     const { truth, marked, matte } = makePeriodicStripedRaster(120, 96);
     const layer: Extract<Layer, { kind: 'patch' }> = {
       id: 'l-stripe-mark',
@@ -161,10 +161,10 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       inpaintDonorAvailable: true,
       inpaintLamaAvailable: true,
       markRemovalAvailable: false,
+      planCandidates: [{ fill: [85, 85, 85] }],
     });
-    expect(proposals.map(p => p.sourceKind)).toEqual(['fill:match-ring', 'inpaint:donor', 'inpaint:lama']);
+    expect(proposals.map(p => p.sourceKind)).toEqual(['fill:match-ring', 'fill:rgb', 'inpaint:donor', 'inpaint:lama']);
 
-    // `runSource` runs real on-device `fill:match-ring` and real on-device `inpaint:donor`; `inpaint:lama` throws SourceUnavailableError.
     const measuredOnly = await runLayerCompetition({
       layer,
       intent: 'Remove the red mark from the striped louvers.',
@@ -175,12 +175,12 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       sharePreviews: false,
     });
     expect(measuredOnly).not.toBeNull();
-    expect(measuredOnly!.refused.map(r => r.sourceKind)).toEqual(['inpaint:lama']);
+    expect(measuredOnly!.refused.map(r => r.sourceKind)).toEqual(['fill:match-ring', 'inpaint:lama']);
     expect(measuredOnly!.candidates).toHaveLength(2);
     expect(measuredOnly!.winner.proposal.sourceKind).toBe('inpaint:donor');
     expect(measuredOnly!.usedReviewer).toBe(false);
 
-    // Verify winner beats single-Source fill:match-ring against ground truth with 0 outside-matte delta.
+    // An explicit solid fill is still a viable proposal, with worse error against the planted truth.
     const mae = (raster: Raster) => {
       let err = 0;
       let n = 0;
@@ -201,7 +201,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       }
       return { insideMae: err / (n * 3), maxOutside };
     };
-    const baseMetrics = mae(measuredOnly!.candidates.find(c => c.proposal.sourceKind === 'fill:match-ring')!.raster);
+    const baseMetrics = mae(measuredOnly!.candidates.find(c => c.proposal.sourceKind === 'fill:rgb')!.raster);
     const winMetrics = mae(measuredOnly!.winner.raster);
     expect(winMetrics.maxOutside).toBe(0);
     expect(winMetrics.insideMae).toBeLessThan(baseMetrics.insideMae);
@@ -212,10 +212,12 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       expect(input.candidates.length).toBe(2);
       expect(input.contactSheet.width).toBeGreaterThan(0);
       expect(input.contactSheet.height).toBeGreaterThan(0);
+      const donor = input.candidates.find((candidate: { sourceKind: string }) => candidate.sourceKind === 'inpaint:donor');
+      const solid = input.candidates.find((candidate: { sourceKind: string }) => candidate.sourceKind === 'fill:rgb');
       return {
-        winner: 'B' as const,
-        ranking: ['B' as const, 'A' as const],
-        reason: 'Candidate B preserves the periodic louver stripes cleanly.',
+        winner: donor.label,
+        ranking: [donor.label, solid.label],
+        reason: 'The donor preserves the periodic louver stripes cleanly.',
         defectBox: null,
       };
     });
