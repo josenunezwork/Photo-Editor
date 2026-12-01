@@ -19,6 +19,7 @@ function ports(): CompositeExportPorts {
     compositorRef: { current: null }, consumedReviewedExportsRef: { current: new Set() },
     reviewedExportsRef: { current: new Map() }, rememberRecentFile: vi.fn(), showToast: vi.fn(),
     compositeSnapshotIdentityMatches: () => true, reviewedExportSourceFitsBound: () => true,
+    hasInlineTextDraft: () => false,
   };
 }
 

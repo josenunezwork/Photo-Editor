@@ -1,6 +1,8 @@
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, fitBrandMarkToSlot,
+  prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
@@ -368,6 +370,27 @@ function resampleStraightRgbaLinear(src: Uint8Array, sw: number, sh: number, dw:
     }
   }
   return out;
+}
+
+function prepareMeasuredLogoLayer(
+  decoded: ReplacementMarkMatchInput, mode: BrandMarkPlacementKind,
+  source: LocalMethodSource, target: Size, oldMark: ValidatedLocalMethodMark | null,
+  backdrop: readonly [number, number, number],
+): LocalMethodLogoLayer | 'logo-aspect-mismatch' | null {
+  const asset = prepareBrandMark({ ...decoded, data: decoded.rgba });
+  if (!asset) return null;
+  if (mode === 'canvas-anchor') {
+    const box = brandMarkAnchorBox(target, asset, { ...decoded, kind: mode });
+    if (!box || box.width < 4 || box.height < 4 || box.height > target.height * 0.25) return null;
+    return { width: box.width, height: box.height, box, rgba: brandMarkStampLayer(asset, box, backdrop).data };
+  }
+  if (!oldMark?.onPlainBackground) return null;
+  const box = retainedBrandMarkBox(oldMark.box, oldMark.corner, source, target);
+  const corners = brandMarkInkCorners(oldMark.box, oldMark.ink);
+  if (!box || !corners) return null;
+  if (fitBrandMarkToSlot(asset, corners).kind === 'aspect-mismatch') return 'logo-aspect-mismatch';
+  const layer = brandMarkInkLayer({ ...source, data: source.rgba }, asset, { grid: source, box: oldMark.box, ink: oldMark.ink, corners }, box);
+  return layer ? { width: box.width, height: box.height, box, rgba: layer.data } : null;
 }
 
 function prepareReplacementLogoLayer(
@@ -1138,7 +1161,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       ?? analyzeLocalMethodPhotoMarks(artifact, source, pixelDigest, markEvidenceSnapshot));
     if (!markAnalysis.ok) return refuse(markAnalysis.reason);
     const { replacement: decodedReplacementMark, validatedMark, marginTextOutcome } = markAnalysis;
-    const replacementLogo = decodedReplacementMark ? prepareReplacementLogoLayer(decodedReplacementMark, target) : null;
+    const placement = artifact.logos?.policy === 'replace' ? artifact.logos.mark.placement : undefined;
+    const placementBackdrop = placement && parseHexBackgroundColor(target.background);
+    const replacementLogo = decodedReplacementMark && (placement
+      ? placementBackdrop && prepareMeasuredLogoLayer(decodedReplacementMark, placement, source, target, validatedMark.mark, placementBackdrop)
+      : prepareReplacementLogoLayer(decodedReplacementMark, target)) || null;
     if (validatedMark.markNotCheckedReason) {
       receipt = { ...receipt, markNotCheckedReason: validatedMark.markNotCheckedReason };
     }
@@ -1155,6 +1182,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
       return refuse('mark-not-on-plain-background');
     }
+    if (placement === 'surface-quad' && !validatedMark.mark) return refuse('logo-uncertain');
+    if (replacementLogo === 'logo-aspect-mismatch') return refuse(replacementLogo);
     if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
     const verifiedPlainMark = validatedMark.mark?.onPlainBackground ? validatedMark.mark : null;
     // Remove and replace require the run to have learned at least one shared logo from the set.

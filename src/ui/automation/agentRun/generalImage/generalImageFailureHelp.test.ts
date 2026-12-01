@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_FAILURE_HELP_COPY, generalImageAttentionSentence, generalImageFailureHelp } from './generalImageFailureHelp';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -52,6 +53,12 @@ function makeView(overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTa
 }
 
 describe('generalImageFailureHelp', () => {
+  it.each([PERSPECTIVE_STRAIGHTEN_COPY.scope, PERSPECTIVE_STRAIGHTEN_COPY.unavailable])('shows a closed perspective refusal', summary => {
+    const view = makeView({ phase: 'unsupported', terminalReason: 'planner-unsupported', summary });
+    expect(generalImageAttentionSentence(view, null)).toBe(summary);
+    expect(generalImageFailureHelp(view, { selected: null, canRetry: false, canRetryExpired: false, canTryOnDevice: false }))
+      .toMatchObject({ sentence: summary, action: 'change-request' });
+  });
   it('shows the measured glass limit and offers to change the request', () => {
     const view = makeView({ phase: 'unsupported', terminalReason: 'glass-pane-limit' });
     expect(generalImageAttentionSentence(view, null)).toBe(GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes);
