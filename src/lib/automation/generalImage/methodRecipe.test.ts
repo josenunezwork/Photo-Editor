@@ -147,7 +147,7 @@ describe('portable recipe method reader', () => {
     ['code string', (v: ReturnType<typeof definition>) => { Object.assign(v.artifact.helpers[0]!, { program: 'eval(input)' }); }],
     ['range', (v: ReturnType<typeof definition>) => { v.parameters[0]!.max = 0.9; }],
     ['wrong parameter type', (v: ReturnType<typeof definition>) => { v.parameters[0]!.type = 'text'; }],
-    ['unknown binding', (v: ReturnType<typeof definition>) => { v.artifact.helpers[1]!.margin = { parameter: 'missing' }; }],
+    ['unknown binding', (v: ReturnType<typeof definition>) => { Object.assign(v.artifact.helpers[1]!, { margin: { parameter: 'missing' } }); }],
     ['mint provenance', (v: ReturnType<typeof definition>) => { v.artifact.recipe.steps = [{ type: 'minted-effect-add' }]; }],
     ['unknown recipe field', (v: ReturnType<typeof definition>) => { Object.assign(v.artifact.recipe, { script: 'run()' }); }],
     ['unknown step field', (v: ReturnType<typeof definition>) => { Object.assign(v.artifact.recipe.steps[0]!, { command: 'run()' }); }],
