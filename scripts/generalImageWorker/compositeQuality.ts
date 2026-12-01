@@ -73,6 +73,7 @@ interface FloorSample {
   readonly x: number;
   readonly y: number;
   readonly attenuation: number;
+  readonly peakAttenuation: number;
   readonly clipped: boolean;
 }
 
@@ -94,16 +95,25 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
     const pi = floor * width + x;
     if (luma(source, pi) <= cabinet + 32 || people.some(person => person[pi] || person[pi + 6 * width])) continue;
     let attenuation = 0;
+    let peakAttenuation = 0;
     for (let i = 1; i <= 4; i++) {
       attenuation -= delta(frame, pi + i * width) / 4;
     }
-    // Probe 4-6 px onto the open floor (past any 1-3 px antialiased plinth fringe) for sweep clipping.
+    // Check 0..6 px below the floor start (strictly outside subject mask) so tight 1 px creases
+    // on clipped sweeps and slightly offset cast shadows are both observed.
+    for (let i = 0; i <= 6 && floor + i < height; i++) {
+      const pos = pi + i * width;
+      if (mask[pos]) continue;
+      const drop = -delta(frame, pos);
+      if (drop > peakAttenuation) peakAttenuation = drop;
+    }
+    // Probe 4-6 px onto the open floor (past any 1-3 px antialiased plinth fringe) for high-key white sweeps.
     let clippedCount = 0;
     for (let i = 4; i <= 6 && floor + i < height; i++) {
       const off = (pi + i * width) * 4;
-      if (Math.min(source[off]!, source[off + 1]!, source[off + 2]!) >= 254) clippedCount++;
+      if (Math.min(source[off]!, source[off + 1]!, source[off + 2]!) >= 250) clippedCount++;
     }
-    samples.push({ x, y: floor, attenuation, clipped: clippedCount >= 2 });
+    samples.push({ x, y: floor, attenuation, peakAttenuation, clipped: clippedCount >= 2 });
   }
   return samples;
 }
@@ -139,12 +149,12 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
   const p85 = sorted[Math.floor(sorted.length * 0.85)]!;
   const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
   const clippedFraction = samples.filter(sample => sample.clipped).length / samples.length;
-  const darkCount = samples.filter(sample => sample.attenuation >= 0.25).length;
-  // On blown-out pure-white sweeps (>= 254), real photographed contact creases dip softly below 255
-  // (0.5-4 sRGB). Non-clipped floors carry a broader visible shadow (>= 2.0 sRGB at p85).
-  const hasVisibleShadow = clippedFraction >= 0.6
-    ? p95 >= 0.5 && darkCount >= 3
-    : p85 >= 2.0 || reference >= 1.5;
+  const peakDarkCount = samples.filter(sample => sample.peakAttenuation >= 0.75).length;
+  // On bright high-key sweeps (>= 250), a tight 1-2 px photographed contact crease dips softly below the sweep
+  // without filling all 4 rows, whereas unshadowed pastes leave 0 darkened floor columns.
+  const hasVisibleShadow = clippedFraction >= 0.55
+    ? peakDarkCount >= 3 || p95 >= 0.5
+    : p85 >= 1.5 || reference >= 1.0 || peakDarkCount >= Math.max(6, Math.ceil(samples.length * 0.15));
   const missingShadow = expectAddedContactShadow && !hasVisibleShadow;
   // Work in short spans so a single grout line or pixel does not set the base verdict.
   let found: CompositeQualityFinding | null = null;
@@ -153,7 +163,13 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
     const left = group[0]!, right = group[5]!;
     if (right.x - left.x > 14 || Math.abs(right.y - left.y) > 19) continue;
     const near = group.reduce((sum, sample) => sum + sample.attenuation, 0) / group.length;
-    const gap = reference >= 14 && near < reference * 0.46 ? reference - near : 0;
+    // Require shadowed shoulders on both sides so a natural side-lit directional shadow tapering off
+    // one end of the base is not mistaken for an interior missing-shadow gap.
+    let leftShoulder = 0, rightShoulder = 0;
+    for (let k = Math.max(0, i - 16); k < i; k++) leftShoulder = Math.max(leftShoulder, samples[k]!.attenuation);
+    for (let k = i + 6; k < Math.min(samples.length, i + 22); k++) rightShoulder = Math.max(rightShoulder, samples[k]!.attenuation);
+    const twoSided = leftShoulder >= 14 && rightShoulder >= 14;
+    const gap = twoSided && reference >= 14 && near < reference * 0.46 ? reference - near : 0;
     const missing = missingShadow && near < 5 ? 5 - Math.max(0, near) : 0;
     const strength = Math.max(missing, gap);
     if (strength <= (found?.strength ?? 0)) continue;

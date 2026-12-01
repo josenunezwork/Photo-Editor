@@ -232,7 +232,7 @@ def _shd_ambient_tint(img, ground, excluded, lut):
     if count < 64:
         return _shd_np.ones(3, _shd_np.float32), 0.5, 0.0
     rgb = img[obs, :3]
-    clip_frac = float((rgb.min(axis=-1) >= 254).mean())
+    clip_frac = float((rgb.min(axis=-1) >= 253).mean())
     lin = lut[rgb]
     luma_w = _shd_np.array([0.2126, 0.7152, 0.0722], _shd_np.float32)
     y = lin @ luma_w
@@ -775,10 +775,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     else:
         shadow = _shd_np.clip((1.0 - (1.0 - contact) * (1.0 - cast)) * scene, 0.0, 1.0)
     del cwins
-    if not legacy and ground_mask is not None and clip_frac >= 0.85:
+    if not legacy and ground_mask is not None and clip_frac >= 0.55:
         # Blown-out pure-white studio sweeps carry overexposure headroom above 1.0 linear:
         # outer penumbra tails clip back to white while the peak contact crease dips softly below 255.
-        sweep_ev = 1.0 + 0.42 * min(1.0, (clip_frac - 0.85) / 0.10)
+        sweep_ev = 1.0 + 0.42 * min(1.0, (clip_frac - 0.55) / 0.25)
         shadow = _shd_np.clip(1.0 - sweep_ev * (1.0 - shadow), 0.0, 1.0)
     if floor_contacts and contact_strength > 0:
         _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, bridge_gap, min(1.0, 2.0 * contact_strength), lut, broad_base=broad_base)

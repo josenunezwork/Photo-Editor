@@ -148,7 +148,7 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
       samples[0].push(r);
       samples[1].push(g);
       samples[2].push(b);
-      if (Math.min(r, g, b) >= 254) clipped++;
+      if (Math.min(r, g, b) >= 253) clipped++;
       const lr = SRGB8_TO_LINEAR[r]!, lg = SRGB8_TO_LINEAR[g]!, lb = SRGB8_TO_LINEAR[b]!;
       linSamples.push({ y: LUMA_R * lr + LUMA_G * lg + LUMA_B * lb, r: lr, g: lg, b: lb });
     }
@@ -220,7 +220,7 @@ export function renderStudioShadowPatch(
   const maxCastY = Math.ceil(2.6 * castLen);
   const maxSigma = sigma0 + kPen * maxCastY;
   const maxShear = Math.abs(shearX) * maxCastY;
-  const sweepEv = clippedFraction >= 0.85 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.85) / 0.1) : 1;
+  const sweepEv = clippedFraction >= 0.55 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.55) / 0.25) : 1;
 
   const data = crop.data.slice();
   const { roi } = crop;

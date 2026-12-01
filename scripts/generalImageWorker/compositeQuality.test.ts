@@ -217,4 +217,21 @@ describe('composite inspection', () => {
     expect(subtleReal.metrics.reached).toBe(1);
     expect(unshadowed.metrics.triggered).toBeGreaterThan(0);
   });
+
+  it('accepts a naturally side-lit directional shadow tapering off one side of the base', () => {
+    const { frame, subject, person } = scene();
+    for (let x = 20; x < 158; x++) {
+      // Smooth directional shadow strong on the right and tapering cleanly to 0 on the lit left side.
+      const weight = Math.max(0, Math.min(1, (x - 45) / 55));
+      for (let y = base(x) + 1; y < height; y++) {
+        const p = y * width + x;
+        if (person[p]) continue;
+        const d = y - base(x);
+        const v = Math.round(170 - 34 * weight * Math.exp(-d / 11));
+        frame.candidate.set([v, v, v, 193], p * 4);
+      }
+    }
+    const findings = inspectCompositeQuality(frame, subject, [person], { expectAddedContactShadow: true });
+    expect(findings).toEqual([]);
+  });
 });
