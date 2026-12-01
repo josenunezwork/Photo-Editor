@@ -1,13 +1,17 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { jpegFrameInfo } from '../marketplaceBatch/decode';
 import type { EvalBox, OutsideChangeReport, PixelDiffMetrics } from './types';
 
 const exec = promisify(execFile);
+const JPEG_MAX_PIXELS = 100_000_000;
+const JPEG_MAX_MEMORY_MIB = 2048;
 
 export interface RgbaImage {
   readonly width: number;
@@ -39,6 +43,42 @@ function decodePngBytes(bytes: Uint8Array): RgbaImage {
   };
 }
 
+async function decodeCmykJpeg(raw: Uint8Array): Promise<RgbaImage> {
+  // Use the checksum-verified bytes and return packed rows to avoid a second full-sized PNG decode.
+  const script = `
+import io, struct, sys
+from PIL import Image, ImageCms
+
+limit = int(sys.argv[1])
+Image.MAX_IMAGE_PIXELS = limit
+with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=['JPEG']) as image:
+    width, height = image.size
+    if width * height > limit:
+        raise ValueError('JPEG exceeds the pixel limit')
+    profile = image.info.get('icc_profile')
+    transform = ImageCms.buildTransform(
+        ImageCms.ImageCmsProfile(io.BytesIO(profile)), ImageCms.createProfile('sRGB'), 'CMYK', 'RGB'
+    ) if profile else None
+    output = sys.stdout.buffer
+    output.write(struct.pack('>II', width, height))
+    for top in range(0, height, 64):
+        strip = image.crop((0, top, width, min(top + 64, height)))
+        if transform:
+            strip = ImageCms.applyTransform(strip, transform)
+        output.write(strip.convert('RGBA').tobytes())
+`;
+  const child = exec('python3', ['-I', '-c', script, String(JPEG_MAX_PIXELS)], {
+    encoding: 'buffer', maxBuffer: 8 + JPEG_MAX_PIXELS * 4,
+  });
+  const [{ stdout }] = await Promise.all([child, pipeline([raw], child.child.stdin!)]);
+  if (stdout.length < 8) throw new Error('Incomplete CMYK JPEG decode');
+  const width = stdout.readUInt32BE(0), height = stdout.readUInt32BE(4);
+  if (!width || !height || width * height > JPEG_MAX_PIXELS || stdout.length !== 8 + width * height * 4) {
+    throw new Error('Invalid CMYK JPEG decode dimensions');
+  }
+  return { width, height, data: new Uint8Array(stdout.buffer, stdout.byteOffset + 8, stdout.length - 8) };
+}
+
 /** Decodes PNG, JPEG, or WebP from disk into straight RGBA8 pixels. */
 export async function readImageRgba(filePath: string, expectedSha256?: string): Promise<RgbaImage> {
   const raw = new Uint8Array(await readFile(filePath));
@@ -47,7 +87,11 @@ export async function readImageRgba(filePath: string, expectedSha256?: string): 
   }
   if (isPng(raw)) return decodePngBytes(raw);
   if (isJpeg(raw)) {
-    const decoded = jpeg.decode(raw, { useTArray: true, formatAsRGBA: true });
+    if (jpegFrameInfo(raw)?.components === 4) return decodeCmykJpeg(raw);
+    const decoded = jpeg.decode(raw, {
+      useTArray: true, formatAsRGBA: true, maxResolutionInMP: JPEG_MAX_PIXELS / 1_000_000,
+      maxMemoryUsageInMB: JPEG_MAX_MEMORY_MIB,
+    });
     return {
       width: decoded.width,
       height: decoded.height,
