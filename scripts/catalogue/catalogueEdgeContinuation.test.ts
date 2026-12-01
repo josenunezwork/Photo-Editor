@@ -65,6 +65,13 @@ describe('cohort edge continuation', () => {
       }
       const actual = continueCatalogueEdges(source, draft, mask, protectedPixels);
       expect(actual.spans).toBeGreaterThan(0);
+      const guard = {
+        misaligned: 'disagreeingGeometry',
+        transparent: 'transparentReads',
+        wide: 'wideSpans',
+        protected: 'protectedReads',
+      } as const;
+      expect(actual.rejected[guard[flaw]]).toBeGreaterThan(0);
       expect(actual.changed).toBe(0);
       expect(actual.raster).toBe(draft);
     },

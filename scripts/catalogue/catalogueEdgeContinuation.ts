@@ -16,9 +16,18 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
   let spans = 0;
   let confirmed = 0;
   let conflicts = 0;
+  const rejected = { wideSpans: 0, protectedReads: 0, transparentReads: 0, disagreeingGeometry: 0 };
 
   function visible(pixel: number) {
-    return !mask[pixel] && !protectedPixels?.[pixel] && source.data[4 * pixel + 3] === 255;
+    if (protectedPixels?.[pixel]) {
+      rejected.protectedReads++;
+      return false;
+    }
+    if (source.data[4 * pixel + 3] !== 255) {
+      rejected.transparentReads++;
+      return false;
+    }
+    return !mask[pixel];
   }
 
   function observeFlank(base: number, edge: number, direction: number, length: number, step: number, cross: number, gap: number) {
@@ -58,7 +67,11 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
         while (end < length && mask[base + end * step]) end++;
         spans++;
         const gap = end - start;
-        if (gap > 64 * scale || start < 4 || end + 4 > length) continue;
+        if (gap > 64 * scale) {
+          rejected.wideSpans++;
+          continue;
+        }
+        if (start < 4 || end + 4 > length) continue;
         let opaqueSpan = true;
         for (let p = start; p < end; p++) {
           const pixel = base + p * step;
@@ -75,7 +88,10 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
         // Separate fits must predict the same straight edge across the gap, including its direction.
         const left = near.at(start);
         const right = far.at(end - 1);
-        if (Math.abs(left - far.at(start)) > 0.75 || Math.abs(right - near.at(end - 1)) > 0.75) continue;
+        if (Math.abs(left - far.at(start)) > 0.75 || Math.abs(right - near.at(end - 1)) > 0.75) {
+          rejected.disagreeingGeometry++;
+          continue;
+        }
         if (Math.min(left, right) > 1.5 * scale || Math.max(left, right) < -1.5 * scale) continue;
         confirmed++;
         for (let position = start; position < end; position++) {
@@ -114,7 +130,7 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
     data.set(colour, 4 * pixel);
     changed++;
   }
-  return { raster: data ? { width, height, data } : draft, spans, confirmed, conflicts, changed };
+  return { raster: data ? { width, height, data } : draft, spans, confirmed, conflicts, changed, rejected };
 }
 
 function fitEdgeLine(samples: readonly EdgeSample[], gap: number): EdgeLine | null {
