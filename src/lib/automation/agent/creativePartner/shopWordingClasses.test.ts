@@ -27,13 +27,16 @@ describe('shop wording reaches the existing on-device operation', () => {
   it.each([
     'Cut out the watermark',
     'Cut out the logo',
+    'Cut out the price tag',
     'Cut out the face',
     'Cut out the locker door',
     'Cut out the person in the background',
     'Cut out the second locker',
+    'Cut out the center locker',
     'Cut out the locker and remove its label',
     'Put the lockers on the floor',
     'Put the logo on a white background',
+    'Put the rear locker on a white background',
     'Add a soft drop shadow under the locker without touching the label',
   ])('leaves a different target or edit unclaimed by the shop routes for %s', words => {
     expect(readSubjectBackgroundRequest(words, 'local')).toBeNull();
