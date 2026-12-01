@@ -3,7 +3,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
+import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   Attempt,
   AttemptOutcome,

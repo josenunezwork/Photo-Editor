@@ -3,7 +3,8 @@ import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneMode
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { completePaidMarkFootprint, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
-import { isFrameExtensionMatte, type Layer, type PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
+import type { Layer, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
