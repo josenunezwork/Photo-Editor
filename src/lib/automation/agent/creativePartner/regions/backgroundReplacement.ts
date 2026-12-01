@@ -2,6 +2,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { nearestBackgroundColourLabel, resolveBackgroundColourName, type NamedBackgroundColour } from '@/lib/selection/subjectBackgroundColours';
+import { SUBJECT_PHRASE_V1 } from './subjectPhrase';
 
 /**
  * Ask's words for a background replacement. The colour vocabulary, the matte preparation and the
@@ -71,6 +72,13 @@ export function readProductFramingRequestV1(wording: string): ProductFramingInte
   return null;
 }
 
+const FLOOR_SHADOW = new RegExp(
+  '^(?:(?:add|put|give(?: ' + SUBJECT_PHRASE_V1 + ')?|create|render) )?'
+  + '(?:(?:a|an|some) )?(?:(soft|subtle|natural|gentle|light|strong|darker|deeper) )?'
+  + '(?:(floor|ground|contact|drop|underneath) )?shadow'
+  + '(?: (?:underneath|(?:under|beneath|below)(?: ' + SUBJECT_PHRASE_V1 + ')?|on the (?:floor|ground)))?$', 'u',
+);
+
 /** Recognizes on-device grounded product floor/contact shadow synthesis requests. */
 export function readFloorShadowRequestV1(wording: string): FloorShadowIntentV1 | null {
   if (typeof wording !== 'string' || wording.length > 2000) return null;
@@ -78,15 +86,18 @@ export function readFloorShadowRequestV1(wording: string): FloorShadowIntentV1 |
   if (!text || /\b(?:wall|sunset|sun|directional|dramatic|scene|room|hall|matching|blend|composite|lighting|lift|brighten|lighten|open|deepen|darken|recover|remove|erase)\b/u.test(text)) {
     return null;
   }
-  const shadowPattern = /^(?:(?:add|put|give(?: (?:it|the (?:product|subject|item)))?|create|render) )?(?:(?:a|an|some) )?(?:(soft|subtle|natural|gentle|light|strong|darker|deeper) )?(?:(floor|ground|contact|drop|underneath) )?shadow(?: (?:underneath|under(?: (?:it|the (?:product|subject|item)))?|beneath(?: (?:it|the (?:product|subject|item)))?|on the (?:floor|ground)))?$/u;
-  const match = shadowPattern.exec(text);
+  const match = FLOOR_SHADOW.exec(text);
   if (!match) return null;
-  const hasActionOrQualifier = /^(?:add|put|give|create|render)\b/u.test(text) || Boolean(match[2]) || /\b(?:underneath|under|beneath|floor|ground)\b/u.test(text);
+  const hasActionOrQualifier = /^(?:add|put|give|create|render)\b/u.test(text) || Boolean(match[2]) || /\b(?:underneath|under|beneath|below|floor|ground)\b/u.test(text);
   if (!hasActionOrQualifier) return null;
   const mod = match[1] ?? '';
   const strengthPermille = /subtle|gentle|light/u.test(mod) ? 300 : /strong|darker|deeper/u.test(mod) ? 750 : 500;
   return Object.freeze({ kind: 'floor-shadow', strengthPermille });
 }
+
+const CUT_OUT = new RegExp('^cut out (?:' + SUBJECT_PHRASE_V1 + '|(?:the )?background)$', 'u');
+const PUT_ON_COLOR = new RegExp('^(?:put|place) ' + SUBJECT_PHRASE_V1
+  + ' on (?:a |an )?([a-z -]+?)(?: background| backdrop)?$', 'u');
 
 /** Recognizes solid colour, plain/clean-studio, and transparent background replacement requests. */
 export function readBackgroundReplacementRequestV1(wording: string): BackgroundReplacementIntentV1 | null {
@@ -94,9 +105,8 @@ export function readBackgroundReplacementRequestV1(wording: string): BackgroundR
   const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
 
   if (
-    /^(?:(?:remove|delete|clear|strip|erase) (?:the )?background|cut out (?:the )?(?:subject|person|product|item|background)|background removal|no background)$/u.test(
-      text,
-    )
+    CUT_OUT.test(text)
+    || /^(?:(?:remove|delete|clear|strip|erase) (?:the )?background|background removal|no background)$/u.test(text)
   ) {
     return Object.freeze({ kind: 'transparent', rgb: Object.freeze([0, 0, 0] as const), label: 'Transparent', isWhiteStudio: false });
   }
@@ -107,7 +117,7 @@ export function readBackgroundReplacementRequestV1(wording: string): BackgroundR
   const patterns: readonly RegExp[] = [
     /^(?:(?:make|turn|set) )?(?:the )?background (?:into )?(?:a )?([a-z -]+?)(?: background)?$/u,
     /^(?:change|switch|swap|replace) (?:the )?background (?:to|with|for) (?:a )?([a-z -]+?)(?: background)?$/u,
-    /^put (?:it|them|(?:the )?(?:subject|person|people|portrait|product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag)) on (?:a )?([a-z -]+?)(?: background)?$/u,
+    PUT_ON_COLOR,
     /^(?:on )?(?:a )?([a-z -]+?) background$/u,
   ];
   for (const pattern of patterns) {
