@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
-import { percentileSorted } from '@/lib/marketplace/color';
-import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
-import { compositeDetailTransferPatch, measureOutsideMatteMaxDelta, resampleRgbaCatmullRom } from './detailTransfer';
+import { percentileSorted, SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
+import { applyExteriorRingGrain, compositeDetailTransferPatch, measureOutsideMatteMaxDelta, resampleRgbaCatmullRom } from './detailTransfer';
+import { renderNativeLayerProgramPublication } from './layerProgramKeep';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 function makeTexturedPhoto(width: number, height: number): Uint8Array {
@@ -226,4 +226,216 @@ describe('detailTransfer', () => {
     }
     expect(uniqueLumas.size).toBeGreaterThan(4);
   });
+});
+
+const width = 208;
+const height = 176;
+const bounds = { x: 48, y: 40, width: 112, height: 96 };
+const inside = (x: number, y: number) => x >= bounds.x && y >= bounds.y
+  && x < bounds.x + bounds.width && y < bounds.y + bounds.height;
+
+function textureFixture(texture: 'brushed' | 'pebbled') {
+  let state = 73;
+  function random() {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  }
+  const noise = Float64Array.from({ length: width * height }, () => random() + random() + random() + random() - 2);
+  const peaks = Float64Array.from({ length: width * height }, () => random() < 0.048 ? 0.039 : 0);
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    const col = (offset: number) => noise[y * width + Math.min(width - 1, Math.max(0, x + offset))]!;
+    const detail = texture === 'brushed'
+      ? 0.018 * (col(0) + 0.7 * (col(1) + col(-1)) + 0.3 * (col(2) + col(-2)))
+      : 0.004 * noise[i]! + peaks[i]! + 0.36 * (peaks[Math.max(0, i - 1)]! + peaks[Math.max(0, i - width)]!);
+    const code = encodeLinear(0.29 + detail);
+    rgba.set([code, code, code, 255], i * 4);
+  }
+  return rgba;
+}
+
+function textureStats(bytes: Uint8Array, x0: number, y0: number, w: number, h: number) {
+  const hp = new Float64Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y + y0) * width + x + x0;
+    let mean = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      mean += SRGB8_TO_LINEAR[bytes[(i + dy * width + dx) * 4]!]! / 9;
+    }
+    hp[y * w + x] = SRGB8_TO_LINEAR[bytes[i * 4]!]! - mean;
+  }
+  const mean = hp.reduce((sum, v) => sum + v, 0) / hp.length;
+  const variance = hp.reduce((sum, v) => sum + (v - mean) ** 2, 0) / hp.length;
+  return {
+    sigma: Math.sqrt(variance),
+    kurtosis: hp.reduce((sum, v) => sum + (v - mean) ** 4, 0) / hp.length / variance ** 2,
+    correlation: ([[1, 0], [2, 0], [0, 1], [0, 2], [1, 1], [-1, 1]] as const).map(([dx, dy]) => {
+      let sum = 0, count = 0;
+      for (let y = 0; y < h - dy; y++) for (let x = Math.max(0, -dx); x < w - Math.max(0, dx); x++) {
+        sum += (hp[y * w + x]! - mean) * (hp[(y + dy) * w + x + dx]! - mean);
+        count++;
+      }
+      return sum / count / variance;
+    }),
+  };
+}
+
+describe('exterior grain evidence', () => {
+  it.each([['brushed', 'spectral'], ['pebbled', 'quilt']] as const)(
+    'synthesizes %s texture from the ring and leaves protected or transparent pixels exact', (texture, method) => {
+      const source = textureFixture(texture);
+      const output = source.slice();
+      const protectedAt = (x: number, y: number) => x >= 49 && x < 54 && y >= 58 && y < 112;
+      const holes = (x: number, y: number) => x === 117 && y >= 76 && y < 111;
+      const flat = encodeLinear(0.29);
+      for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+        const at = (y * width + x) * 4;
+        // A conspicuous red mark must never become a donor, including in protected holes in the write matte.
+        if (protectedAt(x, y)) {
+          source.set([214, 53, 47, 255], at);
+          output.set(source.subarray(at, at + 4), at);
+          continue;
+        }
+        const opacity = holes(x, y) ? 0 : 255;
+        source.set([214, 53, 47, opacity], at);
+        output.set([flat, flat, flat, opacity], at);
+      }
+      const before = output.slice();
+      const apply = (pixels: Uint8Array) => applyExteriorRingGrain({
+        source: { data: source, width, height }, output: pixels, bounds, excludedAt: inside,
+        weightAt: (x, y) => Number(inside(x, y) && !protectedAt(x, y)),
+      });
+      const measured = apply(output);
+      const replay = before.slice();
+      expect(apply(replay)).toEqual(measured);
+      expect(Buffer.from(replay).equals(Buffer.from(output))).toBe(true);
+      expect(measured.method).toBe(method);
+      expect(measured.changedPixels).toBeGreaterThan(5000);
+      const ringLeft = textureStats(source, 26, 42, 19, 92);
+      const ringRight = textureStats(source, 163, 42, 19, 92);
+      const ring = {
+        sigma: Math.hypot(ringLeft.sigma, ringRight.sigma) / Math.sqrt(2),
+        correlation: ringLeft.correlation.map((value, i) => (value + ringRight.correlation[i]!) / 2),
+      };
+      const patch = textureStats(output, 55, 43, 59, 90);
+      const ratio = patch.sigma / ring.sigma;
+      const directionalError = Math.max(...patch.correlation.map((correlation, i) => Math.abs(correlation - ring.correlation[i]!)));
+      let adversarialRejected = 0, collateral = 0;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const at = (y * width + x) * 4;
+        if (!inside(x, y) || protectedAt(x, y) || holes(x, y)) {
+          if (protectedAt(x, y) || holes(x, y)) adversarialRejected++;
+          for (let c = 0; c < 4; c++) collateral += Number(before[at + c] !== output[at + c]);
+        } else {
+          // A grey draft can gain luminance detail without inheriting the marked source colour.
+          collateral += Number(output[at] !== output[at + 1] || output[at + 1] !== output[at + 2] || output[at + 3] !== 255);
+        }
+      }
+      expect(collateral).toBe(0);
+      expect(measured.ringWindows).toBeGreaterThan(0);
+      expect(measured.rejectedWindows).toBeGreaterThan(0);
+      expect(adversarialRejected).toBeGreaterThan(0);
+      expect(ratio).toBeGreaterThanOrEqual(0.88);
+      expect(ratio).toBeLessThanOrEqual(1.12);
+      if (method === 'spectral') {
+        expect(ring.correlation[0]! - ring.correlation[2]!).toBeGreaterThan(0.35);
+        expect(directionalError).toBeLessThanOrEqual(0.12);
+      } else {
+        expect(patch.kurtosis).toBeGreaterThan(4.5);
+      }
+      console.info(`${method} reached=${measured.ringWindows + measured.rejectedWindows} triggered=${measured.changedPixels} adversarialRejected=${adversarialRejected} ratio=${ratio.toFixed(3)} directionalError=${directionalError.toFixed(3)} kurtosis=${patch.kurtosis.toFixed(3)}`);
+    },
+  );
+
+  it('does not synthesize for a clean draft, a structure-only ring, or a pure white fill', () => {
+    for (const scenario of ['clean', 'contour', 'white'] as const) {
+      const source = textureFixture('brushed'), output = source.slice();
+      if (scenario === 'contour') for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const value = y < height / 2 ? 51 : 184;
+        source.set([value, value, value, 255], (y * width + x) * 4);
+      }
+      if (scenario !== 'clean') for (let y = bounds.y; y < bounds.y + bounds.height; y++) {
+        for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+          const value = scenario === 'white' ? 255 : 124;
+          output.set([value, value, value, 255], (y * width + x) * 4);
+        }
+      }
+      const before = output.slice();
+      const result = applyExteriorRingGrain({
+        source: { data: source, width, height }, output, bounds, excludedAt: inside, weightAt: (x, y) => Number(inside(x, y)),
+      });
+      expect(result.candidateSamples).toBeGreaterThan(0);
+      expect(result.changedPixels).toBe(0);
+      expect(Buffer.from(output).equals(Buffer.from(before))).toBe(true);
+    }
+  });
+});
+
+it('transfers aligned embossed reflectance in linear light with a shared highlight shoulder', () => {
+  const side = 32;
+  const native = new Uint8Array(side * side * 4);
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const raised = y % 4 < 2;
+    const value = encodeLinear(raised ? 0.40 : 0.24);
+    native.set([value, value, value, 255], (y * side + x) * 4);
+  }
+  const destination = { width: side, height: side, data: native };
+  const roi = { x: 0, y: 0, width: side, height: side };
+  const detailExclusion = new Uint8Array(side * side);
+  detailExclusion.fill(255, 8 * side, 12 * side);
+  const flatPatch = (level: number) => {
+    const value = encodeLinear(level);
+    const data = new Uint8Array(8 * 8 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([value, value, value, 255], i);
+    return { width: 8, height: 8, data };
+  };
+  const workingSource = flatPatch(0.32);
+  const params = { destination, roi, alpha: null, workingSource, detail: 'preserve-hf', excludeDetailMask: detailExclusion } as const;
+  const midtones = compositeDetailTransferPatch({ ...params, patch: flatPatch(0.49) }).raster.data;
+  const highlights = compositeDetailTransferPatch({ ...params, patch: flatPatch(0.85) }).raster.data;
+  const high = 16 * side * 4, low = 18 * side * 4;
+  const inputContrast = Math.log(SRGB8_TO_LINEAR[native[high]!]! / SRGB8_TO_LINEAR[native[low]!]!);
+  const retention = Math.log(SRGB8_TO_LINEAR[midtones[high]!]! / SRGB8_TO_LINEAR[midtones[low]!]!) / inputContrast;
+  expect(retention).toBeGreaterThanOrEqual(0.92);
+  expect(retention).toBeLessThanOrEqual(1.08);
+  expect(highlights[high]).toBeLessThan(255);
+  expect(highlights[high]).toBeGreaterThan(highlights[low]!);
+  expect(highlights[8 * side * 4]).toBe(flatPatch(0.85).data[0]);
+  console.info(`reflectance reached=${side * side} triggered=${(side - 4) * side} adversarialRejected=${4 * side} contrastRetention=${retention.toFixed(3)} highlightByte=${highlights[high]}`);
+});
+
+it('publishes native grain without crossing the working matte or a one-pixel native protection', async () => {
+  const destination = { width, height, data: textureFixture('brushed') };
+  const previewSize = { width: width / 2, height: height / 2 };
+  const previewSource = { ...previewSize, data: downsampleWholePhotoRgba(destination.data, width, height, previewSize.width, previewSize.height) };
+  const patch = { ...previewSize, data: new Uint8Array(previewSource.data.length).fill(146) };
+  for (let i = 3; i < patch.data.length; i += 4) patch.data[i] = 255;
+  const mask = Uint8Array.from({ length: previewSize.width * previewSize.height },
+    (_, i) => inside(i % previewSize.width * 2, Math.floor(i / previewSize.width) * 2) ? 255 : 0);
+  const permission = Uint8Array.from({ length: width * height }, (_, i) => {
+    const x = i % width, y = Math.floor(i / width);
+    return inside(x, y) && (x !== bounds.x + 1 || y < 65 || y > 125) ? 255 : 0;
+  });
+  const preview = compositeDetailTransferPatch({
+    destination: previewSource, roi: { x: 0, y: 0, ...previewSize }, alpha: mask, patch, detail: 'match-grain',
+  });
+  const retained = { sourceSize: previewSize, mask, patch, featherPx: 0, detail: 'match-grain' } as const;
+  const signal = new AbortController().signal;
+  const keep = (detail: 'match-grain' | 'none') => renderNativeLayerProgramPublication(
+    destination, [{ kind: 'masked-patch', patch: { ...retained, detail } }], signal, permission,
+  );
+  const [native, rerender, noGrain] = await Promise.all([keep('match-grain'), keep('match-grain'), keep('none')]);
+  expect(preview.appliedGrainSigma).toBeGreaterThan(0);
+  expect(measureOutsideMatteMaxDelta(previewSource, preview.raster, preview.roi, mask)).toBe(0);
+  expect(measureOutsideMatteMaxDelta(destination, native.after, { x: 0, y: 0, width, height }, permission)).toBe(0);
+  expect(Buffer.from(native.after.data).equals(Buffer.from(rerender.after.data))).toBe(true);
+  let triggered = 0, adversarialRejected = 0;
+  for (let i = 0; i < permission.length; i++) {
+    if (native.after.data[i * 4] !== noGrain.after.data[i * 4]) triggered++;
+    if (inside(i % width, Math.floor(i / width)) && permission[i] === 0) adversarialRejected++;
+  }
+  expect(triggered).toBeGreaterThan(5000);
+  expect(adversarialRejected).toBeGreaterThan(0);
+  console.info(`native Keep reached=${permission.length} triggered=${triggered} adversarialRejected=${adversarialRejected}`);
 });

@@ -373,3 +373,47 @@ describe('intent-class and removed-target protection', () => {
     expect(classifyDetailRestorationIntent('TONE EDIT: Add sunlight, keep branches fixed.')).toBe('tone');
   });
 });
+
+it('restores missing exterior grain for every no-source intent without copying the covered subject', () => {
+  let state = 87;
+  const rand = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000 - 0.5;
+  };
+  const source = new Uint8Array(size * size * 4);
+  const mask = new Uint8Array(source.length);
+  fill(source, 0, size, () => {
+    const value = 141 + Math.round(13 * (rand() + rand() + rand() + rand()));
+    return [value, value, value, 255];
+  });
+  const alternate = source.slice(), candidate = source.slice();
+  const inside = region((x, y) => x >= 68 && x < 188 && y >= 56 && y < 200
+    && !(x >= 68 && x < 78 && y >= 94 && y < 162));
+  for (const o of inside) {
+    mask[o + 3] = 255;
+    source.set([211, 44, 69, 255], o);
+    alternate.set([26, 190, 217, 255], o);
+    candidate.set([141, 141, 141, 255], o);
+  }
+  const touching = region((x, y) => x >= 68 && x < 78 && y >= 94 && y < 162);
+  expect(touching.length).toBeGreaterThan(0);
+  let triggered = 0, reached = 0;
+  for (const intent of ['removal', 'uniform-fill', 'recolor', 'relight'] as const) {
+    reached++;
+    const result = restoreGenerativeDetail(source, candidate, mask, size, size, 'local', { intent });
+    const replay = restoreGenerativeDetail(alternate, candidate, mask, size, size, 'local', { intent });
+    const writes = inside.length - exactShare(result.pixels, candidate, inside) * inside.length;
+    expect(writes).toBeGreaterThan(inside.length * 0.8);
+    triggered += Number(writes > 0);
+    expect(Buffer.from(result.pixels).equals(Buffer.from(replay.pixels))).toBe(true);
+    expect(result.measurements.detailSourceFraction).toBe(0);
+    let collateral = 0;
+    for (let o = 0; o < source.length; o += 4) {
+      if (mask[o + 3] === 0) for (let c = 0; c < 4; c++) collateral += Number(result.pixels[o + c] !== source[o + c]);
+      else collateral += Number(result.pixels[o] !== result.pixels[o + 1]
+        || result.pixels[o + 1] !== result.pixels[o + 2] || result.pixels[o + 3] !== 255);
+    }
+    expect(collateral).toBe(0);
+  }
+  console.info(`restoreGenerativeDetail reached=${reached} triggered=${triggered} adversarialRejected=${touching.length * reached}`);
+});

@@ -41,6 +41,7 @@ export interface DetailTransferCompositeResult {
   readonly changedPixels: number;
   readonly outsideMatteMaxDelta: number;
   readonly detailMode: DetailTransferMode;
+  /** Added luminance high-band standard deviation in linear light. */
   readonly appliedGrainSigma: number;
 }
 
@@ -48,8 +49,6 @@ const LINEAR_BUCKETS = 4096;
 const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, i) => encodeLinear(i / LINEAR_BUCKETS));
 const MASK_EPSILON = 1 / 512;
 const LUMA_EPS = 0.005;
-const MAX_GRAIN_SIGMA = 0.055;
-const MIN_GRAIN_RING_SAMPLES = 32;
 
 function linearToSrgb8Fast(value: number): number {
   if (!(value > 0)) return 0;
@@ -99,6 +98,21 @@ function clampCubicSample(
   const lo = Math.min(v0, v1, v2, v3);
   const hi = Math.max(v0, v1, v2, v3);
   return raw < lo ? lo : raw > hi ? hi : raw;
+}
+
+/** A separable binomial approximation to a one-cell Gaussian on the working grid. */
+function gaussianWorkingLuma(r: Float32Array, g: Float32Array, b: Float32Array, width: number, height: number): Float32Array {
+  const across = new Float32Array(r.length), blurred = new Float32Array(r.length);
+  const luma = (i: number) => 0.2126 * r[i]! + 0.7152 * g[i]! + 0.0722 * b[i]!;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const row = y * width, at = row + x;
+    across[at] = (luma(row + Math.max(0, x - 1)) + 2 * luma(at) + luma(row + Math.min(width - 1, x + 1))) / 4;
+  }
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    blurred[y * width + x] = (across[Math.max(0, y - 1) * width + x]! + 2 * across[y * width + x]!
+      + across[Math.min(height - 1, y + 1) * width + x]!) / 4;
+  }
+  return blurred;
 }
 
 function boxMean3x3(src: Float32Array, width: number, height: number): Float32Array {
@@ -323,120 +337,462 @@ function computeStructureDetailWeights(
   return boxMean3x3(rawDetail, width, height);
 }
 
-/** Deterministic unit-variance approximate Gaussian noise sample from integer coordinates (no allocations). */
-function deterministicUnitGaussian(x: number, y: number, seed: number): number {
-  let h1 = Math.imul(x ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(y ^ seed, 0xc2b2ae35);
-  h1 = Math.imul(h1 ^ (h1 >>> 15), 0x2c1b3c6d);
-  h1 ^= h1 >>> 12;
-  let h2 = Math.imul((x + 17) ^ seed, 0x27d4eb2d) ^ Math.imul((y + 31) ^ 0x165667b1, 0x9e3779b1);
-  h2 = Math.imul(h2 ^ (h2 >>> 15), 0x85ebca6b);
-  h2 ^= h2 >>> 13;
-  let h3 = Math.imul((x * 3 + 7) ^ 0x85ebca6b, 0xc2b2ae35) ^ Math.imul((y * 5 + 13) ^ seed, 0x27d4eb2d);
-  h3 = Math.imul(h3 ^ (h3 >>> 16), 0x45d9f3b);
-  h3 ^= h3 >>> 16;
-  const u1 = (h1 >>> 0) / 4294967295;
-  const u2 = (h2 >>> 0) / 4294967295;
-  const u3 = (h3 >>> 0) / 4294967295;
-  // Irwin-Hall(3) has mean 1.5 and variance 0.25 -> subtract 1.5 and multiply by 2 for unit variance.
-  return (u1 + u2 + u3 - 1.5) * 2;
+const TEXTURE_PATCH = 9;
+const TEXTURE_OVERLAP = 3;
+const TEXTURE_STEP = TEXTURE_PATCH - TEXTURE_OVERLAP;
+const TEXTURE_RADIUS = TEXTURE_PATCH >> 1;
+const RING_RADIUS = 22;
+const MIN_RING_WINDOWS = 4;
+const MAX_RING_WINDOWS = 160;
+const MIN_INTERIOR_SAMPLES = 16;
+const WHITE_HEADROOM = SRGB8_TO_LINEAR[254]!;
+
+interface ExteriorGrainInput {
+  readonly source: Raster;
+  /** Candidate bytes, updated in place only where the write weight and both alphas allow it. */
+  readonly output: Uint8Array;
+  readonly bounds: PixelRect;
+  /** Excludes the entire edit footprint from donor reads, including soft and protected parts. */
+  readonly excludedAt: (x: number, y: number) => boolean;
+  readonly weightAt: (x: number, y: number) => number;
+  readonly preferredAt?: (x: number, y: number) => boolean;
+  readonly seed?: number;
+  /** The existing structural re-render may shift exposure while keeping the same surface. */
+  readonly exposureShift?: boolean;
 }
 
-function pixelSrgbLuma(data: Uint8Array, offset: number): number {
-  return (0.2126 * data[offset]! + 0.7152 * data[offset + 1]! + 0.0722 * data[offset + 2]!) / 255;
+interface ExteriorGrainResult {
+  method: 'spectral' | 'quilt' | null;
+  ringWindows: number;
+  rejectedWindows: number;
+  candidateSamples: number;
+  addedSigma: number;
+  changedPixels: number;
+  changedFromSource: number;
 }
 
-function highPassLumaAt(data: Uint8Array, width: number, height: number, x: number, y: number): number {
-  const x0 = x > 0 ? x - 1 : 0;
-  const x2 = x + 1 < width ? x + 1 : width - 1;
-  const y0 = y > 0 ? y - 1 : 0;
-  const y2 = y + 1 < height ? y + 1 : height - 1;
-  const center = pixelSrgbLuma(data, (y * width + x) * 4);
-  const mean = (
-    pixelSrgbLuma(data, (y0 * width + x0) * 4)
-    + pixelSrgbLuma(data, (y0 * width + x) * 4)
-    + pixelSrgbLuma(data, (y0 * width + x2) * 4)
-    + pixelSrgbLuma(data, (y * width + x0) * 4)
-    + center
-    + pixelSrgbLuma(data, (y * width + x2) * 4)
-    + pixelSrgbLuma(data, (y2 * width + x0) * 4)
-    + pixelSrgbLuma(data, (y2 * width + x) * 4)
-    + pixelSrgbLuma(data, (y2 * width + x2) * 4)
-  ) / 9;
-  return Math.abs(center - mean);
+interface TextureWindow {
+  readonly samples: Float64Array;
+  readonly energy: number;
+  readonly fourthMoment: number;
+  readonly highPass: Float64Array;
+  readonly luma: number;
+  readonly slope: number;
+  readonly preferred: boolean;
 }
 
-/** Robust MAD-based sensor grain sigma from high-pass luma residuals, ignoring sharp structural edges. */
-function robustSigmaFromAbsResiduals(samples: number[]): number {
-  if (samples.length < MIN_GRAIN_RING_SAMPLES) return 0;
-  samples.sort((a, b) => a - b);
-  const mad = samples[samples.length >> 1]!;
-  // For Gaussian noise, high-pass residual (center - 3x3 mean) has variance (8/9) * sigma^2.
-  const sigma = 1.4826 * mad / Math.sqrt(8 / 9);
-  return Number.isFinite(sigma) ? Math.min(MAX_GRAIN_SIGMA, Math.max(0, sigma)) : 0;
+function linearLuma(bytes: Uint8Array, offset: number): number {
+  return 0.2126 * SRGB8_TO_LINEAR[bytes[offset]!]! + 0.7152 * SRGB8_TO_LINEAR[bytes[offset + 1]!]! + 0.0722 * SRGB8_TO_LINEAR[bytes[offset + 2]!]!;
 }
 
-function estimateRingGrainSigma(
-  destination: Raster,
-  roi: PixelRect,
-  alpha: Uint8Array | null,
-  band: Uint8Array | null | undefined,
-): number {
-  const samples: number[] = [];
-  const stride = Math.max(1, Math.floor(Math.sqrt((roi.width * roi.height) / 16_384)));
+/** Continuous shoulder for a common RGB gain, preserving hue and leaving room below byte saturation. */
+function gainWithHeadroom(peak: number, gain: number): number {
+  if (gain <= 1 || peak <= 0) return gain;
+  const room = Math.max(0, WHITE_HEADROOM / peak - 1);
+  const knee = 0.75 * room;
+  const excess = gain - 1 - knee;
+  if (excess <= 0) return gain;
+  const shoulder = room - knee;
+  return 1 + knee + shoulder * (excess / (excess + shoulder));
+}
 
-  if (band && band.length === roi.width * roi.height) {
-    for (let ry = 1; ry < roi.height - 1; ry += stride) {
-      const row = ry * roi.width;
-      const docY = roi.y + ry;
-      for (let rx = 1; rx < roi.width - 1; rx += stride) {
-        const idx = row + rx;
-        if (band[idx]! === 0 || (alpha !== null && alpha[idx]! > 0)) continue;
-        const docX = roi.x + rx;
-        if (destination.data[(docY * destination.width + docX) * 4 + 3]! === 0) continue;
-        samples.push(highPassLumaAt(destination.data, destination.width, destination.height, docX, docY));
+function interiorGrainSamples(input: ExteriorGrainInput): { levels: number[]; residuals: number[]; positions: number[] } {
+  const { source: { data, width, height }, output, bounds, weightAt } = input;
+  const levels: number[] = [], residuals: number[] = [], positions: number[] = [];
+  const stride = Math.max(1, Math.floor(Math.sqrt(bounds.width * bounds.height / 8192)));
+  for (let y = Math.max(1, bounds.y + 1); y < Math.min(height - 1, bounds.y + bounds.height - 1); y += stride) {
+    for (let x = Math.max(1, bounds.x + 1); x < Math.min(width - 1, bounds.x + bounds.width - 1); x += stride) {
+      let valid = true, sum = 0;
+      for (let dy = -1; dy <= 1 && valid; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const at = ((y + dy) * width + x + dx) * 4;
+        if (output[at + 3] !== 255 || data[at + 3] !== 255 || weightAt(x + dx, y + dy) < 0.75) {
+          valid = false;
+          break;
+        }
+        sum += linearLuma(output, at);
+      }
+      if (!valid) continue;
+      const mean = sum / 9;
+      levels.push(mean);
+      positions.push(y * width + x);
+      residuals.push(linearLuma(output, (y * width + x) * 4) - mean);
+    }
+  }
+  return { levels, residuals, positions };
+}
+
+function readTextureWindow(
+  input: ExteriorGrainInput, left: number, top: number, material: number, tolerance: number,
+): TextureWindow | null {
+  const { source: { data, width }, excludedAt, preferredAt } = input;
+  const side = TEXTURE_PATCH;
+  const samples = new Float64Array(side * side);
+  let brightness = 0, gradientX = 0, gradientY = 0, preferred = !!preferredAt;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const at = ((top + y) * width + left + x) * 4;
+    if (data[at + 3] !== 255 || excludedAt(left + x, top + y)) return null;
+    const value = linearLuma(data, at);
+    samples[y * side + x] = value;
+    brightness += value;
+    gradientX += (x - TEXTURE_RADIUS) * value;
+    gradientY += (y - TEXTURE_RADIUS) * value;
+    preferred &&= preferredAt!(left + x, top + y);
+  }
+  brightness /= side * side;
+  if (Math.abs(brightness - material) > tolerance) return null;
+  // Remove a fitted illumination plane before sampling texture. A remaining hard step is a contour.
+  const moment = side * side * (side * side - 1) / 12;
+  gradientX /= moment;
+  gradientY /= moment;
+  const differences = new Float64Array(2 * side * (side - 1));
+  let countDifferences = 0;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const at = y * side + x;
+    if (x + 1 < side) differences[countDifferences++] = Math.abs(samples[at + 1]! - samples[at]! - gradientX);
+    if (y + 1 < side) differences[countDifferences++] = Math.abs(samples[at + side]! - samples[at]! - gradientY);
+  }
+  differences.sort();
+  const stepLimit = 0.13 * Math.sqrt(brightness) + 4 * differences[differences.length >> 1]!;
+  if (differences[differences.length - 1]! > stepLimit) return null;
+  let planeEnergy = 0;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const at = y * side + x;
+    const residual = samples[at]! - brightness - (x - TEXTURE_RADIUS) * gradientX - (y - TEXTURE_RADIUS) * gradientY;
+    samples[at] = residual;
+    planeEnergy += residual * residual;
+  }
+  const highPass = new Float64Array((side - 2) ** 2);
+  let energy = 0, fourthMoment = 0;
+  for (let y = 1; y < side - 1; y++) for (let x = 1; x < side - 1; x++) {
+    const at = y * side + x;
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const row = at + dy * side;
+      sum += samples[row - 1]! + samples[row]! + samples[row + 1]!;
+    }
+    const residual = samples[at]! - sum / 9;
+    highPass[(y - 1) * (side - 2) + x - 1] = residual;
+    energy += residual * residual;
+    fourthMoment += residual ** 4;
+  }
+  energy /= highPass.length;
+  // Reject residual low-band shapes and energy above microtexture headroom at this luminance.
+  if (energy > 0.064 ** 2 * brightness || (planeEnergy > 1e-12 && energy < 0.22 * planeEnergy / samples.length)) return null;
+  return { samples, energy, fourthMoment: fourthMoment / highPass.length, highPass, luma: brightness, slope: Math.hypot(gradientX, gradientY), preferred };
+}
+
+/** Enclosed holes can contain protected objects. Only sample context connected to the outside. */
+function exteriorRingBlocks(occupied: Uint8Array, width: number, height: number): Uint8Array {
+  const outside = new Uint8Array(occupied.length), queue = new Int32Array(occupied.length);
+  let next = 0, count = 0;
+  const visit = (i: number) => {
+    if (occupied[i] || outside[i]) return;
+    outside[i] = 1;
+    queue[count++] = i;
+  };
+  for (let x = 0; x < width; x++) {
+    visit(x);
+    visit((height - 1) * width + x);
+  }
+  for (let y = 1; y + 1 < height; y++) {
+    visit(y * width);
+    visit(y * width + width - 1);
+  }
+  while (next < count) {
+    const i = queue[next++]!, x = i % width;
+    if (x > 0) visit(i - 1);
+    if (x + 1 < width) visit(i + 1);
+    if (i >= width) visit(i - width);
+    if (i + width < occupied.length) visit(i + width);
+  }
+  return outside;
+}
+
+function collectRingWindows(input: ExteriorGrainInput, material: number, tolerance: number, result: ExteriorGrainResult): TextureWindow[] {
+  const { source: { width, height }, bounds, excludedAt } = input;
+  const block = TEXTURE_STEP;
+  const left = Math.max(0, block * Math.floor((bounds.x - RING_RADIUS) / block));
+  const top = Math.max(0, block * Math.floor((bounds.y - RING_RADIUS) / block));
+  const right = Math.min(width, bounds.x + bounds.width + RING_RADIUS);
+  const bottom = Math.min(height, bounds.y + bounds.height + RING_RADIUS);
+  const columns = Math.ceil((right - left) / block), rows = Math.ceil((bottom - top) / block);
+  const occupied = new Uint8Array(columns * rows);
+  for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+    const i = Math.floor((y - top) / block) * columns + Math.floor((x - left) / block);
+    if (!occupied[i] && excludedAt(x, y)) occupied[i] = 1;
+  }
+  const exterior = exteriorRingBlocks(occupied, columns, rows);
+  // The integral count cheaply skips remote interior and exterior windows before checking precise pixels.
+  const pitch = columns + 1;
+  const integral = new Int32Array(pitch * (rows + 1));
+  for (let y = 0; y < rows; y++) {
+    let sum = 0;
+    for (let x = 0; x < columns; x++) {
+      sum += occupied[y * columns + x]!;
+      integral[(y + 1) * pitch + x + 1] = integral[y * pitch + x + 1]! + sum;
+    }
+  }
+  const count = (x0: number, y0: number, x1: number, y1: number) => (
+    integral[y1 * pitch + x1]! - integral[y0 * pitch + x1]! - integral[y1 * pitch + x0]! + integral[y0 * pitch + x0]!
+  );
+  const windows: TextureWindow[] = [];
+  let seen = 0;
+  const random = grainRandom(input.seed ?? 0);
+  const reach = Math.ceil(RING_RADIUS / block);
+  for (let row = 0; row < rows && top + row * block + TEXTURE_PATCH <= bottom; row++) {
+    for (let col = 0; col < columns && left + col * block + TEXTURE_PATCH <= right; col++) {
+      const corner = row * columns + col;
+      if (!(exterior[corner] || exterior[corner + 1] || exterior[corner + columns] || exterior[corner + columns + 1])
+        || count(Math.max(0, col - reach), Math.max(0, row - reach), Math.min(columns, col + reach), Math.min(rows, row + reach)) === 0) continue;
+      const window = readTextureWindow(input, left + col * block, top + row * block, material, tolerance);
+      if (!window) { result.rejectedWindows++; continue; }
+      seen++;
+      // Reservoir sampling keeps long boundaries represented without giving extra weight to the first edge.
+      const index = seen <= MAX_RING_WINDOWS ? seen - 1 : Math.floor(random() * seen);
+      if (index < MAX_RING_WINDOWS) windows[index] = window;
+    }
+  }
+  result.ringWindows = seen;
+  const preferred = windows.filter(window => window.preferred);
+  return preferred.length >= MIN_RING_WINDOWS ? preferred : windows;
+}
+
+function grainRandom(seed: number): () => number {
+  let state = (seed ^ 0x9e3779b9) || 1;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 0x100000000;
+  };
+}
+
+function fftLine(real: Float64Array, imag: Float64Array, start: number, stride: number, size: number, inverse: boolean): void {
+  for (let i = 1, j = 0; i < size; i++) {
+    let bit = size >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i >= j) continue;
+    const a = start + i * stride, b = start + j * stride;
+    const re = real[a]!, im = imag[a]!;
+    real[a] = real[b]!; imag[a] = imag[b]!;
+    real[b] = re; imag[b] = im;
+  }
+  for (let span = 2; span <= size; span *= 2) {
+    const angle = (inverse ? 2 : -2) * Math.PI / span;
+    const half = span >> 1;
+    for (let i = 0; i < half; i++) {
+      const wr = Math.cos(i * angle), wi = Math.sin(i * angle);
+      for (let j = i; j < size; j += span) {
+        const a = start + j * stride, b = a + half * stride;
+        const re = real[b]! * wr - imag[b]! * wi;
+        const im = real[b]! * wi + imag[b]! * wr;
+        real[b] = real[a]! - re; imag[b] = imag[a]! - im;
+        real[a] += re; imag[a] += im;
       }
     }
   }
-
-  // Fallback: sample a bounded native surround ring around the ROI when no explicit exterior band was provided.
-  if (samples.length < MIN_GRAIN_RING_SAMPLES) {
-    const pad = 12;
-    const x0 = Math.max(1, roi.x - pad);
-    const y0 = Math.max(1, roi.y - pad);
-    const x1 = Math.min(destination.width - 2, roi.x + roi.width + pad - 1);
-    const y1 = Math.min(destination.height - 2, roi.y + roi.height + pad - 1);
-    for (let docY = y0; docY <= y1; docY += stride) {
-      for (let docX = x0; docX <= x1; docX += stride) {
-        const inRoi = docX >= roi.x && docX < roi.x + roi.width && docY >= roi.y && docY < roi.y + roi.height;
-        if (inRoi && (alpha === null || alpha[(docY - roi.y) * roi.width + (docX - roi.x)]! > 0)) continue;
-        if (destination.data[(docY * destination.width + docX) * 4 + 3]! === 0) continue;
-        samples.push(highPassLumaAt(destination.data, destination.width, destination.height, docX, docY));
-      }
-    }
-  }
-
-  return robustSigmaFromAbsResiduals(samples);
 }
 
-function estimatePatchGrainSigma(
-  composited: Raster,
-  roi: PixelRect,
-  alpha: Uint8Array | null,
-): number {
-  const samples: number[] = [];
-  const stride = Math.max(1, Math.floor(Math.sqrt((roi.width * roi.height) / 16_384)));
-  for (let ry = 1; ry < roi.height - 1; ry += stride) {
-    const row = ry * roi.width;
-    const docY = roi.y + ry;
-    for (let rx = 1; rx < roi.width - 1; rx += stride) {
-      const idx = row + rx;
-      if (alpha !== null && alpha[idx]! < 200) continue;
-      const docX = roi.x + rx;
-      if (composited.data[(docY * composited.width + docX) * 4 + 3]! === 0) continue;
-      samples.push(highPassLumaAt(composited.data, composited.width, composited.height, docX, docY));
+function fftSquare(real: Float64Array, imag: Float64Array, size: number, inverse: boolean): void {
+  for (let i = 0; i < size; i++) fftLine(real, imag, i * size, 1, size, inverse);
+  for (let i = 0; i < size; i++) fftLine(real, imag, i, size, size, inverse);
+}
+
+/** The FFT of tapered autocovariance estimates power without treating absent ring samples as black pixels. */
+function spectralGrain(windows: readonly TextureWindow[], side: number, random: () => number): Float64Array {
+  const real = new Float64Array(side * side), imag = new Float64Array(real.length);
+  const windowSide = TEXTURE_PATCH - 2, radius = windowSide >> 1;
+  for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+    let sum = 0;
+    for (const { highPass } of windows) {
+      for (let y = Math.max(0, -dy); y < Math.min(windowSide, windowSide - dy); y++) {
+        for (let x = Math.max(0, -dx); x < Math.min(windowSide, windowSide - dx); x++) {
+          sum += highPass[y * windowSide + x]! * highPass[(y + dy) * windowSide + x + dx]!;
+        }
+      }
+    }
+    const overlap = (windowSide - Math.abs(dx)) * (windowSide - Math.abs(dy));
+    const taper = Math.cos(Math.PI * dx / (2 * (radius + 1))) * Math.cos(Math.PI * dy / (2 * (radius + 1)));
+    real[((dy + side) % side) * side + (dx + side) % side] = (sum / (windows.length * overlap)) * taper;
+  }
+  fftSquare(real, imag, side, false);
+  real[0] = 0;
+  imag.fill(0);
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const i = y * side + x, pair = ((side - y) % side) * side + (side - x) % side;
+    if (i === 0 || i > pair) continue;
+    // Undo the measuring filter before adding the field. Bound the inverse where a local ring
+    // cannot distinguish near-DC illumination from texture.
+    const response = 1 - (1 + 2 * Math.cos(2 * Math.PI * x / side)) * (1 + 2 * Math.cos(2 * Math.PI * y / side)) / 9;
+    const amplitude = Math.sqrt(Math.max(0, (real[i]! + real[pair]!) / 2)) / Math.max(0.5, response);
+    const phase = random() * 2 * Math.PI;
+    real[i] = real[pair] = amplitude * (i === pair ? (phase < Math.PI ? 1 : -1) : Math.cos(phase));
+    if (i !== pair) {
+      imag[i] = amplitude * Math.sin(phase);
+      imag[pair] = -imag[i]!;
     }
   }
-  return robustSigmaFromAbsResiduals(samples);
+  // The final variance normalization also supplies the inverse FFT scale.
+  fftSquare(real, imag, side, true);
+  return real;
+}
+
+function minimumTextureCut(cost: Float64Array): Int8Array {
+  const overlap = TEXTURE_OVERLAP, side = TEXTURE_PATCH;
+  const paths = new Int8Array(cost.length), seam = new Int8Array(side);
+  for (let y = 1; y < side; y++) for (let x = 0; x < overlap; x++) {
+    const at = y * overlap + x;
+    let best = x;
+    for (let near = Math.max(0, x - 1); near <= Math.min(overlap - 1, x + 1); near++) {
+      if (cost[(y - 1) * overlap + near]! < cost[(y - 1) * overlap + best]!) best = near;
+    }
+    cost[at] += cost[(y - 1) * overlap + best]!;
+    paths[at] = best;
+  }
+  let best = 0;
+  for (let x = 1; x < overlap; x++) {
+    if (cost[(side - 1) * overlap + x]! < cost[(side - 1) * overlap + best]!) best = x;
+  }
+  for (let y = side - 1; y >= 0; y--) {
+    seam[y] = best;
+    best = paths[y * overlap + best]!;
+  }
+  return seam;
+}
+
+function quiltGrain(windows: readonly TextureWindow[], side: number, random: () => number): Float64Array {
+  const stride = side + TEXTURE_OVERLAP, patchSize = TEXTURE_PATCH;
+  const field = new Float64Array(stride * stride);
+  const left = new Float64Array(patchSize * TEXTURE_OVERLAP), top = new Float64Array(left.length);
+  for (let y = 0; y < side; y += TEXTURE_STEP) for (let x = 0; x < side; x += TEXTURE_STEP) {
+    let best = Infinity, patch = windows[Math.floor(random() * windows.length)]!.samples;
+    if (x || y) for (let trial = 0; trial < 12; trial++) {
+      const donor = windows[Math.floor(random() * windows.length)]!.samples;
+      let error = 0;
+      for (let v = 0; v < patchSize; v++) for (let u = 0; u < patchSize; u++) {
+        if ((x > 0 && u < TEXTURE_OVERLAP) || (y > 0 && v < TEXTURE_OVERLAP)) {
+          error += (field[(y + v) * stride + x + u]! - donor[v * patchSize + u]!) ** 2;
+        }
+      }
+      if (error < best) { best = error; patch = donor; }
+    }
+    for (let v = 0; v < patchSize; v++) for (let u = 0; u < TEXTURE_OVERLAP; u++) {
+      left[v * TEXTURE_OVERLAP + u] = (field[(y + v) * stride + x + u]! - patch[v * patchSize + u]!) ** 2;
+      top[v * TEXTURE_OVERLAP + u] = (field[(y + u) * stride + x + v]! - patch[u * patchSize + v]!) ** 2;
+    }
+    const leftCut = x ? minimumTextureCut(left) : null, topCut = y ? minimumTextureCut(top) : null;
+    for (let v = 0; v < patchSize; v++) for (let u = 0; u < patchSize; u++) {
+      if ((leftCut && u < leftCut[v]!) || (topCut && v < topCut[u]!)) continue;
+      field[(y + v) * stride + x + u] = patch[v * patchSize + u]!;
+    }
+  }
+  // The spare overlap closes the periodic tile with no abrupt repeat seam.
+  const tile = new Float64Array(side * side);
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const wx = clamp01(x / TEXTURE_OVERLAP), wy = clamp01(y / TEXTURE_OVERLAP);
+    const px = x < TEXTURE_OVERLAP ? x + side : x, py = y < TEXTURE_OVERLAP ? y + side : y;
+    tile[y * side + x] = wy * (wx * field[y * stride + x]! + (1 - wx) * field[y * stride + px]!)
+      + (1 - wy) * (wx * field[py * stride + x]! + (1 - wx) * field[py * stride + px]!);
+  }
+  return tile;
+}
+
+function tileHighPassAt(tile: Float64Array, side: number, x: number, y: number): number {
+  let sum = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    sum += tile[((y + dy + side) % side) * side + (x + dx + side) % side]!;
+  }
+  return tile[y * side + x]! - sum / 9;
+}
+
+/**
+ * Adds the missing high-band variance from opaque exterior samples in linear light. Synthesis uses
+ * phase or quilt sampling of detrended context, so an edited source pixel can never be a donor.
+ */
+export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrainResult {
+  const { source: { data, width }, output, bounds, weightAt } = input;
+  const result: ExteriorGrainResult = {
+    method: null, ringWindows: 0, rejectedWindows: 0, candidateSamples: 0, addedSigma: 0, changedPixels: 0, changedFromSource: 0,
+  };
+  if (bounds.width < 3 || bounds.height < 3) return result;
+  const { levels, residuals, positions } = interiorGrainSamples(input);
+  result.candidateSamples = levels.length;
+  if (levels.length < MIN_INTERIOR_SAMPLES) return result;
+  levels.sort((a, b) => a - b);
+  const material = levels[levels.length >> 1]!;
+  const code = encodeLinear(material);
+  // Near clipping the quantization floor and asymmetric headroom make a variance match unreliable.
+  if (code < 12 || code > 246) return result;
+  const tolerance = (input.exposureShift ? 0.36 : 0.28) * Math.sqrt(material);
+  const windows = collectRingWindows(input, material, tolerance, result);
+  if (windows.length < MIN_RING_WINDOWS) return result;
+  const energies = windows.map(window => window.energy).sort((a, b) => a - b);
+  const medianEnergy = energies[energies.length >> 1]!;
+  const codeStep = SRGB8_TO_LINEAR[code + 1]! - SRGB8_TO_LINEAR[code]!;
+  if (medianEnergy < (0.75 * codeStep) ** 2) return result;
+  // A sparse high-contrast contour cannot determine the noise of an otherwise uniform material.
+  const stationary = windows.filter(window => window.energy >= 0.25 * medianEnergy && window.energy <= 4 * medianEnergy);
+  if (stationary.length < MIN_RING_WINDOWS) return result;
+  // Favour the lowest-gradient windows. Sampling a seam or painted contour can inflate
+  // high-band variance even when its individual steps fall below the edge cutoff.
+  stationary.sort((a, b) => a.slope - b.slope);
+  const clean = stationary.slice(0, Math.max(12, Math.ceil(stationary.length / 2)));
+  const donorEnergy = clean.reduce((sum, window) => sum + window.energy, 0) / clean.length;
+  const donorLuma = clean.reduce((sum, window) => sum + window.luma, 0) / clean.length;
+  // Shot-noise variance grows with luminance when the restoration carried an exposure change.
+  const ringEnergy = donorEnergy * (input.exposureShift ? material / Math.max(donorLuma, LUMA_EPS) : 1);
+  const patchEnergy = residuals.reduce((sum, value) => sum + Math.min(value * value, 16 * ringEnergy), 0) / residuals.length;
+  if (patchEnergy >= 0.75 * ringEnergy) return result;
+  const kurtosis = clean.reduce((sum, window) => sum + window.fourthMoment, 0) / (clean.length * donorEnergy * donorEnergy);
+  const random = grainRandom(input.seed ?? 0);
+  const quilt = kurtosis > 4.5;
+  const side = quilt ? 120 : Math.max(bounds.width, bounds.height) > 128 ? 256 : 128;
+  const tile = quilt ? quiltGrain(clean, side, random) : spectralGrain(clean, side, random);
+  let textureSum = 0, textureEnergy = 0, cross = 0;
+  const residualLimit = 4 * Math.sqrt(ringEnergy);
+  for (let i = 0; i < positions.length; i++) {
+    const pixel = positions[i]!;
+    const texture = tileHighPassAt(tile, side, pixel % width % side, Math.floor(pixel / width) % side);
+    textureSum += texture;
+    textureEnergy += texture * texture;
+    cross += texture * Math.max(-residualLimit, Math.min(residualLimit, residuals[i]!));
+  }
+  const sampleCount = positions.length;
+  const variance = textureEnergy / sampleCount - (textureSum / sampleCount) ** 2;
+  if (variance <= Number.EPSILON) return result;
+  const covariance = cross / sampleCount;
+  const mean = tile.reduce((sum, value) => sum + value, 0) / tile.length;
+  // Solve for the missing variance on the actual matte support, including any accidental
+  // correlation with the candidate in a thin or irregular edit.
+  const deficit = ringEnergy - patchEnergy;
+  const scale = Math.min(1.25 * Math.sqrt(deficit / variance),
+    (Math.sqrt(covariance * covariance + variance * deficit) - covariance) / variance);
+  result.method = quilt ? 'quilt' : 'spectral';
+  result.addedSigma = scale * Math.sqrt(variance);
+  for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+    const weight = weightAt(x, y);
+    if (weight <= 0) continue;
+    const at = (y * width + x) * 4;
+    if (data[at + 3] !== 255 || output[at + 3] !== 255) continue;
+    const luma = linearLuma(output, at);
+    if (luma <= 0 || Math.abs(luma - material) > tolerance) continue;
+    const peak = SRGB8_TO_LINEAR[Math.max(output[at]!, output[at + 1]!, output[at + 2]!)]!;
+    const residual = (tile[(y % side) * side + x % side]! - mean) * scale * weight;
+    const gain = gainWithHeadroom(peak, 1 + Math.max(-5 * result.addedSigma, Math.min(5 * result.addedSigma, residual)) / luma);
+    let before = false, after = false, changed = false;
+    for (let channel = 0; channel < 3; channel++) {
+      const previous = output[at + channel]!;
+      const next = encodeLinear(SRGB8_TO_LINEAR[previous]! * gain);
+      before ||= previous !== data[at + channel];
+      after ||= next !== data[at + channel];
+      changed ||= previous !== next;
+      output[at + channel] = next;
+    }
+    if (changed) result.changedPixels++;
+    result.changedFromSource += Number(after) - Number(before);
+  }
+  return result;
 }
 
 export function sliceDestinationRoi(destination: Raster, roi: PixelRect): Uint8Array {
@@ -603,7 +959,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
     let sourceR: Float32Array | null = null;
     let sourceG: Float32Array | null = null;
     let sourceB: Float32Array | null = null;
-    let detailWeights: Float32Array | null = null;
+    let detailWeights: Float32Array | null = null, sourceLow: Float32Array | null = null;
     if (needsPreserveHf) {
       const workingSrcBytes = input.workingSource
         && input.workingSource.width === pW
@@ -620,6 +976,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         sourceG[i] = SRGB8_TO_LINEAR[workingSrcBytes[p + 1]!]!;
         sourceB[i] = SRGB8_TO_LINEAR[workingSrcBytes[p + 2]!]!;
       }
+      sourceLow = gaussianWorkingLuma(sourceR, sourceG, sourceB, pW, pH);
       detailWeights = computeStructureDetailWeights(workingSrcBytes, patch.data, pW, pH);
     }
 
@@ -665,6 +1022,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
     const vertSrcG = needsPreserveHf ? new Float32Array(pW) : null;
     const vertSrcB = needsPreserveHf ? new Float32Array(pW) : null;
     const vertDetail = needsPreserveHf ? new Float32Array(pW) : null;
+    const vertLow = needsPreserveHf ? new Float32Array(pW) : null;
     const flatSamples = detail === 'none' ? new Float64Array(pW) : null;
 
     for (let ry = minRy; ry <= maxRy; ry += 1) {
@@ -716,7 +1074,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         }
       }
 
-      if (needsPreserveHf && sourceR && sourceG && sourceB && detailWeights && vertSrcR && vertSrcG && vertSrcB && vertDetail) {
+      if (sourceR && sourceG && sourceB && sourceLow && detailWeights && vertSrcR && vertSrcG && vertSrcB && vertDetail && vertLow) {
         const clampedV = Math.max(first, Math.min(last, v));
         const by0 = Math.floor(clampedV);
         const by1 = Math.min(last, by0 + 1);
@@ -727,6 +1085,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
           vertSrcR[wx] = clampCubicSample(sourceR, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
           vertSrcG[wx] = clampCubicSample(sourceG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
           vertSrcB[wx] = clampCubicSample(sourceB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertLow[wx] = clampCubicSample(sourceLow, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
           vertDetail[wx] = detailWeights[bRow0 + wx]! * (1 - bty) + detailWeights[bRow1 + wx]! * bty;
         }
       }
@@ -776,7 +1135,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         const origB = destination.data[dst + 2]!;
         const origA = destination.data[dst + 3]!;
 
-        if (needsPreserveHf && !detailExcluded?.[mIdx] && vertSrcR && vertSrcG && vertSrcB && vertDetail && cAlpha > 1e-5 && origA > 0) {
+        if (needsPreserveHf && !detailExcluded?.[mIdx] && vertSrcR && vertSrcG && vertSrcB && vertDetail && vertLow && cAlpha > 1e-5 && origA > 0) {
           const tau = vertDetail[bx0Arr[col]!]! * (1 - btxArr[col]!) + vertDetail[bx1Arr[col]!]! * btxArr[col]!;
           if (tau > 0.01) {
             const sR = clampCubicSample(vertSrcR, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
@@ -806,12 +1165,24 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
             const hChromaG = (oG - sG) - sG * relLuma;
             const hChromaB = (oB - sB) - sB * relLuma;
 
-            const nextR = clamp01(pR + tau * (pR * relLuma + chromaKeep * hChromaR));
-            const nextG = clamp01(pG + tau * (pG * relLuma + chromaKeep * hChromaG));
-            const nextB = clamp01(pB + tau * (pB * relLuma + chromaKeep * hChromaB));
-            cPremulR = nextR * cAlpha;
-            cPremulG = nextG * cAlpha;
-            cPremulB = nextB * cAlpha;
+            const achromaticDetail = Math.max(Math.abs(hChromaR), Math.abs(hChromaG), Math.abs(hChromaB))
+              < Math.abs(yNative - ySource) / 2;
+            const gaussian = clampCubicSample(vertLow, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const residual = Math.abs(yNative - ySource);
+            const measuredRelief = tau >= 0.85 && ySource > LUMA_EPS && achromaticDetail
+              && residual > Math.max(0.004, 0.025 * ySource) && Math.abs(gaussian - ySource) < 0.25 * residual;
+            if (measuredRelief) {
+              // Low-band agreement keeps the reflectance ratio from extending broad source contours.
+              const gain = gainWithHeadroom(Math.max(pR, pG, pB), (yNative / Math.max(gaussian, LUMA_EPS)) ** tau);
+              cPremulR = pR * gain * cAlpha;
+              cPremulG = pG * gain * cAlpha;
+              cPremulB = pB * gain * cAlpha;
+            } else {
+              cPremulR = clamp01(pR + tau * (pR * relLuma + chromaKeep * hChromaR)) * cAlpha;
+              cPremulG = clamp01(pG + tau * (pG * relLuma + chromaKeep * hChromaG)) * cAlpha;
+              cPremulB = clamp01(pB + tau * (pB * relLuma + chromaKeep * hChromaB)) * cAlpha;
+            }
+
           }
         }
 
@@ -853,48 +1224,31 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
 
   let appliedGrainSigma = 0;
   if (detail === 'match-grain') {
-    const compositedRaster: Raster = { width: destination.width, height: destination.height, data: outData };
-    const ringSigma = estimateRingGrainSigma(destination, roi, alpha, band);
-    const patchSigma = estimatePatchGrainSigma(compositedRaster, roi, alpha);
-    const deficit = ringSigma * ringSigma - patchSigma * patchSigma;
-    if (ringSigma > patchSigma + 0.002 && deficit > 0) {
-      appliedGrainSigma = Math.min(MAX_GRAIN_SIGMA, Math.sqrt(deficit));
-      for (let ry = minRy; ry <= maxRy; ry += 1) {
-        const matteRow = ry * roi.width;
-        const docY = roi.y + ry;
-        const docRow = docY * destination.width + roi.x;
-        for (let rx = minRx; rx <= maxRx; rx += 1) {
-          const mByte = alpha === null ? 255 : alpha[matteRow + rx]!;
-          if (mByte === 0) continue;
-          let weight = mByte / 255;
-          if (featherRadius > 0 && alpha !== null) {
-            weight *= inwardFeatherWeightAt(alpha, roi.width, roi.height, rx, ry, featherRadius);
-          }
-          if (weight <= MASK_EPSILON) continue;
-          const dst = (docRow + rx) * 4;
-          if (outData[dst + 3]! === 0) continue;
-          const docX = roi.x + rx;
-          const luma = pixelSrgbLuma(outData, dst);
-          const midtone = Math.max(0.25, 4 * luma * (1 - luma));
-          const delta = deterministicUnitGaussian(docX, docY, grainSeed) * appliedGrainSigma * midtone * weight * 255;
-          const prevR = outData[dst]!;
-          const prevG = outData[dst + 1]!;
-          const prevB = outData[dst + 2]!;
-          const nextR = Math.max(0, Math.min(255, Math.round(prevR + delta)));
-          const nextG = Math.max(0, Math.min(255, Math.round(prevG + delta)));
-          const nextB = Math.max(0, Math.min(255, Math.round(prevB + delta)));
-          outData[dst] = nextR;
-          outData[dst + 1] = nextG;
-          outData[dst + 2] = nextB;
-          if (
-            (nextR !== destination.data[dst]! || nextG !== destination.data[dst + 1]! || nextB !== destination.data[dst + 2]!)
-            && prevR === destination.data[dst]! && prevG === destination.data[dst + 1]! && prevB === destination.data[dst + 2]!
-          ) {
-            changedPixels += 1;
-          }
-        }
-      }
-    }
+    const grain = applyExteriorRingGrain({
+      source: destination,
+      output: outData,
+      bounds: { x: roi.x + minRx, y: roi.y + minRy, width: maxRx - minRx + 1, height: maxRy - minRy + 1 },
+      excludedAt: (x, y) => {
+        const rx = x - roi.x, ry = y - roi.y;
+        if (rx < 0 || ry < 0 || rx >= roi.width || ry >= roi.height) return false;
+        const at = ry * roi.width + rx;
+        return (alpha === null || alpha[at]! > 0) || !!input.excludeDetailMask?.[at];
+      },
+      weightAt: (x, y) => {
+        const rx = x - roi.x, ry = y - roi.y;
+        const coverage = alpha === null ? 1 : alpha[ry * roi.width + rx]! / 255;
+        const weight = featherRadius > 0 && alpha !== null
+          ? coverage * inwardFeatherWeightAt(alpha, roi.width, roi.height, rx, ry, featherRadius) : coverage;
+        return weight > MASK_EPSILON ? weight : 0;
+      },
+      preferredAt: band?.length === roi.width * roi.height ? (x, y) => {
+        const rx = x - roi.x, ry = y - roi.y;
+        return rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height && !!band[ry * roi.width + rx];
+      } : undefined,
+      seed: grainSeed,
+    });
+    appliedGrainSigma = grain.addedSigma;
+    changedPixels += grain.changedFromSource;
   }
 
   return Object.freeze({

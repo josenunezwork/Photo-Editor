@@ -1,3 +1,4 @@
+import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { inwardFeatherWeights, PIXEL_LOCK_INWARD_FEATHER_PX } from '@/lib/automation/generalImage/pixelLock';
 
@@ -17,24 +18,9 @@ const MIN_ACTIVE_PIXELS = 1024;
 const NOISE = (3 / 255) ** 2;
 // OKLab distances: below TONE the low band is codec/model drift; above CHANGE it is a structural edit.
 const TONE_LOW = 0.01, TONE_HIGH = 0.025, CHANGE_LOW = 0.035, CHANGE_HIGH = 0.07;
-// Source-ring camera grain matching: applied only where generated pixels replaced source detail (restoreWeight < 0.25).
-const GRAIN_RING_RADIUS = 16;
-const GRAIN_MIN_RING_PIXELS = 64;
 const GRAIN_MIN_GEN_PIXELS = 16;
-const GRAIN_TARGET_RATIO = 0.85;
-const GRAIN_MAX_SIGMA_L = 6.0;
-const GRAIN_MIN_SIGMA_L = 0.35;
-const GRAIN_LUMA_WINDOW = 35;
-const GRAIN_HP_NORM = Math.sqrt(8 / 9);
-const GRAIN_KERNEL_NORM = Math.sqrt(0.75 * 0.75 + 4 * 0.0625 * 0.0625);
-const GRAIN_HP_GAIN = 1.064;
 const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 const linear = Float64Array.from({ length: 256 }, (_, value) => toLinear(value / 255));
-const labF = (t: number) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
-const labToY = (lStar: number) => {
-  const fy = (lStar + 16) / 116;
-  return fy > 6 / 29 ? fy * fy * fy : (fy - 16 / 116) * (108 / 841);
-};
 function srgbByte(value: number): number {
   const bounded = Math.max(0, Math.min(1, value));
   return Math.round(255 * (bounded <= 0.0031308 ? bounded * 12.92 : 1.055 * bounded ** (1 / 2.4) - 0.055));
@@ -121,14 +107,14 @@ function sharedShift(delta: Float64Array, valid: Int32Array, weights: Float64Arr
  * Active pixels are source-opaque and inside nonzero mask permission; all others keep the candidate bytes,
  * which the transport already restored to source. Low bands are compared in encoded sRGB, where codec and
  * model softening preserve local means. Structurally unchanged areas take source detail plus the candidate's
- * low-band tone, changed areas keep the candidate exactly, and the seam is feathered in linear light.
+ * low-band tone. Changed areas keep candidate structure and may recover missing grain from the exterior.
  * For removal, uniform-fill, recolour, and interior-recess/relighting intents, source structure is never reintroduced inside the target mask.
  */
 export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, mode: 'local' | 'tone' | 'structural' = 'structural', options?: GenerativeDetailRestorationOptions): GenerativeDetailRestoration {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative detail restoration dimensions are invalid.');
   const intent = options?.intent ?? (options?.prompt ? classifyDetailRestorationIntent(options.prompt) : null);
   if (intent !== null && isNoSourceRestoreIntent(intent) && mask !== null) {
-    // Removal, uniform fill, recolour, and interior-recess/relighting edits keep the candidate verbatim inside the target mask and restore source verbatim outside it.
+    // Only the clean exterior can supply texture for an edit that removes or replaces source structure.
     const output = new Uint8Array(candidate);
     let active = 0;
     for (let offset = 0; offset < output.length; offset += 4) {
@@ -142,6 +128,7 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
         if (source[offset + 3] !== 0) active++;
       }
     }
+    if (active >= GRAIN_MIN_GEN_PIXELS) applySourceRingGrain(source, output, mask, width, height);
     return { pixels: output, measurements: summary(0, active ? 1 : 0) };
   }
   if (mode === 'local' && mask !== null) mode = 'structural';
@@ -284,163 +271,31 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
     }
   }
   if (mask !== null && grainCandidatePixels >= GRAIN_MIN_GEN_PIXELS) {
-    applySourceRingGrain(source, output, mask, generatedWeight, width, height);
+    applySourceRingGrain(source, output, mask, width, height, generatedWeight);
   }
   return { pixels: output, measurements: summary(restored / active, generated / active) };
 }
 
-/** Chebyshev dilation of a 0/1 pixel mask in O(width * height). */
-function dilateBinary(inside: Uint8Array, width: number, height: number, radius: number): Uint8Array {
-  const across = new Uint8Array(inside.length), output = new Uint8Array(inside.length);
-  for (let y = 0; y < height; y++) {
-    let count = 0;
-    const base = y * width;
-    for (let x = 0; x < Math.min(radius, width); x++) count += inside[base + x]!;
-    for (let x = 0; x < width; x++) {
-      if (x + radius < width) count += inside[base + x + radius]!;
-      if (x - radius - 1 >= 0) count -= inside[base + x - radius - 1]!;
-      across[base + x] = count > 0 ? 1 : 0;
-    }
-  }
-  for (let x = 0; x < width; x++) {
-    let count = 0;
-    for (let y = 0; y < Math.min(radius, height); y++) count += across[y * width + x]!;
-    for (let y = 0; y < height; y++) {
-      if (y + radius < height) count += across[(y + radius) * width + x]!;
-      if (y - radius - 1 >= 0) count -= across[(y - radius - 1) * width + x]!;
-      output[y * width + x] = count > 0 ? 1 : 0;
-    }
-  }
-  return output;
-}
-
-/** Deterministic zero-mean, unit-variance pseudo-Gaussian sample keyed on pixel position and frame geometry. */
-function grainNoiseSample(x: number, y: number, width: number, height: number): number {
-  let sum = 0;
-  for (let tap = 0; tap < 3; tap++) {
-    let h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263) ^ Math.imul(width * 31 + height + tap * 1013904223, 2246822519);
-    h = Math.imul(h ^ (h >>> 13), 3266489917);
-    h = (h ^ (h >>> 16)) >>> 0;
-    sum += (h / 2147483647.5) - 1;
-  }
-  return sum;
-}
-
-function medianFloat(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = Float64Array.from(values).sort();
-  return sorted[sorted.length >> 1]!;
-}
-
-/**
- * Measures high-pass luminance noise (L* - boxBlur3x3(L*)) in the 16 px source ring around the edit and adds
- * deterministic zero-mean spatially correlated micro-grain (0.85 * sigma_ring, clamped to [0, 6] L*) strictly where
- * generated pixels replaced source detail (restoreWeight < 0.25, i.e., generatedWeight > 0.75).
- */
 function applySourceRingGrain(
-  source: Uint8Array,
-  output: Uint8Array,
-  mask: Uint8Array,
-  generatedWeight: Float32Array,
-  width: number,
-  height: number,
+  source: Uint8Array, output: Uint8Array, mask: Uint8Array, width: number, height: number, generatedWeight?: Float32Array,
 ): void {
-  if (width < 3 || height < 3) return;
-  const pixels = width * height;
-  const sourceL = new Float32Array(pixels), outputL = new Float32Array(pixels);
-  for (let i = 0; i < pixels; i++) {
-    const o = i * 4;
-    const sy = 0.2126729 * linear[source[o]!]! + 0.7151522 * linear[source[o + 1]!]! + 0.072175 * linear[source[o + 2]!]!;
-    const oy = 0.2126729 * linear[output[o]!]! + 0.7151522 * linear[output[o + 1]!]! + 0.072175 * linear[output[o + 2]!]!;
-    sourceL[i] = 116 * labF(sy) - 16;
-    outputL[i] = 116 * labF(oy) - 16;
-  }
-  // Compute mean L* of the generated region so ring sampling prefers similar luminance/material.
-  let genLSum = 0, genCount = 0;
-  const seed = new Uint8Array(pixels);
-  for (let i = 0; i < pixels; i++) {
-    const inside = mask[i * 4 + 3]! !== 0;
-    seed[i] = inside ? 1 : 0;
-    if (inside && generatedWeight[i]! > 0.75 && source[i * 4 + 3]! !== 0) { genLSum += outputL[i]!; genCount++; }
-  }
-  if (genCount < GRAIN_MIN_GEN_PIXELS) return;
-  const genMeanL = genLSum / genCount;
-  const near = dilateBinary(seed, width, height, GRAIN_RING_RADIUS);
-
-  const highPassAt = (field: Float32Array, x: number, y: number): number => {
-    const center = field[y * width + x]!;
-    let sum = 0;
-    for (let dy = -1; dy <= 1; dy++) {
-      const rowOff = (y + dy) * width + x;
-      sum += field[rowOff - 1]! + field[rowOff]! + field[rowOff + 1]!;
-    }
-    return center - sum / 9;
-  };
-
-  const similarRing: number[] = [], allRing: number[] = [];
-  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
-    const i = y * width + x;
-    if (near[i] === 0 || seed[i] !== 0 || source[i * 4 + 3] === 0) continue;
-    // Keep 3x3 ring residual strictly inside opaque unmasked source pixels and exclude hard structural step edges.
-    let validNeighborhood = true, minL = 100, maxL = 0;
-    for (let dy = -1; dy <= 1 && validNeighborhood; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const n = (y + dy) * width + (x + dx);
-      if (seed[n] !== 0 || source[n * 4 + 3] === 0) { validNeighborhood = false; break; }
-      const lv = sourceL[n]!;
-      if (lv < minL) minL = lv;
-      if (lv > maxL) maxL = lv;
-    }
-    if (!validNeighborhood || maxL - minL > 25) continue;
-    const absResidual = Math.abs(highPassAt(sourceL, x, y));
-    allRing.push(absResidual);
-    if (Math.abs(sourceL[i]! - genMeanL) <= GRAIN_LUMA_WINDOW) similarRing.push(absResidual);
-  }
-  const ringSamples = similarRing.length >= GRAIN_MIN_RING_PIXELS ? similarRing : allRing;
-  if (ringSamples.length < GRAIN_MIN_RING_PIXELS) return;
-
-  const sigmaRing = (1.4826 * medianFloat(ringSamples)) / GRAIN_HP_NORM;
-  const targetSigma = Math.min(GRAIN_MAX_SIGMA_L, GRAIN_TARGET_RATIO * sigmaRing);
-  if (targetSigma < GRAIN_MIN_SIGMA_L) return;
-
-  // Measure existing noise inside the generated region so we only inject the missing grain deficit.
-  const patchSamples: number[] = [];
-  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
-    const i = y * width + x;
-    if (generatedWeight[i]! <= 0.75 || source[i * 4 + 3] === 0 || (mask !== null && mask[i * 4 + 3] === 0)) continue;
-    let interior = true;
-    for (let dy = -1; dy <= 1 && interior; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const n = (y + dy) * width + (x + dx);
-      if (generatedWeight[n]! <= 0.75 || source[n * 4 + 3] === 0) { interior = false; break; }
-    }
-    if (!interior) continue;
-    patchSamples.push(Math.abs(highPassAt(outputL, x, y)));
-  }
-  const sigmaPatch = patchSamples.length >= GRAIN_MIN_GEN_PIXELS ? (1.4826 * medianFloat(patchSamples)) / GRAIN_HP_NORM : 0;
-  const sigmaAdd = Math.sqrt(Math.max(0, targetSigma * targetSigma - sigmaPatch * sigmaPatch));
-  if (sigmaAdd < GRAIN_MIN_SIGMA_L) return;
-
-  const gain = (sigmaAdd * GRAIN_HP_GAIN) / GRAIN_KERNEL_NORM;
+  let left = width, top = height, right = -1, bottom = -1;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const i = y * width + x, m = generatedWeight[i]!;
-    if (m <= 0.75) continue;
-    const offset = i * 4;
-    if (source[offset + 3] === 0 || (mask !== null && mask[offset + 3] === 0)) continue;
-    const weight = smoothstep(0.75, 0.9, m);
-    if (weight <= 0) continue;
-    const correlated = 0.75 * grainNoiseSample(x, y, width, height)
-      + 0.0625 * (grainNoiseSample(x - 1, y, width, height) + grainNoiseSample(x + 1, y, width, height)
-        + grainNoiseSample(x, y - 1, width, height) + grainNoiseSample(x, y + 1, width, height));
-    const dL = weight * gain * correlated;
-    const lOld = outputL[i]!, lNew = Math.max(0, Math.min(100, lOld + dL));
-    const yOld = labToY(lOld), yNew = labToY(lNew);
-    if (yOld > 1e-4) {
-      const ratio = yNew / yOld;
-      for (let channel = 0; channel < 3; channel++) output[offset + channel] = srgbByte(linear[output[offset + channel]!]! * ratio);
-    } else {
-      const deltaY = yNew - yOld;
-      for (let channel = 0; channel < 3; channel++) output[offset + channel] = srgbByte(linear[output[offset + channel]!]! + deltaY);
-    }
+    if (mask[(y * width + x) * 4 + 3] === 0) continue;
+    left = Math.min(left, x); top = Math.min(top, y);
+    right = Math.max(right, x); bottom = Math.max(bottom, y);
   }
+  const excludedAt = (x: number, y: number) => mask[(y * width + x) * 4 + 3] !== 0;
+  applyExteriorRingGrain({
+    source: { data: source, width, height },
+    output,
+    bounds: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 },
+    excludedAt,
+    exposureShift: generatedWeight !== undefined,
+    // The caller applies the inward pixel lock after restoration, including the soft-mask weight.
+    weightAt: (x, y) => !excludedAt(x, y) ? 0 : generatedWeight
+      ? smoothstep(0.75, 0.9, generatedWeight[y * width + x]!) : 1,
+  });
 }
 
 /** Isolated weak islands are carrier drift; retain substantial connected changes before expanding the seam. */
