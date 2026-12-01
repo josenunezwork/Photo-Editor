@@ -25,7 +25,12 @@ export interface AskPendingAreaRequest {
   readonly text: string;
   readonly prompt: string;
   readonly mode?: Exclude<AskAreaToolMode, 'idle'>;
-  readonly pointTarget?: 'area';
+  readonly pointTarget?: 'area' | 'grounding';
+}
+
+interface AskAreaGroundingPoint {
+  readonly binding: AskMarkedAreaBinding;
+  readonly point: Readonly<{ x: number; y: number }>;
 }
 
 export interface AskAreaSnapshot extends ActiveAskArea {
@@ -51,7 +56,7 @@ let state: InternalAskAreaState = {
 };
 
 const listeners = new Set<() => void>();
-const pendingCompleteListeners = new Set<(completed: AskPendingAreaRequest) => void>();
+const pendingCompleteListeners = new Set<(completed: AskPendingAreaRequest, grounding?: AskAreaGroundingPoint) => void>();
 const featheredSelectionCache = new WeakMap<Selection, Float32Array>();
 const partialSelectionCache = new WeakMap<Selection, boolean>();
 let engineOverlayHolders = 0;
@@ -221,12 +226,21 @@ export function completeAskAreaMarkedGesture(
 }
 
 export function subscribeAskAreaPendingRequestComplete(
-  listener: (completed: AskPendingAreaRequest) => void,
+  listener: (completed: AskPendingAreaRequest, grounding?: AskAreaGroundingPoint) => void,
 ): () => void {
   pendingCompleteListeners.add(listener);
   return () => {
     pendingCompleteListeners.delete(listener);
   };
+}
+
+/** A grounding point seeds the existing query and does not create an editable area. */
+export function completeAskAreaGroundingPoint(binding: AskMarkedAreaBinding, point: AskAreaGroundingPoint['point']): void {
+  const pending = state.pendingRequest;
+  if (pending?.pointTarget !== 'grounding') return;
+  state = { ...state, toolMode: 'idle', finding: false, pendingRequest: null };
+  emit();
+  for (const listener of [...pendingCompleteListeners]) listener(pending, { binding, point });
 }
 
 /**
