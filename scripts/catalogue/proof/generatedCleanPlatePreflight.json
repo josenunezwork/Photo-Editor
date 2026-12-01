@@ -1,0 +1,78 @@
+{
+  "revision": "251fca4388f6be117133c3751b83fce5854b7c36",
+  "catalogueBinding": "e354dcd1ec1c5b94f5e25158054a44880cb9d20b9cf72e9291f120b106980500",
+  "preflightSha256": "251ae5443d849d9c2c48c4678af158e030555cabcb986ebbb16220e301b6e948",
+  "responseFixture": "Simulated Interactions envelope containing the sent crop. No saved Gemini response was available.",
+  "cases": 48,
+  "providerRequests": 0,
+  "spendMicros": 0,
+  "pathGuard": {
+    "reached": 249,
+    "admitted": 249,
+    "rejected": 0
+  },
+  "nonemptyRegistrationAnchors": 48,
+  "railFitCases": 48,
+  "railFitCalls": 130274,
+  "ghostCases": 48,
+  "toneCases": 48,
+  "b13Cases": 48,
+  "previewAndNativeOutsideWrites": 0,
+  "cropAreaFractionRange": [
+    0.17433,
+    0.5427
+  ],
+  "localPreparationAndReturnMsRange": [
+    635,
+    1575
+  ],
+  "maxGeminiRequestBytes": 1285369,
+  "pilot": {
+    "ids": [
+      "v2-catalogue-mask-0180",
+      "v2-catalogue-mask-0083",
+      "v2-catalogue-mask-0486",
+      "v2-catalogue-mask-0046",
+      "v2-catalogue-mask-0131",
+      "v2-catalogue-mask-0239",
+      "v2-catalogue-mask-0534",
+      "v2-catalogue-mask-0291"
+    ],
+    "sumOfReservationsMicros": 832104,
+    "totalCapMicros": 3000000
+  },
+  "defaultIdentity": {
+    "baseline": "92537ef07",
+    "worker": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
+    "maximumPackedCharacters": 24344,
+    "cases": [
+      {
+        "id": "v2-catalogue-mask-0083",
+        "rgbaSha256": "3f8525312d0382c98a9b38f9223faba27e513291cfe0550ca6bef1f6d5d80cf4",
+        "pngSha256": "21a04480f5233b1f1b2724208c6d73bbc5a3a1815514cffddaa3a34752827f23",
+        "matchingHistoricalArchive": true
+      },
+      {
+        "id": "v2-catalogue-mask-0473",
+        "rgbaSha256": "6cde763d1261463763f373f44f3e49c595ac8ca69c16b60e6bc2456e348b83c1",
+        "pngSha256": "b4321c7208c9c6d84005c4c322c63b99a0949c03c75c1f994edd117a165c3cc8",
+        "matchingHistoricalArchive": false
+      },
+      {
+        "id": "v2-catalogue-mask-0756",
+        "rgbaSha256": "4ab606a1cf1a4b1dc5daacaa19027d6a42bd343bf99b53445dabde8855599eda",
+        "pngSha256": "23e4ea31d1b6298f09c93a2b06f142bae997991159761286e819bc52b70e286c",
+        "matchingHistoricalArchive": true
+      }
+    ]
+  },
+  "checks": {
+    "applicationTypecheck": "passed",
+    "focusedFiles": 5,
+    "focusedTests": 50,
+    "policyFiles": 196,
+    "policyTests": 2618,
+    "packingTests": 11,
+    "deliberateGuardBreaksDetected": 2
+  }
+}

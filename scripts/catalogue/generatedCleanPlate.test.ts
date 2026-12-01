@@ -1,0 +1,198 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
+import { srgbIccProfile } from '@/lib/export/srgbProfile';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
+import { buildAiKeysCommand, buildGeminiInteractionsRequestBody, parseGeminiPilotResponse } from '../engine-eval/imggenCoreFlowPilot';
+import { encodePngBytes } from '../engine-eval/imageIo';
+import { decodePilotCandidateImage } from '../engine-eval/imggenPilotRegistration';
+import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
+import { finishCleanPlate, opaqueCleanPlatePermission, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
+import { assertPilotReview, runGeneratedCleanPlate } from './generatedCleanPlateCli';
+import { cleanPlateDigest, encodeCleanPlateReviewPng, keepCleanPlateFiles } from './generatedCleanPlateReview';
+import { cleanPlateSpendCap, openCleanPlateLedger } from './generatedCleanPlateSpend';
+
+let scratch: string;
+beforeAll(async () => {
+  await mkdir('.tmp', { recursive: true });
+  scratch = await mkdtemp(join(process.cwd(), '.tmp', 'clean-plate-test-'));
+});
+afterAll(async () => { if (scratch) await rm(scratch, { recursive: true, force: true }); });
+
+const ink = { rgb: [215, 30, 80] as const, opacity: 0.7 };
+const id = (n: number) => 'v2-catalogue-mask-' + String(n).padStart(4, '0');
+
+function scene(width: number, height: number) {
+  const source: Raster = { width, height, data: new Uint8Array(width * height * 4) };
+  const permission = new Uint8Array(width * height);
+  const protect = permission.slice();
+  const sx = width / 421, sy = height / 329;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const px = (x + 0.5) / sx - 0.5, py = (y + 0.5) / sy - 0.5;
+    const v = Math.round(py - 100);
+    const rail = 106 * Math.exp(-((v + 5) ** 2) / 6)
+      - 66 * Math.exp(-((v - 1) ** 2) / 8) + 45 * Math.exp(-((v - 8) ** 2) / 5);
+    const tone = Math.round(104 + rail);
+    const p = y * width + x;
+    const blocked = px >= 90 && px < 151 && py >= 78 && py < 126;
+    const protectedPrint = px >= 106 && px < 110 && py >= 101 && py < 107;
+    const partial = px >= 142 && px < 144 && py >= 110 && py < 116;
+    const transparent = px >= 127 && px < 130 && py >= 106 && py < 111;
+    const touching = px >= 151 && px < 160 && py >= 119 && py < 130;
+    protect[p] = protectedPrint ? 255 : 0;
+    permission[p] = blocked && !protectedPrint ? partial ? 127 : 255 : 0;
+    source.data.set(blocked || touching ? [...ink.rgb, transparent ? 122 : 255] : [tone, tone + 4, tone - 6, 255], p * 4);
+  }
+  return { source, permission, protect };
+}
+
+it('runs the production Gemini envelope through G01 and all finish stages, with both grids scope-locked', async () => {
+  const work = scene(421, 329), native = scene(703, 504);
+  const plan = prepareCleanPlate(native.source, native.permission)!;
+  expect(plan.roi.width * plan.roi.height).toBeLessThan(native.source.width * native.source.height / 3);
+  expect(plan.roi.x).toBeGreaterThan(0);
+  const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload));
+  expect(body).toMatchObject({ store: false, tools: [], response_format: { type: 'image', image_size: '1K' } });
+  expect(body.input.filter((part: { type: string }) => part.type === 'image')).toHaveLength(2);
+  const returned: Raster = { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
+    data: new Uint8Array(plan.payload.carrierWidth * plan.payload.carrierHeight * 4) };
+  for (let offset = 0; offset < returned.data.length; offset += 4) returned.data.set([123, 108, 111, 255], offset);
+  const response = parseGeminiPilotResponse(plan.payload, { steps: [{ type: 'model_output',
+    content: [{ type: 'image', mime_type: 'image/png', data: Buffer.from(encodePngBytes(returned)).toString('base64') }] }],
+  usage: { total_input_tokens: 700, total_output_tokens: 1120,
+    input_tokens_by_modality: [{ modality: 'image', tokens: 600 }],
+    output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }] } });
+  expect(response).toMatchObject({ ok: true, costStatus: 'actual', chargedMicros: 34_650 });
+  const decoded = await decodePilotCandidateImage(Buffer.from(response.imageBase64!, 'base64'), response.mimeType!);
+  const registered = registerCleanPlate(native.source, plan, decoded);
+  expect(registered.registration.anchorCount).toBeGreaterThan(0);
+  const roi = { x: 36, y: 24, width: 360, height: 294 };
+  const workPermission = opaqueCleanPlatePermission(work.source, work.permission);
+  const alpha = maskCrop(workPermission, work.source.width, roi);
+  const matte: ResolvedMatte = { roi, alpha, band: new Uint8Array(alpha.length), reliable: true, edge: 'bounded' };
+  const working = { ...work.source, data: downsampleWholePhotoRgba(native.source.data, native.source.width,
+    native.source.height, work.source.width, work.source.height) };
+  const result = finishCleanPlate({ native: native.source, working, draft: registered.draft, matte, ink,
+    nativePermission: native.permission, workingPermission: workPermission, nativeProtected: native.protect, workingProtected: work.protect });
+  expect(result.metrics.gridsFinished).toBe(2);
+  expect(result.metrics.rail.fitCalls).toBeGreaterThan(0);
+  expect(result.metrics.rail.crossingsExtruded).toBeGreaterThan(0);
+  expect(result.metrics.ghost.entered).toBe(1);
+  expect(result.metrics.b13?.boundarySamples).toBeGreaterThan(0);
+  expect(outsideWrites(working, result.preview, workPermission)).toBe(0);
+  for (const draft of [...Object.values(result.stages), result.native]) {
+    expect(outsideWrites(native.source, draft, plan.mask)).toBe(0);
+    expect(draft.data.filter((_, p) => p % 4 === 3)).toEqual(native.source.data.filter((_, p) => p % 4 === 3));
+  }
+  const rail = result.stages.rail.data;
+  const plate = result.stages.plate.data;
+  const resultNative = result.native.data;
+  let railPixels = 0;
+  for (let p = 0; p < rail.length; p += 4) {
+    if (rail[p] === plate[p] && rail[p + 1] === plate[p + 1] && rail[p + 2] === plate[p + 2]) continue;
+    railPixels++;
+    expect(resultNative.subarray(p, p + 4)).toEqual(rail.subarray(p, p + 4));
+  }
+  expect(railPixels).toBeGreaterThan(0);
+  expect(prepareCleanPlate(native.source, new Uint8Array(native.permission.length))).toBeUndefined();
+}, 20_000);
+
+it('requires an explicit cap and uses only the Gemini keys route', async () => {
+  for (const raw of [undefined, '0', '3.000001', 'Infinity', '1e-1']) expect(() => cleanPlateSpendCap(raw)).toThrow();
+  expect(cleanPlateSpendCap('3.00')).toBe(3_000_000);
+  await expect(runGeneratedCleanPlate(['--generated-clean-plate=pilot'])).rejects.toThrow('spend-cap');
+  const spec = buildAiKeysCommand('gemini', '/test/pilot.ts', '/test');
+  expect(spec.executable).toBe('/test/.config/ai-keys/session-node');
+  expect(spec.args.slice(1, 7)).toEqual(['run', '--profile', 'photo-editor', '--aliases', 'gemini', '--']);
+});
+
+it('fsyncs one hold before dispatch and prevents another call across a reopened ledger at the cap', async () => {
+  const path = join(scratch, 'balance.jsonl');
+  const ledger = await openCleanPlateLedger(path, 100_000);
+  const fixture = scene(421, 329);
+  const payload = prepareCleanPlate(fixture.source, fixture.permission)!.payload;
+  const call = vi.fn(async () => {
+    const rows = (await readFile(path, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    expect(rows).toEqual([expect.objectContaining({ event: 'reserved', micros: 70_000 })]);
+    return { ok: false, chargedMicros: 50_000, costStatus: 'actual' as const };
+  });
+  try {
+    expect(await ledger.generate(id(1), 70_000, payload, call)).toMatchObject({ micros: 50_000, status: 'actual' });
+  } finally {
+    await ledger.close();
+  }
+  const reopened = await openCleanPlateLedger(path, 100_000);
+  try {
+    expect(await reopened.generate(id(2), 50_001, payload, call)).toBeNull();
+    expect(await reopened.generate(id(1), 40_000, payload, call)).toBeNull();
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(reopened.snapshot()).toMatchObject({ settledMicros: 50_000, openReservedMicros: 0, attempted: 1 });
+  } finally {
+    await reopened.close();
+  }
+  await expect(openCleanPlateLedger(path, 100_001)).rejects.toThrow('changed cap');
+});
+
+it('will not dispatch after an unresolved reservation, unknown transport or single-call overage', async () => {
+  const fixture = scene(421, 329);
+  const payload = prepareCleanPlate(fixture.source, fixture.permission)!.payload;
+  const dispatch = vi.fn(async () => { throw new Error('Transport failed after dispatch.'); });
+  const stuck = join(scratch, 'interrupted.jsonl');
+  await writeFile(stuck, JSON.stringify({ event: 'reserved', id: id(1), micros: 100_000, spendCapMicros: 3_000_000 }) + '\n');
+  for (const [path, quote, attempt] of [
+    [stuck, 100_000, false], [join(scratch, 'unknown.jsonl'), 100_000, true],
+    [join(scratch, 'overage.jsonl'), 100_000, true],
+  ] as const) {
+    const ledger = await openCleanPlateLedger(path, 3_000_000);
+    try {
+      if (attempt) {
+        const send = path.endsWith('overage.jsonl')
+          ? async () => ({ ok: false, chargedMicros: 500_001, costStatus: 'actual' as const }) : dispatch;
+        await ledger.generate(id(1), quote, payload, send);
+        expect(ledger.snapshot().stopped).toBe(true);
+      } else {
+        expect(ledger.snapshot().openReservedMicros).toBe(100_000);
+      }
+      expect(await ledger.generate(id(2), 1, payload, dispatch)).toBeNull();
+    } finally {
+      await ledger.close();
+    }
+  }
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it('binds all eight review decisions to the exact candidate and admits continuation at two accepts', async () => {
+  const ids = Array.from({ length: 8 }, (_, i) => id(i));
+  const cases = ids.map((value, i) => ({ id: value, outcome: 'rendered' as const, nativeSha256: String(i),
+    inputSha256: '', permissionSha256: '', chargedMicros: 0, bound: 'actual', durationMs: 0 }));
+  const rows = cases.map((row, i) => ({ id: row.id, sha256: row.nativeSha256, shopReady: i < 2, note: 'Reviewed native crops.' }));
+  await expect(assertPilotReview(cases, rows, ids)).resolves.toBeUndefined();
+  await expect(assertPilotReview(cases, rows.slice(1), ids)).rejects.toThrow('all eight');
+  await expect(assertPilotReview(cases, rows.map((row, i) => ({ ...row, shopReady: i === 0 })), ids)).rejects.toThrow('Fewer than two');
+  await expect(assertPilotReview(cases, rows.map(row => ({ ...row, sha256: 'changed' })), ids)).rejects.toThrow('disagrees');
+});
+
+it('publishes only the audited native PNG and preserves its ICC bytes', async () => {
+  const source: Raster = { width: 2, height: 1, data: Uint8Array.of(5, 4, 3, 255, 1, 2, 3, 255) };
+  const good = { ...source, data: Uint8Array.of(34, 35, 36, 255, 1, 2, 3, 255) };
+  const bad = { ...source, data: Uint8Array.of(34, 35, 36, 255, 99, 2, 3, 255) };
+  const profile = srgbIccProfile();
+  const paths = { input: join(scratch, 'input.png'), permission: join(scratch, 'permission.bin'),
+    draft: join(scratch, 'draft.png'), output: join(scratch, 'kept.png') };
+  const base = encodePngBytes(source), permission = Uint8Array.of(255, 0);
+  const goodBytes = await encodeCleanPlateReviewPng(good, profile);
+  const badBytes = encodePngBytes(bad);
+  const receipt = { inputSha256: cleanPlateDigest(base), permissionSha256: cleanPlateDigest(permission) };
+  await writeFile(paths.input, base);
+  await writeFile(paths.permission, permission);
+  await writeFile(paths.draft, badBytes);
+  await expect(keepCleanPlateFiles(paths, { ...receipt, nativeSha256: cleanPlateDigest(badBytes) })).rejects.toThrow('outside');
+  await expect(readFile(paths.output)).rejects.toMatchObject({ code: 'ENOENT' });
+  await writeFile(paths.draft, goodBytes);
+  await keepCleanPlateFiles(paths, { ...receipt, nativeSha256: cleanPlateDigest(goodBytes) });
+  const kept = await readFile(paths.output);
+  expect(kept.equals(Buffer.from(goodBytes))).toBe(true);
+  expect(extractColorProfileFromBytes(kept).data).toEqual(profile);
+});

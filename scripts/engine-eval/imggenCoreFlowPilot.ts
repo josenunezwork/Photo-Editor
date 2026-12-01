@@ -1278,7 +1278,7 @@ function shouldEscalateCase(pilotCase: PilotCase): boolean {
   return pilotCase.defectMask.some(Boolean);
 }
 
-async function invokeSingleCallViaAiKeys(
+export async function invokeSingleCallViaAiKeys(
   provider: PilotProvider,
   payload: SingleCallPayload,
 ): Promise<SingleCallReply> {
@@ -1314,12 +1314,16 @@ async function runInternalSingleCall(): Promise<void> {
 }
 
 /** Builds the Gemini Interactions API JSON body, requesting the exact carrier aspect/size and pixel dimensions. */
-export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): string {
+export function geminiPilotEditInstruction(payload: Pick<SingleCallPayload, 'carrierWidth' | 'carrierHeight' | 'prompt'>): string {
   const dimensionInstruction = `Return exactly ${payload.carrierWidth} by ${payload.carrierHeight} pixels without reframing, cropping, zooming, or adding borders.`;
+  return `${dimensionInstruction} ${payload.prompt}`;
+}
+
+export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): string {
   return JSON.stringify({
     model: payload.model,
     input: [
-      { type: 'text', text: `${dimensionInstruction} ${payload.prompt}` },
+      { type: 'text', text: geminiPilotEditInstruction(payload) },
       { type: 'image', mime_type: 'image/png', data: payload.sourcePngBase64 },
       { type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' },
       { type: 'image', mime_type: 'image/png', data: payload.maskPngBase64 },
@@ -1349,6 +1353,32 @@ function extractReportedUsageNumbers(rawUsage: unknown): Readonly<Record<string,
     }
   }
   return Object.keys(out).length > 0 ? Object.freeze(out) : null;
+}
+
+export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unknown): SingleCallReply {
+  const usage = isRecord(parsed) ? parsed.usage : undefined;
+  const reportedUsage = extractReportedUsageNumbers(usage);
+  const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
+  const quote = geminiRegionalLowCostBound(payload.model, payload.carrierWidth, payload.carrierHeight, Buffer.byteLength(payload.prompt, 'utf8')) ?? 150_000;
+  const chargedMicros = actual ? actual.chargedMicros : quote;
+  const costStatus = actual ? 'actual' : 'upper-bound';
+  if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
+    return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-invalid-envelope' };
+  }
+  for (const step of parsed.steps) {
+    if (!isRecord(step) || step.type !== 'model_output' || !Array.isArray(step.content)) continue;
+    for (const item of step.content) {
+      if (
+        isRecord(item)
+        && item.type === 'image'
+        && (item.mime_type === 'image/jpeg' || item.mime_type === 'image/png')
+        && typeof item.data === 'string'
+      ) {
+        return { ok: true, mimeType: item.mime_type, imageBase64: item.data, chargedMicros, costStatus, reportedUsage };
+      }
+    }
+  }
+  return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-missing-image' };
 }
 
 async function executeSingleProviderRequest(payload: SingleCallPayload): Promise<SingleCallReply> {
@@ -1383,29 +1413,7 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
         errorReason: `gemini-http-${String(response.status)}`,
       };
     }
-    const usage = isRecord(parsed) ? parsed.usage : undefined;
-    const reportedUsage = extractReportedUsageNumbers(usage);
-    const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
-    const quote = geminiRegionalLowCostBound(payload.model, payload.carrierWidth, payload.carrierHeight, Buffer.byteLength(payload.prompt, 'utf8')) ?? 150_000;
-    const chargedMicros = actual ? actual.chargedMicros : quote;
-    const costStatus = actual ? 'actual' : 'upper-bound';
-    if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
-      return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-invalid-envelope' };
-    }
-    for (const step of parsed.steps) {
-      if (!isRecord(step) || step.type !== 'model_output' || !Array.isArray(step.content)) continue;
-      for (const item of step.content) {
-        if (
-          isRecord(item)
-          && item.type === 'image'
-          && (item.mime_type === 'image/jpeg' || item.mime_type === 'image/png')
-          && typeof item.data === 'string'
-        ) {
-          return { ok: true, mimeType: item.mime_type, imageBase64: item.data, chargedMicros, costStatus, reportedUsage };
-        }
-      }
-    }
-    return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-missing-image' };
+    return parseGeminiPilotResponse(payload, parsed);
   }
 
   const key = (process.env.OPENAI_API_KEY ?? '').trim();
