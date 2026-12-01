@@ -181,6 +181,8 @@ import {
   quadCentroid,
   rectCenter,
   rectHasArea,
+  shapeDragHasExtent,
+  shapeDragRect,
   snappedRotation,
   transformCorners,
   type LocalPoint,
@@ -4650,8 +4652,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const style = vectorStyleFromToolOptions();
 
     // A click with no drag is not a shape; refuse rather than dropping an
-    // invisible zero-area layer into the stack.
-    if (!rectHasArea(rect)) {
+    // invisible layer into the stack. A line only needs length, so a
+    // horizontal or vertical one (a box with no area) still commits.
+    if (!shapeDragHasExtent(toolOptions.shapeKind, rect)) {
       return;
     }
 
@@ -5839,7 +5842,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'shape') {
-      const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey);
+      const rect = shapeDragRect(toolOptions.shapeKind, docPoint, docPoint, event.shiftKey, event.altKey);
       setInteraction({
         type: 'shape',
         pointerId: event.pointerId,
@@ -6592,7 +6595,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction({
         ...interaction,
         current: docPoint,
-        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
+        rect: interaction.type === 'shape'
+          ? shapeDragRect(toolOptions.shapeKind, interaction.start, docPoint, event.shiftKey, event.altKey)
+          : normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
       });
       event.preventDefault();
       return;
