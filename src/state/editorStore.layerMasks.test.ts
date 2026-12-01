@@ -29,6 +29,13 @@ const bridge = {
 const state = () => useEditorStore.getState();
 const layer = (id = 'a') => state().document!.layers.find(layer => layer.id === id)!;
 
+function deferredReadback() {
+  type Pixels = { width: number; height: number; data: Uint8Array };
+  let resolve!: (pixels: Pixels) => void;
+  const promise = new Promise<Pixels>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   state().maskClipboard = null;
   vi.clearAllMocks(); masks.clear(); backups.clear(); pixels.clear(); pixelBackups.clear();
@@ -39,6 +46,84 @@ beforeEach(() => {
 });
 
 describe('layer mask history', () => {
+  it('waits for effective mask readback before publishing one undoable selection', async () => {
+    state().addLayerMask('white');
+    state().setLayerMaskProperties('a', { inverted: true });
+    state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0])));
+    const before = state().document;
+    const history = state().history;
+    const readback = deferredReadback();
+    const readEffectiveMaskPixelsAsync = vi.fn(() => readback.promise);
+    state().setResourceBridge({ ...state().resourceBridge!, readEffectiveMaskPixelsAsync });
+
+    const operation = state().selectFromActiveLayerMask();
+
+    expect(readEffectiveMaskPixelsAsync).toHaveBeenCalledTimes(1);
+    expect(bridge.readMaskPixels).not.toHaveBeenCalled();
+    expect(state().document).toBe(before);
+    expect(state().history).toBe(history);
+
+    readback.resolve({ width: 2, height: 1, data: Uint8Array.of(0, 0, 0, 255, 128, 128, 128, 255) });
+    expect(await operation).toBe('applied');
+    expect(state().document?.selection?.data).toEqual(Float32Array.of(0, 128 / 255));
+    expect(state().history.undoStack).toHaveLength(history.undoStack.length + 1);
+    state().undo();
+    expect(state().document).toBe(before);
+  });
+
+  it('discards a pending result when the canvas bridge is replaced and reattached', async () => {
+    state().addLayerMask('white');
+    const readback = deferredReadback();
+    const readEffectiveMaskPixelsAsync = vi.fn<NonNullable<LayerResourceBridge['readEffectiveMaskPixelsAsync']>>(() => readback.promise);
+    const sourceBridge = { ...state().resourceBridge!, readEffectiveMaskPixelsAsync };
+    state().setResourceBridge(sourceBridge);
+    const before = state().document;
+    const history = state().history;
+
+    const pending = state().selectFromActiveLayerMask();
+    state().setResourceBridge(null);
+    state().setResourceBridge(sourceBridge);
+    readback.resolve({ width: 2, height: 1, data: Uint8Array.of(255, 255, 255, 255, 0, 0, 0, 255) });
+
+    expect(readEffectiveMaskPixelsAsync.mock.calls[0]?.[1].aborted).toBe(true);
+    expect(await pending).toBe('superseded');
+    expect(state().document).toBe(before);
+    expect(state().history).toBe(history);
+  });
+
+  it('lets a later Deselect supersede conversion even before a selection exists', async () => {
+    state().addLayerMask('white');
+    const readback = deferredReadback();
+    state().setResourceBridge({ ...state().resourceBridge!, readEffectiveMaskPixelsAsync: () => readback.promise });
+    const before = state().document;
+    const history = state().history;
+
+    const pending = state().selectFromActiveLayerMask();
+    state().selectNone();
+    readback.resolve({ width: 2, height: 1, data: Uint8Array.of(255, 255, 255, 255, 0, 0, 0, 255) });
+
+    expect(await pending).toBe('superseded');
+    expect(state().document).toBe(before);
+    expect(state().history).toBe(history);
+  });
+
+  it('does not publish when the caller closes its review during readback', async () => {
+    state().addLayerMask('white');
+    const readback = deferredReadback();
+    const caller = new AbortController();
+    state().setResourceBridge({ ...state().resourceBridge!, readEffectiveMaskPixelsAsync: () => readback.promise });
+    const before = state().document;
+    const history = state().history;
+
+    const pending = state().selectFromActiveLayerMask(undefined, caller.signal);
+    caller.abort();
+    readback.resolve({ width: 2, height: 1, data: Uint8Array.of(255, 255, 255, 255, 0, 0, 0, 255) });
+
+    expect(await pending).toBe('superseded');
+    expect(state().document).toBe(before);
+    expect(state().history).toBe(history);
+  });
+
   it.each(['white', 'black', 'selection', 'selection-inverted'] as const)('creates %s with one command and exact Undo/Redo', fill => {
     state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0.25])));
     const before = state().document;
@@ -115,11 +200,11 @@ describe('layer mask history', () => {
     state().redo(); expect(pixels.get('a')).toEqual([0.8, 0.1]);
   });
 
-  it.each(['replace', 'add', 'subtract', 'intersect'] satisfies SelectionCombineMode[])('combines a mask selection with %s and exact Undo', mode => {
+  it.each(['replace', 'add', 'subtract', 'intersect'] satisfies SelectionCombineMode[])('combines a mask selection with %s and exact Undo', async mode => {
     state().addLayerMask('white'); masks.set('a', new Float32Array([1, 0]));
     state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([0, 1])));
     const before = state().document; const count = state().history.undoStack.length;
-    expect(state().selectFromActiveLayerMask(mode)).toBe('applied');
+    expect(await state().selectFromActiveLayerMask(mode)).toBe('applied');
     const values = mode === 'replace' ? [1, 0] : mode === 'add' ? [1, 1] : mode === 'subtract' ? [0, 1] : [0, 0];
     expect(state().document?.selection?.data ?? new Float32Array(2)).toEqual(new Float32Array(values));
     expect(state().history.undoStack).toHaveLength(count + 1);

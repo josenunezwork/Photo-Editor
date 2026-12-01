@@ -103,14 +103,20 @@ export type Layer =
       detail: DetailTransferMode;
     }>;
 
-export const FRAME_EXTENSION_PART = 'frame-extension';
-export function isFrameExtensionMatte(matte: MatteExpr): boolean {
-  return 'part' in matte && matte.part === FRAME_EXTENSION_PART;
-}
 export type LayerFrameExpansion = Readonly<{ left: number; top: number; right: number; bottom: number }>;
+export type SelectiveCropSpec = Readonly<{
+  kind: 'crop';
+  box: NormRect;
+  width: number;
+  height: number;
+  native?: boolean;
+  margin: number;
+  padding: Rgb | 'auto' | 'refuse';
+}>;
 
 /** Single geometry resample between `pre` (source grid) and `post` (output grid) layers. */
 export type ReframeSpec =
+  | SelectiveCropSpec
   | Readonly<{
       kind: 'frame';
       width: number;

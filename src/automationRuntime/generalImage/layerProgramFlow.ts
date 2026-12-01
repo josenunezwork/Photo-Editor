@@ -1,9 +1,11 @@
+import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { completePaidMarkFootprint, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
-import { isFrameExtensionMatte, type Layer, type PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
+import type { Layer, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -536,13 +538,14 @@ export function measureLayerProgramExecution(input: Readonly<{
     postUserPermissionMask: postPermission,
     requestedOutputSize: postFrame?.requestedSize ?? null,
     nativeSourceSize: atlas.nativeSize,
+    cropMarks: program.reframe?.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : undefined,
     subjectBoxAfter,
     requireCenteredFrame: input.requireCenteredFrame,
     resolveProductReview: (layer, before, matte, post) =>
       resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal),
     personMask,
     postPersonMask: postFrame && postSize && personMask
-      ? warpGeneralImageFrameMaskOnto(personMask, postFrame.transform, atlas.workingSize, postSize)
+      ? warpGeneralImageFrameMaskOnto(personMask, postFrame.crop?.transform ?? postFrame.transform, atlas.workingSize, postSize)
       : null,
   });
   return { measured, mattes, postMattes };
@@ -1387,6 +1390,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         });
       }
 
+      if (activeProgram.reframe?.kind === 'crop') {
+        const crop = planSelectiveCrop(atlas.nativeSize, activeProgram.reframe, groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize));
+        if (!('transform' in crop)) {
+          const reason = crop.status === 'cannot-fit' ? COPY.cropCannotFit : COPY.cropTooLarge;
+          const retained = retainDraft(reason);
+          if (retained) return retained;
+          return Object.freeze({
+            status: 'cannot-meet' as const, program, execution: null,
+            verdict: Object.freeze({ state: 'partial' as const, doubts: grounding.doubts }),
+            reason, deliverBestDraft: false, modelCalls, reviewCalls, repairSteps,
+          });
+        }
+      }
       input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
 
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
@@ -1708,7 +1724,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const postAtlas = postFrame ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postBase) : atlas;
             const postPermission = postFrame ? reframeLayerProgramPermission(userPermissionMask, postFrame, postBase) : userPermissionMask;
             const postPersonMask = postFrame && effectivePersonMaskForCompete
-              ? warpGeneralImageFrameMaskOnto(effectivePersonMaskForCompete, postFrame.transform, atlas.workingSize, postBase)
+              ? warpGeneralImageFrameMaskOnto(effectivePersonMaskForCompete, postFrame.crop?.transform ?? postFrame.transform, atlas.workingSize, postBase)
               : effectivePersonMaskForCompete;
             const postCompete = await runCompetitionSection('post', postBase, postAtlas, postPermission, postPersonMask, postFrame);
             if (postCompete.halted) return postCompete.halted;
