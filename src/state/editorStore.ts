@@ -2636,15 +2636,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   let pendingHistoryHydrationEpoch = 0;
   const latestHydrationRequestByCommand = new WeakMap<Command, number>();
+  /** Returns whether this request is still the one that will resume: unsettled, unsuperseded, same timeline. */
   const scheduleSpilledReplayContinuation = (
     commands: readonly Command[],
     resume: (releaseUnreplayed: () => void) => void,
     onAborted?: (cause: 'superseded' | 'load-failed') => void,
-  ): void => {
+  ): (() => boolean) => {
     const expectedDocument = get().document;
     const expectedHistory = get().history;
     const expectedReplacementEpoch = documentReplacementEpoch;
     const requestEpoch = ++pendingHistoryHydrationEpoch;
+    let settled = false;
+    const isCurrent = () => !settled
+      && requestEpoch === pendingHistoryHydrationEpoch
+      && documentReplacementEpoch === expectedReplacementEpoch
+      && get().document === expectedDocument
+      && get().history === expectedHistory;
     // A structural checkpoint is loaded only for the traversal that asked for it (it is never prefetched), so
     // one that ends up not replaying goes back to disk, unless a newer traversal is waiting on the same tiles.
     const checkpoints = commands.filter((command) => command.spill?.prefetch === false && command.spill.needsHydration());
@@ -2665,6 +2672,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     void Promise.all(
       commands.map((command) => (command.spill?.needsHydration() ? command.spill.hydrate() : Promise.resolve(true))),
     ).then((outcomes) => {
+      settled = true;
       if (requestEpoch !== pendingHistoryHydrationEpoch) {
         abort('superseded');
         return;
@@ -2687,8 +2695,61 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       resume(releaseUnreplayed);
     }, () => {
+      settled = true;
       abort('load-failed');
     });
+    return isCurrent;
+  };
+
+  // Undo, Redo and History jumps made while the step they need is still loading from disk (a returning tab's
+  // history was spilled when the tab was left) wait here and then run in the order they were made. Without the
+  // queue each new request superseded the last, so several presses during one load collapsed into one step.
+  type QueuedHistoryStep = 'undo' | 'redo' | { readonly jumpTo: number };
+  interface QueuedHistorySteps { readonly steps: QueuedHistoryStep[]; readonly isCurrent: () => boolean }
+  let queuedHistorySteps: QueuedHistorySteps | null = null;
+
+  const queueBehindLoadingHistoryStep = (step: QueuedHistoryStep): boolean => {
+    const queue = queuedHistorySteps;
+    // An edit, document change or newer load since the queue began makes it stale; that request runs as usual.
+    if (!queue?.isCurrent()) return false;
+    queue.steps.push(step);
+    return true;
+  };
+
+  const waitForSpilledHistorySteps = (step: QueuedHistoryStep, commands: readonly Command[]): void => {
+    const steps: QueuedHistoryStep[] = [step];
+    let queue: QueuedHistorySteps | null = null;
+    const isCurrent = scheduleSpilledReplayContinuation(
+      commands,
+      (releaseUnreplayed) => {
+        if (queue === null || queuedHistorySteps !== queue) {
+          releaseUnreplayed();
+          return;
+        }
+        queuedHistorySteps = null;
+        runQueuedHistorySteps(steps);
+      },
+      () => {
+        if (queuedHistorySteps === queue) queuedHistorySteps = null;
+      },
+    );
+    queue = { steps, isCurrent };
+    queuedHistorySteps = queue;
+  };
+
+  const runQueuedHistorySteps = (steps: readonly QueuedHistoryStep[]): void => {
+    for (let index = 0; index < steps.length; index += 1) {
+      const step = steps[index]!;
+      if (step === 'undo') get().undo();
+      else if (step === 'redo') get().redo();
+      else get().jumpToHistory(step.jumpTo);
+      const next = queuedHistorySteps;
+      if (next !== null) {
+        // That step is now waiting on a load of its own; the rest of the queue waits behind it.
+        next.steps.push(...steps.slice(index + 1));
+        return;
+      }
+    }
   };
 
   const historyContainsFollowUp = (
@@ -4279,6 +4340,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       } finally {
         activeHistoryTransaction = null;
       }
+      // A tab's history goes to disk when the tab is left. Start loading the steps beside its cursor now, so the
+      // first Undo or Redo after coming back does not wait on a read.
+      try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never fail the restore. */ }
     },
     withRevertedDocumentState: async <T,>(work: () => Promise<T> | T): Promise<T> => {
       const source = get().captureDocumentSession();
@@ -5234,6 +5298,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       sanitizeTombstonedHistory();
       if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
       if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return;
+      if (!replay && queueBehindLoadingHistoryStep('undo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const result = undoCommand(historyBefore);
@@ -5249,7 +5314,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
       if (result.command.spill?.needsHydration()) {
-        scheduleSpilledReplayContinuation([result.command], () => get().undo());
+        waitForSpilledHistorySteps('undo', [result.command]);
         return;
       }
 
@@ -5268,6 +5333,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentMutationAllowed(replay?.token);
       if (get().effectDraft || get().opacityDraft) return;
       sanitizeTombstonedHistory();
+      if (!replay && queueBehindLoadingHistoryStep('redo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const result = redoCommand(historyBefore);
@@ -5280,7 +5346,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
       if (result.command.spill?.needsHydration()) {
-        scheduleSpilledReplayContinuation([result.command], () => get().redo());
+        waitForSpilledHistorySteps('redo', [result.command]);
         return;
       }
 
@@ -5435,6 +5501,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       sanitizeTombstonedHistory();
+      // A jump names where History ends up, so presses still waiting on a load before it no longer matter.
+      queuedHistorySteps = null;
       const targetUndoLength = Math.max(0, entryIndex + 1);
       // Route every step through the same publication/reconciliation boundary
       // as ordinary Undo/Redo. Holding a stale local history while command
@@ -5449,7 +5517,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const needed = currentUndo
             .slice(targetUndoLength)
             .filter((entry) => entry.spill?.needsHydration());
-          scheduleSpilledReplayContinuation(needed, () => get().jumpToHistory(entryIndex));
+          waitForSpilledHistorySteps({ jumpTo: entryIndex }, needed);
           return;
         }
         const before = get().history;
@@ -5467,7 +5535,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const needed = currentRedo
             .slice(Math.max(0, currentRedo.length - stepsNeeded))
             .filter((entry) => entry.spill?.needsHydration());
-          scheduleSpilledReplayContinuation(needed, () => get().jumpToHistory(entryIndex));
+          waitForSpilledHistorySteps({ jumpTo: entryIndex }, needed);
           return;
         }
         const before = get().history;
