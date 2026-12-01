@@ -15,8 +15,11 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.source = np.full((184, 220, 4), 255, dtype=np.uint8)
         self.mask = np.zeros(self.source.shape[:2], dtype=bool)
         self.mask[64:120, 48:174] = True
-        self.enterContext(patch.object(removal, "_uot_robust_rgb_span",
-                                       overlay_recovery._uot_robust_rgb_span, create=True))
+        # The packed worker loads both modules into one namespace before running edit.
+        self.enterContext(patch.multiple(
+            removal, create=True, _uot_robust_rgb_span=overlay_recovery._uot_robust_rgb_span,
+            _removal_opaque_ink=overlay_recovery._removal_opaque_ink,
+        ))
 
     def run_edit(self, source, *, lama=None, vent_guard=False):
         permission = np.zeros_like(source)
