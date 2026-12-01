@@ -174,6 +174,13 @@ export function measuredMarkRemovalProgram(inpaintQualified: boolean, ventGuard:
   ].join('\n');
 }
 
+export function donorInpaintProgram(requireVerified: boolean): string {
+  return jointHelperPrelude([], 'donorInpaint.py') + [
+    'def edit(images, context):',
+    `    return _edit_donor(images, context, require_verified=${requireVerified ? 'True' : 'False'})`,
+  ].join('\n');
+}
+
 /**
  * Packs all referenced helper files into one line using a shared zlib stream. Each helper
  * executes under its own `<helper_name>` filename in registry order. Long preludes use packed

@@ -8,11 +8,9 @@ import {
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { measuredMarkRemovalProgram, packedWorkerPythonSource } from './pythonPreludes';
+import { donorInpaintProgram, measuredMarkRemovalProgram } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
-
-const DONOR_INPAINT_PY = packedWorkerPythonSource('donorInpaint.py');
 
 /** Single source of truth for which LayerProgram worker Sources the runner can execute. */
 export function availableWorkerLayerSources(
@@ -253,14 +251,6 @@ async function executeTiledLama(
   });
 }
 
-function buildDonorProgram(requireVerified: boolean): string {
-  return [
-    DONOR_INPAINT_PY,
-    'def edit(images, context):',
-    `    return _edit_donor(images, context, require_verified=${requireVerified ? 'True' : 'False'})`,
-  ].join('\n');
-}
-
 function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest, { kind: 'ground-composite' }>): string {
   return [
     'def edit(images, context):',
@@ -350,7 +340,7 @@ export async function executeWorkerLayerSource(
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: request.taskId,
       intentEpoch: 0,
-      program: buildDonorProgram(request.requireVerified ?? true),
+      program: donorInpaintProgram(request.requireVerified ?? true),
       assets: [
         { id: 'source', name: 'Full source photo', role: 'source', ...request.fullPhoto },
         fullMask,
