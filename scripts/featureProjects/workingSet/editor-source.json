@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9b1e2b3b69a92085d056b1e2c92ec947b2ef972b",
-  "editorRevision": "9b1e2b3b69a92085d056b1e2c92ec947b2ef972b",
+  "qualifiedBase": "6841c8f986833e09ab8398ee22a80d6c3608bfef",
+  "editorRevision": "6841c8f986833e09ab8398ee22a80d6c3608bfef",
   "files": [
     {
       "path": "index.html",
@@ -10306,8 +10306,8 @@
     },
     {
       "path": "src/tools/paint/heal.ts",
-      "sha256": "55763c0345bf6ae756a7eb4b4be8b5c955b9f5cd4ec4ccb79d69edcaca642d89",
-      "bytes": 11114
+      "sha256": "edab44b7c061668bfe6df81d0d3e12638a8572e6a799efc26f3acd0fe5c34a96",
+      "bytes": 11402
     },
     {
       "path": "src/tools/paint/liquify.ts",
@@ -10331,8 +10331,8 @@
     },
     {
       "path": "src/tools/paint/spotHeal.ts",
-      "sha256": "577cc92b2515856a79b9dde990f611d1f1a996ab70d54dc0eed0feb8451846fe",
-      "bytes": 12729
+      "sha256": "ae70ae2fb8bfee145aebe12f77eb4c1b019cf60a387e916acbbf1a310f78500e",
+      "bytes": 12928
     },
     {
       "path": "src/tools/paint/strokeSmoothing.ts",
@@ -12396,8 +12396,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "04b4a20460c5480499ef70aea68b48ce290145d4fac4d0e2b48d088034fbefd9",
-      "bytes": 545524
+      "sha256": "7d9303d759cf7ebbeb905975c83fabf4ed27cb626602ebfe4626da6abe4dced6",
+      "bytes": 545616
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -12836,8 +12836,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "c1fb05e7ecf5c9c30f08c37f89839f88044266ffd222ef89bc649835e6b2a66e",
-      "bytes": 12202
+      "sha256": "e0626393af00f90eb6bc2187cf951fdd5c2c6fef840a2712c9f7db9384e54763",
+      "bytes": 12272
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -12896,8 +12896,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "2f0297ab513a9cb5c240ad85f90a92703aa7b1b8e9072dd361775c3e8a47e346",
-      "bytes": 296989
+      "sha256": "22a15626a5f86841f43c4570b745e6d1587430f47fcb47461308c68f13d0480b",
+      "bytes": 298353
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -13191,8 +13191,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/boundedRegionPixelOpTransaction.ts",
-      "sha256": "9f4232172fdbf906cb03a633921b8183e54d2d048f38d5075da6e4f58d28cb87",
-      "bytes": 4756
+      "sha256": "1abc4c294b1a63b560989c97112598696554d01a64bcc0c9000bf0b7828a2994",
+      "bytes": 4750
     },
     {
       "path": "src/ui/canvas/pixelOps/cloneSourceTileCache.ts",
@@ -13221,8 +13221,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/healStroke.ts",
-      "sha256": "33b3ec10e6c555948fb4097a09bc26be1e566ba53815a1d2e5131f4c6f28b7a3",
-      "bytes": 2052
+      "sha256": "2d469a2da9c82085864fa03dbdf5a139f784ca1669b432df5d1a115f32395946",
+      "bytes": 4399
     },
     {
       "path": "src/ui/canvas/pixelOps/localSegmentationRemoveBackground.ts",
