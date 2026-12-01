@@ -1,7 +1,10 @@
 import { resampleBilinearSteps } from '@/lib/bilinearResample';
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import type { GeneralImageRetainedFrame } from './framing';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, yieldPixelSlice } from './pixels';
+import { SourceUnavailableError } from './sources/types';
 import type { GeneralImagePixels } from './types';
-import { UPSCALE_MODEL_SCALE, generalImageUpscaleRefusal } from './upscale';
+import { GENERAL_IMAGE_UPSCALE_COPY, UPSCALE_MODEL_SCALE, generalImageUpscaleRefusal } from './upscale';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 export const UPSCALE_TILE_SIZE = 160;
@@ -18,6 +21,50 @@ export type GeneralImageUpscaler = (
   source: GeneralImagePixels, target: Readonly<{ width: number; height: number }>, signal: AbortSignal,
 ) => Promise<GeneralImagePixels>;
 export type UpscaleTileInference = (input: Float32Array) => Promise<Float32Array>;
+
+const retainedUpscales = new WeakMap<GeneralImageRetainedFrame, {
+  readonly upscale: GeneralImageUpscaler;
+  readonly source: RgbaImage;
+  readonly result: RgbaImage;
+}>();
+
+export async function renderLayerUpscaleRaster(
+  source: RgbaImage, target: Size, upscale: GeneralImageUpscaler, signal: AbortSignal,
+): Promise<RgbaImage> {
+  signal.throwIfAborted();
+  const refusal = generalImageUpscaleRefusal(source, target);
+  if (refusal) throw new SourceUnavailableError('reframe:upscale', refusal);
+  const encoded = encodeGeneralImagePixels(source.width, source.height, source.data);
+  if (!encoded) throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.unavailable);
+  try {
+    const result = await upscale(encoded, target, signal);
+    signal.throwIfAborted();
+    const data = decodeGeneralImagePixels(result);
+    if (result.width === target.width && result.height === target.height && data) return { ...target, data };
+  } catch (error) {
+    if (signal.aborted) throw error;
+  }
+  throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.unavailable);
+}
+
+export function retainLayerUpscale(
+  frame: GeneralImageRetainedFrame, source: RgbaImage, result: RgbaImage, upscale: GeneralImageUpscaler,
+): void {
+  // Bind to the host-owned frame without serializing model pixels or a callable into the planner wire.
+  retainedUpscales.set(frame, { source: { ...source, data: source.data.slice() }, result, upscale });
+}
+
+export function retainedLayerUpscale(frame: GeneralImageRetainedFrame) {
+  return retainedUpscales.get(frame);
+}
+
+export function replayLayerUpscale(frame: GeneralImageRetainedFrame, source: RgbaImage, output: Size): RgbaImage | null {
+  const retained = retainedUpscales.get(frame);
+  return retained && retained.source.width === source.width && retained.source.height === source.height
+    && retained.result.width === output.width && retained.result.height === output.height
+    && retained.source.data.length === source.data.length && retained.source.data.every((value, index) => value === source.data[index])
+    ? retained.result : null;
+}
 
 function axisLookup(size: number, outputSize: number) {
   const lows = new Int32Array(outputSize);

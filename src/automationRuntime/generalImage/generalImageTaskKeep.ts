@@ -114,6 +114,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       return { status: 'invalid' };
     }
     const candidate = ports.view().candidates.find(entry => entry.id === ports.view().selectedCandidateId);
+    if (candidate?.localVariant && candidate.reviewRevision !== ports.view().intentRevision) return { status: 'invalid' };
     const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === ports.view().intentRevision && !ports.hasPendingDirection();
     const acceptedByHuman = review === 'human' && !ports.hasPendingDirection() && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
     if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) {
@@ -184,7 +185,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
           || source.height !== candidate.pixels.height
           || source.rgbaBase64 === candidate.pixels.rgbaBase64))
     ) {
-      ports.set({ summary: 'This candidate has no changes to keep.' });
+      ports.set({ summary: 'This result has no changes to keep.' });
       return { status: 'invalid' };
     }
     let prepared: PreparedGeneralImageKeep | null = null;
@@ -195,7 +196,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
     } else if (sourceByteLength <= 262_144) {
       prepared = prepareGeneralImageKeep(source, candidate.pixels, true);
       if (prepared === null || prepared.changedPixels === 0) {
-        ports.set({ summary: 'This candidate has no changes to keep.' });
+        ports.set({ summary: 'This result has no changes to keep.' });
         return { status: 'invalid' };
       }
     }
@@ -235,7 +236,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       if (prepared === null || prepared.changedPixels === 0) {
         lifecycle.keeping = false;
         lifecycle.transition = null;
-        ports.set({ phase: stopReview ? 'ready' : previousPhase, summary: 'This candidate has no changes to keep.', transitionPending: false });
+        ports.set({ phase: stopReview ? 'ready' : previousPhase, summary: 'This result has no changes to keep.', transitionPending: false });
         return { status: 'invalid' };
       }
     }
@@ -255,7 +256,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       ports.set({
         phase: 'failed',
         terminalReason: 'internal',
-        error: 'The candidate could not be hashed before publication.',
+        error: 'The result could not be checked before it was kept.',
         transitionPending: false,
       });
       return { status: 'failed' };
@@ -434,8 +435,8 @@ export function createGeneralImageTaskKeep<RequestToken>(
         ports.journal(
           'publish',
           publishedForm === 'overlay'
-            ? 'The accepted candidate was published as an overlay; existing visibility was preserved.'
-            : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.',
+            ? 'The accepted result was kept as a new layer; existing visibility was preserved.'
+            : 'The accepted result was kept as a replacement layer; the earlier layers stay hidden until Undo.',
           candidate.id,
           candidate.measurement,
         );

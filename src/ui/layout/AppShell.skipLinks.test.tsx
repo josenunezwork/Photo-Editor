@@ -71,6 +71,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div>Project co
 
 import { AppShell } from './AppShell';
 import { useEditorStore } from '@/state/editorStore';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 function setViewportWidth(width: number): void {
   Object.defineProperty(window, 'innerWidth', {
@@ -98,6 +99,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useAgentWorkspaceStore.setState({ open: false, surface: 'ask' });
   useEditorStore.setState({
     experienceMode: 'pro',
     hubOpen: false,
@@ -118,6 +120,23 @@ describe('AppShell skip links', () => {
       'Skip to tools',
       'Skip to panels',
     ]);
+  });
+
+  it('adds Skip to Ask after the canvas while Ask is open, and it focuses Ask’s box', async () => {
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    await renderShell();
+    const names = screen.getAllByRole('link').filter(link => link.getAttribute('href')?.startsWith('#')).map(link => link.textContent?.trim());
+    expect(names.slice(0, 2)).toEqual(['Skip to canvas', 'Skip to Ask']);
+    // The real composer is lazy; a stand-in carries the attribute the link looks for.
+    const composer = document.createElement('textarea');
+    composer.setAttribute('data-ask-composer', 'true');
+    document.body.append(composer);
+    try {
+      fireEvent.click(screen.getByRole('link', { name: 'Skip to Ask' }));
+      expect(document.activeElement).toBe(composer);
+    } finally { composer.remove(); }
+    act(() => { useAgentWorkspaceStore.setState({ open: false }); });
+    expect(screen.queryByRole('link', { name: 'Skip to Ask' })).toBeNull();
   });
 
   it('every skip target is mounted and programmatically focusable', async () => {

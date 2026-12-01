@@ -1,5 +1,8 @@
 /** Person-facing copy for device-enforced area locking and Show-Me-The-Area pauses. */
 export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
+  useMarkedArea: 'Use Marked Area',
+  markedAreaAnswer: 'Use the area I marked.',
+  markedAreaUnavailable: 'The marked area could not be used for this request.',
   showAreaHeadline: 'Show me the area to edit',
   showAreaBody: 'I couldn’t isolate that area cleanly on my own. Click or brush the area you want changed — everything outside stays untouched.',
   showAreaWholePhotoOption: 'Let the image model change the whole photo',

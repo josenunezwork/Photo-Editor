@@ -256,7 +256,7 @@ that depends on it. A refusal leaves the area and kept edits intact.
 ## Comparing two treatments
 
 In **More Options**, **Compare Exposure**, **Compare Warmth** or **Compare Two Treatments** can
-prepare two candidates on your photo. **View A on Photo** and **View B on Photo** change only the
+prepare two versions on your photo. **View A on Photo** and **View B on Photo** change only the
 preview; **Prefer A**, **Prefer B**, **Neither** and **Too Similar** record your answer. There are
 at most three questions per comparison. **Done Comparing** returns to the draft and its **Keep**
 control. A preference never keeps a result for you.

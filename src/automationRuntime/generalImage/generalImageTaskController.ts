@@ -457,7 +457,9 @@ export function createGeneralImageTaskController(
     if (!session || session.taskId !== view.taskId) return null;
     const eligible = (entry: GeneralImageCandidate) => entry.hardChecks === 'passed' && session.drafts?.has(entry.pixels)
       && deliveryGateDisposition(entry, settledGate(entry)) === 'pass';
-    const candidate = orderLayerProgramDrafts(session, view.candidates, view.intentRevision).find(eligible);
+    const selectedVariant = view.candidates.find(entry => entry.id === view.selectedCandidateId
+      && entry.localVariant && entry.reviewRevision === view.intentRevision && eligible(entry));
+    const candidate = selectedVariant ?? orderLayerProgramDrafts(session, view.candidates, view.intentRevision).find(eligible);
     return candidate ? { candidate, session } : null;
   };
 
@@ -1203,7 +1205,7 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
-        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, input.candidateCount === 3 ? 3 : singleTurnPaidImageLimit);
+        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, singleTurnPaidImageLimit);
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1306,16 +1308,37 @@ export function createGeneralImageTaskController(
       await begin();
     },
     authorizeWholePhoto: clickScope.authorizeWholePhoto,
-    async answer(answer, references = []) {
+    async answer(answer, references = [], area) {
       if (stopTeardown || taskRetired()) return;
-      if (disposed || lifecycle.running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) {
+      if (disposed || lifecycle.running || lifecycle.transition || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) {
         return;
       }
       if (now() >= deadline) {
         stopForDeadline(view.taskId!);
         return;
       }
-      const assets = [...input.assets, ...references];
+      let scopedInput: GeneralImageTaskInput | null = null;
+      if (area) {
+        const { capture } = area;
+        const binding = input.binding;
+        const selection = capture.selectionMask;
+        if (view.taskId !== area.taskId || view.intentRevision !== area.intentRevision || !view.question?.needsArea
+          || lifecycle.keeping || !binding || !input.sourceKey || capture.sourceKey !== input.sourceKey
+          || capture.binding.documentId !== binding.documentId || capture.binding.revision !== binding.revision
+          || capture.binding.generation !== binding.generation || input.areaEdit || input.canonicalRegion || input.canonicalRegionKey || maskAsset(input.assets)
+          || !capture.areaEdit || capture.areaOrigin !== 'person' || !capture.canonicalRegion || !capture.canonicalRegionKey
+          || !selection || selection.role !== 'mask' || capture.asset.role !== 'source'
+          || capture.canonicalRegion.editablePixels <= 0
+          || capture.canonicalRegion.editablePixels >= capture.canonicalRegion.alpha8.length) return;
+        scopedInput = {
+          ...input, binding: capture.binding, sourceKey: capture.sourceKey,
+          assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...references],
+          areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion,
+          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined, originalReferenceSharing: undefined,
+        };
+        if ('error' in validateGeneralImageTaskInput(scopedInput)) return;
+      }
+      const assets = scopedInput?.assets ?? [...input.assets, ...references];
       const ids = new Set(assets.map(asset => asset.id));
       const source = sourceAsset(assets)!;
       if (
@@ -1329,6 +1352,42 @@ export function createGeneralImageTaskController(
         || assets.length > GENERAL_IMAGE_LIMITS.maxAssets - 1
         || assets.reduce((sum, asset) => sum + asset.width * asset.height, source.width * source.height) > GENERAL_IMAGE_LIMITS.maxTotalPixels
       ) {
+        return;
+      }
+      if (scopedInput) {
+        const previousTaskId = view.taskId!;
+        const transition = { epoch: ++lifecycle.epoch, abort: new AbortController(), kind: 'continue' as const };
+        lifecycle.transition = transition;
+        set({ transitionPending: true });
+        const isCurrent = () => !disposed && lifecycle.transition === transition
+          && lifecycle.epoch === transition.epoch && !transition.abort.signal.aborted && view.taskId === previousTaskId;
+        try {
+          const retired = await retireWorker(previousTaskId);
+          if (!isCurrent()) return;
+          if (!retired) {
+            set({ notice: { kind: 'retirement-failed', text: GENERAL_IMAGE_RETIRED_TASK_COPY.uncertain } });
+            return;
+          }
+          if (worker.spendLedger) await spend.syncFromWorkerLedger();
+          if (!isCurrent() || now() >= deadline) return;
+          if (advanceIntent() === null || !isCurrent()) return;
+          input = Object.freeze({ ...scopedInput, assets: Object.freeze(assets.map(detachAsset)) });
+          layerProgramSession = null;
+          lifecycle.transition = null;
+          userDirections = Object.freeze([...userDirections, answer.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
+          // A worker grant pins its first set of assets. Rotate that grant and keep the current assignment's limits.
+          set({
+            taskId: makeTaskId(), source, phase: 'planning', transitionPending: false, question: null,
+            candidates: Object.freeze([]), selectedCandidateId: null, incumbentCandidateId: null,
+            layerProgram: null, layerProgramVerdict: null, groundingQuestion: null, regions: [], regionPreviews: [],
+          });
+          void begin();
+        } finally {
+          if (lifecycle.transition === transition) {
+            lifecycle.transition = null;
+            set({ transitionPending: false });
+          }
+        }
         return;
       }
       const intentEpoch = lifecycle.epoch;
@@ -1399,9 +1458,6 @@ export function createGeneralImageTaskController(
         return;
       }
       if (view.modelCalls >= modelCallCap) return;
-      if (input.candidateCount === 3) {
-        input = Object.freeze({ ...input, candidateCount: 1 });
-      }
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
@@ -1470,8 +1526,28 @@ export function createGeneralImageTaskController(
     selectCandidate(id) {
       if (lifecycle.running || lifecycle.keeping || view.transitionPending) return;
       const candidate = view.candidates.find(entry => entry.id === id);
-      if (candidate === undefined || candidate.hardChecks !== 'passed') return;
-      if (deliveryGate && gateVetoesAccept && deliveryGateDisposition(candidate, settledGate(candidate)) === 'fail') return;
+      if (candidate === undefined || candidate.hardChecks !== 'passed' || id === view.selectedCandidateId
+        || (candidate.localVariant && candidate.reviewRevision !== view.intentRevision)) return;
+      const gate = deliveryGate && gateVetoesAccept ? settledGate(candidate) : null;
+      if (gate && deliveryGateDisposition(candidate, gate) === 'fail') return;
+      const restored = layerProgramSession?.taskId === view.taskId
+        ? restoreLayerProgramDraft(layerProgramSession, candidate) : {};
+      if (restored.layerProgram) {
+        const verdict = restored.layerProgramVerdict;
+        const accepted = candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision;
+        if (view.taskId !== null && (view.phase === 'ready' || view.phase === 'partial')) {
+          deadlineDelivery = { taskId: view.taskId, candidateId: candidate.id };
+        }
+        set({
+          ...restored,
+          selectedCandidateId: id,
+          summary: verdict?.doubts[0]?.note ?? candidate.reviewSummary,
+          unmet: Object.freeze(verdict?.doubts.map(doubt => doubt.note) ?? []),
+          delivery: deliveryOf(candidate, accepted ? 'accepted' : 'best-effort', accepted ? null : 'look',
+            { rank: [], gate: gate ?? settledGate(candidate) }),
+        });
+        return;
+      }
       set({
         selectedCandidateId: id,
         requirements: candidateRequirements(

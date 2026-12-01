@@ -119,7 +119,7 @@ Region-aware requests can use the paired worker’s available SAM localization t
 
 ## Recolor a neutral object with Color Balance
 
-For a gray, white, or otherwise neutral object, describe the desired tint and what should stay unchanged. The agent can propose a local **Color Balance** adjustment over the original source, limited by the located region and your permitted editing area. It preserves luminosity and remains editable after Keep. Use the same source capture, mask protection, candidate comparison, **Keep This Result**, and Undo workflow described above.
+For a gray, white, or otherwise neutral object, describe the desired tint and what should stay unchanged. The agent can propose a local **Color Balance** adjustment over the original source, limited by the located region and your permitted editing area. It preserves luminosity and remains editable after Keep. Use the same source capture, mask protection, result comparison, **Keep This Result**, and Undo workflow described above.
 
 Inspect the actual color, edges, shading, and texture before keeping. Luminosity preservation does not guarantee an exact target color or unchanged texture, and this capability has not yet received visual qualification. A saved native Color Balance method currently reuses fixed color settings; only its layer name can vary through method settings. Each reuse still needs a fresh result review.
 
@@ -127,7 +127,7 @@ Inspect the actual color, edges, shading, and texture before keeping. Luminosity
 
 A method records an approach that can be tried on another photo. It is not a promise that every future photo will work.
 
-1. Start with one representative photo and describe the result. The agent can develop and test a method while producing candidates; there is no separate manual method-creation command to run.
+1. Start with one representative photo and describe the result. The agent can develop and test a method while producing results; there is no separate manual method-creation command to run.
 2. Open **Methods Used**. **Inspect Method** shows its purpose, **Use when**, **Do not use when**, settings, references, and available artifact details. Inspect its trial result and review basis.
 3. Choose a project under **Project Methods**. **Save Method to Project** becomes available after a qualifying expert review or your explicit human review. A method reviewed by you is identified accordingly; it is not expert qualified.
 4. For a later task, choose that project. Use **Let the agent choose project methods**, or **Choose specific methods** and **Show Project Methods**. Review which versions are included before Start.
@@ -139,7 +139,7 @@ At Start, descriptions of up to eight included project methods may go to the dis
 
 A prepared reference method combines one required reference with fresh SAM target localization on each source photo. Add the reference through **Add Reference**, describe the target and result, and review the ordinary request’s sharing and spending limit before **Start**. SAM finds the target on the source only; the reference supplies the Python edit and independent result review. It is not segmented as a second source.
 
-Inspect the located area, source, reference, and actual candidate before Keep or **Save Method to Project**. Reuse requires matching worker support and the exact reference bound to the reviewed example. A different reference needs a fresh reviewed example; it cannot inherit the old reference’s acceptance. Existing saved methods are not automatically upgraded or requalified. This prepared-reference method version is identified as V4 in method details.
+Inspect the located area, source, reference, and actual result before Keep or **Save Method to Project**. Reuse requires matching worker support and the exact reference bound to the reviewed example. A different reference needs a fresh reviewed example; it cannot inherit the old reference’s acceptance. Existing saved methods are not automatically upgraded or requalified. This prepared-reference method version is identified as V4 in method details.
 
 An ordinary task can prepare its reference from another supported image format; collections require their fixed original PNG. A compatible collection uses the same fixed reference with fresh source localization for each attempted photo, within the original allowance and deadline. Source protection and independent review still apply. This workflow does not establish placement, shading, texture, or occlusion quality.
 

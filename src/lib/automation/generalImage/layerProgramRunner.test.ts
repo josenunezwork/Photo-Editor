@@ -16,7 +16,8 @@ import {
 } from './layerProgramRunner';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
-import { measureFrameMarginsCheck } from './measuredVerification';
+import { evaluateProgramMeasuredChecks, measureFrameMarginsCheck, REFRAME_LAYER_ID } from './measuredVerification';
+import { generalImageFramePreviewSize } from './framing';
 import {
   createSteerEpochFence,
   diffLayerPrograms,
@@ -266,6 +267,73 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(generalImageFrameMarginPixels(margins, preview, requested)).toBeCloseTo(preview.width / 10);
     expect(generalImageFrameMarginPixels(margins, requested)).toBe(300);
     expect(generalImageFrameMarginPixels(margins, { width: 2000, height: 2000 })).toBe(200);
+  });
+
+  it.each([
+    { label: 'frame', reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: 0, marginPixels: null, padding: 'auto' }, previewSize: { width: 120, height: 80 }, expected: { width: 241, height: 163 } },
+    { label: 'square frame', reframe: { kind: 'frame', width: 0, height: 0, square: true, margin: 0, marginPixels: null, padding: 'auto' }, previewSize: { width: 241, height: 241 }, expected: { width: 241, height: 241 } },
+    { label: 'straighten', reframe: { kind: 'straighten', width: 0, height: 0, rotationDegrees: 1 }, previewSize: { width: 120, height: 80 }, expected: { width: 241, height: 163 } },
+    { label: 'straighten with width', reframe: { kind: 'straighten', width: 202, height: 0, rotationDegrees: 1 }, previewSize: { width: 202, height: 163 }, expected: { width: 202, height: 163 } },
+  ] as const)('verifies and retains the native requested size for implicit $label', ({ reframe, previewSize, expected }) => {
+    const source = makePhoto(120, 80);
+    const nativeRaster = makePhoto(241, 163);
+    const program: LayerProgram = {
+      programId: 'implicit-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], post: [], reframe, intent: [], queries: [], attempts: [],
+    };
+    const preview = applyLayerReframe(source, reframe, null, 'preview', nativeRaster);
+    const requestedSize = preview.frame?.requestedSize;
+    const measure = (after: Raster, requestedOutputSize = requestedSize) =>
+      evaluateProgramMeasuredChecks({ program, before: source, after, requestedOutputSize, nativeSourceSize: nativeRaster });
+    expect(measure(preview.raster).passedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
+    expect(measure(preview.raster, { width: expected.width - 1, height: expected.height }).failedCheckIds)
+      .toContain(`${REFRAME_LAYER_ID}:output-size`);
+    expect(requestedSize).toEqual(expected);
+    expect(preview.frame?.transform.output).toEqual(previewSize);
+    const publication = renderLayerProgramPublication(nativeRaster, [{ kind: 'frame', frame: preview.frame! }]);
+    expect({ width: publication.after.width, height: publication.after.height }).toEqual(expected);
+  });
+
+  it('uses the full long edge when squaring an unscaled wide photo', () => {
+    const photo = makePhoto(800, 400);
+    const { frame, raster } = applyLayerReframe(photo, {
+      kind: 'frame', width: 0, height: 0, square: true, margin: null, marginPixels: null, padding: 'auto',
+    }, null, 'preview');
+    expect(frame?.requestedSize).toEqual({ width: 800, height: 800 });
+    expect(frame?.transform.scale).toBeCloseTo(0.85, 6);
+    expect(raster).toMatchObject({ width: 800, height: 800 });
+  });
+
+  it('bounds an implicit preview when the source grid itself exceeds the preview budget', () => {
+    const photo = makePhoto(2400, 1800);
+    const { raster } = applyLayerReframe(photo, {
+      kind: 'frame', width: 0, height: 0, square: false, margin: 0, marginPixels: null, padding: 'auto',
+    }, null, 'preview');
+    expect(raster).toMatchObject(generalImageFramePreviewSize(photo)!);
+    expect(raster.width).toBeLessThan(photo.width);
+  });
+
+  it('keeps cached implicit and explicitly sized previews on their own grids', async () => {
+    const workingSource = makePhoto(120, 80);
+    const atlas = { ...makeTestAtlas(workingSource, {}), nativeSize: { width: 241, height: 163 } };
+    const implicit = { kind: 'frame', width: 0, height: 0, square: false, margin: 0, marginPixels: null, padding: 'auto' } as const;
+    const program: LayerProgram = {
+      programId: 'frame-cache', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], post: [], reframe: implicit, intent: [], queries: [], attempts: [],
+    };
+    const cache = createLayerRenderCache();
+    const execute = (reframe: LayerProgram['reframe']) => executeLayerProgram({
+      program: { ...program, reframe }, atlas, workingSource, cache, target: 'preview', runSource, resolveMatte: resolveTestMatte,
+    });
+    const working = await execute(implicit);
+    const explicit = await execute({ ...implicit, ...atlas.nativeSize });
+    const cached = await execute(implicit);
+    expect(working.raster).toEqual(workingSource);
+    expect(explicit.raster).toMatchObject(atlas.nativeSize);
+    expect(explicit.reframeFrame?.transform.output).toEqual(atlas.nativeSize);
+    expect(cached.reframeFromCache).toBe(true);
+    expect(cached.raster).toEqual(working.raster);
+    expect(cached.reframeFrame).toEqual(working.reframeFrame);
   });
 
   it.each([
