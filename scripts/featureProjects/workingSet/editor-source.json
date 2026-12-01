@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5298861927cb38b684db8400f5dd15e2f0e0c769",
-  "editorRevision": "5298861927cb38b684db8400f5dd15e2f0e0c769",
+  "qualifiedBase": "141b9ee717fb25894f9b9e580ed3d63f7a071552",
+  "editorRevision": "141b9ee717fb25894f9b9e580ed3d63f7a071552",
   "files": [
     {
       "path": "index.html",
@@ -8031,8 +8031,8 @@
     },
     {
       "path": "src/lib/export/quickPresets.ts",
-      "sha256": "0b8afff3fe711297ee13670a4a7d25415d4b483bc53e0cca50fc562ced92a70c",
-      "bytes": 7588
+      "sha256": "5dcd66993698ab28be46edae6e1a76964ca98d86e3dd0a39b2d5a9282b26bdb8",
+      "bytes": 8407
     },
     {
       "path": "src/lib/export/resize.ts",
@@ -13666,8 +13666,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "081ffafd11862de4d9f1365ee92dd396bf2e5609000fcff6e084ac622654c71b",
-      "bytes": 128397
+      "sha256": "7e85738e75fc5754e845538f93d8886fb116335884d106f0f52f4033b4e90067",
+      "bytes": 129495
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -13946,8 +13946,8 @@
     },
     {
       "path": "src/ui/dialogs/exportFlowCopy.ts",
-      "sha256": "097f1f1366a70133af10475296cc2a53677c3398c15618c05351360a375fada3",
-      "bytes": 1044
+      "sha256": "3a4ed2322d1c2be40a5969dafc3416bf069d7a9591c033e741b883f82e0da3f0",
+      "bytes": 2396
     },
     {
       "path": "src/ui/dialogs/exportFormatSetCopy.ts",
