@@ -13,6 +13,8 @@ const REFINEMENT_SLIDER_DEBOUNCE_MS = 24;
 
 let sharedRefinementWorker: Worker | null = null;
 let sharedWorkerSourceId: string | null = null;
+// Replies can outlive a panel visit because the worker is reused on reopen.
+let nextRequestId = 0;
 
 function getSharedRefinementWorker(): Worker {
   if (!sharedRefinementWorker) {
@@ -25,7 +27,6 @@ function getSharedRefinementWorker(): Worker {
 export function SelectionRefinementPreview({ workflow, view }: SelectionRefinementPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const initialSourceIdRef = useRef<string | null>(null);
-  const requestIdRef = useRef(0);
   const screenCacheRef = useRef<{ source: Selection; maxSide: number; screen: Selection } | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -42,9 +43,11 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
 
   useEffect(() => {
     if (!source || !ready) return;
-    let active = true;
+    const requestLifetime = new AbortController();
+    const { signal } = requestLifetime;
     let raf = 0;
     let timer = 0;
+    let detachWorker = () => {};
     const workerKind = kind === 'edge' ? 'feather' : kind;
     const host = globalThis.document.getElementById('canvas-workspace');
     const viewportSide = Math.max(host?.clientWidth ?? 1024, host?.clientHeight ?? 768);
@@ -78,44 +81,51 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
       }
     }
 
-    requestIdRef.current += 1;
-    const requestId = requestIdRef.current;
+    const requestId = ++nextRequestId;
     const isInitialForSource = initialSourceIdRef.current !== source.id;
     initialSourceIdRef.current = source.id;
 
     const dispatchWorker = () => {
-      if (!active) return;
+      if (signal.aborted) return;
       try {
         const worker = getSharedRefinementWorker();
-        worker.onmessage = (event: MessageEvent<RefinementWorkerResponse>) => {
-          if (!active || event.data.requestId !== requestId) return;
-          const result = event.data.result;
-          if (result && event.data.summary) {
-            attachSelectionBlockSummary(result, event.data.summary);
+        const onmessage = ({ data }: MessageEvent<RefinementWorkerResponse>) => {
+          if (signal.aborted || data.requestId !== requestId) return;
+          if (data.type === 'edge-seed') {
+            void refineEdge(source, radius, data.seed, signal).then((alpha) => {
+              if (signal.aborted) return;
+              if (!alpha) { publish(token, decision, null); return; }
+              worker.postMessage({
+                type: 'finish-edge', requestId, sourceId: source.id, alpha, area,
+              } satisfies RefinementWorkerRequest, [alpha.buffer]);
+            }).catch(() => { if (!signal.aborted) publish(token, decision, null); });
+            return;
           }
-          if (kind === 'edge' && result) {
-            void refineEdge(source, radius, result, area)
-              .then((mask) => { if (active && requestIdRef.current === requestId) publish(token, decision, mask); })
-              .catch(() => { if (active && requestIdRef.current === requestId) publish(token, decision, null); });
-          } else {
-            publish(token, decision, result);
-          }
+          if (data.result) attachSelectionBlockSummary(data.result, data.summary);
+          publish(token, decision, data.result);
         };
-        worker.onerror = () => {
-          sharedRefinementWorker?.terminate();
+        const onerror = () => {
+          worker.terminate();
           sharedRefinementWorker = null;
           sharedWorkerSourceId = null;
-          if (active) publish(token, decision, null);
+          if (!signal.aborted) publish(token, decision, null);
+          requestLifetime.abort();
+        };
+        worker.onmessage = onmessage;
+        worker.onerror = onerror;
+        detachWorker = () => {
+          if (worker.onmessage === onmessage) worker.onmessage = null;
+          if (worker.onerror === onerror) worker.onerror = null;
         };
 
         const needsSourceTransfer = sharedWorkerSourceId !== source.id;
-        sharedWorkerSourceId = source.id;
         const message: RefinementWorkerRequest = needsSourceTransfer
-          ? { requestId, sourceId: source.id, source, kind: workerKind, radius }
-          : { requestId, sourceId: source.id, kind: workerKind, radius };
+          ? { requestId, sourceId: source.id, source, kind, radius }
+          : { requestId, sourceId: source.id, kind, radius };
         worker.postMessage(message);
+        sharedWorkerSourceId = source.id;
       } catch {
-        if (active) publish(token, decision, null);
+        if (!signal.aborted) publish(token, decision, null);
       }
     };
 
@@ -130,7 +140,8 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
     }
 
     return () => {
-      active = false;
+      requestLifetime.abort();
+      detachWorker();
       if (raf) window.cancelAnimationFrame(raf);
       if (timer) window.clearTimeout(timer);
     };
