@@ -374,7 +374,7 @@ export interface SceneModel {
   registerPart(part: ScenePart): ScenePart;
   attachTools(tools: SceneModelTools): void;
 
-  toPartAtlas(sourceNative?: RgbaImage): PartAtlas;
+  toPartAtlas(sourceNative?: RgbaImage, nativeSilhouetteSize?: Size): PartAtlas;
   resolvePartMask(
     partRef: ScenePartName | PartRef,
     targetSize?: Size,

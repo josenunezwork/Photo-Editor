@@ -1,6 +1,7 @@
 import { renderSeamContinuation } from './sources/seamContinuation';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, warpGeneralImageFrameMask } from './framingRaster';
@@ -72,6 +73,7 @@ export interface GeneralImageRetainedOperationRaster {
   readonly maskedTone?: Readonly<{ mask: Uint8Array; size: Size; exposureMilliEv: number }>;
   readonly adjustments?: readonly GeneralImageRetainedMaskedAdjustment[];
   readonly programSteps?: readonly GeneralImageRetainedLayerStep[];
+  readonly productInterior?: CompositeProductInterior;
 }
 
 const BACKGROUND_MATCH_TOLERANCE = 8;
@@ -356,7 +358,7 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
         current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current));
       }
     }
-    return current;
+    return raster.productInterior ? restoreCompositeProduct(source, current, raster.productInterior) : current;
   }
   for (const step of raster.steps) {
     if (step.kind === 'frame') {
