@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { loadLastExportPreset } from '@/lib/export/quickPresets';
 import type { InteractiveExportRequest } from '@/ui/canvas/CanvasActionsContext';
 import type { ExportFileDescriptor } from '@/ui/dialogs/exportFormatSetModel';
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
@@ -97,6 +98,7 @@ afterEach(() => {
   exportDialogMock.submit = null;
   canvasActionsMock.current = null;
   cleanup();
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -142,6 +144,20 @@ function controls(signal: AbortSignal) {
 }
 
 describe('MenuBar multi-file export', () => {
+  it('remembers a successful document scale as a percentage of the next photo', async () => {
+    const submit = await mountExportSubmit(async (request) => ({ status: 'download-requested', fileName: request.fileName! }));
+    const { handle } = controls(new AbortController().signal);
+    await submit(submission([{ ...TARGETS[0]!, width: 16, height: 12, scale: .5 }]), handle);
+    expect(loadLastExportPreset()?.size).toEqual({ kind: 'scale', value: .5 });
+  });
+
+  it('remembers the Web limit when the exported image was already smaller', async () => {
+    const submit = await mountExportSubmit(async (request) => ({ status: 'download-requested', fileName: request.fileName! }));
+    const { handle } = controls(new AbortController().signal);
+    await submit(submission([{ ...TARGETS[0]!, repeatLongEdge: 2048 }]), handle);
+    expect(loadLastExportPreset()?.size).toEqual({ kind: 'long-edge', pixels: 2048 });
+  });
+
   it('stops at the file boundary and reports the count it wrote', async () => {
     const written: string[] = [];
     const controller = new AbortController();
