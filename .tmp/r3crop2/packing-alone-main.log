@@ -19,7 +19,7 @@ AssertionError: remove-mark: expected 1479 to be greater than or equal to 1500
      33|   expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - prepared!.program…
        |                                                                                       ^
      34| }
-     35| 
+     35|
  ❯ scripts/generalImageWorker/workerPacking.test.ts:66:7
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
@@ -29,4 +29,3 @@ AssertionError: remove-mark: expected 1479 to be greater than or equal to 1500
       Tests  1 failed | 3 passed (4)
    Start at  18:23:51
    Duration  3.36s (transform 1.99s, setup 21ms, collect 3.04s, tests 35ms, environment 0ms, prepare 45ms)
-
