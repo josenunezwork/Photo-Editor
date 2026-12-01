@@ -491,6 +491,9 @@ export async function decodeToDocument(
         fullResolutionReady,
       };
     }
+    // A WebP with an axis-swapping EXIF tag can need a browser probe. Reuse
+    // this file's measured size when it goes straight to the full decode.
+    options = { ...options, probe: { file, width: target.width, height: target.height, source: dimensions } };
   }
 
   const opened = await openImageFile(file, options, 'open');

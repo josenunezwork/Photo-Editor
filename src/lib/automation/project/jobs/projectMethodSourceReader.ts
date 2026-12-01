@@ -1,6 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, loadProjectDocumentSnapshotResource, type ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 
@@ -55,7 +55,7 @@ export async function readProjectMethodPixels(input: ProjectMethodSourceInput, o
   const { file } = input;
   if (options.maxPixels !== undefined) {
     // A linked file can change since import, so the stored dimensions cannot bound its decode.
-    const size = await probeImageDimensionsFast(file);
+    const size = await probeImageMetadataDimensionsFast(file);
     if (!size || size.width * size.height > options.maxPixels) {
       throw new ProjectMethodSourceError('unsupported-source-intake', 'project-photo-decode-limit');
     }

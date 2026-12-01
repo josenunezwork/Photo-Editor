@@ -107,6 +107,19 @@ describe('bakeCurve', () => {
     }
   });
 
+  it.each([
+    { name: 'Lighten', middle: [{ x: 0.5, y: 0.65 }], samples: [[24, 35], [198, 222]] },
+    { name: 'Darken', middle: [{ x: 0.5, y: 0.35 }], samples: [[24, 13], [195, 169]] },
+    { name: 'Contrast', middle: [{ x: 0.25, y: 0.18 }, { x: 0.75, y: 0.82 }], samples: [[10, 5], [245, 250]] },
+  ] as const)('matches GIMP’s 8-bit $name end segments within one code value', ({ middle, samples }) => {
+    // Reference samples from GIMP's gimp_curve_calculate and gimp_curve_plot.
+    const lut = bakeCurve([{ x: 0, y: 0 }, ...middle, { x: 1, y: 1 }]);
+
+    for (const [input, expected] of samples) {
+      expect(Math.abs(Math.round(lut[input]! * 255) - expected), `input ${input}`).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('clamps and reorders unsorted / out-of-range control points', () => {
     const lut = bakeCurve([
       { x: 1, y: 1 },

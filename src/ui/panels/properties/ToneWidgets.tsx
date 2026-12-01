@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
-import { normalizedPoints } from '@/engine/ops/curveMath';
+import { bakeCurve, evaluateNormalizedCurve } from '@/engine/ops/curveMath';
 import type {
   CurveChannel,
   CurveControlPoint,
@@ -111,7 +111,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   const svgRef = useRef<SVGSVGElement | null>(null);
   const feedbackId = useId();
   const addedPointerPoint = useRef<string | null>(null);
-  const path = curvePath(points);
+  const path = curvePath(curves[channel]);
   const graphStroke = graphColorForChannel(channel);
   const addKeyboardPoint = () => editing.addPoint((currentPoints) => {
     let gapStart = currentPoints[0]!;
@@ -125,7 +125,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
       }
     }
     const x = (gapStart.x + gapEnd.x) / 2;
-    return { x, y: evaluateCurve(currentPoints, x) };
+    return { x, y: evaluateNormalizedCurve(currentPoints, x) };
   });
 
   const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
@@ -186,7 +186,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={nodeId ? input.histogram : channel === 'alpha' ? null : histogram} height={178} /></g>
         <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
         {TONE_CHANNELS.filter(entry => entry !== channel).map(entry => (
-          <path key={entry} data-curve-reference={entry} d={curvePath(normalizedPoints(curves[entry]))}
+          <path key={entry} data-curve-reference={entry} d={curvePath(curves[entry])}
             fill="none" stroke={graphColorForChannel(entry)} strokeOpacity="0.3" strokeWidth="1.4" pointerEvents="none" />
         ))}
         <path d={path} fill="none" stroke={graphStroke} strokeLinecap="round" strokeWidth="2.2" />
@@ -476,12 +476,12 @@ function histogramLine(values: Uint32Array, max: number, height: number, log = f
 }
 
 function curvePath(points: CurveControlPoint[]): string {
-  const samples = 96;
+  const lut = bakeCurve(points);
   const parts: string[] = [];
 
-  for (let index = 0; index < samples; index += 1) {
-    const x = index / (samples - 1);
-    const y = evaluateCurve(points, x);
+  for (let index = 0; index < lut.length; index += 1) {
+    const x = index / (lut.length - 1);
+    const y = lut[index]!;
     const command = index === 0 ? 'M' : 'L';
     parts.push(command + (x * 256).toFixed(2) + ' ' + ((1 - y) * 178).toFixed(2));
   }
@@ -489,37 +489,9 @@ function curvePath(points: CurveControlPoint[]): string {
   return parts.join(' ');
 }
 
-function evaluateCurve(points: CurveControlPoint[], x: number): number {
-  const sorted = normalizedPoints(points);
-  let segment = 0;
-
-  while (segment < sorted.length - 2 && x > sorted[segment + 1]!.x) {
-    segment += 1;
-  }
-
-  const p0 = sorted[segment]!;
-  const p3 = sorted[Math.min(segment + 1, sorted.length - 1)]!;
-  const dx = Math.max(p3.x - p0.x, 1e-6);
-  const t = clampFinite((x - p0.x) / dx, 0, 1);
-  const prev = sorted[Math.max(0, segment - 1)]!;
-  const next = sorted[Math.min(sorted.length - 1, segment + 2)]!;
-  const slope0 = slope(prev, p3);
-  const slope3 = slope(p0, next);
-  const x1 = p0.x + dx / 3;
-  const x2 = p0.x + (2 * dx) / 3;
-  const y1 = p0.y + slope0 * (x1 - p0.x);
-  const y2 = p3.y - slope3 * (p3.x - x2);
-  const omt = 1 - t;
-  return clampFinite(p0.y * omt * omt * omt + 3 * y1 * omt * omt * t + 3 * y2 * omt * t * t + p3.y * t * t * t, 0, 1);
-}
-
 function identityPoints(): CurveControlPoint[] {
   return [
     { x: 0, y: 0 },
     { x: 1, y: 1 },
   ];
-}
-
-function slope(a: CurveControlPoint, b: CurveControlPoint): number {
-  return (b.y - a.y) / Math.max(b.x - a.x, 1e-6);
 }
