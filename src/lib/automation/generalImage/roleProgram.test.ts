@@ -61,6 +61,10 @@ describe('roleProgram contract and compiler', () => {
       ],
     };
     expect(parseRoleProgram(withGen)).toBeNull();
+    const withToneReference = { ...withGen, pre: [{
+      ...withGen.pre[0], where: { role: 'full-frame' }, source: { op: 'match-reference-look', params: {} },
+    }] };
+    expect(parseRoleProgram(withToneReference)).toBeNull();
   });
 
   it('compiles a saved general-image-method-v6 (.look.json) into a RoleProgram at 0 tokens', async () => {

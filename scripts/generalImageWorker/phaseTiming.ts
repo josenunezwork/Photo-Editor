@@ -1,18 +1,21 @@
 import { channel } from 'node:diagnostics_channel';
+import { currentWorkerRequestId, recordWorkerStage, type ReceiptStage } from './requestReceipt';
 
 const phases = channel('gimpshop:image-worker-phase');
-type Phase = 'turn-body' | 'planner' | 'critic' | 'region-chain' | 'sam' | 'photo-warmup'
-  | 'sandbox' | 'image-service' | 'gate-prepare' | 'gate-evaluate' | 'encode-response';
 
 export function logImageWorkerPhases(): void {
   phases.subscribe(timing => process.stdout.write(`image-worker-phase ${JSON.stringify(timing)}\n`));
 }
 
-/** Local diagnostics carry elapsed time only. They stay dormant without an explicit subscriber. */
-export function timeImageWorkerPhase<T>(phase: Phase, work: () => Promise<T>): Promise<T> {
-  if (!phases.hasSubscribers) return work();
+export async function timeImageWorkerPhase<T>(phase: ReceiptStage, work: () => Promise<T>): Promise<T> {
+  const requestId = currentWorkerRequestId();
+  if (!phases.hasSubscribers && !requestId) return await work();
   const start = performance.now();
-  return work().finally(() => {
-    phases.publish({ phase, startedAt: performance.timeOrigin + start, durationMs: performance.now() - start });
-  });
+  try {
+    return await work();
+  } finally {
+    const durationMs = performance.now() - start;
+    recordWorkerStage(phase, durationMs);
+    phases.publish({ phase, startedAt: performance.timeOrigin + start, durationMs, ...(requestId ? { requestId } : {}) });
+  }
 }

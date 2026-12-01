@@ -7,6 +7,8 @@ import {
   type AutomationCompileLayerProgramRequest,
   type AutomationLayerProgramSource,
   type AutomationRunLayerProgramRequest,
+  type AutomationRunRoleProgramRequest,
+  type AutomationRunSpotHealRequest,
 } from '@/lib/automation/recipe/layerProgramCommand';
 import type { Raster } from './layerProgramTypes';
 import {
@@ -17,6 +19,7 @@ import {
 } from './roleProgram';
 import { createFallbackCataloguePorts, runRoleProgramPhoto } from './catalogueLayerRunner';
 import type { RoleProgram, RoleProgramParameters } from './roleProgramTypes';
+import { applySpotHealPatches, copySpotHealRegion, solveMarkedSpotHeal } from './markedSpotHeal';
 
 function decodeSourceRaster(source: AutomationLayerProgramSource): Raster {
   const binary = atob(source.rgbaBase64);
@@ -87,8 +90,7 @@ export async function compileAutomationLayerProgram(raw: AutomationCompileLayerP
  * Detached execution of a role-bound LayerProgram on caller-supplied straight-alpha sRGB pixels.
  * Returns detached PNG bytes, digests, verdict, and measurements; never mutates the document or contacts providers.
  */
-export async function runAutomationLayerProgram(raw: AutomationRunLayerProgramRequest) {
-  const request = parseRunLayerProgramRequest(raw);
+async function runDetachedRoleProgram(request: AutomationRunRoleProgramRequest) {
   const template = resolveTemplate(request);
   const templateDigest = await digestRoleProgram(template);
   const source = decodeSourceRaster(request.source);
@@ -125,4 +127,45 @@ export async function runAutomationLayerProgram(raw: AutomationRunLayerProgramRe
     providerCalls: 0 as const,
     spendMicros: 0 as const,
   };
+}
+
+async function runDetachedSpotHeal(request: AutomationRunSpotHealRequest) {
+  const source = decodeSourceRaster(request.source);
+  const { points, exclude = [] } = request.spotHeal;
+  const draft = solveMarkedSpotHeal({
+    size: source, points,
+    readRegion: rect => copySpotHealRegion(source.data, source.width, rect),
+    coverageAt: (x, y) => exclude.some(rect => x >= rect.x && x < rect.x + rect.w
+      && y >= rect.y && y < rect.y + rect.h) ? 0 : 1,
+  });
+  let output = null;
+  if (draft.patches) {
+    applySpotHealPatches(source.data, { x: 0, y: 0, w: source.width, h: source.height }, draft.patches);
+    const pngBytes = encodeRgba8Png(source);
+    output = {
+      width: source.width,
+      height: source.height,
+      sha256: await sha256Bytes(pngBytes),
+      pngBase64: bytesToBase64Chunked(pngBytes),
+    };
+  }
+  return {
+    target: request.target ?? 'native-keep',
+    verdict: { state: draft.patches ? 'clean' as const : 'partial' as const },
+    components: draft.components,
+    output,
+    tokensUsed: 0 as const,
+    providerCalls: 0 as const,
+    spendMicros: 0 as const,
+  };
+}
+
+export function runAutomationLayerProgram(raw: AutomationRunRoleProgramRequest): ReturnType<typeof runDetachedRoleProgram>;
+export function runAutomationLayerProgram(raw: AutomationRunSpotHealRequest): ReturnType<typeof runDetachedSpotHeal>;
+export function runAutomationLayerProgram(raw: AutomationRunLayerProgramRequest): Promise<
+  Awaited<ReturnType<typeof runDetachedRoleProgram>> | Awaited<ReturnType<typeof runDetachedSpotHeal>>
+>;
+export async function runAutomationLayerProgram(raw: AutomationRunLayerProgramRequest) {
+  const request = parseRunLayerProgramRequest(raw);
+  return request.spotHeal ? runDetachedSpotHeal(request) : runDetachedRoleProgram(request);
 }
