@@ -5,7 +5,8 @@ import { layerSourceSize, type Layer } from '@/model/Layer';
 import { buildLayerSequence } from '@/model/LayerClipping';
 
 import { tileRectsForDirtyRect } from './gl/rawTextureTileSnapshot';
-import { effectStackIsPointwise, effectStackSpatialPadPx } from './ops/opSpatialClass';
+import { gaussianHalfUnbounded } from './ops/curveMath';
+import { effectStackIsPointwise, effectStackSpatialPadPx, gaussianReachPx } from './ops/opSpatialClass';
 
 /**
  * Pure planning for incremental compositing (docs/adr/0016-incremental-compositing.md).
@@ -348,12 +349,19 @@ export function planIncrementalComposite(
       continue; // degenerate rect: contributes nothing
     }
 
-    // Masks multiply at blend time AFTER the effect stack, so only layer-kind
-    // edits take the stack's spatial reach.
-    const pad = edit.kind === 'layer' ? effectStackSpatialPadPx(layer.effects, source) : 0;
-
-    if (pad === null) {
-      return fullPlan('own-spatial-unbounded');
+    let pad = 0;
+    if (edit.kind === 'layer') {
+      const effectPad = effectStackSpatialPadPx(layer.effects, source);
+      if (effectPad === null) return fullPlan('own-spatial-unbounded');
+      pad = effectPad;
+    } else if (layer.hasMask && layer.maskEnabled) {
+      const { offset, feather = 0 } = layer.maskProperties ?? {};
+      // The layer transform alone cannot locate a displaced mask edit.
+      if (offset && (offset.x !== 0 || offset.y !== 0)) return fullPlan('unsupported-construct');
+      if (feather > 0) {
+        // Cover both Gaussian implementations and the processed-mask pass's linear sampling.
+        pad = Math.max(gaussianReachPx(feather, feather, source), gaussianHalfUnbounded(feather)) + 1;
+      }
     }
 
     // + 1 source texel of LINEAR-filter bleed; CLAMP_TO_EDGE folds influence

@@ -388,18 +388,15 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const visit = visitRef.current;
     if (visit?.view.token === token) publish(visit, { ...visit.view, mode });
   }, [publish]);
-  const refineEdge = useCallback(async (source: Selection, radius: number, softened: Selection, area?: SelectionBounds | null) => {
+  const refineEdge = useCallback(async (source: Selection, radius: number, seed: Uint8Array, signal: AbortSignal) => {
     const document = useEditorStore.getState().document;
-    if (!document || document.selection !== source || !compositor?.current) return null;
-    const { edgeRefinementSeed, edgeRefinementMask } = await import('@/lib/selection/refinementMask');
-    if (radius === 0) return softened;
+    if (signal.aborted || !document || document.selection !== source || !compositor?.current) return null;
     // A soft seed supplies an unknown band; four grid cells per radius avoid a stair-stepped matte.
     const spacing = Math.max(2, radius / 4);
-    const alpha = await compositor.current.refineSubjectCutoutGpu(document, edgeRefinementSeed(softened), {
+    return compositor.current.refineSubjectCutoutGpu(document, seed, {
       width: Math.max(1, Math.ceil(source.width / spacing)),
       height: Math.max(1, Math.ceil(source.height / spacing)),
-    });
-    return alpha ? edgeRefinementMask(source, alpha, area) : null;
+    }, signal);
   }, [compositor]);
   const applyCompact = useCallback(async (token: object, decision: object) => {
     const visit = visitRef.current;
