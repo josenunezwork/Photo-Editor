@@ -1,11 +1,4 @@
 // @vitest-environment jsdom
-/**
- * While the Project Hub is showing, the editor stays mounted behind it (inert and
- * invisible). `inert` fences focus and hit-testing but not `window` listeners, so
- * every key pressed in the Hub still bubbles to the canvas keyboard handler. That
- * handler must treat the document behind the Hub as unreachable: no clear, no fill,
- * no nudge, and no preventDefault that would steal the key from the Hub.
- */
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +39,7 @@ function useHarness() {
   return useCanvasInteraction(ports);
 }
 
-/** A Hub photo tile: a plain button, which no editable-target boundary matches. */
+/** ProjectGridTile uses a plain button outside the editable-target boundaries. */
 function hubTile(): HTMLButtonElement {
   const tile = document.createElement('button');
   tile.type = 'button';
@@ -131,14 +124,24 @@ describe('canvas keys while the Project Hub covers the editor', () => {
     seedSelectedDocument(bridge, false);
     const before = useEditorStore.getState();
     const { unmount } = renderHook(useHarness);
-    const body = document.body;
+    const tile = hubTile();
 
-    const nudge = press(body, { key: 'ArrowRight' });
+    act(() => {
+      useEditorStore.getState().setHubOpen(true);
+      expect(press(tile, { key: 'ArrowRight' }).defaultPrevented).toBe(false);
+      expect(press(tile, { key: 'Delete' }).defaultPrevented).toBe(false);
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+      expect(bridge.applyCoverage).not.toHaveBeenCalled();
+      useEditorStore.getState().setHubOpen(false);
+    });
+
+    const nudge = press(document.body, { key: 'ArrowRight' });
     expect(nudge.defaultPrevented).toBe(true);
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Nudge layer');
     expect(useEditorStore.getState().document).not.toBe(before.document);
 
-    press(body, { key: 'Delete' });
+    press(document.body, { key: 'Delete' });
     expect(bridge.applyCoverage).toHaveBeenCalledTimes(1);
     unmount();
   });

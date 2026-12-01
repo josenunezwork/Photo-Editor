@@ -7018,9 +7018,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // The Hub's tiles and panes are plain buttons and divs, so no editable-target
-      // boundary stops their keys; without this fence Delete, Alt/Cmd+Backspace,
-      // arrows and Enter edited the photo hidden behind the Hub.
+      // Keys on Hub tiles and panes reach this listener outside editable controls.
       if (editorSurfaceKeysSuspended() || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }

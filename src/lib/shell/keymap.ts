@@ -742,15 +742,9 @@ export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): bo
 }
 
 /**
- * True while the Project Hub covers the editor. The canvas stays mounted behind the
- * Hub, inert and invisible, but `inert` fences only focus and hit-testing: every key
- * pressed on a Hub tile, pane or button still bubbles to `window`. A `window` key
- * handler that belongs to the editor surface and can change the document, commit or
- * cancel a gesture, or claim a key with preventDefault returns early while this is
- * true, so the Hub keeps its keys and the photo behind it is untouched. The global
- * keymap applies its own Hub allowlist instead ({@link editorKeymapAllowedInHub}).
- * `src/ui/canvas/hubKeyFence.test.ts` lists every canvas key listener and whether
- * it is fenced.
+ * Canvas listeners read the live Hub state because the mounted, inert canvas
+ * still receives keys through `window`. The shell keymap has its own Hub
+ * allowlist in {@link editorKeymapAllowedInHub}.
  */
 export function editorSurfaceKeysSuspended(): boolean {
   return useEditorStore.getState().hubOpen;

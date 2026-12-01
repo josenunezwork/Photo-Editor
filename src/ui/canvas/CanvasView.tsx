@@ -6606,9 +6606,8 @@ export function CanvasView() {
   useEffect(() => {
     const cancelOnUnhandledEscape = (event: KeyboardEvent) => {
       const controller = contentAwareScaleOperationRef.current;
-      // Behind the Hub this Escape belongs to the Hub (detail back to grid), not the hidden scale.
-      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !controller || isEditableTarget(event.target)
-        || editorSurfaceKeysSuspended()) return;
+      if (editorSurfaceKeysSuspended() || event.key !== 'Escape' || event.defaultPrevented
+        || event.repeat || !controller || isEditableTarget(event.target)) return;
       const target = event.target;
       if (target instanceof Element && target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
       // Recent notifications owns Escape with a window listener but is not a
