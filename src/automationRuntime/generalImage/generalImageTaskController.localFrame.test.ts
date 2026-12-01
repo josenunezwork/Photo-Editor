@@ -88,9 +88,9 @@ describe('local photo framing', () => {
       { x: 45, y: 74, width: 95, height: 160 }));
     expect(retained[0]?.resizeSource).toBeUndefined();
     const frame = retained[0]!;
-    const margins = measureGeneralImageFramingMargins(generalImageRetainedFrameMatte(frame)!.alpha, frame.transform);
     expect(frame.requestedSize).toEqual({ width: 200, height: 200 });
-    expect(Math.abs(margins.leftMargin! - margins.rightMargin!)).toBeLessThanOrEqual(1);
+    expect(Math.abs(frame.transform.centerX - 92.5)).toBeLessThanOrEqual(1);
+    expect(Math.abs(frame.transform.centerY - 154)).toBeLessThanOrEqual(1);
     controller.dispose();
   });
 

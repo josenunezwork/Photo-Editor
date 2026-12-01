@@ -2462,10 +2462,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         // Scale canvas metadata with the regular geometry plan. The hidden source layers retain their native resources.
         const metadataSource = upscaleKeep || frameKeep && !sameFrameSize(target, frameSize)
           ? { ...target, layers: [], activeLayerId: null } : null;
+        const metadataScaleSize = frameKeep?.resizeSource ? frameSize : pixels;
         const geometry = metadataSource
           ? planDocumentGeometry(metadataSource, frameKeep && !frameKeep.resizeSource
             ? { kind: 'resize-canvas', ...frameSize, anchor: 'top-left' }
-            : { kind: 'scale-image', ...frameSize })
+            : { kind: 'scale-image', width: metadataScaleSize.width, height: metadataScaleSize.height })
           : null;
         if (geometry && geometry.kind !== 'planned') return Object.freeze({ status: 'invalid' as const });
         const documentForDraft = geometry ? { ...geometry.after, layers: hiddenSource.layers, activeLayerId: hiddenSource.activeLayerId } : hiddenSource;
