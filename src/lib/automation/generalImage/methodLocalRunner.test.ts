@@ -77,17 +77,22 @@ describe('local frozen method execution', () => {
     const method = await whiteMethod();
     const source = product(200, 100);
     const before = source.rgba.slice();
-    const centre = await runLocalMethod(method, source);
-    const aligned = await runLocalMethod(method, source, {}, undefined, { baseline: 0.85 });
-    expect(centre.status).toBe('checks-passed');
-    expect(aligned).toMatchObject({ status: 'checks-passed', candidate: { transform: { mode: 'groundline', placedBox: { bottom: 102 } } },
-      receipt: { baseline: { status: 'aligned', requested: 0.85, actual: expect.closeTo(0.85, 10) } } });
-    if (centre.status !== 'checks-passed' || aligned.status !== 'checks-passed') throw new Error(aligned.receipt.failures.join(', '));
-    expect(aligned.candidate.transform.scale).toBe(centre.candidate.transform.scale);
-    expect(aligned.candidate.transform.placedBox.top).toBeGreaterThanOrEqual(12);
-    expect(aligned.candidate.mask).toEqual(centre.candidate.mask);
-    expect(aligned.receipt.checks.find(check => check.metric === 'source-preservation')?.value).toBe(0);
-    expect(source.rgba).toEqual(before);
+    const measure = vi.spyOn(framing, 'measureProductContactY');
+    try {
+      const centre = await runLocalMethod(method, source);
+      expect(measure).toHaveBeenCalledTimes(0);
+      const aligned = await runLocalMethod(method, source, {}, undefined, { baseline: 0.85 });
+      expect(measure).toHaveBeenCalledTimes(1);
+      expect(centre.status).toBe('checks-passed');
+      expect(aligned).toMatchObject({ status: 'checks-passed', candidate: { transform: { mode: 'groundline', placedBox: { bottom: 102 } } },
+        receipt: { baseline: { status: 'aligned', requested: 0.85, actual: expect.closeTo(0.85, 10) } } });
+      if (centre.status !== 'checks-passed' || aligned.status !== 'checks-passed') throw new Error(aligned.receipt.failures.join(', '));
+      expect(aligned.candidate.transform.scale).toBe(centre.candidate.transform.scale);
+      expect(aligned.candidate.transform.placedBox.top).toBeGreaterThanOrEqual(12);
+      expect(aligned.candidate.mask).toEqual(centre.candidate.mask);
+      expect(aligned.receipt.checks.find(check => check.metric === 'source-preservation')?.value).toBe(0);
+      expect(source.rgba).toEqual(before);
+    } finally { measure.mockRestore(); }
   });
 
   it('replays the approved position at full size and preserves the product interior at both sizes', async () => {

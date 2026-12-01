@@ -1451,10 +1451,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (baseline !== undefined) receipt = { ...receipt, baseline: { status: 'unavailable', requested: baseline, reason: 'source-clip', sourceContactY: null } };
       return refuse('cropped-at-source-frame');
     }
-    const placement = baseline === undefined ? null
+    const baselinePlacement = baseline === undefined ? null
       : alignApprovedBaseline(originalTransform, baseline, contactY, margin, reservedMark, sourceClipped);
-    if (placement) receipt = { ...receipt, baseline: placement.evidence };
-    const transform = placement?.transform ?? originalTransform;
+    if (baselinePlacement) receipt = { ...receipt, baseline: baselinePlacement.evidence };
+    const transform = baselinePlacement?.transform ?? originalTransform;
     if (reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target)) return refuse('mark-overlap');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
     if (transform.scale > maxEnlargement + 0.000001) {
