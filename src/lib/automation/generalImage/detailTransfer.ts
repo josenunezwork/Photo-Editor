@@ -1258,13 +1258,12 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
               < Math.abs(yNative - ySource) / 2;
             const gaussian = clampCubicSample(vertLow, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
             const residual = Math.abs(yNative - ySource);
-            // Switch to the highlight-shouldered reflectance ratio only when pronounced achromatic
-            // relief sits on a materially shifted patch or would clip under additive transfer.
-            const reflectanceShift = Math.abs(yPatch - ySource) > 0.12 * Math.max(ySource, LUMA_EPS) || cosSim < 0.98;
-            const highlightRisk = Math.max(pR, pG, pB) * (1 + tau * relLuma) > WHITE_HEADROOM;
-            const measuredRelief = tau >= 0.85 && ySource > LUMA_EPS && achromaticDetail
-              && (reflectanceShift || highlightRisk)
-              && residual > Math.max(0.02, 0.15 * ySource) && Math.abs(gaussian - ySource) < 0.25 * residual;
+            // Switch to the highlight-shouldered reflectance ratio only when additive transfer
+            // would clip pronounced achromatic relief above byte headroom; non-clipping pixels stay
+            // byte-identical to the standard linear transfer.
+            const highlightClip = Math.max(pR, pG, pB) * (1 + tau * relLuma) > WHITE_HEADROOM;
+            const measuredRelief = highlightClip && tau >= 0.85 && ySource > LUMA_EPS && achromaticDetail
+              && residual > Math.max(0.004, 0.025 * ySource) && Math.abs(gaussian - ySource) < 0.25 * residual;
             if (measuredRelief) {
               // Low-band agreement keeps the reflectance ratio from extending broad source contours.
               const gain = gainWithHeadroom(Math.max(pR, pG, pB), (yNative / Math.max(gaussian, LUMA_EPS)) ** tau);
