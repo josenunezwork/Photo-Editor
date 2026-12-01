@@ -207,14 +207,23 @@ describe('neutral overlay grounding', () => {
         segmentText.mockResolvedValue([{ ...size, alpha: print, score: 0.95, scoreKind: 'predicted-iou' }]);
       }
       const read = vi.fn(async (roi: PixelRect) => sliceRgbaRect(native.data, native.width, roi));
-      const result = await groundLayerProgramQueries(program('caption', grayGoal), createSceneModelQueryResolver(scene, {
-        size: native, read, ...(neighbour === 'collar crosses selection' ? { permission } : {}),
-      }), new AbortController().signal, grayGoal);
-      expect(result.missingIds).toEqual(['overlay']);
-      expect(result.doubts[0]?.note).toBe(COPY.groundingCaptionLocation);
-      expect(scene.getPart('overlay')).toBeNull();
-      expect(read).toHaveBeenCalledTimes(neighbour === 'native-only ink' ? 1 : 0);
-      expect(segmentText).toHaveBeenCalledTimes(neighbour.endsWith('shadow') ? 0 : 1);
+      const measure = vi.spyOn(overlayMeasurement, 'measureNeutralOverlay');
+      try {
+        const result = await groundLayerProgramQueries(program('caption', grayGoal), createSceneModelQueryResolver(scene, {
+          size: native, read, ...(neighbour === 'collar crosses selection' ? { permission } : {}),
+        }), new AbortController().signal, grayGoal);
+        expect(result.missingIds).toEqual(['overlay']);
+        expect(result.doubts[0]?.note).toBe(COPY.groundingCaptionLocation);
+        expect(scene.getPart('overlay')).toBeNull();
+        expect(read).toHaveBeenCalledTimes(neighbour === 'native-only ink' ? 1 : 0);
+        expect(segmentText).toHaveBeenCalledTimes(neighbour.endsWith('shadow') ? 0 : 1);
+        expect(measure).toHaveBeenCalledTimes(neighbour === 'cast shadow' ? 0 : 1);
+        if (neighbour !== 'cast shadow') {
+          expect(measure.mock.results[0]).toMatchObject({ type: 'return', value: { alpha: expect.any(Uint8Array) } });
+        }
+      } finally {
+        measure.mockRestore();
+      }
     },
   );
 
@@ -246,6 +255,7 @@ describe('neutral overlay grounding', () => {
       expect(result.doubts[0]?.note).toBe(COPY.groundingCaptionLocation);
       expect(scene.getPart('overlay')).toBeNull();
       expect(measure).toHaveBeenCalledTimes(1);
+      expect(measure.mock.results[0]).toMatchObject({ type: 'return', value: { alpha: expect.any(Uint8Array) } });
       expect(read).toHaveBeenCalledTimes(grid === 'native' ? 1 : 0);
     } finally {
       measure.mockRestore();
