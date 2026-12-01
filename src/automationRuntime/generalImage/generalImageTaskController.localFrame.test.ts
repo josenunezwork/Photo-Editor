@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalI
 import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageCanvasPort, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -50,6 +51,73 @@ function fixture(programMemory?: ReturnType<typeof createProgramMemoryStore>) {
 }
 
 describe('local photo framing', () => {
+  it.each([
+    { goal: 'Resize to 200 × 200', height: 400, output: { width: 200, height: 200 }, x: 45, opaque: true },
+    { goal: 'Resize to 200 × 199', height: 399, output: { width: 200, height: 199 }, x: 45, opaque: false },
+    { goal: 'Resize the photo so the long edge is 200 px', height: 399, output: { width: 200, height: 199 }, x: 153, opaque: true },
+    { goal: 'Fit within 200 × 190 px while preserving the aspect ratio', height: 399, output: { width: 191, height: 190 }, x: 45, opaque: false },
+  ])('keeps the original composition for $goal', async ({ goal, height, output, x, opaque }) => {
+    const { controller, worker, start, publish, retained } = fixture();
+    const size = { width: height === 400 ? 400 : 401, height };
+    const source = photo(false, size, { x, y: 74, width: 95, height: 160 });
+    const rgba = decodeGeneralImagePixels(source)!;
+    for (let y = 0; y < size.height; y++) {
+      for (let col = 0; col < 7; col++) rgba.set([240, 20, 30, 255], (y * size.width + col) * 4);
+      if (!opaque) rgba.set([10, 255, 0, 0], (y * size.width + size.width - 1) * 4);
+    }
+    await start(goal, { ...source, ...encodeGeneralImagePixels(size.width, size.height, rgba)! });
+    const candidate = controller.getSnapshot().candidates[0];
+    expect(candidate?.pixels).toMatchObject(output);
+    const data = decodeGeneralImagePixels(candidate!.pixels)!;
+    expect(data).toEqual(downsampleWholePhotoRgba(rgba, size.width, size.height, output.width, output.height));
+    expect(data.slice(0, 4)).toEqual(Uint8Array.of(240, 20, 30, 255));
+    if (!opaque) expect(data[(output.width - 1) * 4 + 3]).toBeLessThan(255);
+    expect(retained[0]).toMatchObject({ subjectMask: null, requestedSize: output, resizeSource: size });
+    expect(publish).not.toHaveBeenCalled();
+    await controller.keep('human');
+    expect(publish).toHaveBeenCalledOnce();
+    const issued = publish.mock.calls[0]![0];
+    expect(issued.frameKeep?.resizeSource).toEqual(size);
+    controller.dispose();
+    expect(worker.propose).not.toHaveBeenCalled();
+  });
+
+  it('still centers the product when the same size is requested as an explicit frame', async () => {
+    const { controller, start, retained } = fixture();
+    await start('Frame the product. Make it 200 × 200.', photo(false, { width: 400, height: 400 },
+      { x: 45, y: 74, width: 95, height: 160 }));
+    expect(retained[0]?.resizeSource).toBeUndefined();
+    const frame = retained[0]!;
+    const margins = measureGeneralImageFramingMargins(generalImageRetainedFrameMatte(frame)!.alpha, frame.transform);
+    expect(frame.requestedSize).toEqual({ width: 200, height: 200 });
+    expect(Math.abs(margins.leftMargin! - margins.rightMargin!)).toBeLessThanOrEqual(1);
+    controller.dispose();
+  });
+
+  it('uses the native dimensions when the requested resize exceeds the working capture', async () => {
+    const { controller, retained, worker } = fixture();
+    const source = photo(false, { width: 100, height: 100 });
+    const nativeSourceSize = { width: 401, height: 399 };
+    await controller.start({ goal: 'Resize the long edge to 200 px', assets: [source], sourceKey: null, nativeSourceSize,
+      binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 0 });
+    expect(retained[0]).toMatchObject({ resizeSource: nativeSourceSize, requestedSize: { width: 200, height: 199 } });
+    expect(controller.getSnapshot().candidates[0]?.pixels).toMatchObject({ width: 100, height: 100 });
+    controller.dispose();
+    for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Resize to 120 × 120. Keep the original aspect ratio.', false],
+    ['Resize to 130 × 90', true],
+  ] as const)('does not locally resize %s (area=%s)', async (goal, areaEdit) => {
+    const { controller, worker, start, retained, publish } = fixture();
+    await start(goal, photo(), areaEdit, true);
+    expect(retained).toHaveLength(0);
+    expect(worker.propose).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
   it('previews a perspective crop on device and issues a source-bound receipt only on Keep', async () => {
     const { controller, worker, start, publish, retained } = fixture();
     const raster = perspectiveRoomFixture();

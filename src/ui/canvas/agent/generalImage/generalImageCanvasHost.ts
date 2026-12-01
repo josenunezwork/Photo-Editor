@@ -1790,6 +1790,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if ((!programSteps && (requiresCanonicalRegion || wholePhotoScope)) || upscaleKeep || form !== 'replacement' || !source
             || (!frameLocalProgram && (localProgramKeep || wholePhotoScope && !isGeneralImageWholePhotoFlag(wholePhotoScope)))
             || !verifyGeneralImageFrameKeep(frameKeep, binding, source, pixels)
+            || (frameKeep.resizeSource && (!sameFrameSize(frameKeep.resizeSource, target) || target.selection !== null))
             || Math.max(frameSize.width, frameSize.height) > (compositor.caps?.maxTextureSize ?? Infinity)) return Object.freeze({ status: 'invalid' as const });
         }
         if (upscaleKeep !== undefined) {
@@ -1882,6 +1883,28 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           publishedForm = 'overlay';
           layerWidth = target.width;
           layerHeight = target.height;
+        } else if (frameKeep?.resizeSource && !frameKeep.operationRaster) {
+          const { width, height } = target;
+          layerWidth = frameSize.width;
+          layerHeight = frameSize.height;
+          try {
+            const read = createDocumentRectReaderAsync(compositor, target, signal);
+            const result = await downsampleWholePhotoStripsAsync({
+              srcWidth: width, srcHeight: height, targets: [frameSize], signal,
+              stripRows: keepSourceStripRows(width), transferStripBuffers: true,
+              readStrip: (y, rows) => {
+                if (!sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())) throw new Error('Resize source changed.');
+                return read({ x: 0, y, width, height: rows });
+              },
+            });
+            if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+            if (!result?.[0]) return Object.freeze({ status: 'failed' as const });
+            candidate = result[0];
+          } catch {
+            const status = signal.aborted ? 'cancelled'
+              : sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation()) ? 'failed' : 'stale';
+            return Object.freeze({ status });
+          }
         } else if (frameKeep !== undefined) {
           const fullWidth = target.width, fullHeight = target.height;
           try {
@@ -2440,9 +2463,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const metadataSource = upscaleKeep || frameKeep && !sameFrameSize(target, frameSize)
           ? { ...target, layers: [], activeLayerId: null } : null;
         const geometry = metadataSource
-          ? planDocumentGeometry(metadataSource, frameKeep
+          ? planDocumentGeometry(metadataSource, frameKeep && !frameKeep.resizeSource
             ? { kind: 'resize-canvas', ...frameSize, anchor: 'top-left' }
-            : { kind: 'scale-image', width: pixels.width, height: pixels.height })
+            : { kind: 'scale-image', ...frameSize })
           : null;
         if (geometry && geometry.kind !== 'planned') return Object.freeze({ status: 'invalid' as const });
         const documentForDraft = geometry ? { ...geometry.after, layers: hiddenSource.layers, activeLayerId: hiddenSource.activeLayerId } : hiddenSource;
