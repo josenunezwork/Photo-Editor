@@ -161,8 +161,14 @@ export function bakeCurve(points: CurveControlPoint[]): Float32Array {
     const slope3 = slope(p0, next);
     const x1 = p0.x + dx / 3;
     const x2 = p0.x + (2 * dx) / 3;
-    const y1 = p0.y + slope0 * (x1 - p0.x);
-    const y2 = p3.y - slope3 * (p3.x - x2);
+    let y1 = p0.y + slope0 * (x1 - p0.x);
+    let y2 = p3.y - slope3 * (p3.x - x2);
+    // GIMP aims the free end tangent at the opposite handle to avoid an inflection.
+    if (prev === p0 && next !== p3) {
+      y1 = p0.y + (y2 - p0.y) / 2;
+    } else if (prev !== p0 && next === p3) {
+      y2 = p3.y + (y1 - p3.y) / 2;
+    }
     lut[index] = clamp01(cubic(p0.y, y1, y2, p3.y, t));
   }
 
