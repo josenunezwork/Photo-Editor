@@ -536,6 +536,7 @@ export type RunSourceFn = (
     frame: import('./framing').GeneralImageRetainedFrame | null;
     where?: MatteExpr;
   }>,
+  signal?: AbortSignal,
 ) => RgbCrop | Promise<RgbCrop>;
 
 export type RenderProgramFn = (

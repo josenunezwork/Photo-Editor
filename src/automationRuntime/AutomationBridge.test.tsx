@@ -331,7 +331,7 @@ describe('AutomationBridge DOM-event gateway', () => {
     expect(ran.tokensUsed).toBe(0);
     expect(ran.providerCalls).toBe(0);
     expect(ran.spendMicros).toBe(0);
-    expect(ran.output.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(ran.output?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(ran.verdict.state).toBe('clean');
     expect(canvasActions.current).toBeNull();
     expect(submitProjectBatch.current).not.toHaveBeenCalled();

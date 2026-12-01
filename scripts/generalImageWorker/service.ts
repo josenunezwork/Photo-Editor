@@ -13,6 +13,8 @@ import {
 } from '@/lib/automation/generalImage/layerProgramContract';
 import {
   GENERAL_IMAGE_LAYER_SOURCES_HEADER,
+  GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
+  GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
   parseGeneralImageLayerSourceRequest,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import {
@@ -68,6 +70,8 @@ import { measureGlassPaneCount } from './glassPaneCount';
 import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { timeImageWorkerPhase } from './phaseTiming';
+import { REQUEST_ID_HEADER, WorkerRequestJournal, withWorkerRequestReceipt, workerRequestId } from './requestReceipt';
+import { IMAGE_SANDBOX_MEMORY_MESSAGE } from './dockerRunner';
 import { bindVerifiedMaskCoveragePlanning } from './maskCoveragePlanning';
 import { createOriginalReferenceHost, type OriginalReferenceCall, type OriginalReferenceHost } from './originalReferenceBinding';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, type GeneralImageOriginalReferenceCapability, type GeneralImageOriginalReferenceAdmission } from '@/lib/automation/generalImage/originalReferenceTypes';
@@ -160,13 +164,15 @@ export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectio
   close?(): Promise<void>;
 }
 export interface GeneralImageComputeRunner {
+  readonly maxConcurrentJobs?: number;
   qualifiedPythonTools?(): GeneralImageQualifiedPythonTools | null;
   available(): Promise<boolean>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
+  withLayerSourceSession?<T>(taskId: string, signal: AbortSignal, work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<T>): Promise<T>;
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
-export interface Sam31WorkerRunner { childProcessId?(): number | undefined; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
+export interface Sam31WorkerRunner { childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
   readonly experimentalLocalSkills?: boolean;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
@@ -213,7 +219,9 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
     GENERAL_IMAGE_LAYER_RANK_HEADER,
     GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
     GENERAL_IMAGE_LAYER_SOURCES_HEADER,
+    GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
     GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
+    REQUEST_ID_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
@@ -233,7 +241,7 @@ async function sendPacketOrJson(request: IncomingMessage, response: ServerRespon
       'Content-Type': IMAGE_PACKET_TYPE,
       'Content-Length': String(packet.bytes.byteLength),
       [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION,
-      'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}`,
+      'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}, ${REQUEST_ID_HEADER}`,
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}),
@@ -667,7 +675,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     throw new RangeError('Invalid --max-active-tasks value.');
   }
   const maxPending = Math.max(MAX_PENDING, (rawOptions.maxActiveTasks ?? 0) * 2);
-  const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency: 3, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0) });
+  const sandboxConcurrency = GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY;
+  const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0) });
   const pool = rawOptions.computePool ?? localWorkerComputePool();
   const prewarmShutdown = new AbortController();
   const rawSam = rawOptions.sam31;
@@ -770,6 +779,22 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const backgroundRetirements=new Set<Promise<void>>();
   let journalCleanupError:unknown;
   const quarantine=()=>{closing=true;for(const operation of operations)operation.controller.abort();};
+  let samRecovery: Promise<void> | null = null;
+  let recoverSam = false;
+  rawSam?.onRecoveryNeeded?.(() => {
+    if (closing || prewarmShutdown.signal.aborted) return;
+    recoverSam = true;
+    if (samRecovery) return;
+    samRecovery = (async () => {
+      while (recoverSam && !closing && !prewarmShutdown.signal.aborted) {
+        recoverSam = false;
+        const release = await scheduler.acquireNative(prewarmShutdown.signal, true);
+        try { await options.sam31?.warmup?.(prewarmShutdown.signal); }
+        finally { release(); }
+      }
+    })().catch(error => { if (error instanceof SamCleanupUncertainError) quarantine(); })
+      .finally(() => { samRecovery = null; });
+  });
   const sampleSelectionReady=(status:GeneralImageWorkerStatus):boolean=>{
     const policy=parseGeneralImageModelRoutingPolicy(status.modelRouting);
     return!!collection&&collection.ready&&typeof options.backend.selectRepresentative==='function'&&status.providerReady&&!!policy&&status.provider===policy.plannerProvider&&status.model===policy.routine.model&&(fixedPolicy===null||fixedPolicy===JSON.stringify(policy))&&status.collectionSelection?.version===GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA&&status.collectionSelection.ready;
@@ -791,7 +816,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   expirySweep.unref();
   const cleanup = (operation: Operation): Promise<void> => {
     if (!operation.cleanup) operation.cleanup = (async () => {
-      if (operation.computeStarted && operation.taskId) await options.runner.cancel(operation.taskId);
+      if (operation.computeStarted && operation.taskId && !operation.requestLocalCancellation) await options.runner.cancel(operation.taskId);
     })();
     return operation.cleanup;
   };
@@ -1448,6 +1473,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     return supplied.length === expectedServiceCredential.length && timingSafeEqual(supplied, expectedServiceCredential);
   };
   const pairing = createEnginePairing(hasServiceProof);
+  const requestJournal = new WorkerRequestJournal();
   const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory);
   const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
@@ -1468,12 +1494,25 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if (replyToRefusedDiscovery(request, response, origin, `${HOST}:${port}`)) return;
     const exactOrigin = local(request.socket.remoteAddress) && request.headers.host === `${HOST}:${port}` && request.headers.origin === origin;
     if (request.method === 'OPTIONS' && exactOrigin) {
-      response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
+      response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': `authorization, content-type, accept, ${REQUEST_ID_HEADER}`, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
     }
     if (exactOrigin && !closing && await pairing.handle(request, response, origin)) return;
     const authorization = request.headers.authorization ?? '';
     if (!exactOrigin || !pairing.authorizes(authorization) && !hasServiceProof(authorization)) { send(response, 403, { code: 'forbidden' }); return; }
+    const receiptId = request.method === 'GET' ? /^\/v1\/request-receipt\/([a-f0-9-]{32,36})$/.exec(request.url ?? '')?.[1] : undefined;
+    if (receiptId) {
+      const receipts = requestJournal.get(receiptId);
+      if (receipts.length) send(response, 200, { receipts }, origin);
+      else send(response, 404, { code: 'not-found' }, origin);
+      return;
+    }
     if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
+    const requestId = workerRequestId(request.headers[REQUEST_ID_HEADER.toLowerCase()]);
+    response.setHeader(REQUEST_ID_HEADER, requestId);
+    await withWorkerRequestReceipt(requestId, () => handleAuthorized(request, response), () => response.headersSent ? response.statusCode : null, requestJournal);
+  }
+
+  async function handleAuthorized(request: IncomingMessage, response: ServerResponse): Promise<void> {
     let operation: Operation | null = null; let control: 'status' | 'cancel' | 'spend' | null = null; let timer: ReturnType<typeof setTimeout> | null = null;
     let releaseAdmission: (() => void) | null = null;
     let releaseTask: (() => void) | null = null; let releaseSlot: (() => void) | null = null;
@@ -1540,7 +1579,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/collection/stop' ? 'cancel' : 'status';
-        if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2) || (control === 'spend' && spendControls >= 8)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
+        if ((control === 'status' && statusControls >= 8) || (control === 'cancel' && cancelControls >= 2) || (control === 'spend' && spendControls >= 8)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
         if (control === 'status') statusControls += 1; else if (control === 'cancel') cancelControls += 1; else spendControls += 1;
       }
       else { if (pending >= maxPending) { send(response, 429, { code: 'busy' }, origin); return; } pending += 1; }
@@ -1609,6 +1648,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const runnableLayerSources = ready ? availableWorkerLayerSources(options.runner) : [];
           if (runnableLayerSources.length > 0) {
             response.setHeader(GENERAL_IMAGE_LAYER_SOURCES_HEADER, runnableLayerSources.join(','));
+            response.setHeader(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
+              String(Math.min(sandboxConcurrency, pool.slots, rawRunner.maxConcurrentJobs ?? 1)));
           }
           response.setHeader(GENERAL_IMAGE_HOST_PYTHON_HEADER, JSON.stringify(GENERAL_IMAGE_HOST_PYTHON_SHA256));
           const requestsComputeStatus = validFeatures && requestedFeatures.includes(WORKER_COMPUTE_STATUS);
@@ -1705,9 +1746,30 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (path === '/v1/layer-source') {
         const parsed = parseGeneralImageLayerSourceRequest(value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        operation.requestLocalCancellation = true;
         operation.taskId = parsed.taskId;
+        const grant = liveGrant(parsed.taskId);
+        if (!grant && (revokedUnknown.has(parsed.taskId) || ordinaryTaskIds.has(parsed.taskId) || collection?.hasTask(parsed.taskId))) {
+          send(response, 409, { code: 'task-unavailable' }, origin); return;
+        }
+        if (grant) armTaskDeadline(grant);
+        else armRequestDeadline(Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+        releaseTask = await scheduler.acquireTask(parsed.taskId, controller.signal);
+        if (!beforeDeadline()) throw new Error('cancelled');
         operation.computeStarted = true;
-        const result = await executeWorkerLayerSource(parsed, options.runner, controller.signal);
+        const runSource = (experiment: GeneralImageComputeRunner['experiment']) =>
+          executeWorkerLayerSource(parsed, {
+            ...options.runner,
+            async experiment(input, signal) {
+              const outcome = await experiment(input, signal);
+              if (outcome.kind === 'refused' && outcome.diagnostic.exceptionClass === 'MemoryError') throw new Error(IMAGE_SANDBOX_MEMORY_MESSAGE);
+              return outcome;
+            },
+          }, controller.signal);
+        const result = rawRunner.withLayerSourceSession
+          ? await runSandbox(controller.signal, () => pool.run('docker', controller.signal,
+            () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, runSource))))
+          : await runSource(options.runner.experiment);
         if (beforeDeadline()) {
           if (result.kind === 'pixels') cacheOutput(result.pixels, response);
           await sendPacketOrJson(request, response, 200, result, origin);
@@ -1754,7 +1816,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const parsed = parseGeneralImagePhotoWarmupRequest(value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
         if (!options.sam31?.prewarmPhoto) { send(response, 503, { code: 'sam-unavailable' }, origin); return; }
-        releaseSlot = await scheduler.acquireNative(controller.signal);
+        releaseSlot = await scheduler.acquireNative(controller.signal, true);
         if (!beforeDeadline()) throw new Error('cancelled');
         const source = parsed.source;
         const sourceSha256 = createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex');
@@ -1770,7 +1832,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         operation.requestLocalCancellation = true;
         operation.taskId = parsed.taskId;
         if (!deliveryGateCache) { send(response, 503, { code: 'delivery-gate-unavailable' }, origin); return; }
-        releaseSlot = await scheduler.acquireNative(controller.signal);
+        releaseSlot = await scheduler.acquireNative(controller.signal, true);
         if (!beforeDeadline()) throw new Error('cancelled');
         try {
           const result = parsed.kind === 'prepare'
@@ -1901,7 +1963,19 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-        await cancel(record.taskId); if (!controller.signal.aborted) send(response, 200, { cancelled: true }, origin); return;
+        const taskId = record.taskId;
+        const localFill = [...operations].some(active => active.taskId === taskId && active.requestLocalCancellation && active.computeStarted);
+        const retirement = cancel(taskId);
+        if (localFill) {
+          const pending = retirement.catch(error => { journalCleanupError ??= error; quarantine(); });
+          backgroundRetirements.add(pending);
+          void pending.finally(() => backgroundRetirements.delete(pending));
+          send(response, 202, { retired: true, teardownInFlight: true }, origin);
+        } else {
+          await retirement;
+          if (!controller.signal.aborted) send(response, 200, { cancelled: true }, origin);
+        }
+        return;
       }
       if(path.startsWith('/v1/collection/')&&!path.startsWith('/v1/collection/repair/')&&path!=='/v1/collection/execute-item') {
         if(!collection){send(response,503,{code:'collection-unavailable'},origin);return;}
@@ -3002,15 +3076,20 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const unavailable = error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable';
         sendImageOutcome(unavailable ? 503 : 502, { code: 'image-service-failed', kind: unavailable ? 'model-unavailable' : 'invalid', dispatch: 'sent' });
       }
-      function armTaskDeadline(granted: TaskGrant): void {
-        requestDeadline = granted.expires;
+      function armRequestDeadline(deadline: number, granted?: TaskGrant): void {
+        requestDeadline = deadline;
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
-          retireGrant(granted);
+          if (granted) {
+            retireGrant(granted);
+            for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
+          }
           controller.abort();
-          for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
           if (operation) void cleanup(operation).catch(() => undefined);
-        }, Math.max(1, granted.expires - Date.now()));
+        }, Math.max(1, requestDeadline - Date.now()));
+      }
+      function armTaskDeadline(granted: TaskGrant): void {
+        armRequestDeadline(granted.expires, granted);
       }
     } catch (error) {
       if (error instanceof Error && error.message === 'image-transport-mismatch') { send(response, 415, { code: 'image-transport-mismatch' }, origin); return; }
@@ -3022,8 +3101,6 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
       }
       if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { send(response, 503, { code: error.reason }, origin); return; }
-      // The response stays a closed code; the cause is otherwise lost, so the worker's own log can be asked to name it.
-      if (!controller.signal.aborted && process.env.GENERAL_IMAGE_WORKER_DEBUG === '1') process.stderr.write(`worker-failed ${String(request.url).slice(0, 80)}: ${error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 400) : 'non-error throw'}\n`);
       send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin);
     }
     finally {
@@ -3093,7 +3170,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       let cleanupError: unknown = cleanupResults.find(result => result.status === 'rejected')?.status === 'rejected'
         ? (cleanupResults.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       cleanupError??=journalCleanupError;
-      const shutdown = await Promise.allSettled([nativeReadiness.close(),options.sam31&&!options.sam31.warmup?options.sam31.close():Promise.resolve(),options.runner.drain?.()??Promise.resolve(),options.backend.close?.()??Promise.resolve()]);
+      const shutdown = await Promise.allSettled([nativeReadiness.close(), samRecovery, options.sam31&&!options.sam31.warmup?options.sam31.close():Promise.resolve(),options.runner.drain?.()??Promise.resolve(),options.backend.close?.()??Promise.resolve()]);
       if(!cleanupError)cleanupError=collectionCleanup.find(result=>result.status==='rejected')?.status==='rejected'?(collectionCleanup.find(result=>result.status==='rejected') as PromiseRejectedResult).reason:undefined;
       if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();
