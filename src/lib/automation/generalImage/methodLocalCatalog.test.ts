@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
-import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
+import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
+import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
 
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
@@ -96,10 +97,23 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '49a5ce58aafc1b7d82c45596b11508fead9c2ca0a7db8293e225a9dd1b54671e',
     equivalent: '291b70e9cd2565aa1139d327d93eaf92979745708413d04299fcab073f34e4ea',
   }],
+  // The colour modules share the same transfer, luma and CIEDE2000 arithmetic.
+  ['src/lib/automation/agent/agentColorDifference.ts', {
+    qualified: '56629d6dae296ef20c6d9e835cd164dfc4bd2e6052f1632726d6f66f722fec49',
+    equivalent: 'fff4315a6ad190c82e9b98196c4c3e7b1699506c63e27eac54947e950229f751',
+  }],
+  ['src/lib/marketplace/color.ts', {
+    qualified: '119605bfc4f3782c59c9699adaf849fead89655381fc3600c9256e228059cc08',
+    equivalent: '6b6b60fa38e0e713cd56d6f53c9c1829d944ea37e57ae02469f1af4612d86d7b',
+  }],
+  ['src/lib/color/color.ts', {
+    qualified: '7820fb73bdc1bc2cebb7e586dd1e44753c6ce70b26298562f6f18d1981b91055',
+    equivalent: '2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b',
+  }],
   ['src/lib/marketplace/toneMatch.ts', {
-    // The hardware anchor result field is type-only. Both source revisions emit identical JavaScript.
+    // The hardware anchor field is type-only, and toneMatch.test.ts pins the qualified tone outputs.
     qualified: '186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9',
-    equivalent: '72f995b1e512427013d27ddc85ffda20d00e9da25338021b952b0a8af21e526b',
+    equivalent: 'daa24510b442065af356f86b0949048166bb7ecc9ce58eae025d680ce6554622',
   }],
   ['src/lib/selection/subjectBackgroundFill.ts', {
     // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
@@ -139,6 +153,25 @@ describe('installed local helper and check identities', () => {
     for (const entry of catalog.helpers) expect(entry).toEqual(await localMethodIdentity(entry.op));
     for (const entry of catalog.checks) expect(entry).toEqual(await localMethodIdentity(entry.metric));
     expect(catalog.helpers.map(h => h.op)).toEqual(expect.arrayContaining(['frame-subject', 'background-fill', 'shadow', 'reference-tone']));
+  });
+
+  it('requires fresh qualification of Looks bound to the pre-recovery SAM runner', async () => {
+    const catalog = await localMethodCatalog();
+    const subjectHelper = await localMethodIdentity('subject-evidence');
+    const oldDigest = await digestCanonicalJson({
+      revision: subjectHelper.revision,
+      semantics: LOCAL_METHOD_HELPER_DESCRIPTIONS['subject-evidence'],
+      implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1',
+      runner: 'local-method-runner-v1',
+    }, AUTOMATION_CORE_BUDGETS.parser);
+    const artifact = {
+      capabilityRevision: catalog.revision,
+      targetProfile: { shadow: 'keep' },
+      checks: [],
+    };
+    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [{ ...subjectHelper, digest: oldDigest }] }))
+      .resolves.toBeNull();
+    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [subjectHelper] })).resolves.toEqual(catalog);
   });
 
   it('produces independent catalog data with stable canonical digests', async () => {
