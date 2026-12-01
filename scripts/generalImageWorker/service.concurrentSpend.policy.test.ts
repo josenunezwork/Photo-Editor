@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_TEST_POLICY as policy, generalImageTestTurn } from '@/tes
 import { codexAppServerAuthFile } from './codexAppServerProcess';
 import { verifyCodexExecutable } from './codexCliProcess';
 import { createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy } from './codexCliProvider';
+import { generalImageModelInputParts, prepareGeneralImageModelContract } from './modelContract';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 
 vi.mock('./codexAppServerProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexAppServerProcess')>(), codexAppServerAuthFile: vi.fn() }));
@@ -58,6 +59,7 @@ async function fixture(
   await service.listen();
   return {
     service,
+    base: `http://127.0.0.1:${port}/v1`,
     call: (body: unknown) => fetch(`http://127.0.0.1:${port}/v1/turn`, {
       method: 'POST',
       headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -65,6 +67,66 @@ async function fixture(
     }),
   };
 }
+
+it('durably counts ordinary planner and critic calls against the rolling cap', async () => {
+  ledgerDirectory = await mkdtemp(join(tmpdir(), 'gimpshop-ordinary-spend-'));
+  const ledgerPath = join(ledgerDirectory, 'ledger.json');
+  const ceiling = 2_000_000;
+  const routing = { ...policy, routine: { ...policy.routine, maxCostMicrosPerCall: ceiling }, critic: { ...policy.critic, maxCostMicrosPerCall: ceiling } };
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async request => {
+    const answer = generalImageTestTurn(request, request.role === 'planner'
+      ? { kind: 'question', question: 'Which color?', options: [] }
+      : { kind: 'critique', verdict: 'accept', issues: [], summary: 'Looks good.' });
+    return { ...answer, receipt: { ...answer.receipt, reservedMicros: ceiling, usage: { ...answer.receipt.usage!, estimatedCostMicros: ceiling } } };
+  });
+  const ordinary = { ...payload, maxModelCostMicros: 2 * ceiling };
+  const first = await fixture(routing, propose, ledgerPath);
+  expect((await first.call(ordinary)).status).toBe(200);
+  expect((await first.call({
+    ...ordinary, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false,
+    requirements: [{ id: 'req-1', text: 'Restore color' }],
+  })).status).toBe(200);
+  const disk = JSON.parse(await readFile(ledgerPath, 'utf8'));
+  expect(disk.records).toEqual(Array.from({ length: 2 }, () =>
+    expect.objectContaining({ taskId: ordinary.taskId, chargedMicros: ceiling, status: 'settled' })));
+  await first.service.close();
+  const reopened = await fixture(routing, propose, ledgerPath);
+  expect((await reopened.call({ ...ordinary, taskId: 'fresh' })).status).toBe(409);
+  expect(propose).toHaveBeenCalledTimes(2);
+});
+
+it('reads and changes worker caps only through the authenticated connection', async () => {
+  ledgerDirectory = await mkdtemp(join(tmpdir(), 'gimpshop-worker-caps-'));
+  const ledgerPath = join(ledgerDirectory, 'ledger.json');
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>();
+  const first = await fixture(policy, propose, ledgerPath);
+  const call = (base: string, proof?: string, body?: unknown, requestOrigin = origin) => fetch(`${base}/spend/caps`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { Origin: requestOrigin, ...(proof ? { Authorization: `Bearer ${proof}` } : {}), 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const changed = { sessionMicros: 6_000_000, dailyMicros: 7_000_000 };
+  expect((await call(first.base, undefined, changed)).status).toBe(403);
+  expect((await call(first.base, token, changed, 'http://127.0.0.1:38480')).status).toBe(403);
+  const initial = await call(first.base, token);
+  expect(initial.status).toBe(200);
+  expect(await initial.json()).toEqual({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
+  expect((await call(first.base, token, { ...changed, sessionMicros: -1 })).status).toBe(400);
+  expect((await call(first.base, token, changed)).status).toBe(200);
+  await first.service.close();
+  const reopened = await fixture(policy, propose, ledgerPath);
+  expect(await (await call(reopened.base, token)).json()).toEqual(changed);
+  expect(propose).not.toHaveBeenCalled();
+});
+
+it.each(['planner', 'critic'] as const)('omits original names from the outbound %s payload', role => {
+  const originalName = 'Private client invoice.tiff';
+  const prepared = prepareGeneralImageModelContract({
+    ...payload, assets: [{ ...payload.assets[0]!, name: originalName }], role,
+    routing: role === 'planner' ? payload.routing : { route: 'critic', reason: 'critic' },
+  });
+  expect(JSON.stringify(generalImageModelInputParts(prepared))).not.toContain(originalName);
+});
 
 describe('shared assignment model spend', () => {
  it('checks the rolling spend cap across fresh assignments and worker restarts', async () => {

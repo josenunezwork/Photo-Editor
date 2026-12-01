@@ -8,6 +8,7 @@ import { resolveProductReviewRegion } from '@/lib/automation/generalImage/produc
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
+import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -132,7 +133,7 @@ import {
   verdictToExternalOutcome,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
 import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 
@@ -220,6 +221,7 @@ export interface LayerProgramFlowInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
+  readonly upscaleReframe?: LayerProgramRunnerDeps['upscaleReframe'];
   readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
   /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
@@ -980,9 +982,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
     const render = (draft: LayerProgramExecutionResult) =>
-      renderLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? []).after;
+      renderNativeLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? [], signal);
     try {
-      const oldRaster = render(before), newRaster = render(after);
+      const oldRaster = (await render(before)).after;
+      const newRaster = (await render(after)).after;
       return oldRaster.width === newRaster.width && oldRaster.height === newRaster.height
         && oldRaster.data.every((value, index) => value === newRaster.data[index]);
     } catch {
@@ -1131,6 +1134,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   for (;;) {
     const preHalted = checkLive(program);
     if (preHalted) return preHalted;
+    const normalized = normalizeLayerProgramUpscale(program);
+    if (normalized !== program) {
+      program = normalized;
+      onProgram?.(program);
+    }
 
     let execution: LayerProgramExecutionResult | null = null;
     let verdict: Verdict;
@@ -1458,7 +1466,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
-                    stage,
+                    stage: { ...stage, where: layer.where },
                     proposals,
                     sharePreviews,
                     rankCandidates: groundingDraftReview ? undefined : input.rankLayerCandidates,
@@ -1622,6 +1630,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 resolveMatte,
                 runSource,
                 retainedReframe: input.retainedReframe,
+                upscaleReframe: input.upscaleReframe,
                 userPermissionMask,
                 writePermissionMask: input.writePermissionMask,
                 signal,
@@ -1668,6 +1677,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           userPermissionMask,
           writePermissionMask: input.writePermissionMask,
           retainedReframe: input.retainedReframe,
+          upscaleReframe: input.upscaleReframe,
           onPartialPreview: replayingRecipe || pendingPaidRepair ? undefined : onPartialPreview,
           signal,
           isSteerEpochCurrent,

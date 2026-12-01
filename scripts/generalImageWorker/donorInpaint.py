@@ -287,6 +287,51 @@ def _has_solid_opaque_mark(rgba: np.ndarray, mask: np.ndarray) -> bool:
     return bool(ndimage.binary_fill_holes(support)[interior].all())
 
 
+def _donor_seam_conflicts_with_detail(rgb, invalid, ys, xs, near, seam_weights, normal_x, base, refined):
+    """Keep the original phase when the seam shift damages a different visible edge."""
+    y_next = np.minimum(ys + (not normal_x), rgb.shape[0] - 1)
+    x_next = np.minimum(xs + normal_x, rgb.shape[1] - 1)
+    visible = rgb[ys, xs]
+    strong_step = np.max(np.abs(visible - rgb[y_next, x_next]), axis=1) >= 40
+    use = near & (seam_weights == 0) & strong_step & ~invalid[y_next, x_next]
+    for dy, dx in (base, refined):
+        y = ys + dy
+        x = xs + dx
+        inside = (y >= 0) & (x >= 0) & (y <= rgb.shape[0] - 1) & (x <= rgb.shape[1] - 1)
+        clean = inside.copy()
+        # A fractional sample is evidence only when every contributing donor pixel is visible.
+        for iy in (np.floor, np.ceil):
+            for ix in (np.floor, np.ceil):
+                clean[inside] &= ~invalid[iy(y[inside]).astype(int), ix(x[inside]).astype(int)]
+        use &= clean
+    if np.count_nonzero(use) < 8:
+        return False
+    errors = []
+    for dy, dx in (base, refined):
+        delta = visible[use] - _sample_shifted_rgb(rgb, ys[use], xs[use], dy, dx)
+        errors.append(float(np.mean(np.abs(delta - np.median(delta, axis=0)))))
+    return errors[0] <= _MAX_ACCEPT_RING_MAE and errors[1] - errors[0] > _MAX_ACCEPT_RING_MAE
+
+
+def _donor_exposed_surface(rgba, mask, output):
+    """Keep visible paint that is connected to an exactly matching, dominant exterior colour."""
+    border = ndimage.binary_dilation(mask) & ~mask & (rgba[..., 3] == 255)
+    rgb = rgba[..., :3]
+    colours, counts = np.unique(rgb[border], axis=0, return_counts=True)
+    if not counts.size:
+        return
+    winner = int(counts.argmax())
+    if counts[winner] < 12 or counts[winner] * 4 < counts.sum() * 3:
+        return
+    same = (rgba[..., 3] == 255) & np.all(rgb == colours[winner], axis=2)
+    if not (same & mask).any():
+        return
+    clean = ndimage.binary_propagation(same & border, mask=same & (mask | border)) & mask
+    hidden_writes = np.count_nonzero(np.any(output[clean, :3] != rgb[clean], axis=1))
+    output[clean, :3] = rgb[clean]
+    return hidden_writes
+
+
 def _find_top_shifts(
     score_map: np.ndarray,
     valid_map: np.ndarray,
@@ -335,6 +380,7 @@ def donor_inpaint(
     if m.shape != (h, w):
         raise ValueError("mask must be HxW matching source")
     mask_bool = m >= 128 if m.dtype == np.uint8 else m.astype(bool)
+    mask_bool &= rgba[..., 3] >= 240
 
     output = rgba.copy()
     if not np.any(mask_bool):
@@ -559,8 +605,12 @@ def donor_inpaint(
                                      dy_star, dx_star, invalid_bool, seam_weights)
             dy_seam, dx_seam, (_, seam_mae, seam_grad) = _refine_one(dy_star, dx_star, m, seam_weights, normal_x)
             if seam_mae <= _MAX_ACCEPT_RING_MAE and seam_grad <= _MAX_ACCEPT_RING_GRAD:
-                dy_star, dx_star, rgb_mae, grad_mae = dy_seam, dx_seam, seam_mae, seam_grad
-                align_seam = True
+                unchanged = dy_seam == dy_star and dx_seam == dx_star
+                if unchanged or not _donor_seam_conflicts_with_detail(
+                        rgb_f, invalid_bool, ring_ys, ring_xs, inner_ring[ring_ys, ring_xs], seam_weights, normal_x,
+                        (dy_star, dx_star), (dy_seam, dx_seam)):
+                    dy_star, dx_star, rgb_mae, grad_mae = dy_seam, dx_seam, seam_mae, seam_grad
+                    align_seam = True
         confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
         crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
         ring_crop_bool = ring_crop & ~mask_crop
@@ -583,6 +633,7 @@ def donor_inpaint(
             )
             patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
             output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
+            _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1])
         applied = 1 if (accepted or not require_verified) else 0
         return {
             "pixels": output,
@@ -646,6 +697,7 @@ def donor_inpaint(
             blended_crop = _harmonic_illumination_transfer(target_crop, donor_crop, mask_crop, ring_crop)
             patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
             output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
+            _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1])
             rgb_mae, grad_mae = best_p_metrics[1], best_p_metrics[2]
             confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
             return {

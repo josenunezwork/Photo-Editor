@@ -488,7 +488,7 @@ Points worth knowing:
 matte, quality, preview backdrop, the whole size queue with its inclusion choices, and the maximum
 file size — in this browser, up to 12 presets, names up to 40 characters.
 Type a name in **Name this setup** and press **Save** (or Enter). If that name already exists,
-review the proposed settings and choose **Replace Preset** or **Cancel**. Changing the candidate
+review the proposed settings and choose **Replace Preset** or **Cancel**. Changing the proposed preset
 settings retires that replacement review. At capacity, delete a preset or choose an existing name;
 saving a new name never silently evicts another preset.
 

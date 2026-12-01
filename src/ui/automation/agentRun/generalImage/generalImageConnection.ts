@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 /** `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing. */
-export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean }>;
+export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean }>;
 let current: EngineConnection = { phase: 'checking', worker: null };
 let challenge: string | null = null;
 let pending: Promise<void> | null = null;
@@ -46,8 +46,9 @@ async function probe(): Promise<void> {
     const response = await probeEngineConnection({ kind: 'discover' });
     if (response?.kind !== 'response') throw Error();
     if (response.status === 403) { challenge = null; publish({ phase: 'origin-refused', worker: null }); return; }
-    const value = response.value as { version?: unknown; challenge?: unknown };
+    const value = response.value as { version?: unknown; challenge?: unknown; proofRequired?: unknown };
     if (!response.ok || value.version !== 'engine-connect-v1' || !validSecret(value.challenge)) throw Error();
+    if (value.proofRequired === true) { challenge = null; publish({ phase: 'proof-required', worker: null }); return; }
     challenge = value.challenge;
     publish({ phase: 'found', worker: null });
   } catch { challenge = null; publish({ phase: 'absent', worker: null }); }
@@ -90,6 +91,7 @@ export const generalImageConnection = {
       const response = await probeEngineConnection({ kind: 'connect', challenge });
       if (response?.kind !== 'response') throw Error();
       const value = response.value as { version?: unknown; token?: unknown; code?: unknown };
+      if (response.status === 403 && value.code === 'pairing-proof-required') { publish({ phase: 'proof-required', worker: null }); return; }
       if ((response.status === 409 && value.code === 'pairing-capacity') || response.status === 403) { publish({ phase: 'capacity', worker: null }); return; }
       if (!response.ok || value.version !== 'engine-connect-v1' || !validSecret(value.token)) throw Error();
       generalImageSessionSetup.offer(value.token);

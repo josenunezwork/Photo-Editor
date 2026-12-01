@@ -15,6 +15,7 @@ import { projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/m
 import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair';
 import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/generalImage/layerProgramRepair';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { createLayerRenderCache } from '@/lib/automation/generalImage/layerProgramRunner';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
@@ -89,6 +90,111 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  const removalFixtures = [
+    { name: 'red sticker', box: [20, 40, 40, 60], source: { inpaint: 'donor' } },
+    { name: 'one-pixel stroke', box: [25, 20, 26, 80], source: { inpaint: 'donor' } },
+    { name: 'stroke against same-colour trim', box: [25, 20, 26, 80], source: { inpaint: 'lama' }, scoped: true },
+    { name: 'typed mark removal', box: [20, 40, 40, 60], source: { op: 'remove-mark', params: {} }, scoped: true },
+    { name: 'typed corner mark removal', box: [82, 82, 100, 100], source: { op: 'remove-corner-mark', params: { corner: 'bottom-right' } }, scoped: true },
+  ] as const;
+
+  const nativeGrids = [{ width: 200, height: 200 }, { width: 400, height: 400 }, { width: 201, height: 203 }];
+  const removalCases = removalFixtures.flatMap(fixture => nativeGrids.map(nativeSize => ({ ...fixture, nativeSize })));
+  it.each(removalCases)('fully erases $name on the first pass at $nativeSize.width × $nativeSize.height', async fixture => {
+    const size = { width: 100, height: 100 }, { nativeSize } = fixture;
+    const [left, top, right, bottom] = fixture.box;
+    const scoped = 'scoped' in fixture;
+    const guardX = right === size.width ? left - 1 : right;
+    const mark = makeBoxMask(size.width, size.height, left, top, right, bottom);
+    const trim = makeBoxMask(size.width, size.height, guardX, top, guardX + 1, bottom);
+    const rowAtTop = (y: number, height: number) => Math.floor((y + 0.5) * size.height / height) === top
+      && Math.floor((y - 0.5) * size.height / height) < top;
+    const buildPhoto = (output: typeof size, isNative: boolean) => {
+      const before = makeSolidRaster(output.width, output.height, 160, 160, 160);
+      const permission = new Uint8Array(output.width * output.height).fill(255);
+      const expected = before.data.slice();
+      const pigment = [220, 30, 30, 255];
+      let admitted = 0;
+      let excluded = 0;
+      for (let y = 0; y < output.height; y++) {
+        for (let x = 0; x < output.width; x++) {
+          const wx = Math.floor((x + 0.5) * size.width / output.width);
+          const wy = Math.floor((y + 0.5) * size.height / output.height);
+          const cell = wy * size.width + wx;
+          const index = y * output.width + x;
+          // Exclude the first native row of the mark without moving its working-grid boundary.
+          if (scoped && isNative && rowAtTop(y, output.height) && mark[cell]) permission[index] = 0;
+          if (mark[cell] || (scoped && trim[cell])) before.data.set(pigment, index * 4);
+          // Compound scopes authorize only native pixels whose entire footprint fits inside the mark.
+          const withinScope = !scoped || (x * size.width >= left * output.width && (x + 1) * size.width <= right * output.width
+            && y * size.height >= top * output.height && (y + 1) * size.height <= bottom * output.height);
+          const removable = mark[cell] && permission[index] && withinScope;
+          if (removable) admitted++;
+          if (!removable && (mark[cell] || (scoped && trim[cell]))) {
+            expected.set(before.data.subarray(index * 4, index * 4 + 4), index * 4);
+            excluded++;
+          }
+        }
+      }
+      return { before, permission, expected, admitted, excluded };
+    };
+    const working = buildPhoto(size, false);
+    const native = buildPhoto(nativeSize, true);
+    const atlas: PartAtlas = {
+      ...makeAtlas(size.width, size.height, { mark, trim }, {}), nativeSize,
+      getMask(ref, grid, roi) {
+        if (!('part' in ref)) return null;
+        const alpha = ref.part === 'mark' ? mark : ref.part === 'trim' ? trim : null;
+        const output = grid === 'working' ? size : nativeSize;
+        return alpha ? projectWriteScope(alpha, size, output, roi ?? { x: 0, y: 0, ...output }) : null;
+      },
+      getMarkCore: scoped ? (_ref, grid, roi) => {
+        const output = grid === 'working' ? size : nativeSize;
+        return projectWriteScope(mark, size, output, roi ?? { x: 0, y: 0, ...output });
+      } : undefined,
+    };
+    const markRef = { part: 'mark' };
+    const program: LayerProgram = {
+      programId: 'first-pass-removal', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [],
+      pre: [{ id: 'remove', kind: 'patch', source: fixture.source, detail: 'none',
+        where: scoped ? { minus: [{ union: [markRef, { part: 'trim' }] }, { part: 'trim' }] } : markRef }],
+      post: [], reframe: null, attempts: [],
+      intent: [{ id: 'goal', layerId: 'remove', say: 'Remove the mark.' }],
+    };
+    const cache = createLayerRenderCache();
+    const runPatch = vi.fn<RunSourceFn>((_source, crop) => ({
+      ...crop, data: makeSolidRaster(crop.width, crop.height, 160, 160, 160).data,
+    }));
+    const flow = () => runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource: working.before, nativeSource: native.before, cache,
+      scene: { ...baseScene, working: size, native: nativeSize, parts: [] }, atlas,
+      pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery, propose: async () => null, competitionConfig: { enabledKinds: { removal: false } },
+      runSource: runPatch, review: async () => ({ state: 'clean', doubts: [] }),
+    });
+    expect(native.admitted).toBeGreaterThan(0);
+    if (scoped) expect(native.excluded).toBeGreaterThan(0);
+    for (const fromCache of [false, true]) {
+      const outcome = await flow();
+      if (outcome.status !== 'completed') throw new Error(`Expected a first-pass draft, got ${outcome.status}.`);
+      expect(outcome.program.attempts).toHaveLength(0);
+      expect(outcome.execution.traces.map(trace => trace.fromCache)).toEqual([fromCache]);
+      expect(outcome.execution.raster.data.every((value, index) => value === working.expected[index])).toBe(true);
+      const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
+      expect(steps.map(step => step.kind)).toEqual(['masked-patch']);
+      const kept = renderLayerProgramPublication(native.before, steps, native.permission).after;
+      let mismatchingPixels = 0;
+      for (let i = 0; i < kept.data.length; i += 4) {
+        if (kept.data[i] !== native.expected[i] || kept.data[i + 1] !== native.expected[i + 1]
+          || kept.data[i + 2] !== native.expected[i + 2] || kept.data[i + 3] !== native.expected[i + 3]) mismatchingPixels++;
+      }
+      expect(mismatchingPixels).toBe(0);
+    }
+    expect(runPatch).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['fringe', 'target label', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
     'preserves the donor boundary during ordinary repairs for %s', async kind => {
       const preprotected = kind === 'fringe' || kind === 'target label' || kind === 'explicit protection';

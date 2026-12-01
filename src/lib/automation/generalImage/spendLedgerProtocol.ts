@@ -32,6 +32,17 @@ export type {
 
 /** Maximum plausible charge for a single paid image call ($100.00 = 100,000,000 micros). */
 export const MAX_SANE_IMAGE_CHARGE_MICROS = 100_000_000;
+export interface GeneralImageWorkerSpendCaps {
+  readonly sessionMicros: number;
+  readonly dailyMicros: number;
+}
+
+export function parseGeneralImageWorkerSpendCaps(value: unknown): GeneralImageWorkerSpendCaps | null {
+  const caps = readExactDataRecord(value, { required: ['sessionMicros', 'dailyMicros'] });
+  if (!caps || !isSafeCount(caps.sessionMicros) || !isSafeCount(caps.dailyMicros)
+    || caps.sessionMicros > MAX_SANE_IMAGE_CHARGE_MICROS || caps.dailyMicros > MAX_SANE_IMAGE_CHARGE_MICROS) return null;
+  return { sessionMicros: caps.sessionMicros, dailyMicros: caps.dailyMicros };
+}
 
 /** Maximum plausible token count per usage bucket on a single paid image call. */
 export const MAX_SANE_IMAGE_USAGE_TOKENS = 10_000_000;

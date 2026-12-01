@@ -2,6 +2,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { OperationKind, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
+import type { ROLE_PROGRAM_SCHEMA } from '@/lib/automation/generalImage/roleProgramTypes';
 
 /** Typed error thrown when a Source requires a paired worker or consent-gated provider that is not attached. */
 export class SourceUnavailableError extends Error {
@@ -65,6 +66,7 @@ export interface GenerativeSourceRequest {
  * L1 exports pure functions only; L4 wires paired worker IPC and consent/reservation-gated providers.
  */
 export interface SourceExecutionContext {
+  readonly catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA;
   readonly sceneModel?: SceneModel;
   readonly nativeSize?: Size;
   readonly fullPhoto?: RgbaImage;

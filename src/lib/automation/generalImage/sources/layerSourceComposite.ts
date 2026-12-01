@@ -114,6 +114,8 @@ export async function renderLayerSource(
       }
       let fallback = raw;
       if (needsFallback) {
+        // Growing a removal mask changes the solver's context. The original-mask patch
+        // supplies the interior in the preview and in native Keep.
         try {
           fallback = await runSource(source, crop, alpha, matte.band, stage);
         } catch (error) {

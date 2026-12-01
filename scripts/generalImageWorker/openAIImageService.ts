@@ -19,8 +19,9 @@ import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } fro
 import type { GeneralImageImageService } from './mixedBackend';
 import { boundedOpenAIJson } from './openAIResponseBody';
 import { attachAdapterBatchSettlementEvidence, attachAdapterSettlementEvidence, splitQuoteMicros, type AdapterSettlementEvidence } from './paidImageCall';
+import { auditsImageEscalation, IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 
-const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
+const OPENAI_IMAGES_EDITS_ENDPOINT = IMAGE_ESCALATION_RECIPIENTS.openai;
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v5' as const;
 const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;
 const OPENAI_PARTIAL_IMAGE_COUNT = 2;
@@ -358,11 +359,26 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     // Give the edit socket's disconnect a turn before starting a billable POST after synchronous raster work.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
+    let body: FormData | Blob = form;
+    if (auditsImageEscalation()) {
+      // Serialize once so the receipt counts the same multipart bytes and boundary fetch will use.
+      const encoded = new Request(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', body: form });
+      try { body = await encoded.blob(); }
+      catch { throw new ImageServiceFailure('input', 'notSent'); }
+      headers['Content-Type'] = body.type;
+      await recordImageEscalation({
+        recipient: OPENAI_IMAGES_EDITS_ENDPOINT, model, executionRevision: descriptor.executionRevision, requestBytes: body.size,
+        crop: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height }
+          : { x: 0, y: 0, width: request.source.width, height: request.source.height },
+        quotedMicros: quotes.reduce((total, quote) => total + quote, 0),
+      }, signal);
+    }
     const upstreamAbort = new AbortController();
     const upstreamTimer = setTimeout(() => upstreamAbort.abort(), Math.min(options.requestTimeoutMs ?? 300_000, request.cropOnly ? 90_000 : Infinity));
     upstreamTimer.unref?.();
     let response: Response;
-    try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal: upstreamAbort.signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
+    try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal: upstreamAbort.signal, headers, body }); }
     catch { clearTimeout(upstreamTimer); throw new ImageServiceFailure('unknown', 'unknown'); }
     if (!response.ok) {
       let errPayload: unknown = null;
