@@ -144,35 +144,37 @@ export function bakeCurve(points: CurveControlPoint[]): Float32Array {
   const lut = new Float32Array(256);
 
   for (let index = 0; index < 256; index += 1) {
-    const x = index / 255;
-    let segment = 0;
-
-    while (segment < sorted.length - 2 && x > sorted[segment + 1]!.x) {
-      segment += 1;
-    }
-
-    const p0 = sorted[segment]!;
-    const p3 = sorted[Math.min(segment + 1, sorted.length - 1)]!;
-    const dx = Math.max(p3.x - p0.x, 1e-6);
-    const t = Math.min(1, Math.max(0, (x - p0.x) / dx));
-    const prev = sorted[Math.max(0, segment - 1)]!;
-    const next = sorted[Math.min(sorted.length - 1, segment + 2)]!;
-    const slope0 = slope(prev, p3);
-    const slope3 = slope(p0, next);
-    const x1 = p0.x + dx / 3;
-    const x2 = p0.x + (2 * dx) / 3;
-    let y1 = p0.y + slope0 * (x1 - p0.x);
-    let y2 = p3.y - slope3 * (p3.x - x2);
-    // GIMP aims the free end tangent at the opposite handle to avoid an inflection.
-    if (prev === p0 && next !== p3) {
-      y1 = p0.y + (y2 - p0.y) / 2;
-    } else if (prev !== p0 && next === p3) {
-      y2 = p3.y + (y1 - p3.y) / 2;
-    }
-    lut[index] = clamp01(cubic(p0.y, y1, y2, p3.y, t));
+    lut[index] = evaluateNormalizedCurve(sorted, index / 255);
   }
 
   return lut;
+}
+
+export function evaluateNormalizedCurve(sorted: readonly CurveControlPoint[], x: number): number {
+  let segment = 0;
+  while (segment < sorted.length - 2 && x > sorted[segment + 1]!.x) {
+    segment += 1;
+  }
+
+  const p0 = sorted[segment]!;
+  const p3 = sorted[segment + 1]!;
+  const dx = Math.max(p3.x - p0.x, 1e-6);
+  const t = Math.min(1, Math.max(0, (x - p0.x) / dx));
+  const prev = sorted[Math.max(0, segment - 1)]!;
+  const next = sorted[Math.min(sorted.length - 1, segment + 2)]!;
+  const slope0 = slope(prev, p3);
+  const slope3 = slope(p0, next);
+  const x1 = p0.x + dx / 3;
+  const x2 = p0.x + (2 * dx) / 3;
+  let y1 = p0.y + slope0 * (x1 - p0.x);
+  let y2 = p3.y - slope3 * (p3.x - x2);
+  // GIMP aims the free end tangent at the opposite handle to avoid an inflection.
+  if (prev === p0 && next !== p3) {
+    y1 = p0.y + (y2 - p0.y) / 2;
+  } else if (prev !== p0 && next === p3) {
+    y2 = p3.y + (y1 - p3.y) / 2;
+  }
+  return clamp01(cubic(p0.y, y1, y2, p3.y, t));
 }
 
 export function normalizedPoints(points: CurveControlPoint[]): CurveControlPoint[] {

@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
-import { bakeCurve } from '@/engine/ops/curveMath';
+import { bakeCurve, evaluateNormalizedCurve } from '@/engine/ops/curveMath';
 import type {
   CurveChannel,
   CurveControlPoint,
@@ -125,7 +125,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
       }
     }
     const x = (gapStart.x + gapEnd.x) / 2;
-    return { x, y: evaluateCurve(currentPoints, x) };
+    return { x, y: evaluateNormalizedCurve(currentPoints, x) };
   });
 
   const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
