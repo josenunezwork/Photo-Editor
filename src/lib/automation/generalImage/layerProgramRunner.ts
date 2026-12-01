@@ -656,7 +656,7 @@ function planLayerCropFrame(source: Raster, spec: SelectiveCropSpec, target: Ren
   });
 }
 
-function planLayerReframeFrame(
+export function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
   subjectMatte: ResolvedMatte | null,
