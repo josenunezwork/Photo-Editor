@@ -11,6 +11,7 @@ from cohortTextProof import child, rgba, safe, write_json
 from cohortText import digest
 from cohortFillReview import overview
 from cohortMaskReview import asset, seed_crops
+from cohortTextRealProof import crop_boxes
 from cohortMaskBatch import load, model_from_record
 from cohortMask import accept_raster
 from cohortTextModel import Placement, model_planes
@@ -105,8 +106,20 @@ def review(batch, drafts, out):
             images['sibling'] = draft
         else:
             images['retained'] = before
-        boxes = fixed_boxes.get(case) or seed_crops(record['case']['seedBox'], source.shape)
+        boxes = fixed_boxes.get(case)
+        if not boxes and record.get('registration'):
+            boxes = crop_boxes(models[record['cohort']].glyph, Placement(**record['registration']), source.shape)
+        if not boxes or len(boxes) != 6:
+            boxes = seed_crops(record['case']['seedBox'], source.shape)
         asset(out, case, images, boxes)
+        if case in fixed_boxes:
+            prior_digest = digest(child(out, case + '-prior.png').read_bytes())
+            old_digest = prior[case]['review']['beforeSha256']
+            if prior_digest != old_digest:
+                raise ValueError('A fixed prior draft differs from the recorded visual review')
+            row['priorVisualSha256'] = prior_digest
+            row['retainedPriorReview'] = ('retained' in images
+                                          and digest(child(out, case + '-retained.png').read_bytes()) == old_digest)
         page.append((case, images))
         if len(page) == 4:
             overview(out, page_number, page)
