@@ -151,7 +151,7 @@ describe('useDocumentIO', () => {
     const original = new Uint8Array(16).fill(10);
     const replacement = new Uint8Array(16).fill(20);
     const edited = new Uint8Array(16).fill(30);
-    const sources = new Map([[layer.id, original]]);
+    const sources = new Map<string, Uint8Array>([[layer.id, original]]);
     const replaceSource = () => {
       sources.set(layer.id, replacement);
     };
