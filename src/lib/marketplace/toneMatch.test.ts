@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
-import { estimateStudioSweepField } from './plainBackgroundCutout';
+import { estimateStudioSweepField, type StudioSweepField } from './plainBackgroundCutout';
+import { linearLuma709, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import {
   applyToneChannelLutsInPlace,
   buildToneChannelLuts,
@@ -16,6 +17,7 @@ import {
   TONE_KEPT_NO_PEERS,
   toneAdjustmentToShaderControls,
 } from './toneMatch';
+import type { ToneSamplingPass } from './toneSampling';
 
 function makeSyntheticScene(options: {
   readonly id: string;
@@ -49,6 +51,119 @@ function makeSyntheticScene(options: {
 }
 
 describe('shared set tone matching', () => {
+  it.each([
+    [1000, 1000, 'vertical'], [1024, 1024, 'vertical'], [2048, 2048, 'vertical'],
+    [1023, 1024, 'horizontal'], [1023, 1024, 'diagonal'], [1024, 1023, 'diagonal'],
+  ] as const)('matches the eligible histogram across translated %i × %i %s patterns', (width, height, axis) => {
+    const medians: (number | null)[] = [];
+    for (const phase of [0, 1]) {
+      const rgba = new Uint8Array(width * height * 4);
+      const counts = [0, 0];
+      for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
+        const band = axis === 'vertical' ? x : axis === 'horizontal' ? y : x + y;
+        const tone = (band + phase) % 2;
+        const code = tone === 0 ? 92 : 164;
+        rgba.fill(code, 4 * i, 4 * i + 3);
+        rgba[4 * i + 3] = 255;
+        counts[tone]++;
+      }
+      const grey = [92, 164].map(code => SRGB8_TO_LINEAR[code]!);
+      const valueAtRank = (rank: number) => grey[rank < counts[0]! ? 0 : 1]!;
+      const count = width * height;
+      const luma = (rank: number) => {
+        const value = valueAtRank(rank);
+        return linearLuma709(value, value, value);
+      };
+      const passes: ToneSamplingPass[] = [];
+      const sample = measureProductToneSample({ id: 'periodic', width, height, rgba, onSampling: (_, pass) => passes.push(pass) });
+      expect(passes).toEqual(['full']);
+      expect(sample.subjectLuminance).toBeCloseTo((luma(Math.floor((count - 1) / 2)) + luma(Math.floor(count / 2))) / 2, 12);
+      expect(sample.p99ChannelLinear).toBe(valueAtRank(Math.ceil(0.99 * count) - 1));
+      medians.push(sample.subjectLuminance);
+    }
+    expect(medians[0]).toBe(medians[1]);
+  });
+
+  it('finds a sparse highlight phase even when the legacy median is correct', () => {
+    const width = 1024, height = 256;
+    const count = width * height;
+    for (const phase of [0, 1]) {
+      const rgba = new Uint8Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        const code = (i + phase) % 32 === 0 ? 255 : 120;
+        rgba.fill(code, i * 4, i * 4 + 3);
+        rgba[i * 4 + 3] = 255;
+      }
+      const ranks = new Float64Array(count).fill(SRGB8_TO_LINEAR[120]!);
+      ranks.fill(1, count - count / 32);
+      const passes: ToneSamplingPass[] = [];
+      const sample = measureProductToneSample({ id: 'highlights', width, height, rgba, onSampling: (_, pass) => passes.push(pass) });
+      expect(sample.subjectLuminance).toBeCloseTo(SRGB8_TO_LINEAR[120]!, 12);
+      expect(sample.p99ChannelLinear).toBe(percentileSorted(ranks, 0.99));
+      expect(passes).toEqual([phase === 0 ? 'legacy' : 'stratified']);
+    }
+  });
+
+  it('uses the same matte, glass and clipping rules on the full fallback, including neutral evidence', () => {
+    const width = 1024, height = 512;
+    const scene = makeSyntheticScene({ id: 'sweep', bgRgb: [220, 220, 220], fgRgb: [92, 94, 96] });
+    expect(scene.sweep).not.toBeNull();
+    const product = [[92, 94, 96], [164, 162, 160]] as const;
+    for (const phase of [0, 1]) {
+      const rgba = new Uint8Array(width * height * 4);
+      const subjectAlpha = new Uint8Array(width * height);
+      for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
+        const inProduct = x >= 128 && x < 896 && y >= 64 && y < 448;
+        const row = y % 8;
+        const rgb = !inProduct ? [200, 200, 200] : row === 2 ? [207, 207, 207] : row === 3 ? [255, 0, 255]
+          : row === 4 ? [0, 0, 0] : row === 5 ? [255, 255, 255] : product[(x + phase) % 2]!;
+        rgba.set(rgb, i * 4);
+        subjectAlpha[i] = rgba[i * 4 + 3] = !inProduct ? 0 : row === 3 ? 180 : 255;
+      }
+      const passes: string[] = [];
+      const sample = measureProductToneSample({ id: 'mixed', width, height, rgba, subjectAlpha, sweep: scene.sweep,
+        onSampling: (surface, pass) => passes.push(`${surface}:${pass}`) });
+      const eligible = product.map(rgb => rgb.map(code => SRGB8_TO_LINEAR[code]!) as [number, number, number]);
+      const normalized = eligible.map(rgb => {
+        const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
+        return rgb.map(channel => channel / mean);
+      });
+      expect(passes).toEqual(['subject:full', 'backdrop:legacy']);
+      expect(sample.sampledPixels).toBe(768 * 384 * 6 / 8);
+      expect(sample.subjectLuminance).toBeCloseTo((linearLuma709(...eligible[0]!) + linearLuma709(...eligible[1]!)) / 2, 12);
+      expect(sample.p99ChannelLinear).toBe(1);
+      expect(sample.neutralSource).toBe('backdrop');
+      for (let channel = 0; channel < 3; channel++) {
+        expect(sample.subjectNeutralPoint?.[channel]).toBeCloseTo((normalized[0]![channel]! + normalized[1]![channel]!) / 2, 12);
+      }
+    }
+  });
+
+  it('measures backdrop white point only on clean sweep phases and retains a clipped-sweep warning', () => {
+    const width = 1024, height = 64;
+    const xPhase = Int32Array.from({ length: width }, (_, x) => x % 2);
+    const sweep: StudioSweepField = {
+      width, height, borderRgb: [241, 239, 237], fieldRms: 0, noiseSigma: 0, sweepThreshold: 10,
+      gw: 2, gh: 1, grid: Float64Array.of(250, 248, 246, 232, 230, 228),
+      x0T: xPhase, x1T: xPhase, fxT: new Float64Array(width),
+      y0T: new Int32Array(height), y1T: new Int32Array(height), fyT: new Float64Array(height),
+      cleanSweep: Uint8Array.from({ length: width * height }, (_, i) => Number(Math.floor(i / width) % 3 !== 0)),
+      sweepShadow: new Uint8Array(width * height),
+    };
+    const input = { id: 'paper', width: 1, height: 1, rgba: new Uint8Array(4) };
+    for (const grid of [sweep.grid, Float64Array.from(sweep.grid).reverse()]) {
+      const passes: string[] = [];
+      const sample = measureProductToneSample({ ...input, sweep: { ...sweep, grid },
+        onSampling: (surface, pass) => passes.push(`${surface}:${pass}`) });
+      expect(passes).toEqual(['subject:legacy', 'backdrop:full']);
+      const median = grid === sweep.grid ? [241, 239, 237] : [237, 239, 241];
+      expect(sample.backdropRgb).toEqual(median.map(code => SRGB8_TO_LINEAR[code]));
+    }
+    const clipped = measureProductToneSample({ ...input, sweep: { ...sweep, grid: new Float64Array(6).fill(254) } });
+    expect(clipped.clippedBackdrop).toBe(true);
+    expect(clipped.neutralSource).toBe('identity');
+  });
+
   it('measures a subject-neutral sample as plain data that canonical JSON can hash', () => {
     // Method proofs hash the tone sample; a shared array between two fields is refused as an alias.
     const sample = measureProductToneSample(makeSyntheticScene({ id: 'neutral', bgRgb: [150, 150, 150], fgRgb: [140, 140, 140], withMask: false }));

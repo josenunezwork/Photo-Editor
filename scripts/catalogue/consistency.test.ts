@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
+import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
 
 const policy = { width: 100, height: 80, margin: 0.1 };
@@ -10,6 +11,26 @@ function photo(background = [250, 244, 240], colour = [100, 60, 40], x0 = 15): D
   return { width, height, rgba, orientation: 1, format: 'png', alphaInput: false };
 }
 describe('catalogue source consistency and correction', () => {
+  it('measures the same masked exposure across phases while retaining the legacy correction policy', () => {
+    const width = 1024, height = 256;
+    for (const phase of [0, 1]) {
+      const rgba = new Uint8Array(width * height * 4);
+      const alpha = new Uint8Array(width * height);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const subject = x >= 40 && x < 984 && y >= 24 && y < 232;
+        const code = subject ? ((x + phase) % 2 === 0 ? 92 : 164) : 245;
+        rgba.fill(code, 4 * i, 4 * i + 3);
+        alpha[i] = rgba[4 * i + 3] = subject ? 255 : 0;
+      }
+      const source = { ...photo(), width, height, rgba, alphaInput: true };
+      const result = measure(source, { ...cutout(source), alpha });
+      expect(result.exposureBasis).toBe('subject');
+      expect(result.whiteBalance).toBeNull();
+      expect(result.exposure).toBeCloseTo(Math.log2((SRGB8_TO_LINEAR[92]! + SRGB8_TO_LINEAR[164]!) / 2), 12);
+    }
+  });
+
   it('measures background, cutout margins, aspect, size, neutral cast and relative exposure with numbers', () => {
     const a = measure(photo()), b = measure(photo([255, 255, 255], [150, 90, 60], 35));
     expect(a.background.rgb).toEqual([250, 244, 240]);
