@@ -26,7 +26,7 @@ import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { Size } from '@/lib/marketplace/types';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { saveTextFile } from '@/lib/export/encode';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -67,7 +67,7 @@ const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
   : null;
 import { ProjectMethodMixedSizesPrompt, ProjectMethodUncoveredSizeGroups } from './ProjectMethodSizeGroups';
 import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
-import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodSizeMix, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizeGroup, type ProjectMethodSizingFix } from './projectMethodSizing';
+import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodSizeMix, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, withinProjectMethodSizeGroup, type ProjectMethodSizeGroup, type ProjectMethodSizingFix } from './projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
@@ -119,6 +119,14 @@ const readSourceWithoutPrompt = (project: LibraryProject, id: string) => readPro
 const SAMPLE_PREVIEW_EDGE = 96;
 const SAMPLE_READ_BATCH = 4;
 const MAX_SAMPLE_READ_BATCH = 32;
+
+interface SampleInventory {
+  readonly key: string;
+  readonly seed: readonly ProjectSampleOption[];
+  readonly options: readonly ProjectSampleOption[];
+  readonly pending: readonly LibraryDocumentRef[];
+  readonly batchSize: number;
+}
 
 const NEW_LOOK_SETTINGS: HandBuiltMethodSettings = {
   name: '', request: COPY.requestDefault, margin: HAND_BUILT_DEFAULTS.margin,
@@ -175,6 +183,32 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
     context.drawImage(image, 0, 0, width, height);
     return { width, height, data: context.getImageData(0, 0, width, height).data };
   } catch { return null; }
+}
+
+function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selected: readonly string[] | null): readonly LibraryDocumentRef[] {
+  if (photos.length <= SAMPLE_READ_BATCH) return photos;
+  const selectedSet = new Set(selected);
+  const first = photos.filter(photo => selectedSet.has(photo.id));
+  const remaining = photos.filter(photo => !selectedSet.has(photo.id));
+  const size = representativeProjectMethodSize(photos);
+  const matching = size ? remaining.filter(photo => withinProjectMethodSizeGroup(photo, size)) : remaining;
+  const count = Math.max(0, SAMPLE_READ_BATCH - first.length);
+  const pool = matching.length >= count ? matching : remaining;
+  // Spread the initial reads across the scope so a sorted catalogue offers more than its first few entries.
+  const spread = Array.from({ length: count }, (_, index) =>
+    pool[Math.floor(index * (pool.length - 1) / Math.max(1, count - 1))]!);
+  return [...first, ...spread];
+}
+
+async function readSampleOptions(
+  refs: readonly LibraryDocumentRef[], anchorClipped: boolean, signal: AbortSignal,
+): Promise<readonly ProjectSampleOption[]> {
+  const urls = await localThumbnailDataUrls(refs);
+  if (signal.aborted) return [];
+  return Promise.all(refs.map(async (ref, index) => {
+    const thumbnail = urls[index] ?? null;
+    return projectSampleOption(ref, thumbnail, await thumbnailPixels(thumbnail), anchorClipped);
+  }));
 }
 
 type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'referenceTone' | 'anchorClipped' | 'size' | 'logos' | 'maxEnlargement' | 'whenTooSmall' | 'keepSizeMinFill' | 'marginText'>;
@@ -281,6 +315,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (sizeChoice?.kind === 'all') return sizeChoice.photoIds.filter(id => eligibleIds.has(id));
     return hasMixedSizes ? [] : baseScopeIds;
   }, [fixedScope, sizeChoice, hasMixedSizes, baseScopeIds, eligibleIds]);
+  const sourcePhotos = useMemo(() => scopeIds.flatMap(id => documentById.get(id) ?? []), [scopeIds, documentById]);
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
   const [reviewReturn, setReviewReturn] = useState<ReturnType<typeof takeProjectMethodReturn>>(null);
@@ -310,9 +345,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const initialMethodId = useRef(newPhotos?.methodId);
   const initialStaleLookId = useRef(staleLookId);
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
-  const [inventory, setInventory] = useState<{ anchorClipped: boolean; options: readonly ProjectSampleOption[] } | null>(null);
-  const [photosRead, setPhotosRead] = useState(0);
-  const [readingOptions, setReadingOptions] = useState<readonly ProjectSampleOption[]>([]);
+  const [inventory, setInventory] = useState<SampleInventory | null>(null);
   const [manualSamples, setManualSamplesState] = useState<readonly string[] | null>(null);
   const [continuedSuggestions, setContinuedSuggestions] = useState<{
     readonly ids: readonly string[];
@@ -325,7 +358,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [settingsDraft, setSettings] = useState(NEW_LOOK_SETTINGS);
   const [marginEdited, setMarginEdited] = useState(false);
   const anchorClipped = settingsDraft.anchorClipped === true;
-  const options = inventory?.anchorClipped === anchorClipped ? inventory.options : null;
+  const inventoryKey = useMemo(() => JSON.stringify([project.id, project.createdAt, anchorClipped, sourcePhotos.map(documentContentVersionKey)]),
+    [project.id, project.createdAt, anchorClipped, sourcePhotos]);
+  const currentInventory = inventory?.key === inventoryKey ? inventory : null;
+  const options = currentInventory?.options ?? null;
+  const seedOptions = currentInventory?.seed ?? null;
   const handSettingsEdited = useRef(false);
   const [authoredSettings, setAuthoredSettings] = useState<GeneralImageMethodVersion | null>(null);
   const [version, setVersion] = useState<GeneralImageMethodVersion | null>(null);
@@ -742,70 +779,53 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }), [project.id, rereadSaved]);
 
   useEffect(() => {
-    if (view !== 'samples' || options || scopeIds.length < 3) return;
+    if (view !== 'samples' || currentInventory || sourcePhotos.length < 3) return;
     const controller = new AbortController();
-    const { signal } = controller;
-    setPhotosRead(0);
-    setReadingOptions([]);
-    void (async () => {
-      const built: ProjectSampleOption[] = [];
-      let batchSize = SAMPLE_READ_BATCH;
-      for (let offset = 0; offset < scopeIds.length;) {
-        if (signal.aborted) return;
-        const sliceIds = scopeIds.slice(offset, offset + batchSize);
-        const refs = sliceIds.flatMap(id => documentById.get(id) ?? []);
-        const urls = await localThumbnailDataUrls(refs);
-        if (signal.aborted) return;
-        const batchOptions = await Promise.all(refs.map(async (ref, index) => {
-          const thumbnail = urls[index] ?? null;
-          const pixels = await thumbnailPixels(thumbnail);
-          return projectSampleOption(ref, thumbnail, pixels, anchorClipped);
-        }));
-        if (signal.aborted) return;
-        built.push(...batchOptions);
-        offset += sliceIds.length;
-        if (offset < scopeIds.length) {
-          setReadingOptions(built.slice());
-          setPhotosRead(offset);
-          batchSize = Math.min(MAX_SAMPLE_READ_BATCH, batchSize * 2);
-          await new Promise<void>(resolve => setTimeout(resolve, 0));
-        }
-      }
-      if (signal.aborted) return;
-      setInventory({ anchorClipped, options: built });
-    })();
+    const first = firstSamplePhotos(sourcePhotos, manualSamples ?? continuedSuggestions?.ids ?? null);
+    const firstIds = new Set(first.map(photo => photo.id));
+    const pending = sourcePhotos.filter(photo => !firstIds.has(photo.id));
+    void readSampleOptions(first, anchorClipped, controller.signal).then(seed => {
+      if (!controller.signal.aborted) setInventory({ key: inventoryKey, seed, options: seed, pending, batchSize: SAMPLE_READ_BATCH * 2 });
+    });
     return () => controller.abort();
-  }, [view, options, scopeIds, documentById, anchorClipped]);
+  }, [view, currentInventory, sourcePhotos, manualSamples, continuedSuggestions, anchorClipped, inventoryKey]);
 
-  const allOptionSizes = useMemo(() => options?.map(option => option.sample) ?? [], [options]);
   const initialSuggestions = useMemo(() => {
-    if (!options) return [];
-    const usable = options.filter(option => !option.subjectRefusal);
-    return suggestProjectSamples(preferModalSizeProjectMethodOptions(usable, allOptionSizes), options.length);
-  }, [allOptionSizes, options]);
+    if (!seedOptions) return [];
+    const usable = seedOptions.filter(option => !option.subjectRefusal);
+    return suggestProjectSamples(preferModalSizeProjectMethodOptions(usable, sourcePhotos), sourcePhotos.length);
+  }, [seedOptions, sourcePhotos]);
   const suggestSamples = useCallback((results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => {
     if (!options) return [];
+    const target = Math.max(3, initialSuggestions.length);
+    if (initialSuggestions.length === target && !initialSuggestions.some(id => {
+      const result = results?.get(id);
+      return result === null || result?.subjectRefusal;
+    })) return initialSuggestions;
     const usable = options.filter(option => {
       const exact = results?.get(option.sample.id);
       return exact !== null && !(exact ?? option).subjectRefusal;
     });
     const usableIds = new Set(usable.map(option => option.sample.id));
-    if (initialSuggestions.every(id => usableIds.has(id))) return initialSuggestions;
     const kept = initialSuggestions.filter(id => usableIds.has(id));
-    const prioritized = preferModalSizeProjectMethodOptions(usable, allOptionSizes);
-    for (const id of suggestProjectSamples(prioritized, options.length)) {
-      if (kept.length >= initialSuggestions.length) break;
+    for (const id of results?.keys() ?? []) {
+      if (kept.length === target) break;
+      if (usableIds.has(id) && !kept.includes(id)) kept.push(id);
+    }
+    if (kept.length === target) return kept;
+    const prioritized = preferModalSizeProjectMethodOptions(usable, sourcePhotos);
+    for (const id of suggestProjectSamples(prioritized, sourcePhotos.length)) {
+      if (kept.length >= target) break;
       if (!kept.includes(id)) kept.push(id);
     }
-    if (kept.length < initialSuggestions.length && prioritized !== usable) {
-      for (const id of suggestProjectSamples(usable, options.length)) {
-        if (kept.length >= initialSuggestions.length) break;
+    if (kept.length < target && prioritized !== usable) {
+      for (const id of suggestProjectSamples(usable, sourcePhotos.length)) {
+        if (kept.length >= target) break;
         if (!kept.includes(id)) kept.push(id);
       }
     }
     return kept;
-  }, [allOptionSizes, options, initialSuggestions]);
-  const sourcePhotos = useMemo(() => scopeIds.flatMap(id => documentById.get(id) ?? []), [scopeIds, documentById]);
+  }, [sourcePhotos, options, initialSuggestions]);
   const markScopePhotos = sourcePhotos.length ? sourcePhotos : project.documents;
   const markScopeIsSubset = markScopePhotos.length < project.documents.length;
   const markScopeKey = useMemo(
@@ -857,7 +877,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return () => controller.abort();
   }, [brandMarksState?.key, markScopeKey, markScopePhotos, needsMarkLearning, project]);
   const automaticSettings = !base && !reproof && !importedLook && !authoredSettings;
-  const checkOptions = options ?? (view === 'request' && readingOptions.length ? readingOptions : null);
+  const inSampleSetup = view === 'samples' || view === 'request' || view === 'proof';
   const selectedSamples = manualSamples ?? continuedSuggestions?.ids ?? null;
   const failedSuggestedTrials = view === 'proof' && version
     && trialProgress === null && continuedSuggestions
@@ -881,8 +901,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   // Wait for brand-mark learning before checking individual samples so corner-logo photos are not mislabelled.
   const { exactSubjects, suggested, substituteId } = useProjectSampleSubjectChecks(
-    brandMarksReady && (view === 'samples' || view === 'request' || view === 'proof'),
-    checkOptions, selectedSamples, suggestSamples, project, anchorClipped, markSet, chooseSubstitute,
+    brandMarksReady && inSampleSetup,
+    options, seedOptions, selectedSamples, suggestSamples, project, anchorClipped, markSet, chooseSubstitute,
   );
   const assessedOptions = useMemo(() => options?.map(option => {
     const subject = exactSubjects?.get(option.sample.id);
@@ -897,7 +917,24 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const sampleChangeLabel = hasSpareSample ? COPY.replace : samples.length > 3 ? COPY.removeSample : null;
   const checkedCount = samples.filter(id => exactSubjects?.has(id)).length;
   const allChosenChecked = samples.length > 0 && checkedCount === samples.length;
-  const sampleCheckStatus = samples.length > 0 && checkOptions ? COPY.sampleCheckProgress(checkedCount, samples.length) : undefined;
+  const sampleCheckStatus = samples.length > 0 && options ? COPY.sampleCheckProgress(checkedCount, samples.length) : undefined;
+  // Give the first suggestions priority. A manual pick or Continue lets the rest load while the owner works.
+  const expandInventory = inSampleSetup && (view !== 'samples' || selectedSamples !== null || checkedCount === samples.length);
+  useEffect(() => {
+    if (!expandInventory || !currentInventory?.pending.length) return;
+    const controller = new AbortController();
+    const { batchSize, pending } = currentInventory;
+    const timer = setTimeout(() => {
+      void readSampleOptions(pending.slice(0, batchSize), anchorClipped, controller.signal).then(batch => {
+        if (controller.signal.aborted) return;
+        setInventory(current => current === currentInventory ? {
+          ...currentInventory, options: [...currentInventory.options, ...batch], pending: pending.slice(batchSize),
+          batchSize: Math.min(MAX_SAMPLE_READ_BATCH, batchSize * 2),
+        } : current);
+      });
+    }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [expandInventory, currentInventory, anchorClipped]);
   const removedSuggestions = selectedSamples ? [] : initialSuggestions.filter(id => !suggested.includes(id));
   const addedSuggestions = selectedSamples ? [] : suggested.filter(id => !initialSuggestions.includes(id));
   const sampleTitle = (id: string) => shortenName(documentById.get(id)?.title ?? id, 24);
@@ -933,7 +970,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const alternative = manualSamples && (replacing || assessedOptions?.some(option => option.subjectRefusal && samples.includes(option.sample.id)))
     && suggested.every(id => samples.includes(id))
     ? usableOptions.find(option => option.sample.id !== replacing && !samples.includes(option.sample.id))?.sample.id : undefined;
-  const visibleOptions = assessedOptions ?? readingOptions;
+  const visibleOptions = assessedOptions ?? [];
   const pickerOptions = replacing ? visibleOptions.filter(option => option.sample.id !== replacing) : visibleOptions;
   const suggestedIds = new Set([...suggested, alternative]);
   const orderedSampleOptions = view === 'samples'
@@ -1344,8 +1381,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (!runTarget) setView('list');
     }
   }, [onReviewJob, project.id, runTarget, start]);
-  const applyAgain = async (documentRefId: string, undoneOperationId: string) => {
-    if (!reviewedPlan) return;
+  const applyAgain = async (documentRefId: string, undoneOperationId?: string) => {
+    if (!reviewedPlan?.projectMethod?.targets.some(target => target.documentRefId === documentRefId)
+      || !projectPhotoIds.includes(documentRefId)) return;
     const retryMessage = retryPhotoMessage(documentRefId, undoneOperationId);
     if (retryMessage) { setMessage(retryMessage); return; }
     try {
@@ -1876,8 +1914,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             </button>
           </div> : null}
           {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
-            {!options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(photosRead, scopeIds.length)}</p> : null}
-            {assessedOptions && assessedOptions.length - definitelyRefused < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
+            {(!currentInventory || currentInventory.pending.length > 0) ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(options?.length ?? 0, scopeIds.length)}</p> : null}
+            {currentInventory?.pending.length === 0 && assessedOptions && assessedOptions.length - definitelyRefused < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2" onKeyDown={event => {
               if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
@@ -2106,6 +2144,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           } : undefined}
           onStopRun={async () => (await coordinator.requestJobControl(jobId, 'cancel')).status === 'updated'}
           onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
+          onRetryChangedPhoto={reviewedPlan?.projectMethod ? id => void applyAgain(id) : undefined}
           onApplyUpdatedLook={
             !fixedScope && reviewedMethod && reviewedMethod.versions.at(-1) && !reviewedMethod.versions.at(-1)!.stale
               ? () => {

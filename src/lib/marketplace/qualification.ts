@@ -15,7 +15,7 @@ export interface SourceObjectEnvelope {
   readonly borderContact: number;
 }
 
-export type QualificationCheckId = 'srgb' | 'size' | 'mark' | 'background' | 'coverage' | 'halo' | 'framing';
+export type QualificationCheckId = 'srgb' | 'size' | 'mark' | 'mark-product' | 'background' | 'coverage' | 'halo' | 'framing';
 
 export interface QualificationCheckResult {
   readonly check: QualificationCheckId;
@@ -70,7 +70,8 @@ export interface QualifyEncodedProductInput {
   readonly canvasAlpha: Float32Array;
   /** `1` where a kept or rebuilt contact shadow intentionally darkens the background. */
   readonly shadowFootprint?: Uint8Array | null;
-  readonly markReference?: EncodedMarkReference;
+  /** Null means the mark was applied but a reference could not be bound to the encode. */
+  readonly markReference?: EncodedMarkReference | null;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason?: string | null;
   readonly sourceBorderContact: number;
@@ -310,28 +311,51 @@ function samePixel(a: Uint8Array, ap: number, b: Uint8Array, bp: number): boolea
 function verifyEncodedMark(
   decoded: QualifyEncodedProductInput['decoded'],
   format: QualifyEncodedProductInput['expectedFormat'],
-  reference: EncodedMarkReference,
-): { rgba: Uint8Array; check: QualificationCheckResult } {
-  const { region: { x, y, width, height }, marked, unmarked, nativeChangedPixels } = reference;
+  reference: EncodedMarkReference | null,
+  canvasAlpha: Float32Array,
+): { rgba: Uint8Array; checks: QualificationCheckResult[] } {
   const { rgba } = decoded;
+  const limit = '0 pixels differ from the verified mark reference';
+  const invalid = (detail: string): { rgba: Uint8Array; checks: QualificationCheckResult[] } => ({
+    rgba, checks: [{ check: 'mark', passed: false, value: null, limit, detail }],
+  });
+  if (!reference) return invalid('could not verify the logo reference with the output codec settings');
+  const { region: { x, y, width, height }, marked, unmarked, nativeChangedPixels } = reference;
   const pixels = width * height;
   const exact = format === 'png';
-  const limit = '0 pixels differ from the verified mark reference';
   if (![x, y, width, height, nativeChangedPixels].every(Number.isSafeInteger)
     || x < 0 || y < 0 || width <= 0 || height <= 0 || nativeChangedPixels <= 0 || nativeChangedPixels > pixels
     || x + width > decoded.width || y + height > decoded.height
     || (exact && (width !== decoded.width || height !== decoded.height))
+    || (!exact && (x % 8 !== 0 || y % 8 !== 0
+      || (width % 8 !== 0 && x + width !== decoded.width)
+      || (height % 8 !== 0 && y + height !== decoded.height)))
     || unmarked.length !== pixels * 4 || marked.length !== pixels * 4) {
-    return { rgba, check: { check: 'mark', passed: false, value: null, limit, detail: 'invalid mark reference' } };
+    return invalid('invalid mark reference');
   }
   const base = exact ? unmarked : rgba;
   let inspection = base;
   let mismatches = 0;
   let encodedSupport = exact ? nativeChangedPixels : 0;
+  let productPixels = 0;
+  let productChangedPixels = 0;
+  let maxProductDelta = 0;
   for (let row = 0; row < height; row++) {
     for (let col = 0; col < width; col++) {
-      const p = ((y + row) * decoded.width + x + col) * 4;
+      const pixel = (y + row) * decoded.width + x + col;
+      const p = pixel * 4;
       const q = (row * width + col) * 4;
+      const protectedProduct = !exact && canvasAlpha[pixel]! > 0;
+      // Quantization can spread ink within a block. A verified logo delta still cannot change product coverage.
+      if (protectedProduct) {
+        productPixels++;
+        if (!samePixel(rgba, p, unmarked, q)) {
+          productChangedPixels++;
+          for (let channel = 0; channel < 4; channel++) {
+            maxProductDelta = Math.max(maxProductDelta, Math.abs(rgba[p + channel]! - unmarked[q + channel]!));
+          }
+        }
+      }
       if (!samePixel(rgba, p, marked, q)) {
         mismatches++;
         // Keep unexplained PNG pixels visible to the ordinary product and backdrop checks.
@@ -341,19 +365,26 @@ function verifyEncodedMark(
         }
       } else if (!exact && !samePixel(marked, q, unmarked, q)) {
         encodedSupport++;
-        // Subtract only the confirmed mark contribution, including legitimate codec ringing.
-        if (inspection === base) inspection = new Uint8Array(base);
-        inspection.set(unmarked.subarray(q, q + 4), p);
+        // Leave product spill visible to the ordinary product checks even when the reference explains it.
+        if (!protectedProduct) {
+          if (inspection === base) inspection = new Uint8Array(base);
+          inspection.set(unmarked.subarray(q, q + 4), p);
+        }
       }
     }
   }
-  return {
-    rgba: inspection,
-    check: {
-      check: 'mark', passed: mismatches === 0, value: mismatches, limit,
-      detail: `native=${nativeChangedPixels},encoded=${encodedSupport},checked=${pixels},mismatched=${mismatches}`,
-    },
-  };
+  const checks: QualificationCheckResult[] = [{
+    check: 'mark', passed: mismatches === 0, value: mismatches, limit,
+    detail: `native=${nativeChangedPixels},encoded=${encodedSupport},checked=${pixels},mismatched=${mismatches}`,
+  }];
+  if (!exact) checks.push({
+    check: 'mark-product', passed: productChangedPixels === 0, value: productChangedPixels,
+    limit: '0 protected pixels differ from the no-logo JPEG',
+    detail: productChangedPixels === 0
+      ? `${productPixels} protected product pixels checked`
+      : `branded JPEG differs from the no-logo encode at ${productChangedPixels} of ${productPixels} protected product pixels (maximum channel delta ${maxProductDelta})`,
+  });
+  return { rgba: inspection, checks };
 }
 
 /**
@@ -428,8 +459,8 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     };
   }
 
-  const mark = input.markReference && verifyEncodedMark(decoded, expectedFormat, input.markReference);
-  if (mark) checks.push(mark.check);
+  const mark = input.markReference === undefined ? undefined : verifyEncodedMark(decoded, expectedFormat, input.markReference, canvasAlpha);
+  if (mark) checks.push(...mark.checks);
   const rgba = mark?.rgba ?? decoded.rgba;
 
   // 3. Border-band background purity in the re-decoded output.

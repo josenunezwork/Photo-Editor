@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
+import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createHistoryState, type HistoryState } from '@/state/history';
@@ -40,6 +41,7 @@ function session(history: HistoryState = createHistoryState()): EditorDocumentSe
     selectedEffectId: null,
     activeEditTarget: { kind: 'layer', layerId: layer.id },
     quickMaskActive: false,
+    channelTarget: ALL_CHANNELS_TARGETED,
     lastPickedColor: null,
     lastPickedColorContext: null,
     compareEffectsEnabled: false,

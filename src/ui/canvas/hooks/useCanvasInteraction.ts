@@ -5841,6 +5841,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'pen') {
+      // Canceling pointer-down's default also suppresses native focus. Give
+      // the accepted press keyboard ownership before the rail handles draft keys.
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+      if (useEditorStore.getState().document !== currentDocument) {
+        setInteraction(null);
+        return;
+      }
+
       const existing = interaction?.type === 'pen' ? interaction : null;
       const first = existing?.anchors[0] ?? null;
 
@@ -5848,7 +5857,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // the magnetic-lasso closing-target precedent (4 px in document space).
       if (existing && first && existing.anchors.length >= 2 && penAnchorsClose(first, docPoint)) {
         commitPenPath({ ...existing, closed: true });
-        event.preventDefault();
         return;
       }
 
@@ -5861,7 +5869,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         drag: { pointerId: event.pointerId, anchorIndex: anchors.length - 1 },
       });
       event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
       return;
     }
 

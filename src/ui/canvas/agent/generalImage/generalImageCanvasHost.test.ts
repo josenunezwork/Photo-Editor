@@ -15,6 +15,7 @@ import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
 import * as textRenderer from '@/lib/text/text';
 
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
@@ -279,6 +280,57 @@ describe('general image canvas host', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(dispose).toHaveBeenCalledOnce();
     expect(decodeGeneralImagePixels((await port.capture(signal))!.asset)).toEqual(data);
+  });
+
+  it.each([false, true])('keeps the full perspective view in one undoable native command (selected=%s)', async selected => {
+    const native = perspectiveRoomFixture(2);
+    const size = { width: native.width, height: native.height };
+    const base = createRasterLayer({ id: 'base', name: 'Room', ...size });
+    const original = createDocument({ id: 'full-view', name: 'Room', ...size, layers: [base], activeLayerId: base.id });
+    const mask = new Float32Array(size.width * size.height);
+    mask.fill(1, 10, 50);
+    const before = selected ? setDocumentSelection(original, createSelectionFromMask(size.width, size.height, mask)) : original;
+    useEditorStore.getState().setDocument(before);
+    const install = vi.fn(() => true);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const compositor = { ...compositorWithPixels(native.width, native.height, native.data.slice()), caps: { maxTextureSize: 4096 } };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const signal = new AbortController().signal;
+    const { asset, binding } = (await port.capture(signal, { selection: 'ignore', providerTarget: null }))!;
+    const goal = 'Straighten the verticals without cropping. Allow transparent padding.';
+    const plan = await planLocalGeometry({ binding, goal, assets: [asset], sourceKey: null, nativeSourceSize: size,
+      sharePreviews: false, maxModelCostMicros: 0, maxImageCostMicros: 0 }, asset, signal);
+    if (plan?.kind !== 'frame' || !plan.draft.frame.requestedSize) throw new Error('Expected a capture-bound full-view draft.');
+    const { frame, pixels } = plan.draft;
+    const output = frame.requestedSize!;
+    expect(pixels.width).toBeLessThan(output.width);
+    expect(output.width).toBeGreaterThan(size.width);
+    const frameKeep = issueGeneralImageFrameKeep({ ...frame, binding, source: asset, pixels });
+    const request = { binding, pixels, name: 'Straighten verticals', form: 'replacement' as const, signal };
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(port.publish({ ...request, frameKeep: { ...frameKeep } })).resolves.toMatchObject({ status: 'invalid' });
+    const { perspectiveFullView: _fullView, ...stripped } = frameKeep;
+    await expect(port.publish({ ...request, frameKeep: issueGeneralImageFrameKeep(stripped) })).resolves.toMatchObject({ status: 'invalid' });
+    if (selected) {
+      await expect(port.publish({ ...request, frameKeep })).resolves.toMatchObject({ status: 'invalid' });
+      expect(install).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toMatchObject(before);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      return;
+    }
+    await expect(port.publish({ ...request, frameKeep })).resolves.toMatchObject({ status: 'published' });
+    const expected = renderGeneralImageFrame(native, output, frame.transform, null);
+    expect(install.mock.calls[0]).toContainEqual(expected);
+    expect(useEditorStore.getState().document).toMatchObject(output);
+    expect(useEditorStore.getState().document?.layers.find(layer => layer.id === base.id)?.visible).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toMatchObject({ ...size, layers: before.layers, activeLayerId: base.id });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(decodeGeneralImagePixels((await port.capture(signal))!.asset)).toEqual(native.data);
   });
 
   it('captures the current selection as an immutable editable mask with the source witness', async () => {

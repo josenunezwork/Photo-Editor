@@ -1399,6 +1399,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       selection.run({
         kind: 'export',
         scope: review.scope,
+        ...(review.keptOnly ? { keptOnly: true } : {}),
         resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
       }, review.documents, runSelectedExportWithSettings(review));
     });
@@ -1438,6 +1439,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       documents: exportableProjectDocuments,
       scope: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
       lookStates: photoLookStates,
+      hasLookReview: waiting?.destination.kind === 'review' || secondaryWaiting?.destination.kind === 'review',
       scopeOptions,
     });
   };
@@ -2364,7 +2366,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               selection.retry(refs => reviewExport({
                 documents: refs,
                 lookStates: photoLookStates,
-                scope: PROJECT_BATCH_EXPORT_COPY.retryScope,
+                scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
+                keptOnly: operation.keptOnly,
                 resume: operation.resume,
               }));
             } else selection.retry();

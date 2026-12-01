@@ -46,8 +46,47 @@ describe('selection refinement publication', () => {
     expect(useEditorStore.getState().document?.selection).toBe(preview);
     expect(useEditorStore.getState().document?.selection?.data).toEqual(preview.data);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    const applied = hook.result.current.view!;
+    expect(applied.source).toBe(preview);
+    expect(applied.preview).toBe(preview);
+    expect(applied.previewBusy).toBe(false);
+    act(() => hook.result.current.apply(token, applied.decision));
+    expect(hook.result.current.view).toBe(applied);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document?.selection).toBe(source);
+  });
+  it('stages a second Grow only after a new adjustment decision', () => {
+    const hook = open(), source = useEditorStore.getState().document!.selection!;
+    const token = hook.result.current.view!.token;
+    act(() => hook.result.current.change(token, 'grow', 1));
+    const first = hook.result.current.view!;
+    const grown = growSelection(source, 1);
+    act(() => hook.result.current.preview(token, first.decision, grown));
+    act(() => hook.result.current.apply(token, first.decision));
+    const applied = hook.result.current.view!;
+    const grownAgain = growSelection(grown, 1);
+    expect(grownAgain.bounds).not.toEqual(grown.bounds);
+    act(() => hook.result.current.preview(token, first.decision, grownAgain));
+    expect(hook.result.current.view!.preview).toBe(grown);
+    act(() => hook.result.current.preview(token, applied.decision, grownAgain));
+    expect(hook.result.current.view!.preview).toBe(grown);
+
+    act(() => hook.result.current.change(token, 'grow'));
+    const second = hook.result.current.view!;
+    expect(second.decision).not.toBe(applied.decision);
+    expect(second.source).toBe(grown);
+    expect(second.preview).toBeNull();
+    act(() => hook.result.current.preview(token, second.decision, grownAgain));
+    expect(useEditorStore.getState().document?.selection).toBe(grown);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    act(() => hook.result.current.apply(token, second.decision));
+    act(() => hook.result.current.close(token));
+    expect(hook.result.current.view).toBeNull();
+    expect(useEditorStore.getState().document?.selection).toBe(grownAgain);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.selection).toBe(grown);
   });
   it.each([
     ['feather', featherSelection], ['grow', growSelection], ['shrink', shrinkSelection], ['border', (source: Selection, radius: number) => borderSelection(source, radius, true)],
@@ -75,6 +114,12 @@ describe('selection refinement publication', () => {
     await act(async () => hook.result.current.applyCompact(view.token, view.decision));
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().document?.selection?.data).toEqual(featherSelection(view.source!, view.radii.feather, true).data);
+    const first = hook.result.current.view!;
+    await act(async () => hook.result.current.applyCompact(first.token, first.decision));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    expect(useEditorStore.getState().document?.selection?.data).toEqual(featherSelection(first.source!, view.radii.feather, true).data);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.selection).toBe(first.source);
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document?.selection).toBe(view.source);
   });

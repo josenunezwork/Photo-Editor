@@ -255,6 +255,7 @@ import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
 import { photoActionHistoryLabel } from '@/lib/wholeLayerFilterParams';
+import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
@@ -7462,6 +7463,11 @@ export function CanvasView() {
         showToast(noLayerMsg, 'error');
         return canvasActionNoOp(noLayerMsg, revisionBefore);
       }
+      const sourceRefusal = bakedFilterSourceRefusal(layer);
+      if (sourceRefusal) {
+        showToast(sourceRefusal, 'info');
+        return canvasActionNoOp(sourceRefusal, revisionBefore);
+      }
       assertCanvasMutationActive(options);
       useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
 
@@ -7858,6 +7864,11 @@ export function CanvasView() {
       const reason = 'Select an unlocked raster layer to match.';
       showToast(reason, 'error');
       return canvasActionNoOp(reason, revisionBefore);
+    }
+    const sourceRefusal = bakedFilterSourceRefusal(layer);
+    if (sourceRefusal) {
+      showToast(sourceRefusal, 'info');
+      return canvasActionNoOp(sourceRefusal, revisionBefore);
     }
 
     // Nearest raster sibling below the active layer is the colour reference.
@@ -8795,7 +8806,7 @@ export function CanvasView() {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
     const layer = activeRasterLayer(currentDocument);
-    if (!compositor || !layer) {
+    if (!compositor || !layer || bakedFilterSourceRefusal(layer)) {
       return null;
     }
     return compositor.readLayerSampleSrgb(layer, maxEdge);

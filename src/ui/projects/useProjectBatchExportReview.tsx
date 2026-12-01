@@ -9,7 +9,7 @@ import type {
   ConfirmedBatchExportReview,
 } from '@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import { earlierVersionCount } from './projectPhotoCardMeta';
-import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
+import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 
 // Export Selected's settings review loads when an export is requested, not with Projects (ADR 0148).
 const ProjectBatchExportReviewDialog = retryableSurface(async () => {
@@ -22,7 +22,7 @@ function refreshedScopeOptions(
   lookStates: ReadonlyMap<string, ProjectPhotoLookState>,
 ): BatchExportReviewRequest['scopeOptions'] {
   const all = options?.find(option => option.id === 'all');
-  if (!all || !options || lookStates.size === 0) return options;
+  if (!all || !options) return options;
   // The menu and appearance must use the same ledger while retaining the export's captured photos and order.
   return options.map(option => option.id === 'edited-kept' ? {
     ...option,
@@ -52,9 +52,10 @@ function Review({ request, projectName, onSettle }: ReviewProps) {
 }
 
 function LiveProjectReview({ project, request, ...props }: ReviewProps & { project: LibraryProject }) {
-  const live = useProjectPhotoLookStates(project);
-  const scopeOptions = useMemo(() => refreshedScopeOptions(request.scopeOptions, live), [request.scopeOptions, live]);
-  return <Review {...props} request={{ ...request, scopeOptions, lookStates: live.size ? live : request.lookStates }} />;
+  const { states, status } = useProjectPhotoLookSnapshot(project);
+  const lookStates = status === 'loading' && states.size === 0 ? request.lookStates : states;
+  const scopeOptions = useMemo(() => refreshedScopeOptions(request.scopeOptions, lookStates), [request.scopeOptions, lookStates]);
+  return <Review {...props} request={{ ...request, scopeOptions, lookStates, lookStatus: status }} />;
 }
 
 function ProjectReview({ projectId, ...props }: ReviewProps & { projectId: string }) {

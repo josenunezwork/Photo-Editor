@@ -15,6 +15,11 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
     `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
+  noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
+  lookStatus: {
+    loading: 'Checking which photos have a kept look…',
+    unavailable: 'Couldn’t check which photos have a kept look. Choose which photos to export.',
+  },
   unchangedPhotos: (count: number) => count === 1
     ? '1 photo doesn’t have the look yet and will export unchanged.'
     : `${countNoun(count, 'photo')} don’t have the look yet and will export unchanged.`,
@@ -80,6 +85,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
+  keptScopeChanged: 'The kept photos changed while choosing a folder. Review the photos before exporting.',
   resumeFolderHelp: 'Choose the same folder to finish the export. Files already saved stay there.',
   folderWriteUnavailable: 'This browser could not open the file for writing.',
   couldNotDecode: (detail: string) => detail ? `Could not read the image pixels. ${detail}` : 'Could not read the image pixels.',
