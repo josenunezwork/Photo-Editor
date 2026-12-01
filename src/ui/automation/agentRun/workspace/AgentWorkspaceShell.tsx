@@ -50,18 +50,31 @@ function useAgentWorkspaceOpeningFocus(
   enabled: boolean,
   focusRequest: number,
   documentId: string | null,
+  automatic: boolean,
+  modal: boolean,
   focusSelector = AGENT_RUN_FOCUS_SELECTOR,
 ): void {
   const previousTriggerRef = useRef<{ enabled: boolean; focusRequest: number }>({
     enabled: false,
     focusRequest: -1,
   });
+  // Read at trigger time: a change to either alone is not a request to open.
+  const triggerModeRef = useRef({ automatic, modal });
+  triggerModeRef.current = { automatic, modal };
   useEffect(() => {
     const documentOnlyTrigger =
       previousTriggerRef.current.enabled === enabled &&
       previousTriggerRef.current.focusRequest === focusRequest;
     previousTriggerRef.current = { enabled, focusRequest };
     if (!enabled) return;
+    // Opening a photo shows Ask beside it (`automatic`) or swaps the document
+    // under an Ask that is already open; neither is the person asking to type.
+    // Claiming the composer then would swallow the single-key tool shortcuts
+    // (V, M, L, B…) that the canvas answers. Only an explicit open (the Ask
+    // entry, its shortcut or skip link, all of which bump `focusRequest`) moves
+    // focus. A modal sheet still takes focus because it owns the keyboard.
+    const { automatic: automaticOpen, modal: modalOpen } = triggerModeRef.current;
+    if (!modalOpen && (automaticOpen || documentOnlyTrigger)) return;
     const body = bodyRef.current;
     const root = rootRef.current;
     if (!body || !root) return;
@@ -207,6 +220,7 @@ export function AgentWorkspaceShell({
   sheetMode = 'review',
 }: AgentWorkspaceShellProps) {
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
+  const automaticOpen = useAgentWorkspaceStore((state) => state.automatic);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -342,6 +356,8 @@ export function AgentWorkspaceShell({
     active && !editorPanelsVisible && !peekActive,
     focusRequest,
     documentId,
+    automaticOpen,
+    modalActive,
     modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );
 
