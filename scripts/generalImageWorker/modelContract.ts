@@ -2132,9 +2132,17 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.' + sourceHint + localRemovalHint
             : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (${reframeKinds}), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour.${sourceHint}${selectionHint}${localRemovalHint}${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
-    const cropHint = lp.mode === 'plan' || lp.mode === 'diff'
-      ? ' For a tight product or detail crop, use reframe.kind=crop with a box enclosing the entire requested subject (0..10000 on the source). Margin is a fraction of the subject dimensions per side. Set width and height to requested pixels, native=true for an aspect-only pair, or both to 0 for an unconstrained native crop. Use padding=refuse unless the person allows padding. Then use auto for a plain backdrop or the requested RGB.'
-      : '';
+    const compound = lp.scene.perspectiveCompound;
+    let cropHint = '';
+    if (lp.mode === 'plan' || lp.mode === 'diff') {
+      if (compound?.kind === 'output-crop') {
+        cropHint = ` Use one reframe.kind=perspective with width=${compound.width} and height=${compound.height}. This corrects the verticals and crops the output in the same transform. Leave pre, post and queries empty.`;
+      } else if (compound?.kind === 'tone') {
+        cropHint = ` Use reframe.kind=perspective with width=0 and height=0. Put the requested tone in ${compound.position} as whole-photo exposure, brightness-contrast or shadows-highlights adjustments. Leave the other layer list and queries empty.`;
+      } else {
+        cropHint = ' For a tight product or detail crop, use reframe.kind=crop with a box enclosing the entire requested subject (0..10000 on the source). Margin is a fraction of the subject dimensions per side. Set width and height to requested pixels, native=true for an aspect-only pair, or both to 0 for an unconstrained native crop. Use padding=refuse unless the person allows padding. Then use auto for a plain backdrop or the requested RGB.';
+      }
+    }
     const metadata = lp.mode === 'review'
       ? {
           mode: lp.mode,
