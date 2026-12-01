@@ -805,9 +805,10 @@ export function createGeneralImageProgramTask<RequestToken>(
               reason: 'Scene model unavailable for query grounding.',
             }));
     // ── 2. Source dispatch ────────────────────────────────────────────
-    const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity(true);
+    const canUseImageService = () => status.imageService !== null && ports.imageServiceCapacity(true);
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
-    const canDispatchInitialGenerative = status.imageService !== null && ports.imageServiceCapacity() && (
+    const canUseConfiguredImageService = status.imageService !== null && ports.imageServiceCapacity();
+    const canDispatchInitialGenerative = canUseConfiguredImageService && (
       ports.clickScope.currentWholePhotoScope() !== null
       || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
       || userMask !== null || Boolean(captured.canonicalRegionKey)
@@ -1771,7 +1772,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         pace: ports.view().pace,
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService(),
-        initialGenerativeAdmission: canDispatchInitialGenerative ? 'dispatch' : inferGenerativeRegion ? 'scope-check' : undefined,
+        initialGenerativeAdmission: canDispatchInitialGenerative ? 'dispatch'
+          : canUseConfiguredImageService && inferGenerativeRegion ? 'scope-check' : undefined,
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
