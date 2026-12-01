@@ -1,0 +1,99 @@
+{
+  "main": "ade0947a41dc7bca02c8ac03b8d9921b3bd7bcb9",
+  "candidate": "8117cb3e0b5d1019bcab65a6e43dd5f4e34489f9",
+  "focusedTestRevision": "f8558ff23aed325f2e8f1ee17f6356b2a72a20b7",
+  "identityReceipt": "p35fix-landing.json",
+  "identityExecution": {
+    "workingPixelOutputsPerArm": 94,
+    "nativeKeepCasesPerArm": [
+      "v2-native-3"
+    ],
+    "baseWorkerRequests": 97,
+    "candidateExactWorkerReplyHits": 97,
+    "winnerCountsPerArm": {
+      "fill:match-ring": 87,
+      "op:remove-mark": 7
+    }
+  },
+  "typecheck": {
+    "node": "24.20.0",
+    "command": "npm run typecheck",
+    "exit": 0
+  },
+  "focused": {
+    "summary": [
+      "Test Files  6 passed (6)",
+      "Tests  58 passed (58)",
+      "Duration  45.95s (transform 3.50s, setup 221ms, collect 7.21s, tests 36.66s, environment 444ms, prepare 179ms)"
+    ]
+  },
+  "runtimeAndWorker": {
+    "command": "npx vitest run src/automationRuntime/generalImage scripts/generalImageWorker --maxWorkers=3",
+    "summary": [
+      "Test Files  4 failed | 183 passed (187)",
+      "Tests  7 failed | 2433 passed (2440)",
+      "Duration  298.87s (transform 10.74s, setup 1.19s, collect 95.64s, tests 767.05s, environment 45ms, prepare 6.65s)"
+    ],
+    "runtime": {
+      "filesPassed": 41,
+      "testsPassed": 563
+    },
+    "worker": {
+      "filesPassed": 142,
+      "filesFailed": 4,
+      "testsPassed": 1870,
+      "testsFailed": 7
+    },
+    "failures": [
+      "FAIL  scripts/generalImageWorker/identityGate.test.ts > identity gate > evaluates small people (24 px, 40 px / 248 px, and 64 px tall) uneroded at native resolution on large photos without downscaling them",
+      "FAIL  scripts/generalImageWorker/localCritic.test.ts > local critic at draft size > measures a 3.8 MP result on a sampled copy, crops at full resolution and stays fast",
+      "FAIL  scripts/generalImageWorker/service.layerProgram.process.test.ts > worker HTTP LayerProgram contract > keeps and undoes 'whole-photo adjust then generative pa\u2026' at native size through the worker and canvas host",
+      "FAIL  scripts/generalImageWorker/service.layerProgram.process.test.ts > worker HTTP LayerProgram contract > keeps and undoes 'reframe and post patch' at native size through the worker and canvas host",
+      "FAIL  scripts/generalImageWorker/service.layerProgram.process.test.ts > worker HTTP LayerProgram contract > keeps and undoes 'user-masked reframe' at native size through the worker and canvas host",
+      "FAIL  scripts/generalImageWorker/service.layerProgram.process.test.ts > worker HTTP LayerProgram contract > keeps and undoes 'patch then adjust' at native size through the worker and canvas host",
+      "FAIL  scripts/generalImageWorker/workerPacking.test.ts > worker entrypoint packing > leaves headroom in the programs emitted by both measured removal entrypoints and all layer source flag combinations"
+    ]
+  },
+  "browser": {
+    "source": "Saved development drafts played through the production preview, native publication and keyboard Undo.",
+    "rows": [
+      {
+        "name": "C1-studio",
+        "width": 4000,
+        "height": 3000,
+        "zoom": 0.19933333333333333,
+        "beforeHistory": 0,
+        "subjectPixels": 1559276,
+        "workingWrites": 51317,
+        "keep": "published",
+        "afterHistory": 1,
+        "exactSample": true,
+        "undoHistory": 0,
+        "undoExactSample": true,
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "name": "C4-patterned",
+        "width": 1600,
+        "height": 1200,
+        "zoom": 0.34833333333333333,
+        "beforeHistory": 0,
+        "subjectPixels": 215979,
+        "workingWrites": 9841,
+        "keep": "published",
+        "afterHistory": 1,
+        "exactSample": true,
+        "undoHistory": 0,
+        "undoExactSample": true,
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    ]
+  },
+  "paidCalls": 0
+}
