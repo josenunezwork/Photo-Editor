@@ -304,9 +304,10 @@ describe('document geometry carries mask placement with the image', () => {
   ] as const)('maps displaced masks through %s independently of link and enable state', (kind, offset) => {
     const document = documentWithLayer();
     const raster = document.layers[0]!;
-    const text = createRasterLayer({
-      id: 'text', name: 'Text', width: 10, height: 20, text: createTextContent(10, 20),
-    });
+    const text = {
+      ...createRasterLayer({ id: 'text', name: 'Text', width: 10, height: 20 }),
+      text: createTextContent(10, 20),
+    };
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50, hasMask: true });
     const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 100, height: 50, effects: [] });
     const properties = { offset: { x: 7, y: -3 }, feather: 2, density: 0.5, inverted: true };
