@@ -164,6 +164,64 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   expect(fetchSpy).not.toHaveBeenCalled();
 });
 
+it('reports the original bulk selection and reveals the photo that failed its full-size check', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  keep.mockImplementationOnce(async (_jobId, ordinals) => {
+    expect(ordinals).toEqual([0, 2]);
+    items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+    items.value[2] = item(2, 'skipped', { needsCheck: true });
+    return ['kept', 'full-size-check-failed'];
+  });
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
+  fireEvent.click(bulk);
+  const checks = await screen.findByRole('region', { name: COPY.checksSection(2) });
+  const summary = await footer.findByText(COPY.bulkKeepSummary(2, 1, 1, 1));
+  expect(summary.getAttribute('role')).toBe('status');
+  const card = within(checks).getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  const group = card.closest('details')!;
+  group.open = false;
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(card, 'scrollIntoView', { value: scrollIntoView });
+  fireEvent.click(footer.getByRole('button', { name: COPY.showBulkKeepResult }));
+  expect(group.open).toBe(true);
+  expect(document.activeElement).toBe(card);
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  undo.mockImplementationOnce(async () => {
+    items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'kept-a' } });
+    return 'undone';
+  });
+  fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
+  await waitFor(() => expect(footer.queryByRole('button', { name: COPY.showBulkKeepResult })).toBeNull());
+});
+
+it('counts an already-kept photo and reveals an unsuccessful photo that stays Ready', async () => {
+  await capacityJob([0, 1, 2]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  keep.mockImplementationOnce(async () => {
+    for (const ordinal of [0, 1]) items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+    return ['already-kept', 'kept', 'unavailable'];
+  });
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(3) });
+  await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
+  fireEvent.click(bulk);
+  await footer.findByText(COPY.bulkKeepSummary(3, 2, 1, 0));
+  const ready = screen.getByRole('region', { name: COPY.readySection(1) });
+  const card = ready.querySelector('[data-project-method-result="c"]');
+  fireEvent.click(footer.getByRole('button', { name: COPY.showBulkKeepResult }));
+  expect(document.activeElement).toBe(card);
+  keep.mockImplementationOnce(async () => {
+    items.value[2] = item(2, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+    return ['kept'];
+  });
+  fireEvent.click(within(ready).getByRole('button', { name: COPY.keep }));
+  await footer.findByText(COPY.keptCount(3, 3));
+  expect(footer.queryByRole('button', { name: COPY.showBulkKeepResult })).toBeNull();
+});
+
 it('shows counts above the results and moves focus to the chosen section', async () => {
   await capacityJob();
   items.value[2] = item(2, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
@@ -587,7 +645,7 @@ it('names the section after the kept photos once every result has been kept', as
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
   const kept = await screen.findByRole('region', { name: COPY.keptSection(2) });
   expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
-  expect(footer.getByText(COPY.keptCount(2, 2))).toBeTruthy();
+  await footer.findByText(COPY.bulkKeepSummary(2, 2, 0, 0));
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
   expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
 });
@@ -627,7 +685,7 @@ it('shows a determinate progress bar and Stop button during multi-photo Keep All
   expect(footer.getByText(COPY.keepStopping)).toBeTruthy();
 
   await act(async () => { finishFirst(); });
-  expect(await footer.findByText(COPY.keptCount(1, 3))).toBeTruthy();
+  expect(await footer.findByText(COPY.bulkKeepSummary(3, 1, 0, 0))).toBeTruthy();
   expect(footer.queryByRole('progressbar')).toBeNull();
   expect(footer.queryByRole('button', { name: COPY.keepStop })).toBeNull();
   // Remaining 2 photos stay Ready with no spurious error message and Keep All Ready (2) available.

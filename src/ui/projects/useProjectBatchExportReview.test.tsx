@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batch-export-review-lazy/batchExportReviewCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
+import { useProjectBatchExportReview } from './useProjectBatchExportReview';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  useAutomationJobsStore.setState({ jobs: [] });
+  useLibraryStore.setState({ projects: [] });
+});
+
+it('recovers an initially empty kept scope when the project ledger arrives while review is open', async () => {
+  const documents: LibraryProject['documents'] = ['kept', 'ready'].map(id => ({
+    id, title: id + '.png', addedAt: 1, width: 5760, height: 3840, layerCount: 1, thumbnail: null,
+    source: { kind: 'snapshot', tileDocumentId: id, fidelity: 'editable' },
+  }));
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 100, updatedAt: 100, documents };
+  useLibraryStore.setState({ projects: [project] });
+  const job = {
+    id: 'job-1', status: 'completed', updatedAt: 200,
+    plan: {
+      kind: PROJECT_METHOD_JOB_KIND,
+      target: { kind: 'project', projectId: project.id },
+      projectMethod: {
+        projectCreatedAt: project.createdAt,
+        targets: documents.map(photo => ({ documentRefId: photo.id, headTileDocumentId: photo.id })),
+      },
+    },
+  } as unknown as AutomationJobRecord;
+  const items = [
+    { ordinal: 0, documentRefId: 'kept', status: 'succeeded', methodKeep: { state: 'kept', publication: { headTileDocumentId: 'kept' } } },
+    { ordinal: 1, documentRefId: 'ready', status: 'succeeded', methodResult: { resultId: 'result-1' } },
+  ] as unknown as AutomationJobItem[];
+  useAutomationJobsStore.setState({ jobs: [job] });
+  let resolveLedger: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
+  const listItems = vi.spyOn(automationJobsDatabase, 'listItems').mockReturnValue(new Promise(resolve => { resolveLedger = resolve; }));
+  const onConfirm = vi.fn();
+  const scopes = PROJECT_BATCH_EXPORT_COPY.photoScopes;
+
+  function ExportProject() {
+    const { review, dialog } = useProjectBatchExportReview(project.id, project.name);
+    return <>
+      <button type="button" onClick={() => void review({
+        documents, scope: scopes.all, lookStates: new Map(),
+        scopeOptions: [{ id: 'all', documents }, { id: 'edited-kept', documents: [] }],
+      }).then(onConfirm)}>{COPY.projectTitle}</button>
+      {dialog}
+    </>;
+  }
+
+  render(<ExportProject />, { wrapper: TooltipPrimitive.Provider });
+  expect(listItems).not.toHaveBeenCalled();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: COPY.projectTitle }));
+  const scope = await screen.findByRole('combobox', { name: COPY.scopeLabel });
+  expect(scope.textContent).toContain(COPY.scopeOption(scopes.all, 2));
+  expect(screen.getByText(COPY.scopeAppearance(0, 0))).toBeTruthy();
+  await waitFor(() => expect(listItems).toHaveBeenCalledExactlyOnceWith(job.id));
+  await act(async () => resolveLedger({ items, corruptCount: 0 }));
+  expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 1));
+  expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: COPY.confirm(1) }));
+  expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ documents: [documents[0]] }));
+});

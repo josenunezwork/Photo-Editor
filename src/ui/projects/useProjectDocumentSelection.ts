@@ -1,6 +1,6 @@
 import { rememberProjectPhotoSelection, subscribeProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProductListSaveReceipt } from '@/lib/library/organization-lazy/productListMatch';
 import type { ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
@@ -11,6 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
@@ -131,6 +132,41 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
 
   const visit = visitRef.current;
   const ids = selection.projectId === projectId ? selection.ids : new Set<string>();
+  const enabled = selection.projectId === projectId && selection.enabled;
+  const hasSelection = ids.size > 0;
+  const clear = useCallback(() => setSelection(value => ({ ...value, ids: new Set(), anchorId: null, rangeIds: new Set<string>() })), []);
+  const toggleMode = useCallback(() => setSelection(value => ({ ...value, enabled: !value.enabled })), []);
+  const escapeFocus = useRef<{ origin: Element; target: HTMLElement } | null>(null);
+
+  useEffect(() => {
+    if (!hasSelection && !enabled) return;
+    return registerProjectDetailEscapeLayer(0, () => {
+      if (!isProjectDetail(projectId)) return false;
+      const origin = document.activeElement;
+      if (origin?.closest('[data-project-selection-sticky], [data-project-doc-tile] input[type="checkbox"]')) {
+        const pane = origin.closest('[data-project-detail]');
+        const tile = origin.closest('[data-project-doc-tile]');
+        const target = tile?.querySelector<HTMLElement>('[data-project-photo-target]')
+          ?? pane?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]')
+          ?? pane?.querySelector<HTMLElement>('[data-project-detail-back]');
+        if (target) escapeFocus.current = { origin, target };
+      }
+      if (hasSelection) clear();
+      else toggleMode();
+      return true;
+    });
+  }, [clear, enabled, hasSelection, projectId, toggleMode]);
+
+  // Clearing selection can disable a toolbar button, and leaving Select mode removes the tile checkboxes.
+  useLayoutEffect(() => {
+    const pending = escapeFocus.current;
+    escapeFocus.current = null;
+    if (!pending) return;
+    const { origin, target } = pending;
+    const { activeElement, body } = origin.ownerDocument;
+    if (activeElement === body || (activeElement === origin && origin.matches(':disabled'))) target.focus();
+  }, [selection]);
+
   const current = (attempt: BatchOwner) => {
     if (!mounted.current || owner.current !== attempt || !attempt.active) return false;
     if (isProjectDetail(attempt.projectId)) return true;
@@ -336,8 +372,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         for (const member of nextRange) next.add(member);
         return { ...value, ids: next, anchorId, rangeIds: nextRange };
       }),
-    ids, enabled: selection.projectId === projectId && selection.enabled,
-    toggleMode: () => setSelection(value => ({ ...value, enabled: !value.enabled })),
+    ids, enabled, toggleMode,
     toggle: (id: string) => setSelection(value => {
       const next = new Set(value.ids);
       const adding = !next.has(id);
@@ -358,7 +393,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         rangeIds: new Set<string>(),
       };
     }),
-    clear: () => setSelection(value => ({ ...value, ids: new Set(), anchorId: null, rangeIds: new Set<string>() })),
+    clear,
     capture, run, retry, requestRemoval,
     reserveWork,
     isCurrentView: () => mounted.current && visit === visitRef.current && isProjectDetail(projectId)
