@@ -263,6 +263,16 @@ describe('computed subject and background replies', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY, after: whole, targetForRegion })?.text).toBe(unscoped);
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before, after, targetForRegion: () => 'subject' })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('subject', unscoped));
   });
+  it('describes steering a measured recolour as a colour change', () => {
+    const navy = { kind: 'recolor' as const, redByte: 24, greenByte: 44, blueByte: 97, referenceLumaPermille: 641 };
+    const before = regional({ ...navy, amountPermille: 1000 });
+    const after = regional({ ...navy, amountPermille: 700 });
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'a little less', before, after })).toMatchObject({
+      parts: [{ quality: 'recolour', direction: 'less' }],
+    });
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'undo that', before: after, after: before, undone: true })?.text)
+      .toContain('recolour');
+  });
   it('leaves an ambiguous follow-up unlabelled and keeps whole-photo replies exact', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY,
       after: regional({ kind: 'gaussian-blur', stdDevMilliPixels: 3800 }) })?.text).toBe('Blurred, 3.8 px');
