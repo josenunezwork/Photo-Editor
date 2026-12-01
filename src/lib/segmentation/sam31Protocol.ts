@@ -30,6 +30,7 @@ export interface Sam31InteractivePrompts { readonly foreground: readonly Sam31Po
 export type Sam31Request =
   | Readonly<{ version: typeof SAM31_VERSION; requestId: string; source: Sam31Source; mode: 'interactive'; prompts: Sam31InteractivePrompts }>
   | Readonly<{ version: typeof SAM31_VERSION; requestId: string; source: Sam31Source; mode: 'text'; text: string }>;
+export type Sam31TextRequest = Extract<Sam31Request, { mode: 'text' }>;
 export interface Sam31Status {
   readonly version: typeof SAM31_VERSION;
   readonly state: 'ready' | 'unavailable';

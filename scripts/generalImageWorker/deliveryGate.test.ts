@@ -5,7 +5,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
-import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response, type Sam31Mask } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response, type Sam31Mask, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 import { DeliveryGateUnavailableError, GeneralImageDeliveryGateCache, deliveryGateStatus } from './deliveryGate';
 
 const width = 64, height = 64, signal = new AbortController().signal;
@@ -34,6 +34,23 @@ function fixture(getMasks: (text: string) => readonly Sam31Mask[] = text => text
 const measured = (value: GeneralImageDeliveryGateEvaluateResult | 'unprepared') => { expect(value).not.toBe('unprepared'); if (value === 'unprepared') throw Error('unprepared'); return value; };
 
 describe('worker delivery identity gate', () => {
+  it.each(['person', 'face', 'hand'])('batches scene prompts and vetoes changes to a detected %s', async protectedPrompt => {
+    const segment = vi.fn();
+    const segmentTextBatch = vi.fn(async (inputs: readonly Sam31TextRequest[]) => inputs.map(input =>
+      response(input, input.text === protectedPrompt ? [mask()] : [])));
+    const cache = new GeneralImageDeliveryGateCache({ segmenter: { segment, segmentTextBatch } });
+    const prepared = await cache.prepare(request({ layerProgram: true, productPrompts: ['bicycle', 'person', 'Text'] }), signal);
+    expect(segment).not.toHaveBeenCalled();
+    expect(segmentTextBatch).toHaveBeenCalledOnce();
+    expect(segmentTextBatch.mock.calls[0]![0].map(input => input.text)).toEqual(['bicycle', 'text', 'person', 'face', 'hand']);
+    const evaluate = (candidate: typeof source) => measured(cache.evaluate({
+      version, taskId: 'task', sourceSha256: prepared.sourceSha256, promptsSha256: prepared.promptsSha256,
+      candidate, targetAlpha8Base64: Buffer.from(square()).toString('base64'),
+    }));
+    expect(evaluate(pixels([20, 180, 40], square()))).toMatchObject({ pass: false, failures: ['person-identity'] });
+    expect(evaluate(pixels([20, 180, 40], square(8, 0, 0)))).toMatchObject({ pass: true, failures: [] });
+  });
+
   it('reports ready only while a segmenter exists and has not been stopped', () => {
     const segment = vi.fn();
     expect(deliveryGateStatus({ segment })).toMatchObject({ ready: true, segmentation: SAM31_MODEL_ID });

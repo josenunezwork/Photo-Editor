@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, SAM31_MAX_WIRE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request } from '@/lib/segmentation/sam31Protocol';
+import { withWorkerRequestReceipt, WorkerRequestJournal } from './requestReceipt';
 import { Sam31Runner, type Sam31Spawn } from './sam31Runner';
 import { SamCleanupUncertainError } from './samCleanup';
 afterEach(() => vi.useRealTimers());
@@ -199,6 +200,31 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; expect(runner.snapshot()).toMatchObject({ state: 'ready', capabilities: ['interactive', 'text'] });
     const input = request('text'); const segment = runner.segment(input, new AbortController().signal); await turn(); child.stdout.write(JSON.stringify(response(input)) + '\n'); await expect(segment).resolves.toMatchObject({ mode: 'text', masks: [{ scoreKind: 'detector-confidence' }] });
     const close = runner.close(); child.emit('close', null); await close;
+  });
+  it.each([false, true])('writes one source and receives one answer per prompt with correlation %s', async correlated => {
+    const { runner, child } = fixture();
+    const warming = runner.warmup(new AbortController().signal);
+    await turn(); ready(child); await warming;
+    const person = request('text');
+    if (person.mode !== 'text') throw new Error('Expected a text request');
+    const face = { ...person, text: 'face', requestId: 'sam31_2' };
+    const sent: unknown[] = [];
+    child.stdin.on('data', (chunk: Buffer) => { sent.push(JSON.parse(chunk.toString())); });
+    const journal = new WorkerRequestJournal();
+    const run = () => runner.segmentTextBatch([person, face], new AbortController().signal);
+    const batched = correlated ? withWorkerRequestReceipt('trace', run, () => 200, journal) : run();
+    const wirePerson = correlated ? { ...person, requestId: 'trace-1' } : person;
+    const wireFace = correlated ? { ...face, requestId: 'trace-2' } : face;
+    await turn();
+    expect(sent).toEqual([{ mode: 'text-batch', source: person.source, prompts: [
+      { requestId: wirePerson.requestId, text: person.text }, { requestId: wireFace.requestId, text: face.text },
+    ] }]);
+    child.stdout.write(JSON.stringify(response(wirePerson)) + '\n' + JSON.stringify(response(wireFace)) + '\n');
+    await expect(batched).resolves.toMatchObject([{ requestId: person.requestId }, { requestId: face.requestId }]);
+    if (correlated) expect(journal.get('trace')[0]?.stages).toEqual([
+      { stage: 'sam-encode', durationMs: 2 }, { stage: 'sam-decode', durationMs: 2 },
+    ]);
+    child.emit('close', null); await runner.close();
   });
   it('kills its only child after a malformed source-bound result', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
