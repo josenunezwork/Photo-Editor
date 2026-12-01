@@ -355,6 +355,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
+  const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   const [methodsTooltipOpen, setMethodsTooltipOpen] = useState(false);
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
@@ -370,10 +371,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     setMethodsOpen({ reviewJobId: activeRun?.id ?? closedRun });
   }, [project.id, setMethodsOpen]);
   useEffect(() => {
-    if (takeProjectMethodsRequest(project.id)) openMethods();
-    return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) openMethods(); });
-  }, [project.id, openMethods]);
-  const [methodReviewVisit, setMethodReviewVisit] = useState(0);
+    const openRequestedMethods = () => {
+      const request = takeProjectMethodsRequest(project.id);
+      if (!request) return;
+      if (request.repeatGoal) {
+        setMethodReviewVisit(visit => visit + 1);
+        setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
+      } else openMethods();
+    };
+    openRequestedMethods();
+    return subscribeProjectMethodsRequest(openRequestedMethods);
+  }, [project.id, openMethods, setMethodsOpen]);
   useEffect(() => {
     const openRequestedReview = () => {
       const reviewJobId = takeProjectMethodReview(project.id);
@@ -1889,7 +1897,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({
           reviewJobId: jobId,

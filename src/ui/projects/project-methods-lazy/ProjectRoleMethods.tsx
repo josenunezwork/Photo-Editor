@@ -1,0 +1,293 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
+import { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } from '@/lib/automation/generalImage/projectRoleMethodLibrary';
+import { listRememberedProjectEdits } from '@/lib/automation/generalImage/projectRoleMethodMemory';
+import { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch, type ProjectRoleBatchRow, type ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
+import { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod, type ProjectRoleMethod, type ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
+import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectMethodSourceReader } from './projectMethodFlow';
+import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
+import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
+import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
+
+interface Sample {
+  readonly before: string | null;
+  readonly after: string | null;
+  readonly photo: ProjectRolePhoto;
+}
+
+const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raster, rgba: raster.data });
+const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
+
+export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSource, onOpenInAsk }: {
+  readonly project: LibraryProject;
+  readonly selectedIds: readonly string[];
+  readonly repeatGoal?: string;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly onOpenInAsk?: (photoId: string) => void;
+}) {
+  const [stored, setStored] = useState<Awaited<ReturnType<typeof listProjectRoleMethods>>>(null);
+  const [method, setMethod] = useState<ProjectRoleMethod | null>(null);
+  const [program, setProgram] = useState<RoleProgram | null>(null);
+  const [sampleIds, setSampleIds] = useState<readonly string[]>([]);
+  const [samples, setSamples] = useState<readonly Sample[]>([]);
+  const [approved, setApproved] = useState<readonly ProjectRolePhoto[]>([]);
+  const [rows, setRows] = useState<readonly ProjectRoleBatchRow[]>([]);
+  const [queue, setQueue] = useState<MethodReviewQueue | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const activity = useRef<AbortController | null>(null);
+  const queueFile = useRef<HTMLInputElement>(null);
+  const { id: projectId, createdAt } = project;
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const photos = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ref of project.documents) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
+    return project.documents.filter(ref => ref.source.kind !== 'placeholder' && counts.get(ref.id) === 1);
+  }, [project.documents]);
+  const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
+  const remembered = useMemo(() => listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
+    || normalized(entry.roleProgram.description) === normalized(repeatGoal)), [projectId, createdAt, repeatGoal]);
+  const savedMethods = stored?.methods.filter(item => !repeatGoal
+    || normalized(item.program.description) === normalized(repeatGoal)) ?? [];
+
+  useEffect(() => {
+    let active = true;
+    if (typeof indexedDB !== 'undefined') {
+      void listProjectRoleMethods({ id: projectId, createdAt }).then(value => { if (active) setStored(value); })
+        .catch(() => { if (active) setMessage(COPY.loadFailed); });
+    }
+    return () => { active = false; activity.current?.abort(); activity.current = null; };
+  }, [projectId, createdAt]);
+
+  async function perform(action: (signal: AbortSignal) => Promise<void>, failure: string) {
+    if (activity.current) return;
+    const controller = new AbortController();
+    activity.current = controller;
+    setBusy(true);
+    setMessage('');
+    try {
+      await action(controller.signal);
+    } catch {
+      if (!controller.signal.aborted) setMessage(failure);
+    } finally {
+      if (activity.current === controller) { activity.current = null; setBusy(false); }
+    }
+  }
+
+  const read: ProjectRolePhotoReader = async photoId => {
+    const source = await readSource(projectRef.current, photoId);
+    const raster = { width: source.width, height: source.height, data: source.rgba };
+    try {
+      const { browserLocalObjectModel } = await import('@/ui/canvas/segmentation-lazy/localObjectEvidence');
+      const working = localMethodWorkingSource(source);
+      const person = await browserLocalObjectModel(activity.current?.signal).segmentPeople({
+        width: working.width, height: working.height, rgba: working.data,
+      });
+      return { source: raster, peopleChecked: person?.some(pixel => pixel >= 128) ? 'detected' : 'clear' };
+    } catch {
+      return { source: raster };
+    }
+  };
+
+  function chooseProgram(next: RoleProgram, previous: ProjectRoleMethod | null) {
+    setProgram(next);
+    setMethod(previous);
+    setSampleIds([]);
+    setSamples([]);
+    setApproved([]);
+    setRows([]);
+    setQueue(null);
+    setMessage('');
+  }
+
+  function chooseMethod(next: ProjectRoleMethod) {
+    setProgram(null);
+    setMethod(next);
+    setRows([]);
+    setQueue(stored?.queues.get(next.contentDigest) ?? null);
+    setMessage('');
+  }
+
+  const training = new Set(method?.proof.samples.map(sample => sample.photoId));
+  const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
+  const ready = rows.filter(row => row.output !== null);
+  const held = rows.filter(row => row.output === null);
+
+  return <section className="grid gap-2 rounded-md border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
+    {!remembered.length && !savedMethods.length
+      ? <p className="text-xs text-secondary">{repeatGoal ? COPY.noMatch : COPY.empty}</p> : null}
+    {remembered.length ? <div className="grid gap-1">
+      <p className="text-xs text-secondary">{COPY.remembered}</p>
+      <ul className="flex flex-wrap gap-2">{remembered.map(entry => <li key={entry.entryId}>
+        <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(entry.roleProgram, null)}>{entry.roleProgram.name}</button>
+      </li>)}</ul>
+    </div> : null}
+    {savedMethods.length ? <label className="grid gap-1 text-xs text-secondary">{COPY.selectMethod}
+      <select value={method?.methodId ?? ''} disabled={busy} className={BUTTON}
+        onChange={event => { const next = savedMethods.find(item => item.methodId === event.target.value); if (next) chooseMethod(next); }}>
+        <option value="" disabled>{COPY.selectMethod}</option>
+        {savedMethods.map(item => <option key={item.methodId} value={item.methodId}>{COPY.method(item.program.name, item.version)}</option>)}
+      </select>
+    </label> : null}
+    {program ? <>
+      <fieldset disabled={busy} className="grid gap-1">
+        <legend className="text-xs text-secondary">{COPY.samples}</legend>
+        <div className="grid max-h-40 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-2 overflow-y-auto">
+          {photos.map(photo => <label key={photo.id} className="flex min-h-8 items-center gap-2 text-xs">
+            <input type="checkbox" checked={sampleIds.includes(photo.id)} disabled={sampleIds.length >= 3 && !sampleIds.includes(photo.id)}
+              onChange={event => {
+                setSampleIds(event.target.checked ? [...sampleIds, photo.id] : sampleIds.filter(id => id !== photo.id));
+                setSamples([]); setApproved([]);
+              }} />
+            <span className="truncate" title={photo.title}>{photo.title}</span>
+          </label>)}
+        </div>
+      </fieldset>
+      <button className={BUTTON} type="button" disabled={busy || !sampleIds.length} onClick={() => void perform(async signal => {
+        setSamples([]); setApproved([]);
+        for (const id of sampleIds) {
+          const { before, sample } = await previewRoleSample(program, id, read);
+          signal.throwIfAborted();
+          const card = { before: thumb(before), after: thumb(sample.raster), photo: sample };
+          setSamples(previous => [...previous, card]);
+        }
+      }, COPY.loadFailed)}>{COPY.reviewSamples}</button>
+      {samples.length ? <ul className="grid gap-2 sm:grid-cols-3">{samples.map(({ before, after, photo }) => <li key={photo.photoId} className="grid min-w-0 content-start gap-2 rounded border border-border p-2 text-xs">
+        <p className="truncate font-medium" title={title(photo.photoId)}>{title(photo.photoId)}</p>
+        <div className="grid min-w-0 grid-cols-2 gap-1">
+          {before ? <img alt={COPY.before} className="h-28 w-full object-contain" src={before} /> : null}
+          {after ? <img alt={COPY.after} className="h-28 w-full object-contain" src={after} /> : null}
+        </div>
+        {after ? <label className="flex min-h-9 items-center gap-2"><input type="checkbox" disabled={busy}
+          checked={approved.includes(photo)} onChange={event => setApproved(event.target.checked
+            ? [...approved, photo] : approved.filter(item => item !== photo))} />{COPY.approve}</label>
+          : <span>{photo.confidence.reasons.map(COPY.reason).join(' ')}</span>}
+      </li>)}</ul> : null}
+      <button className={PRIMARY} type="button" disabled={busy || !stored || !approved.length} onClick={() => void perform(async signal => {
+        const fresh: ProjectRolePhoto[] = [];
+        for (const photo of approved) {
+          const { sample } = await previewRoleSample(program, photo.photoId, read);
+          signal.throwIfAborted();
+          if (!photo.raster || !sample.raster || photo.sourceDigest !== sample.sourceDigest || photo.outputDigest !== sample.outputDigest) {
+            throw new Error();
+          }
+          fresh.push(sample);
+        }
+        const next = await synthesizeProjectRoleMethod(program, fresh, method ?? undefined);
+        signal.throwIfAborted();
+        if (!next || !stored || !await saveProjectRoleMethod(project, stored.incarnation, next, () => !signal.aborted)) throw new Error();
+        const current = await listProjectRoleMethods(project);
+        signal.throwIfAborted();
+        setStored(current);
+        chooseMethod(next);
+      }, COPY.savingFailed)}>{COPY.save}</button>
+    </> : null}
+    {method && !program ? <>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs text-secondary">{COPY.batchScope(targets.length)}</p>
+        <button className={PRIMARY} type="button" disabled={busy || targets.length === 0 || targets.length > MAX_ROLE_METHOD_PHOTOS}
+          onClick={() => void perform(async signal => {
+            setRows([]);
+            const next: ProjectRoleBatchRow[] = [];
+            await runProjectRoleBatch(method, targets.map(photo => photo.id), read, row => {
+              next.push(row);
+              setMessage(COPY.checking(next.length, targets.length));
+            }, signal);
+            setRows(next);
+            setMessage('');
+          }, COPY.loadFailed)}>{COPY.run}</button>
+        <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(method.program, method)}>{COPY.replace}</button>
+        <button className={BUTTON} type="button" disabled={busy} onClick={() => saveTextFile(`${filename(method.program.name)}.role-method.json`, JSON.stringify(method))}>{COPY.exportMethod}</button>
+      </div>
+      {targets.length > MAX_ROLE_METHOD_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
+      {rows.length ? <p className="text-xs font-medium">{COPY.summary(ready.length, held.length)}</p> : null}
+      {ready.length ? <details className="text-xs">
+        <summary className="focus-ring cursor-pointer">{COPY.ready} ({ready.length})</summary>
+        <ul className="grid gap-1">{ready.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+          <span>{title(row.photoId)} · {COPY.confidence(row.confidence.score)}</span>
+          <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
+            const raster = await reproduceApprovedRoleOutput(method, row, read);
+            signal.throwIfAborted();
+            if (!raster) throw new Error();
+            downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), `${filename(title(row.photoId))}-result.png`);
+          }, COPY.exportFailed)}>{COPY.exportCopy}</button>
+        </li>)}</ul>
+      </details> : null}
+      {ready.length > 1 && typeof window.showDirectoryPicker === 'function' ? <button className={BUTTON} type="button" disabled={busy}
+        onClick={() => void perform(async signal => {
+          const parent = await window.showDirectoryPicker!({ mode: 'readwrite' }).catch(() => null);
+          if (!parent) return;
+          signal.throwIfAborted();
+          const directory = await parent.getDirectoryHandle(`Edited Photos ${crypto.randomUUID()}`, { create: true });
+          let count = 0;
+          try {
+            for (const row of ready) {
+              signal.throwIfAborted();
+              const raster = await reproduceApprovedRoleOutput(method, row, read);
+              signal.throwIfAborted();
+              if (!raster) throw new Error();
+              const bytes = uint8ArrayToArrayBuffer(encodeRgba8Png(raster));
+              const file = await directory.getFileHandle(`${count + 1}-${filename(title(row.photoId))}.png`, { create: true });
+              const writable = await file.createWritable?.();
+              if (!writable) throw new Error();
+              try {
+                signal.throwIfAborted();
+                await writable.write(bytes);
+                signal.throwIfAborted();
+                await writable.close();
+                count++;
+              } catch (error) { await writable.abort?.().catch(() => undefined); throw error; }
+            }
+            setMessage(COPY.exportDone(count));
+          } catch {
+            if (!signal.aborted) setMessage(COPY.exportPartial(count));
+          }
+        }, COPY.exportFailed)}>{COPY.exportReady}</button> : null}
+      {held.length ? <div className="grid gap-2">
+        <h4 className="text-xs font-medium">{COPY.held}</h4>
+        <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId}>
+          <strong>{title(row.photoId)}</strong> · {COPY.confidence(row.confidence.score)} · {row.confidence.reasons.map(COPY.reason).join(' ')}
+          {onOpenInAsk ? <button className={`${BUTTON} ml-2`} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
+            onClick={() => onOpenInAsk(row.photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
+        </li>)}</ul>
+        <button className={BUTTON} type="button" disabled={busy || !stored} onClick={() => void perform(async signal => {
+          const next = projectRoleReviewQueue(method.contentDigest, held);
+          if (!next || !stored || !await saveProjectRoleQueue(project, stored.incarnation, method, next, () => !signal.aborted)) throw new Error();
+          signal.throwIfAborted();
+          setQueue(next);
+          setStored(await listProjectRoleMethods(project));
+        }, COPY.queueFailed)}>{COPY.saveQueue}</button>
+      </div> : null}
+    </> : null}
+    <input type="file" ref={queueFile} hidden accept="application/json,.json" onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = '';
+      if (!file) return;
+      void perform(async signal => {
+        if (file.size > 512_000) throw new Error();
+        const next = readMethodReviewQueue(JSON.parse(await file.text()));
+        signal.throwIfAborted();
+        if (!next) throw new Error();
+        setQueue(next);
+      }, COPY.queueFailed);
+    }} />
+    <button className={BUTTON} type="button" disabled={busy} onClick={() => queueFile.current?.click()}>{COPY.openQueue}</button>
+    {queue ? <div aria-label={COPY.queue} className="grid gap-1 rounded border border-border p-2 text-xs">
+      <h4 className="font-medium">{COPY.queue} ({queue.requests.length})</h4>
+      <p>{COPY.queueDetail}</p>
+      <ul className="grid max-h-40 gap-1 overflow-y-auto">{queue.requests.map(request => <li key={request.photo}>
+        {title(request.photo)} · {request.reasons.map(COPY.reason).join(' ')}
+      </li>)}</ul>
+    </div> : null}
+    {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
+  </section>;
+}

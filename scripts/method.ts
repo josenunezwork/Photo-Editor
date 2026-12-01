@@ -29,7 +29,9 @@ const usage = [
   '  --logo-inset FRACTION Distance from both edges (0–0.15, default 0.02).',
   '',
   'Run options',
-  '  --layer-program        Apply a v6 look as a role program to one folder, writing PNGs and a set summary.',
+  '  --layer-program        Apply a v6 look or a saved .role-method.json to one folder.',
+  '                         A role method streams local PNGs, supports --resume, and uses --jobs 1.',
+  '                         Its --proof-sheet writes HTML and --escalate records a local review queue.',
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
   '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
@@ -204,11 +206,25 @@ async function main() {
   if (dryRun && (flags.has('--resume') || flags.has('--proof-sheet') || flags.has('--escalate'))) {
     throw usageError('--dry-run cannot be combined with --resume, --proof-sheet or --escalate.');
   }
+  const method = await readPortableMethod(methodPath);
+  if (typeof method === 'object' && method !== null && 'schema' in method && method.schema === 'project-role-method-v1') {
+    if (!flags.has('--layer-program') || ['--parameters', '--mattes', '--subject-map', '--brand-marks', '--allow-smaller',
+      '--yes', '--image-cost-micros'].some(flag => flags.has(flag))
+      || flags.has('--jobs') && flags.get('--jobs') !== '1') throw usageError('Use a role method with --layer-program and --jobs 1.');
+    const { readProjectRoleMethod } = await import('@/lib/automation/generalImage/projectMethodSynthesis');
+    const verified = await readProjectRoleMethod(method);
+    if (!verified) throw new Error('Role method could not be verified.');
+    const { runProjectRoleMethodFiles } = await import('./catalogue/projectRoleMethodFiles');
+    const result = await runProjectRoleMethodFiles({ method: verified, input, out,
+      resume: flags.has('--resume'), dryRun, proofSheet: flags.get('--proof-sheet'), recordQueue: flags.has('--escalate') });
+    console.log(JSON.stringify(result));
+    process.exitCode = result.needsCheck ? 2 : 0;
+    return;
+  }
   // The cap is checked before any photo is processed, so a bad escalation flag never costs a full local run.
   const cap = flags.has('--image-cost-micros') ? Number(flags.get('--image-cost-micros')) : null;
   if ((flags.has('--escalate') && (cap === null || !Number.isSafeInteger(cap) || cap <= 0 || cap > 100_000_000))
     || (!flags.has('--escalate') && (flags.has('--yes') || cap !== null))) throw usageError('Check the escalation options.');
-  const method = await readPortableMethod(methodPath);
   const parameters = parseParameters(flags.get('--parameters') ?? '{}');
   const brandMarks = flags.get('--brand-marks');
   if (brandMarks !== undefined && brandMarks !== 'auto' && brandMarks !== 'off') {
