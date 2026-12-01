@@ -115,7 +115,7 @@ afterEach(() => {
 describe('image-service allowance and hold policy', () => {
   it('defaults the image allowance to $2.00 and shows the honest hold sentence without a typical figure when this device has no settled receipts', async () => {
     await setupConnectedGeminiPanel();
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     const input = screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement;
     expect(input.value).toBe('2');
     expect(input.min).toBe('1.5');
@@ -131,13 +131,13 @@ describe('image-service allowance and hold policy', () => {
     ]);
     expect(localStorage.getItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY)).toBeTruthy();
     await setupConnectedGeminiPanel();
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports \(about \$0\.048 so far\)\./)).toBeTruthy();
   });
 
   it('disables Start below the provider minimum hold ($1.49) and enables Start at the exact boundary ($1.50)', async () => {
     const task = await setupConnectedGeminiPanel();
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     const input = screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost });
     const startButton = () => screen.getByRole('button', { name: COPY.start });
 
@@ -162,7 +162,7 @@ describe('image-service allowance and hold policy', () => {
 
   it('disables continuation when remaining allowance falls below the minimum hold ($0.218 left of $2.00)', async () => {
     const task = await setupConnectedGeminiPanel();
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000 })));
 
@@ -232,7 +232,7 @@ describe('image-service allowance and hold policy', () => {
     localStorage.setItem('gimpshop.engine.candidateCount', '3');
     try {
       await setupConnectedGeminiPanel();
-      fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+      expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
       expect(screen.queryByRole('group', { name: CANDIDATE_COPY.optionsLabel })).toBeNull();
       expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held');
     } finally {

@@ -127,7 +127,7 @@ async function startPaidTask(task = makeController()) {
   fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
   await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
   fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-  fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+  expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
   fireEvent.click(screen.getByRole('button', { name: COPY.start }));
   await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
@@ -233,7 +233,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held'));
 
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
@@ -774,7 +774,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
 
@@ -920,7 +920,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
         await waitFor(() => expect(document.querySelector('[data-general-image-ledger-locked="true"]')?.textContent).toContain(SPEND_LEDGER_LOCKED_MESSAGE));
 
         fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+        expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
 
         // Disclosed Start at $2.00 must NOT be disabled by the launch lock refusal.
         await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held'));

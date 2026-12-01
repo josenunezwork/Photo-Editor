@@ -972,7 +972,7 @@ export function useAskSetController(options: {
       const imageServiceName = status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null;
       if (setup.allowImageServices && imageServiceName !== setup.imageServiceName) { setEngineSpendUnavailable(true); setEngineStarted(false); return; }
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
-      const providerTarget = status.imageService ? { ...status.imageService, candidateCount: 1 as const } : { provider: 'python' as const, candidateCount: 1 as const };
+      const providerTarget = setup.allowImageServices && status.imageService ? { ...status.imageService, candidateCount: 1 as const } : { provider: 'python' as const, candidateCount: 1 as const };
       const captureOptions = { selection: 'ignore' as const, areaEdit: false, providerTarget };
       const pinnedWorker = pinGeneralImageFollowupWorker(worker, status);
       const imageHold = setup.allowImageServices ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;

@@ -1,6 +1,7 @@
 import type { GeneralImagePace } from '@/lib/automation/generalImage/types';
 import { parseGeneralImagePairing } from '@/lib/automation/generalImage/discovery';
 import { ENGINE_OFFER_STORAGE_KEY } from '@/lib/shell/engineOffer';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 
 /** The choices a person made for their last hand-started engine task, kept for this browser tab only. */
 export interface GeneralImageSessionSetup {
@@ -8,8 +9,10 @@ export interface GeneralImageSessionSetup {
   readonly sharePreviews: boolean;
   readonly maxModelCostMicros: number;
   readonly pace: GeneralImagePace;
-  /** Whether that task let the image service edit the photo; a value stored before this field existed reads as off. */
+  /** Whether that task granted the named service permission to edit its photo. */
   readonly allowImageServices: boolean;
+  /** No provider was chosen. A fresh Send can offer the default without reusing an old grant. */
+  readonly imageServiceChoiceUnset?: true;
   /** The per-task image limit agreed with that choice; 0 when the image service is off. */
   readonly maxImageCostMicros: number;
   /**
@@ -39,14 +42,15 @@ function parseSetup(raw: string | null): GeneralImageSessionSetup | null {
       || typeof value.pace !== 'string' || !PACES.includes(value.pace)) return null;
     const imageService = parseImageServiceChoice(value);
     if (!imageService) return null;
-    return Object.freeze({ pairingAddress: value.pairingAddress, sharePreviews: value.sharePreviews, maxModelCostMicros: value.maxModelCostMicros as number, pace: value.pace, ...imageService });
+    return Object.freeze({ pairingAddress: value.pairingAddress, sharePreviews: value.sharePreviews, maxModelCostMicros: value.maxModelCostMicros as number, pace: value.pace, ...imageService,
+      ...(!imageService.allowImageServices && (value.allowImageServices === undefined || value.imageServiceChoiceUnset === true) ? { imageServiceChoiceUnset: true as const } : {}) });
   } catch { return null; }
 }
 
 type ImageServiceChoice = Pick<GeneralImageSessionSetup, 'allowImageServices' | 'maxImageCostMicros' | 'imageServiceName'>;
 const IMAGE_SERVICE_OFF: ImageServiceChoice = Object.freeze({ allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
 
-/** Absent means off (a value stored before the choice existed); present must be whole: allowed with a limit and a named service. */
+/** No stored grant can authorize a send without both the limit and the exact named service. */
 function parseImageServiceChoice(value: Partial<GeneralImageSessionSetup>): ImageServiceChoice | null {
   if (value.allowImageServices === undefined) return IMAGE_SERVICE_OFF;
   if (typeof value.allowImageServices !== 'boolean') return null;
@@ -67,25 +71,35 @@ function write(key: string, value: string | null): void {
 }
 
 let current: GeneralImageSessionSetup | null = __AGENTIC_PROVIDERS__ ? parseSetup(read(SETUP_KEY)) : null;
+const preference = usePaidImageGenerationPreference;
+// Older saves used the same false for the old default and an opt-out. Preserve it because consent cannot be recovered.
+if (current && !current.allowImageServices && !current.imageServiceChoiceUnset && preference.getState().choice === null) {
+  preference.getState().setChoice(false);
+}
+let localOnlyCurrent: GeneralImageSessionSetup | null = null;
 let offer: string | null = __AGENTIC_PROVIDERS__ ? (() => { const stored = read(OFFER_KEY); return stored && TOKEN.test(stored) ? stored : null; })() : null;
 const listeners = new Set<() => void>();
 const notify = (): void => { for (const listener of listeners) listener(); };
+preference.subscribe((next, previous) => { if (next.choice !== previous.choice) notify(); });
 
 /**
  * ADR 0097. Tab storage only (`sessionStorage`): a reload keeps the connection, closing the tab forgets it, and
- * nothing is written to `localStorage` or sent anywhere. The token is the worker's own one-run token, so a stored
- * value stops working the moment that worker stops.
+ * the paired recipient and allowance stay in the tab. The separate profile preference stores only a boolean.
+ * The token is the worker's own one-run token, so it stops working the moment that worker stops.
  */
 export const generalImageSessionSetup = Object.freeze({
-  get: (): GeneralImageSessionSetup | null => current,
+  get: (): GeneralImageSessionSetup | null => {
+    if (!current?.allowImageServices || preference.getState().choice !== false) return current;
+    return localOnlyCurrent ??= Object.freeze({ ...current, ...IMAGE_SERVICE_OFF });
+  },
   set: (setup: GeneralImageSessionSetup): void => {
     // The stored value is what a reload reads back, so a choice that would not read back is kept as off.
-    current = Object.freeze({ ...setup, ...(parseImageServiceChoice(setup) ?? IMAGE_SERVICE_OFF) }); offer = null;
+    current = Object.freeze({ ...setup, ...(parseImageServiceChoice(setup) ?? IMAGE_SERVICE_OFF) }); offer = null; localOnlyCurrent = null;
     write(SETUP_KEY, JSON.stringify(current)); write(OFFER_KEY, null); notify();
   },
   clear: (): void => {
     if (current === null && offer === null) return;
-    current = null; offer = null; write(SETUP_KEY, null); write(OFFER_KEY, null); notify();
+    current = null; offer = null; localOnlyCurrent = null; write(SETUP_KEY, null); write(OFFER_KEY, null); notify();
   },
   /** A worker token offered by its own link and not yet used for a task: it prefills pairing and decides nothing else. */
   getOffer: (): string | null => offer,
@@ -98,7 +112,7 @@ export const generalImageSessionSetup = Object.freeze({
   offerForReview: (): void => {
     if (!current) return;
     offer = parseGeneralImagePairing(current.pairingAddress)?.token ?? null;
-    current = null;
+    current = null; localOnlyCurrent = null;
     write(SETUP_KEY, null); write(OFFER_KEY, offer); notify();
   },
   /** Takes an `#engine=` token out of the address bar. Returns whether one was taken. */

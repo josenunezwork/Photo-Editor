@@ -56,7 +56,7 @@ describe('GeneralImageSetup', () => {
     rendered.rerender(<GeneralImageSetup {...input} pairingAddress={address} worker={null} sharePreviews={false} allowImageServices={false} />);
     expect(input.onPair).toHaveBeenCalledOnce();
     expect(input.onSharePreviewsChange).toHaveBeenCalledWith(false);
-    expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(false);
+    expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(false, 'reconnect');
     expect(input.onMaxCostMicrosChange).toHaveBeenCalledWith(0);
     expect(input.onCapture).not.toHaveBeenCalled();
     expect(input.onGoalChange).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ describe('GeneralImageSetup', () => {
     expect(screen.getByLabelText(COPY.previews).closest('details')).toBeNull();
     const shared = closed('details[data-general-image-shared="true"]');
     expect(shared.querySelector('summary')?.textContent).toBe(COPY.whatIsShared);
-    for (const control of [screen.getByText(COPY.modelSharing), screen.getByText(COPY.previewsMeaning), screen.getByText(COPY.imageServicesMeaning), screen.getByLabelText(COPY.imageServices)]) expect(shared.contains(control)).toBe(true);
+    for (const control of [screen.getByText(COPY.modelSharing), screen.getByText(COPY.previewsMeaning), screen.getByText(COPY.imageServicesMeaning)]) expect(shared.contains(control)).toBe(true);
     expect(rendered.container.querySelector('[data-general-image-more-setup]')).toBeNull();
     expect(screen.queryByText(COPY.noPhoto)).toBeNull();
     expect(screen.queryByText(/^Step \d/)).toBeNull();
@@ -174,12 +174,12 @@ describe('GeneralImageSetup', () => {
     rendered.rerender(<GeneralImageSetup {...props()} goal="   " regionCapabilities={[capability]} />);
     expect(screen.getByRole('region', { name: COPY.regionStarters })).toBeTruthy();
   });
-  it('forwards disclosure and cost changes through owned callbacks', () => { const input = props(); render(<GeneralImageSetup {...input} />); fireEvent.click(screen.getByLabelText(COPY.previews)); expect(input.onSharePreviewsChange).toHaveBeenCalledWith(true); fireEvent.click(screen.getByLabelText(COPY.imageServices)); expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(true); });
-  it('gives the image-service cost its exact label and visible description in editable setup', () => { const input = props(); render(<GeneralImageSetup {...input} allowImageServices />); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); });
+  it('forwards disclosure and cost changes through owned callbacks', () => { const input = props(); render(<GeneralImageSetup {...input} worker={serviceWorker} />); fireEvent.click(screen.getByLabelText(COPY.previews)); expect(input.onSharePreviewsChange).toHaveBeenCalledWith(true); fireEvent.click(screen.getByLabelText(COPY.imageServiceConsent)); expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(true); });
+  it('gives the image-service cost its exact label and visible description in editable setup', () => { const input = props(); render(<GeneralImageSetup {...input} worker={serviceWorker} allowImageServices />); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); });
   it('retains the exact image-service cost label and description in expanded locked setup', () => { const input = props(); render(<GeneralImageSetup {...input} allowImageServices mode="summary" locked />); fireEvent.click(screen.getByRole('button', { name: COPY.showSetup })); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); expect(cost.hasAttribute('disabled')).toBe(true); });
   it('discloses both routed models and edits a separate assignment model allowance before Start', () => {
     const input = props();
-    render(<GeneralImageSetup {...input} worker={worker} allowImageServices />);
+    render(<GeneralImageSetup {...input} worker={serviceWorker} allowImageServices />);
     expect(screen.getByText(generalImageRoutingSummary(worker)!)).toBeTruthy();
     const modelCost = screen.getByRole('spinbutton', { name: COPY.maximumModelCost }) as HTMLInputElement;
     expect(modelCost.value).toBe('5');
@@ -198,14 +198,14 @@ describe('GeneralImageSetup', () => {
   });
   it('offers every bounded task pace before start and explains the selected choice', () => { const input = props(); render(<GeneralImageSetup {...input} />); const select = screen.getByRole('combobox', { name: PROGRESS_COPY.pace }); expect(select.querySelectorAll('option')).toHaveLength(3); fireEvent.change(select, { target: { value: 'until-complete' } }); expect(input.onPaceChange).toHaveBeenCalledWith('until-complete'); expect(screen.getByText(PROGRESS_COPY.paceUntilAcceptedMeaning)).toBeTruthy(); });
   describe('the image-service choice (GIA-ASK decision 1)', () => {
-    it('adds nothing beside the previews choice when the engine offers no image service, and keeps the old choice one step away', () => {
+    it('offers no image-service choice when the worker offers no service', () => {
       const rendered = render(<GeneralImageSetup {...props()} worker={worker} />);
       const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;
       expect(share.querySelector('[data-general-image-image-service]')).toBeNull();
       expect(screen.queryByLabelText(COPY.imageServiceConsent)).toBeNull();
       const shared = rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-shared="true"]')!;
       expect(shared.open).toBe(false);
-      expect(shared.contains(screen.getByLabelText(COPY.imageServices))).toBe(true);
+      expect(within(shared).queryByLabelText(COPY.imageServices)).toBeNull();
     });
 
     it('puts one plainly worded choice beside the previews choice, naming the service, with its full meaning under What Is Shared', () => {
@@ -215,8 +215,7 @@ describe('GeneralImageSetup', () => {
       const consent = screen.getByRole('checkbox', { name: COPY.imageServiceConsent }) as HTMLInputElement;
       expect(share.contains(consent)).toBe(true);
       expect(consent.checked).toBe(false);
-      expect(within(share).getByText(COPY.imageServiceConsentMeaning('gemini / image-model'))).toBeTruthy();
-      expect(COPY.imageServiceConsentMeaning('gemini / image-model')).toBe('The photo itself is sent to the image service gemini / image-model, and image requests reserve part of the limit below. The provider’s final charge could exceed the reservation; you’ll be told.');
+      expect(within(share).queryByText(COPY.imageServiceConsentMeaning('gemini / image-model'))).toBeNull();
       // One control, one state: the older checkbox is gone, its long text is not.
       expect(screen.getAllByRole('checkbox').filter(box => box.getAttribute('aria-label') === COPY.imageServices)).toHaveLength(0);
       const shared = rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-shared="true"]')!;
@@ -234,6 +233,7 @@ describe('GeneralImageSetup', () => {
       const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;
       const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }) as HTMLInputElement;
       expect(share.contains(cost)).toBe(true);
+      expect(within(share).getByText(COPY.imageServiceConsentMeaning('gemini / image-model'))).toBeTruthy();
       expect(cost.value).toBe('1');
       expect(cost.min).toBe('0.25');
       expect(document.getElementById(cost.getAttribute('aria-describedby') ?? '')?.textContent).toBe(input.costDisclosure);

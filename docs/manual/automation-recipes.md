@@ -147,7 +147,10 @@ npm run engine
 ```
 
 `npm run engine` first checks the container runtime, the sandbox image, the named helpers, the segmentation paths,
-the planner and the image service (off, or on with its provider and per-request ceiling), and names what is missing; `npm run engine:doctor` runs only that check. To offer the named helpers
+the planner and the image service, and reports when missing image-service credentials leave local editing available.
+`npm run engine:doctor` runs only that check. The normal engine offers OpenAI with a $0.50 per-image reservation,
+or $1.50 when Gemini is selected. Override the provider or ceiling in the settings, or set
+`--image-provider none` to turn the service off. To offer the named helpers
 (`recolor_to_target`, `add_contact_shadow` and the rest) to the planner's programs, save
 `--docker-image <toolkit image> --qualified-python-tools installed`: each start reads that image's id from the container
 runtime, writes the qualification to an owner-only temporary file, prints the image id it offers the helpers for, and
@@ -160,17 +163,18 @@ loopback origin, pass that exact origin to `--origin`. If the Docker runtime use
 Unix socket, pass that absolute socket path to `--docker-socket`. The worker refuses a remote
 Docker endpoint.
 
-Optional external image editing is disabled unless the worker starts with a per-call allowance,
-for example:
+The raw worker takes an explicit per-image allowance, for example:
 
 ```sh
 npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin http://127.0.0.1:5173 --image-cost-micros 500000
 ```
 
-That value is an operator-configured upper estimate of **$0.50 per image-service call**, not an
-invoice. In the task panel, image service use remains off until you tick **Let the Image Service Edit This Photo** in
-**What Is Shared** and set a total task allowance. Text-model requests are separately charged by the selected provider and are not covered
-by that image-service allowance. Generation requests begin only after your explicit send or **Start**. Pairing checks the model catalog once per worker session without sharing task images.
+That value reserves **$0.50 per image-service call**. The provider’s reported usage determines
+the actual charge. The task panel defaults to **Let the Image Service Edit This Photo** when the
+service is available and shows the recipient and task allowance before you submit. Change that
+choice in the task panel or **Preferences**. Text-model requests have a separate allowance.
+Generation requests begin only after your explicit Send or **Start**. Pairing checks the model
+catalog once per worker session without sharing task images.
 
 ### Optional macOS runtime with Colima
 

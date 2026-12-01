@@ -15,6 +15,7 @@ import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PreferencesDialog } from './PreferencesDialog';
+import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
 
 
 afterEach(cleanup);
@@ -86,7 +87,8 @@ describe('PreferencesDialog groups', () => {
 
     const workspace = screen.getByRole('region', { name: 'Workspace' });
     expect(within(workspace).getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
-    expect(within(workspace).getAllByRole('checkbox')).toHaveLength(4);
+    expect(within(workspace).getAllByRole('checkbox')).toHaveLength(5);
+    expect(within(workspace).getByRole('checkbox', { name: PAID_IMAGE_GENERATION_PREFERENCE_COPY.label })).toHaveProperty('checked', true);
     expect(within(workspace).queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 

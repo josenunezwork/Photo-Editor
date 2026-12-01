@@ -53,8 +53,8 @@ It is used in two ways, and both are first-class:
   of the six kept rules, take the decision, write a short ADR in the same change (next free number in `docs/adr/`,
   say who decided, add its row to `docs/adr/README.md`), and go on. An ADR is a record, not a permit.
 - **The owner's word only:** pushing; deleting a person's stored data; changing what leaves the device by default;
-  spending money. Two questions are open and theirs: whether the engine sends photos to an image model by default,
-  and whether a hosted engine should exist so no local worker is needed.
+  spending money. The owner set the image service default in [ADR 0181](docs/adr/0181-paid-image-generation-default.md).
+  Whether a hosted engine should exist so no local worker is needed remains open.
 - **Judge looks on real photographs.** A change to how a photo looks is not finished until it has been seen on real
   photographs of ordinary size (12 MP or more). Procedural images are for tests.
 
