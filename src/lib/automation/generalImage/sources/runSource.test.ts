@@ -240,6 +240,41 @@ describe('sources plug-in seam and runSource', () => {
     expect(outsideMax).toBe(0);
     expect(insideMae / insideCount).toBeLessThan(2);
 
+    // High-contrast non-repeating diagonal boundary crossing the mark: exemplar fallback continues the edge.
+    const diagTruth = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        const leftSide = x < y + 10;
+        diagTruth[o] = leftSide ? 220 : 40;
+        diagTruth[o + 1] = leftSide ? 190 : 50;
+        diagTruth[o + 2] = leftSide ? 140 : 65;
+        diagTruth[o + 3] = 255;
+      }
+    }
+    const diagMarked = diagTruth.slice();
+    for (let i = 0; i < alpha.length; i++) {
+      if (alpha[i] === 0) continue;
+      diagMarked[i * 4] = 30; diagMarked[i * 4 + 1] = 200; diagMarked[i * 4 + 2] = 60;
+    }
+    const diagCrop: RgbCrop = { width: w, height: h, roi: { x: 0, y: 0, width: w, height: h }, data: diagMarked };
+    const diagRepaired = await runSource({ inpaint: 'donor' }, diagCrop, alpha, ring);
+    let diagInsideErr = 0, diagOutsideMax = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      const o = i * 4;
+      if (alpha[i] === 0) {
+        for (let ch = 0; ch < 4; ch++) {
+          diagOutsideMax = Math.max(diagOutsideMax, Math.abs(diagRepaired.data[o + ch]! - diagMarked[o + ch]!));
+        }
+      } else {
+        diagInsideErr += Math.abs(diagRepaired.data[o]! - diagTruth[o]!)
+          + Math.abs(diagRepaired.data[o + 1]! - diagTruth[o + 1]!)
+          + Math.abs(diagRepaired.data[o + 2]! - diagTruth[o + 2]!);
+      }
+    }
+    expect(diagOutsideMax).toBe(0);
+    expect(diagInsideErr / (insideCount * 3)).toBeLessThan(6);
+
     // Generative & LaMa sources fail closed with SourceUnavailableError when no port is wired.
     const gen: Source = { generative: { prompt: 'realistic interior', refs: [] } };
     await expect(runSource(gen, crop, alpha, ring)).rejects.toThrow(SourceUnavailableError);

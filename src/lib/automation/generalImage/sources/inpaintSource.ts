@@ -1,8 +1,209 @@
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
+
+function ringSpread(data: Uint8Array, alpha: Uint8Array, ring: Uint8Array): number {
+  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    if (ring[i]! < 128 || alpha[i]! >= 128) continue;
+    const o = i * 4;
+    if (data[o + 3]! < 240) continue;
+    rs.push(data[o]!); gs.push(data[o + 1]!); bs.push(data[o + 2]!);
+  }
+  if (rs.length < 8) return 0;
+  rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
+  const pct = (arr: readonly number[], frac: number) => arr[Math.floor(arr.length * frac)]!;
+  return Math.max(pct(rs, 0.85) - pct(rs, 0.15), pct(gs, 0.85) - pct(gs, 0.15), pct(bs, 0.85) - pct(bs, 0.15));
+}
+
+function harmonicInpaint(rgbCrop: RgbCrop, alpha: Uint8Array): RgbCrop {
+  const { width, height, data, roi } = rgbCrop;
+  const n = width * height;
+  const r = new Float32Array(n), g = new Float32Array(n), b = new Float32Array(n);
+  const masked = new Uint8Array(n);
+  const pts: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    r[i] = SRGB8_TO_LINEAR[data[p]!]!;
+    g[i] = SRGB8_TO_LINEAR[data[p + 1]!]!;
+    b[i] = SRGB8_TO_LINEAR[data[p + 2]!]!;
+    if (alpha[i]! >= 128) {
+      masked[i] = 1;
+      pts.push(i);
+    }
+  }
+  let sr = 0, sg = 0, sb = 0, sc = 0;
+  for (const i of pts) {
+    const x = i % width, y = (i - x) / width;
+    const neighbors = [
+      x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1,
+      y > 0 ? i - width : -1, y + 1 < height ? i + width : -1,
+    ];
+    for (const ni of neighbors) {
+      if (ni >= 0 && !masked[ni] && data[ni * 4 + 3]! >= 240) {
+        sr += r[ni]!; sg += g[ni]!; sb += b[ni]!; sc++;
+      }
+    }
+  }
+  if (sc === 0) return { width, height, roi: { ...roi }, data: data.slice() };
+  const initR = sr / sc, initG = sg / sc, initB = sb / sc;
+  for (const i of pts) { r[i] = initR; g[i] = initG; b[i] = initB; }
+  const omega = 1.82;
+  for (let iter = 0; iter < 140; iter++) {
+    for (const i of pts) {
+      const x = i % width, y = (i - x) / width;
+      let accR = 0, accG = 0, accB = 0, deg = 0;
+      if (x > 0) { accR += r[i - 1]!; accG += g[i - 1]!; accB += b[i - 1]!; deg++; }
+      if (x + 1 < width) { accR += r[i + 1]!; accG += g[i + 1]!; accB += b[i + 1]!; deg++; }
+      if (y > 0) { accR += r[i - width]!; accG += g[i - width]!; accB += b[i - width]!; deg++; }
+      if (y + 1 < height) { accR += r[i + width]!; accG += g[i + width]!; accB += b[i + width]!; deg++; }
+      if (!deg) continue;
+      r[i] = r[i]! + omega * (accR / deg - r[i]!);
+      g[i] = g[i]! + omega * (accG / deg - g[i]!);
+      b[i] = b[i]! + omega * (accB / deg - b[i]!);
+    }
+  }
+  const out = data.slice();
+  for (const i of pts) {
+    const p = i * 4;
+    out[p] = encodeLinear(r[i]!);
+    out[p + 1] = encodeLinear(g[i]!);
+    out[p + 2] = encodeLinear(b[i]!);
+  }
+  return { width, height, roi: { ...roi }, data: out };
+}
+
+/** Isophote-prioritized local patch exemplar inpainting for crossing photographic structures. */
+function exemplarInpaint(rgbCrop: RgbCrop, alpha: Uint8Array, maskBox: { x: number; y: number; width: number; height: number }): RgbCrop | null {
+  const { width, height, data, roi } = rgbCrop;
+  const R = 4;
+  const filled = Uint8Array.from(alpha, v => (v >= 128 ? 0 : 1));
+  const conf = Float32Array.from(alpha, v => (v >= 128 ? 0 : 1));
+  const out = data.slice();
+  let remaining = 0;
+  for (let i = 0; i < filled.length; i++) if (!filled[i]) remaining++;
+  if (!remaining) return { width, height, roi: { ...roi }, data: out };
+
+  const sx0 = Math.max(R, maskBox.x - 44), sy0 = Math.max(R, maskBox.y - 44);
+  const sx1 = Math.min(width - R - 1, maskBox.x + maskBox.width + 44);
+  const sy1 = Math.min(height - R - 1, maskBox.y + maskBox.height + 44);
+  const validSrc: number[] = [];
+  for (let y = sy0; y <= sy1; y += 2) {
+    for (let x = sx0; x <= sx1; x += 2) {
+      let ok = true;
+      for (let dy = -R; dy <= R && ok; dy++) {
+        const row = (y + dy) * width;
+        for (let dx = -R; dx <= R; dx++) {
+          const idx = row + x + dx;
+          if (alpha[idx]! >= 128 || data[idx * 4 + 3]! < 240) { ok = false; break; }
+        }
+      }
+      if (ok) validSrc.push(y * width + x);
+    }
+  }
+  if (!validSrc.length) return null;
+
+  const yStart = Math.max(1, maskBox.y), yEnd = Math.min(height - 1, maskBox.y + maskBox.height);
+  const xStart = Math.max(1, maskBox.x), xEnd = Math.min(width - 1, maskBox.x + maskBox.width);
+  const patchArea = (2 * R + 1) ** 2;
+  const lumaAt = (idx: number) => 0.2126 * out[idx * 4]! + 0.7152 * out[idx * 4 + 1]! + 0.0722 * out[idx * 4 + 2]!;
+  const maxSteps = Math.max(256, Math.ceil(remaining / 4) + 64);
+  for (let step = 0; step < maxSteps && remaining > 0; step++) {
+    let bestP = -1, bestPri = -1;
+    for (let y = yStart; y < yEnd; y++) {
+      const row = y * width;
+      for (let x = xStart; x < xEnd; x++) {
+        const idx = row + x;
+        if (filled[idx]) continue;
+        if (!(filled[idx - 1] || filled[idx + 1] || filled[idx - width] || filled[idx + width])) continue;
+        let cSum = 0;
+        for (let dy = -R; dy <= R; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          const nRow = ny * width;
+          for (let dx = -R; dx <= R; dx++) {
+            const nx = x + dx;
+            if (nx >= 0 && nx < width) cSum += conf[nRow + nx]!;
+          }
+        }
+        const C = cSum / patchArea;
+        const nx = (filled[idx + 1]! - filled[idx - 1]!) * 0.5;
+        const ny = (filled[idx + width]! - filled[idx - width]!) * 0.5;
+        const nLen = Math.hypot(nx, ny) || 1;
+        let gx = 0, gy = 0, gMag = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const py = y + dy, px = x + dx;
+          if (py <= 0 || py >= height - 1 || px <= 0 || px >= width - 1) continue;
+          const pi = py * width + px;
+          if (!filled[pi] || !filled[pi - 1] || !filled[pi + 1] || !filled[pi - width] || !filled[pi + width]) continue;
+          const lx = (lumaAt(pi + 1) - lumaAt(pi - 1)) * 0.5;
+          const ly = (lumaAt(pi + width) - lumaAt(pi - width)) * 0.5;
+          const m = lx * lx + ly * ly;
+          if (m > gMag) { gMag = m; gx = lx; gy = ly; }
+        }
+        const D = (Math.abs(-gy * nx + gx * ny) / nLen) / 255 + 0.01;
+        const pri = C * D;
+        if (pri > bestPri) { bestPri = pri; bestP = idx; }
+      }
+    }
+    if (bestP < 0) break;
+    const ty = Math.floor(bestP / width), tx = bestP % width;
+    const knownDx: number[] = [], knownDy: number[] = [];
+    const knownR: number[] = [], knownG: number[] = [], knownB: number[] = [];
+    let cSum = 0;
+    for (let dy = -R; dy <= R; dy++) {
+      const ny = ty + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -R; dx <= R; dx++) {
+        const nx = tx + dx;
+        if (nx < 0 || nx >= width) continue;
+        const ni = ny * width + nx;
+        cSum += conf[ni]!;
+        if (!filled[ni]) continue;
+        knownDx.push(dx); knownDy.push(dy);
+        knownR.push(out[ni * 4]!); knownG.push(out[ni * 4 + 1]!); knownB.push(out[ni * 4 + 2]!);
+      }
+    }
+    const kn = knownDx.length;
+    if (!kn) break;
+    let bestSrc = validSrc[0]!, bestCost = Infinity;
+    for (let k = 0; k < validSrc.length; k++) {
+      const sc = validSrc[k]!;
+      const sy = Math.floor(sc / width), sx = sc % width;
+      let cost = 0.05 * Math.hypot(sx - tx, sy - ty) * kn;
+      for (let j = 0; j < kn; j++) {
+        const si = ((sy + knownDy[j]!) * width + (sx + knownDx[j]!)) * 4;
+        const dr = out[si]! - knownR[j]!, dg = out[si + 1]! - knownG[j]!, db = out[si + 2]! - knownB[j]!;
+        cost += dr * dr + dg * dg + db * db;
+        if (cost >= bestCost) break;
+      }
+      if (cost < bestCost) { bestCost = cost; bestSrc = sc; }
+    }
+    const fsy = Math.floor(bestSrc / width), fsx = bestSrc % width;
+    const newC = cSum / patchArea;
+    for (let dy = -R; dy <= R; dy++) {
+      const ny = ty + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -R; dx <= R; dx++) {
+        const nx = tx + dx;
+        if (nx < 0 || nx >= width) continue;
+        const ni = ny * width + nx;
+        if (filled[ni]) continue;
+        const si = ((fsy + dy) * width + (fsx + dx)) * 4;
+        out[ni * 4] = out[si]!;
+        out[ni * 4 + 1] = out[si + 1]!;
+        out[ni * 4 + 2] = out[si + 2]!;
+        filled[ni] = 1;
+        conf[ni] = newC;
+        remaining--;
+      }
+    }
+  }
+  return remaining === 0 ? { width, height, roi: { ...roi }, data: out } : null;
+}
 
 /**
  * Pure-CPU on-device same-photo donor patcher for periodic/repeating surfaces (browser-safe $0 fallback
@@ -175,7 +376,12 @@ export function runDeviceDonorInpaint(
     }
   }
   if (!Number.isFinite(best.score)) {
-    return fillMatchRing(rgbCrop, alpha, ring);
+    const spread = ringSpread(data, alpha, ring);
+    if (spread > 28) {
+      const exemplar = exemplarInpaint(rgbCrop, alpha, maskBox);
+      if (exemplar) return exemplar;
+    }
+    return harmonicInpaint(rgbCrop, alpha);
   }
   const refDx = bestDx;
   const refDy = bestDy;
@@ -188,6 +394,17 @@ export function runDeviceDonorInpaint(
         bestDy = dy;
       }
     }
+  }
+
+  // When no rigid translation fits the surround ring cleanly, fall back to smooth
+  // harmonic interpolation on low-contrast surfaces or exemplar propagation on crossing edges.
+  if (best.score > 8) {
+    const spread = ringSpread(data, alpha, ring);
+    if (spread > 28) {
+      const exemplar = exemplarInpaint(rgbCrop, alpha, maskBox);
+      if (exemplar) return exemplar;
+    }
+    return harmonicInpaint(rgbCrop, alpha);
   }
 
   const out = data.slice();
@@ -216,7 +433,7 @@ export const inpaintSourcePlugin: SourcePlugin = Object.freeze({
       if (ctx.runWorkerDonorInpaint) {
         return ctx.runWorkerDonorInpaint({ rgbCrop, alpha, ring, fullPhoto: ctx.fullPhoto });
       }
-      return runDeviceDonorInpaint(rgbCrop, alpha, ring, ctx.fullPhoto);
+      return { ...runDeviceDonorInpaint(rgbCrop, alpha, ring, ctx.fullPhoto), deviceDonorReplay: true as const };
     }
     if (!ctx.runWorkerLamaInpaint) {
       throw new SourceUnavailableError('inpaint:lama', 'Paired local worker LaMa inpainting is unavailable.');
