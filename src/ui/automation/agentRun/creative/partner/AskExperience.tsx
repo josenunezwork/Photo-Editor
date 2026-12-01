@@ -666,7 +666,7 @@ export function AskExperience(props: AskExperienceProps) {
         ? { question: ASK_COPY.brightnessQuestion, answers: [ASK_COPY.brighterAnswer, ASK_COPY.darkerAnswer] } : null;
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
-    : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords)) : null;
+    : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;
   const replyLine = setReviewOpen ? setReplyLine : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? substituteReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)

@@ -12,6 +12,7 @@ import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
@@ -1320,10 +1321,12 @@ function readNamedExposureRequest(text: string): string | null {
     request = [verb, 'the', scene, amount].filter(Boolean).join(' ');
   }
   const match = NAMED_EXPOSURE_REQUEST.exec(request);
-  // An unqualified scene name may be new to Ask. Explicit parts and modifiers still use their own scope.
+  // Scene names can name the whole frame. A known subject or its parts need their own scope to preserve the backdrop.
   if (!match || /\b(?:only|without|except|excluding|while|with|by|in|on|from|less|more|down|up|or|and|but|stops?|ev)\b/u.test(match[2]!)
     || (comparison && /\bof\b/u.test(match[2]!))
     || /^(?:(?:whole|entire) )?(?:left|right|upper|lower|top|bottom|front|back|edges?|corners?)\b/u.test(match[2]!)) return null;
+  const target = match[2]!.split(' ');
+  if (!/^(?:room|scene|space)$/u.test(target.at(-1)!) && target.some(word => SUBJECT_NOUN_RE.test(word))) return null;
   return [match[1], 'it', match[3]].filter(Boolean).join(' ');
 }
 

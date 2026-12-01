@@ -352,6 +352,24 @@ describe('source-bound subject proposals through the canvas host', () => {
     } else {
       expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
       expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+      const initialOperation = view.currentDraft?.graph.operations[0];
+      for (const followUp of ['a deeper, more saturated forest green', 'a lighter forest green']) {
+        const current = f.session.client.getView();
+        const context = current.inputContext;
+        if (!context) throw new Error('A checked recolour draft must admit steering.');
+        expect(f.session.client.dispatch({ type: 'steer', text: followUp, context }).code).toBe('accepted');
+        await vi.waitFor(() => {
+          const steered = f.session.client.getView();
+          expect(steered.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(followUp) });
+          expect(steered.publicationReview).not.toBeNull();
+          expect(steered.currentDraft?.graph.regions).toEqual(view.currentDraft?.graph.regions);
+          expect(steered.currentDraft?.graph.operations).toEqual([expect.objectContaining({
+            kind: 'color-range', instanceId: initialOperation?.instanceId, scope: initialOperation?.scope,
+          })]);
+          expect(steered.currentDraft?.graph.operations[0]).not.toEqual(initialOperation);
+        });
+      }
+      expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(1);
     }
     expect(f.adapter.keep).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
