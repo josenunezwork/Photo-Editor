@@ -421,3 +421,34 @@ in the native crops. The strongest drafts retained useful product detail
 and still needed retouching at the seams, labels, slots or dark recesses.
 This was a single-reviewer development assessment.
 [Shop-ready review and individual native findings](cohortMaskCatalogueReadiness.json)
+
+## Pending checks and reference comparison
+
+The guard census grounded **52/52** replay photos and performed 104 Python
+worker evaluations on them. It exited 1 across the full 117-case census
+with 14 unexpected controls. Two positive cases resolved without an edit
+and 12 worker controls reported exterior writes. Every shared case's
+decision and details matched the committed `e68f9b9f3` receipt. That
+receipt also had two optional saved T4 runs. The current 117-case census
+had 724 predicates, 136 that fired on ordinary inputs, 545 that never
+fired and 395 with no evaluations. All three retained targets hit.
+
+The generic census does not run the opt-in batch export policy. The real
+catalogue run reached the ring-fill guard 23 times and the donor export
+guard 26 times, after the prior checks would have accepted those drafts.
+The three saved 02, 04 and 39 replays reached cohort substitution and
+measured removal. The 24 fitted plants reached the same path and audited
+58 candidates at preview and native size.
+
+The no-flag role program matched all 30 frozen digests. The no-flag
+saved-look test reached its 180 s deadline in the combined invocation.
+The two focused test files passed all six tests. The checks used Python
+3.11.12 and NumPy 1.26.4 in isolated mode.
+
+Chromium rendered the 213-entry contact sheet at 1,440 × 900. Keyboard
+navigation opened each sampled artwork's 1,000 × 1,000 draft, and a mouse
+click opened each 656 × 720 six-crop sheet. I saw the restored diagonal
+shelves with chipped trims and the stacked donor's duplicate parcel
+assembly. The sheet's export column records the first export before the
+donor guard. The private Vite server stopped after the check.
+[Census, no-flag and browser receipts](cohortMaskChecks.json)
