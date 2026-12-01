@@ -199,14 +199,18 @@ export function renderStudioShadowPatch(
     const contactWeight = 0.26 * gaussian((relative - contact) / contactX);
     const dropWeight = 0.25 * gaussian((shifted - drop) / dropX);
     const floor = base.raw[relative] ?? -1;
-    const startY = Math.max(firstY, floor + 1 - roi.y, Math.floor(Math.min(contactBase - 3.5 * contactY, dropBase - 3.5 * dropY)) - roi.y);
+    const startY = Math.max(firstY, Math.floor(Math.min(contactBase - 3.5 * contactY, dropBase - 3.5 * dropY)) - roi.y);
     const stopY = Math.min(endY, Math.ceil(Math.max(contactBase + 3.5 * contactY, dropBase + 3.5 * dropY)) - roi.y);
 
     for (let y = startY; y < stopY; y++) {
       const i = y * roi.width + x;
       const p = i * 4;
-      if (!allowed[i] || protect[(y - firstY) * width + x - firstX] || data[p + 3] !== 255) continue;
       const globalY = roi.y + y;
+      const productAlpha = protect[(y - firstY) * width + x - firstX]!;
+      // The backdrop matte can already contain the product complement. Cap the
+      // blend with it once, while preserving narrower selection and part bounds.
+      const coverage = Math.min(allowed[i]!, 255 - productAlpha);
+      if (!coverage || (!productAlpha && globalY <= floor) || data[p + 3] !== 255) continue;
 
       const red = data[p]!, green = data[p + 1]!, blue = data[p + 2]!;
       const delta = Math.max(Math.abs(red - backdrop[0]), Math.abs(green - backdrop[1]), Math.abs(blue - backdrop[2]));
@@ -219,7 +223,7 @@ export function renderStudioShadowPatch(
       data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * lightRemaining);
       data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * lightRemaining);
       if (data[p] !== red || data[p + 1] !== green || data[p + 2] !== blue) {
-        alpha[i] = allowed[i]!;
+        alpha[i] = coverage;
         changed = true;
       }
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { parseLayerProgram } from './layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
@@ -87,7 +88,7 @@ function checkLocks(shot: Studio, after: Raster, permission?: Uint8Array) {
   for (let i = 0; i < after.data.length; i += 4) {
     if (after.data[i] === raster.data[i] && after.data[i + 1] === raster.data[i + 1]
       && after.data[i + 2] === raster.data[i + 2] && after.data[i + 3] === raster.data[i + 3]) continue;
-    if (parts.product![i / 4] || parts.neighbour![i / 4] || permission?.[i / 4] === 0
+    if (parts.product![i / 4] === 255 || parts.neighbour![i / 4] || permission?.[i / 4] === 0
       || after.data[i + 3] !== raster.data[i + 3]) protectedChanges++;
     changed++;
   }
@@ -96,12 +97,47 @@ function checkLocks(shot: Studio, after: Raster, permission?: Uint8Array) {
 }
 
 describe('studio shadow planner program', () => {
+  it('composites through fractional product coverage once on both grids', async () => {
+    const shot = studio(101, 107);
+    const soft = 71 * shot.raster.width + 55;
+    const outside = await preview(shot, shot);
+    const outsideRed = outside.raster.data[soft * 4]!;
+    expect(outsideRed).toBeLessThan(250);
+
+    shot.parts.product![soft] = 96;
+    const expected = encodeLinear((96 * SRGB8_TO_LINEAR[250]! + 159 * SRGB8_TO_LINEAR[outsideRed]!) / 255);
+    for (const backdropAlpha of [255, 159]) {
+      shot.parts.backdrop![soft] = backdropAlpha;
+      const draft = await preview(shot, shot);
+      const steps = buildLayerProgramOperationRaster(draft).programSteps!;
+      const kept = renderLayerProgramPublication(shot.raster, steps).after;
+      expect(draft.raster.data[soft * 4]).toBe(expected);
+      expect(kept.data[soft * 4]).toBe(expected);
+      checkLocks(shot, draft.raster);
+      checkLocks(shot, kept);
+    }
+  });
+
+  it('shadows fractional coverage at the traced contour of a foot', async () => {
+    const shot = studio(101, 107);
+    const edge = 68 * shot.raster.width + 55;
+    expect(shot.parts.product![edge]).toBe(255);
+    shot.parts.product![edge] = 160;
+    shot.parts.backdrop![edge] = 95;
+    const draft = await preview(shot, shot);
+    const kept = renderLayerProgramPublication(shot.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+    expect(draft.raster.data[edge * 4]).toBeLessThan(250);
+    expect(kept.data[edge * 4]).toBe(draft.raster.data[edge * 4]);
+    checkLocks(shot, draft.raster);
+    checkLocks(shot, kept);
+  });
+
   it('follows an angled base and preserves product, neighbour, and permitted scope at preview and native Keep', async () => {
     const working = studio(101, 107);
     const native = studio(257, 269);
     const nativeProductDetail = 182 * native.raster.width + 126;
     const nativeProtectedDetail = 184 * native.raster.width + 130;
-    native.parts.product![nativeProductDetail] = 80;
+    native.parts.product![nativeProductDetail] = 255;
     native.parts.neighbour![nativeProtectedDetail] = 80;
     const permission = new Uint8Array(native.raster.width * native.raster.height).fill(255);
     for (let i = 0; i < permission.length; i++) {
@@ -150,7 +186,9 @@ describe('studio shadow planner program', () => {
     expect(draft.raster.data[detail * 4]).toBeLessThan(native.raster.data[detail * 4]!);
     const kept = renderLayerProgramPublication(native.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
     checkLocks(native, kept);
-    expect(kept.data[detail * 4]).toBe(native.raster.data[detail * 4]);
+    const unweighted = draft.raster.data[detail * 4]!;
+    const expected = encodeLinear((64 * SRGB8_TO_LINEAR[250]! + 191 * SRGB8_TO_LINEAR[unweighted]!) / 255);
+    expect(kept.data[detail * 4]).toBe(expected);
     expect(kept.data.subarray(clear * 4, clear * 4 + 4)).toEqual(native.raster.data.subarray(clear * 4, clear * 4 + 4));
     expect(draft.raster.data.subarray(clear * 4, clear * 4 + 4)).toEqual(working.raster.data.subarray(clear * 4, clear * 4 + 4));
   });
