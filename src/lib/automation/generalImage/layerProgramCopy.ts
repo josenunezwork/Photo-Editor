@@ -21,6 +21,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   intentCannotMeet: 'Couldn’t finish',
   groundingHeading: 'Which part did you mean?',
   groundingPrompt: (noun: string) => `More than one match was found for “${noun}”. Pick the one you meant.`,
+  groundingPointPrompt: (noun: string) => `Point to the “${noun}” you meant in the photo.`,
+  groundingPointReceived: 'Received the point you marked.',
   groundingMultipleMatches: (noun: string) => `I found several matches for “${noun}”.`,
   groundingPickOption: (pick: number, label: string) => `${pick}. ${label}`,
   groundingMissing: (noun: string) => `Couldn’t find “${noun}” in this photo, so that step was skipped.`,

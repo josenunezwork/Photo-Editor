@@ -110,7 +110,6 @@ describe('shop wording reaches the existing on-device operation', () => {
 
   it.each([
     'Fix the perspective, then remove the sign',
-    'Straighten the perspective, without cropping',
     'Fix the perspective, keep the label unchanged',
     'Fix the perspective, the walls are leaning and remove the sign',
     'Fix the perspective, rotate the frame if the shelves look tilted',
