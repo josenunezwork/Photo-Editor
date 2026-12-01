@@ -179,7 +179,7 @@ describe('neutral overlay grounding', () => {
     }
   });
 
-  it.each(['cast shadow', 'printed specifications', 'collar crosses selection', 'native-only ink'] as const)(
+  it.each(['cast shadow', 'contact shadow', 'printed specifications', 'collar crosses selection', 'native-only ink'] as const)(
     'asks for a location for %s even when the margin glyphs pass shape and luminance checks', async (neighbour) => {
       const { raster, ink, caption } = photo(gray);
       if (neighbour === 'printed specifications') caption(108, 80, gray);
@@ -195,6 +195,12 @@ describe('neutral overlay grounding', () => {
         scene.registerPart({ ...margin, name: 'cast-shadow', kind: 'cast-shadow', provenance: 'tier0-classical',
           mask: createScenePartMaskHandle({ workingAlpha: margin.markCore!, working: size, native }) });
       }
+      if (neighbour === 'contact shadow') {
+        const contact = new Uint8Array(size.width * size.height);
+        contact[187 * size.width + 108] = 255;
+        scene.registerPart({ ...margin, name: 'contact-shadow', kind: 'contact-shadow', provenance: 'tier0-classical',
+          mask: createScenePartMaskHandle({ workingAlpha: contact, working: size, native }) });
+      }
       if (neighbour === 'printed specifications') {
         const print = ink.slice();
         print.fill(0, size.width * 160);
@@ -208,7 +214,7 @@ describe('neutral overlay grounding', () => {
       expect(result.doubts[0]?.note).toBe(COPY.groundingCaptionLocation);
       expect(scene.getPart('overlay')).toBeNull();
       expect(read).toHaveBeenCalledTimes(neighbour === 'native-only ink' ? 1 : 0);
-      expect(segmentText).toHaveBeenCalledTimes(neighbour === 'cast shadow' ? 0 : 1);
+      expect(segmentText).toHaveBeenCalledTimes(neighbour.endsWith('shadow') ? 0 : 1);
     },
   );
 
@@ -220,6 +226,30 @@ describe('neutral overlay grounding', () => {
       createSceneModelQueryResolver(scene), new AbortController().signal, grayGoal);
     expect(result.doubts[0]?.note).toBe(COPY.groundingCaptionLocation);
     expect(scene.getPart('overlay')).toBeNull();
+  });
+
+  it.each(['working', 'native'] as const)('refuses a collar inside the full %s extent, even in a matte gap', async grid => {
+    const { raster, ink } = photo(gray);
+    const { native } = nativePixels(raster, ink);
+    const { scene } = sceneFor(raster, native);
+    const product = scene.getPart('product')!;
+    const margin = scene.getPart('margin-mark:0')!;
+    const extent = product.bounds[grid];
+    scene.registerPart({ ...product, bounds: { ...product.bounds,
+      [grid]: { ...extent, height: margin.bounds[grid].y + 1 - extent.y },
+    } });
+    const read = vi.fn(async (roi: PixelRect) => sliceRgbaRect(native.data, native.width, roi));
+    const measure = vi.spyOn(overlayMeasurement, 'measureNeutralOverlay');
+    try {
+      const result = await groundLayerProgramQueries(program('caption', grayGoal),
+        createSceneModelQueryResolver(scene, { size: native, read }), new AbortController().signal, grayGoal);
+      expect(result.doubts[0]?.note).toBe(COPY.groundingCaptionLocation);
+      expect(scene.getPart('overlay')).toBeNull();
+      expect(measure).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(grid === 'native' ? 1 : 0);
+    } finally {
+      measure.mockRestore();
+    }
   });
 
   it.each(['white caption', 'red caption'])('does not let %s overrule the requested pigment', async noun => {
