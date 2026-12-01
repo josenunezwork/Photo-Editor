@@ -23,7 +23,7 @@ import {
   createTextContent,
 } from '@/model/Layer';
 import type { Compositor } from '@/engine/Compositor';
-import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
@@ -464,6 +464,10 @@ describe('Healing edge feedback', () => {
     expect(inside.currentTarget.setPointerCapture).toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(2);
     act(() => result.current.endPointer({ ...corner, type: 'pointerup', buttons: 0 }));
+    expect(hasPendingRasterCommit()).toBe(true);
+    expect(showToast).toHaveBeenCalledTimes(2);
+    act(flushPendingRasterCommit);
+    expect(hasPendingRasterCommit()).toBe(false);
     expect(showToast).toHaveBeenCalledTimes(3);
     expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
       label: toolOptionsBarCopy.healUseFittingSize(2),

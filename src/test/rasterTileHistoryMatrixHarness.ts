@@ -9,7 +9,7 @@ import { solveLaplaceFill } from '@/lib/poisson';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
-import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 import { removeRedEyeRegion } from '@/tools/paint/redEye';
@@ -721,6 +721,7 @@ export function executeOrderedToolPairMatrix(
         return;
       case 'heal':
         runStrokeGesture('heal', from, to, pointerId, { brushOpacity: 90, brushSize: 18, healAutomatic: false });
+        flushSync(flushPendingRasterCommit);
         return;
       case 'smudge':
         runStrokeGesture('smudge', from, to, pointerId, { smudgeRate: 70, brushSize: 24 });
