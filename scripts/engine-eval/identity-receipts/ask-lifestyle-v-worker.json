@@ -1,0 +1,1193 @@
+{
+  "sourceRevision": "391078a41d8ab1f6fce39105418bf8993a74da85",
+  "workerImage": "sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3",
+  "maskSource": "fixture",
+  "ready": true,
+  "exitCode": 0,
+  "scoreReceiptSha256": "1555ef0e662bebd9f4476011df2d8614cde35b70362d1f29d074a79877a24e2b",
+  "cases": 52,
+  "nativeCases": 4,
+  "routedDelivered": 52,
+  "methodOutcomes": 260,
+  "deliveredOutcomes": 214,
+  "refusedOutcomes": 46,
+  "deviations": {
+    "outsideRgbMaxDelta": 0,
+    "alphaMaxDelta": 0,
+    "projectedPreviewOutsideMaxDelta": 38
+  },
+  "meanRoutedTruthRgbMae": 11.78529866383626,
+  "meanRoutedTruthCiede2000": 4.660837587798401,
+  "meanRoutedUnsignedGhost": 0.24689821099140133,
+  "routedCases": [
+    {
+      "id": "shadow-01",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 13.435857772827148,
+      "truthCiede2000": 4.248943763368297
+    },
+    {
+      "id": "shadow-02",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        250,
+        1000,
+        850
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 5.803851127624512,
+      "truthCiede2000": 2.5810647177683785
+    },
+    {
+      "id": "shadow-03",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 14.56557559967041,
+      "truthCiede2000": 6.923563612128266
+    },
+    {
+      "id": "shadow-04",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        230,
+        1000,
+        830
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 4.548076152801514,
+      "truthCiede2000": 1.7699759912213533
+    },
+    {
+      "id": "shadow-05",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        250,
+        1000,
+        850
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 71.11145782470703,
+      "truthCiede2000": 24.500999906974357
+    },
+    {
+      "id": "shadow-06",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        420,
+        1000,
+        1000
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 2.632629632949829,
+      "truthCiede2000": 0.7833998467333203
+    },
+    {
+      "id": "shadow-07",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 3.3837761878967285,
+      "truthCiede2000": 1.7938421017373158
+    },
+    {
+      "id": "shadow-08",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 4.843311309814453,
+      "truthCiede2000": 1.8453354418538321
+    },
+    {
+      "id": "uniform-09",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        224,
+        1000,
+        824
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 1.139573097229004,
+      "truthCiede2000": 0.6692245536049144
+    },
+    {
+      "id": "uniform-10",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        236,
+        1000,
+        836
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 1.3579639196395874,
+      "truthCiede2000": 0.43059681562618973
+    },
+    {
+      "id": "uniform-11",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        212,
+        1000,
+        812
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 2.431147575378418,
+      "truthCiede2000": 0.9526196170759107
+    },
+    {
+      "id": "uniform-12",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        296,
+        1000,
+        896
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 2.5601093769073486,
+      "truthCiede2000": 0.8529377106971581
+    },
+    {
+      "id": "uniform-13",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        128,
+        1000,
+        728
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 3.198686361312866,
+      "truthCiede2000": 1.3024048733301299
+    },
+    {
+      "id": "uniform-14",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        104,
+        1000,
+        704
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 2.064586639404297,
+      "truthCiede2000": 1.1665279569425593
+    },
+    {
+      "id": "wide-15",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        230,
+        1000,
+        830
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 7.819090366363525,
+      "truthCiede2000": 2.5280689719140526
+    },
+    {
+      "id": "wide-16",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        230,
+        1000,
+        830
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 17.586658477783203,
+      "truthCiede2000": 6.36494621415106
+    },
+    {
+      "id": "wide-17",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        230,
+        1000,
+        830
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 1.534414291381836,
+      "truthCiede2000": 1.248685824684349
+    },
+    {
+      "id": "wide-18",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        230,
+        1000,
+        830
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 4.197729587554932,
+      "truthCiede2000": 2.3334956013546533
+    },
+    {
+      "id": "wide-19",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        280,
+        1000,
+        880
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 1.863839030265808,
+      "truthCiede2000": 1.089487763907715
+    },
+    {
+      "id": "wide-20",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        280,
+        1000,
+        880
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 18.51769256591797,
+      "truthCiede2000": 5.726205361603834
+    },
+    {
+      "id": "badge-21",
+      "nativeSize": [
+        1775,
+        1087
+      ],
+      "nativeBox": [
+        449,
+        265,
+        1775,
+        865
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 5.383232593536377,
+      "truthCiede2000": 3.2848979891956485
+    },
+    {
+      "id": "badge-22",
+      "nativeSize": [
+        1742,
+        1067
+      ],
+      "nativeBox": [
+        0,
+        137,
+        1367,
+        737
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 49.69697570800781,
+      "truthCiede2000": 21.027140139153282
+    },
+    {
+      "id": "badge-23",
+      "nativeSize": [
+        2000,
+        1341
+      ],
+      "nativeBox": [
+        100,
+        531,
+        1580,
+        1131
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 2.6151552200317383,
+      "truthCiede2000": 0.9357459332709633
+    },
+    {
+      "id": "badge-24",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        200,
+        1000,
+        800
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 16.46295928955078,
+      "truthCiede2000": 6.7466293659933445
+    },
+    {
+      "id": "badge-25",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        250,
+        1000,
+        850
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 15.758403778076172,
+      "truthCiede2000": 4.791216913093843
+    },
+    {
+      "id": "badge-26",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        280,
+        1000,
+        880
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 10.843450546264648,
+      "truthCiede2000": 3.6657573537169954
+    },
+    {
+      "id": "periodic-27",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        40,
+        1000,
+        640
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 25.66658592224121,
+      "truthCiede2000": 9.340501412917753
+    },
+    {
+      "id": "periodic-28",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        40,
+        1000,
+        640
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 10.778556823730469,
+      "truthCiede2000": 4.495289479527285
+    },
+    {
+      "id": "periodic-29",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        270,
+        1000,
+        870
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 3.700524091720581,
+      "truthCiede2000": 1.6257235615725445
+    },
+    {
+      "id": "periodic-30",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        280,
+        1000,
+        880
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 3.4000000953674316,
+      "truthCiede2000": 0.914273455355546
+    },
+    {
+      "id": "periodic-31",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        80,
+        1000,
+        680
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 6.422732830047607,
+      "truthCiede2000": 3.259973258130439
+    },
+    {
+      "id": "periodic-32",
+      "nativeSize": [
+        320,
+        320
+      ],
+      "nativeBox": [
+        0,
+        0,
+        320,
+        320
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 5.342764854431152,
+      "truthCiede2000": 2.041525373673266
+    },
+    {
+      "id": "tight-shadow-stack-33",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 34.85393142700195,
+      "truthCiede2000": 13.217954025725218
+    },
+    {
+      "id": "tight-shadow-stack-34",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 22.803104400634766,
+      "truthCiede2000": 9.715905467807588
+    },
+    {
+      "id": "tight-shadow-stack-35",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 12.017939567565918,
+      "truthCiede2000": 4.473518851364586
+    },
+    {
+      "id": "tight-shadow-stack-36",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 13.926108360290527,
+      "truthCiede2000": 5.946919634898661
+    },
+    {
+      "id": "tight-shadow-stack-37",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 19.77052116394043,
+      "truthCiede2000": 9.244622092637272
+    },
+    {
+      "id": "tight-shadow-stack-38",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 14.420846939086914,
+      "truthCiede2000": 6.04106941428878
+    },
+    {
+      "id": "emboss-bevel-39",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        224,
+        1000,
+        824
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 5.577219486236572,
+      "truthCiede2000": 1.937049612083469
+    },
+    {
+      "id": "emboss-bevel-40",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        224,
+        1000,
+        824
+      ],
+      "delivered": true,
+      "method": "fill:match-ring",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 7.51133394241333,
+      "truthCiede2000": 2.1978055900046125
+    },
+    {
+      "id": "emboss-bevel-41",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        212,
+        1000,
+        812
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 10.696916580200195,
+      "truthCiede2000": 2.908372485667332
+    },
+    {
+      "id": "emboss-bevel-42",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        296,
+        1000,
+        896
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 5.4406256675720215,
+      "truthCiede2000": 1.843287191047378
+    },
+    {
+      "id": "emboss-bevel-43",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        128,
+        1000,
+        728
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 3.0418481826782227,
+      "truthCiede2000": 1.0829246402282358
+    },
+    {
+      "id": "emboss-bevel-44",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        104,
+        1000,
+        704
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 22.120882034301758,
+      "truthCiede2000": 6.839844707068335
+    },
+    {
+      "id": "diagonal-multi-surface-45",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        230,
+        1000,
+        830
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 17.61865997314453,
+      "truthCiede2000": 6.4128225830498495
+    },
+    {
+      "id": "diagonal-multi-surface-46",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        230,
+        1000,
+        830
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 4.6189985275268555,
+      "truthCiede2000": 2.2932435967634284
+    },
+    {
+      "id": "diagonal-multi-surface-47",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 3.4413087368011475,
+      "truthCiede2000": 2.2461385341332245
+    },
+    {
+      "id": "diagonal-multi-surface-48",
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "nativeBox": [
+        0,
+        220,
+        1000,
+        820
+      ],
+      "delivered": true,
+      "method": "inpaint:donor",
+      "exteriorAudit": "preview",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 4.361622333526611,
+      "truthCiede2000": 1.8400318574958805
+    },
+    {
+      "id": "native-49",
+      "nativeSize": [
+        4000,
+        4000
+      ],
+      "nativeBox": [
+        0,
+        0,
+        4000,
+        4000
+      ],
+      "delivered": true,
+      "method": "inpaint:lama",
+      "exteriorAudit": "native-envelope",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 49.78163146972656,
+      "truthCiede2000": 25.415642964777923
+    },
+    {
+      "id": "native-50",
+      "nativeSize": [
+        4000,
+        4000
+      ],
+      "nativeBox": [
+        0,
+        0,
+        4000,
+        4000
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "native-envelope",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 38,
+      "truthRgbMae": 5.36382532119751,
+      "truthCiede2000": 2.1047884643638395
+    },
+    {
+      "id": "native-51",
+      "nativeSize": [
+        4000,
+        4000
+      ],
+      "nativeBox": [
+        0,
+        0,
+        4000,
+        4000
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "native-envelope",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 0,
+      "truthRgbMae": 12.377666473388672,
+      "truthCiede2000": 4.608105689559428
+    },
+    {
+      "id": "native-52",
+      "nativeSize": [
+        4000,
+        4000
+      ],
+      "nativeBox": [
+        0,
+        0,
+        4000,
+        4000
+      ],
+      "delivered": true,
+      "method": "op:remove-mark",
+      "exteriorAudit": "native-envelope",
+      "outsideMaxDelta": 0,
+      "outsideRgbMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "projectedPreviewOutsideMaxDelta": 6,
+      "truthRgbMae": 2.423171281814575,
+      "truthCiede2000": 0.7525062802732136
+    }
+  ],
+  "browser": {
+    "photo": "71-WoodLockers_Premier_FogLockers.jpg",
+    "photoSha256": "a507cee8e8f1a49f986fddfc1688e778ff49779075d3c9f358558fe1593edce7",
+    "viewport": [
+      1440,
+      900
+    ],
+    "sourceDimensions": [
+      800,
+      528
+    ],
+    "initialReply": "Needs a check. Click the subject on the photo to confirm what to keep.",
+    "correctionReply": "Click the lockers on the photo to confirm what to keep.",
+    "brushReply": "I couldn’t separate that subject cleanly; try marking it with Brush · Esc to cancel",
+    "secondsToInitialReply": 3.5970594999999994,
+    "secondsFromClickToBrush": 2.250633167,
+    "firstAndLastHistoryDepth": [
+      0,
+      0
+    ],
+    "documentStateUnchanged": true,
+    "externalRequestsBlocked": 0,
+    "pageErrors": 0,
+    "brushScreenshotSha256": "9d356d20e7b70d71cd7ebf339ad4ae8ec70ab470b6020b1b03cb023851c46c98"
+  }
+}

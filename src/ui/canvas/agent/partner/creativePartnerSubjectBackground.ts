@@ -165,7 +165,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
       }
       if (!draft) {
-        if (!cache.isSubjectLowConfidence()) recordMissingMaskFailure(source.sourceTier);
+        if (!cache.replacementNeedsSubjectConfirmation()) recordMissingMaskFailure(source.sourceTier);
         return null;
       }
       const forKeep = async (keepSignal: AbortSignal) => {
@@ -196,6 +196,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     getRefusalReason: () => cache.getRefusalReason(),
     hasFace: () => cache.hasFace(),
     isSubjectLowConfidence: () => cache.isSubjectLowConfidence(),
+    replacementNeedsSubjectConfirmation: () => cache.replacementNeedsSubjectConfirmation(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
     isSourceAlphaCutout: () => cache.isSourceAlphaCutout(),
     forKeep: (target: SubjectBackgroundTarget, signal: AbortSignal) => cache.forKeep(target, 'local', signal),

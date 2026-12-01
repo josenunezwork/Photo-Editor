@@ -2,12 +2,16 @@ import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
 import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
-import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, subjectMatteInteriorHoleFraction } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { measureSubjectCutoutQuality, subjectCutoutNeedsEdgeCheck } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
+import { dilate, labelComponents } from '@/lib/marketplace/morphology';
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { computeSubjectCutout } from './subjectCutout';
 
 export interface PointObjectCutoutResult {
   readonly alpha: Uint8Array;
   readonly method: SubjectCutoutMethod;
+  readonly faceGrid?: FaceConfidenceGridV1 | null;
 }
 
 export interface IsolatePointedObjectOptions {
@@ -20,6 +24,10 @@ export interface IsolatePointedObjectOptions {
   readonly signal: AbortSignal;
   readonly defaultFeatherRadiusPx: number;
   readonly preferWholeSubject?: boolean | undefined;
+  /**
+   * The request explicitly excludes a person from the confirmed subject.
+   */
+  readonly excludePeople?: boolean | undefined;
   readonly computeCutout?: (
     source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
     signal: AbortSignal,
@@ -317,6 +325,50 @@ function upsampleMaskBilinear(
 }
 
 /**
+ * Color grouping can connect a shirt to a product and treat the trousers as background. Separate
+ * the clicked component from the portrait before deciding whether to include the person.
+ */
+function settleDetectedPersonInPointedMask(
+  mask: Float32Array, personAlpha: Uint8Array, work: { width: number; height: number; rgba: Uint8Array },
+  clickX: number, clickY: number, excludePeople: boolean, hasPortraitEvidence: boolean,
+): Float32Array | null {
+  const { width, height, rgba } = work;
+  const click = clickY * width + clickX;
+  if (mask[click]! < 0.5) return null;
+  const person = Uint8Array.from(personAlpha, alpha => alpha >= 128 ? 1 : 0);
+  const band = Math.max(2, Math.round(Math.max(width, height) * 0.006));
+  const nearPerson = dilate(person, width, height, band);
+  const { labels: candidateLabels } = labelComponents(Uint8Array.from(mask, value => value >= 0.5 ? 1 : 0), width, height, 8);
+  const root = candidateLabels[click]!;
+  let joinsPerson = false;
+  for (let i = 0; i < mask.length && !joinsPerson; i += 1) {
+    joinsPerson = candidateLabels[i] === root && nearPerson[i] === 1;
+  }
+  const toAlpha = (value: number) => Math.round(Math.max(0, Math.min(1, value)) * 255);
+  if (!joinsPerson) {
+    return subjectCutoutNeedsEdgeCheck(measureSubjectCutoutQuality(width, height, rgba, Uint8Array.from(mask, toAlpha)))
+      ? null : mask;
+  }
+  if (!hasPortraitEvidence || nearPerson[click]) return null;
+  if (!excludePeople && subjectMatteInteriorHoleFraction(width, height, personAlpha, rgba) >= 0.0002) return null;
+  const outsidePerson = Uint8Array.from(candidateLabels, (id, i) => id === root && !nearPerson[i] ? 1 : 0);
+  const { labels } = labelComponents(outsidePerson, width, height, 8);
+  const clickedPart = labels[click]!;
+  const object = Uint8Array.from(labels, (label, i) => label === clickedPart ? toAlpha(mask[i]!) : 0);
+  if (subjectCutoutNeedsEdgeCheck(measureSubjectCutoutQuality(width, height, rgba, object))) return null;
+
+  const objectRim = excludePeople ? null : dilate(Uint8Array.from(object, value => value >= 128 ? 1 : 0), width, height, band + 1);
+  return Float32Array.from(object, (value, i) => {
+    if (value > 0) return mask[i]!;
+    if (!objectRim) return 0;
+    // Only bridge the gap right next to the clicked object. A piece of wall connected through
+    // the person falls outside that seam.
+    const seam = nearPerson[i] && objectRim[i] && candidateLabels[i] === root ? mask[i]! : 0;
+    return Math.max(seam, personAlpha[i]! / 255);
+  });
+}
+
+/**
  * Isolates the object or background under `(docX, docY)` using the on-device Subject/Background
  * segmenter combined with adaptive colour-connected component isolation. Co-located in the
  * marketplace-batch chunk alongside `computeSubjectCutout` so opening Ask downloads none of it
@@ -357,7 +409,19 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     return { threshold, mask: filled, stats: measureBinaryMask(filled, work.width, work.height) };
   });
 
+  const readBusyPointMask = (regionMask?: Uint8Array): Float32Array | null => {
+    const pointed = segmentBusySceneSubject(workBuffer, null, {
+      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
+      ...(regionMask ? { regionMask } : {}),
+    });
+    return pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96
+      ? Float32Array.from(pointed.alpha, v => v / 255) : null;
+  };
+
   let chosenWorkMask: Float32Array | null = null;
+  // Only the person model's own matte outlines the person; a contrast recovery beside a face does not.
+  const detectedPerson = cutout && cutout.alpha.length === work.width * work.height && cutout.faceGrid && cutout.method === 'portrait'
+    ? cutout.alpha : null;
 
   if (cutout && cutout.alpha.length === work.width * work.height) {
     const cutoutLowConfidence = assessSubjectMatteConfidenceV1({
@@ -366,18 +430,11 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
       rgba: work.rgba,
       subjectAlpha: cutout.alpha,
       method: cutout.method,
-      hasFace: Boolean('faceGrid' in cutout && cutout.faceGrid),
+      hasFace: Boolean(cutout.faceGrid),
     }) === 'low';
     const clickedSubjectAlpha = cutout.alpha[wy * work.width + wx]!;
     if (clickedSubjectAlpha < 96) {
-      if (cutoutLowConfidence) {
-        const pointed = segmentBusySceneSubject(workBuffer, null, {
-          point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
-        });
-        if (pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96) {
-          chosenWorkMask = Float32Array.from(pointed.alpha, v => v / 255);
-        }
-      }
+      if (cutoutLowConfidence || (options.preferWholeSubject && detectedPerson)) chosenWorkMask = readBusyPointMask();
       if (!chosenWorkMask) {
         const boundedProp = fuzzyCandidates.find(
           (cand) =>
@@ -388,7 +445,7 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
         );
         if (boundedProp) {
           chosenWorkMask = boundedProp.mask;
-        } else if (!cutoutLowConfidence) {
+        } else if (!cutoutLowConfidence && !(options.preferWholeSubject && detectedPerson)) {
           const bgMask = new Float32Array(work.width * work.height);
           for (let i = 0; i < cutout.alpha.length; i += 1) {
             bgMask[i] = (255 - cutout.alpha[i]!) / 255;
@@ -460,13 +517,6 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }
   }
 
-  const readBusyPointMask = (): Float32Array | null => {
-    const pointed = segmentBusySceneSubject(workBuffer, null, {
-      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
-    });
-    return pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96
-      ? Float32Array.from(pointed.alpha, v => v / 255) : null;
-  };
   if (!chosenWorkMask && options.preferWholeSubject) chosenWorkMask = readBusyPointMask();
 
   if (!chosenWorkMask) {
@@ -487,6 +537,25 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
   }
 
   if (!chosenWorkMask && !options.preferWholeSubject) chosenWorkMask = readBusyPointMask();
+
+  if (options.preferWholeSubject && chosenWorkMask) {
+    if (options.excludePeople && cutout?.faceGrid && (!detectedPerson || detectedPerson[wy * work.width + wx]! >= 96)) {
+      chosenWorkMask = null;
+    } else if (detectedPerson && detectedPerson[wy * work.width + wx]! < 96) {
+      const hasPortraitEvidence = cutout?.faceGrid?.portraitEvidence === true;
+      const settle = (candidate: Float32Array) => settleDetectedPersonInPointedMask(
+        candidate, detectedPerson, work, wx, wy, options.excludePeople === true, hasPortraitEvidence,
+      );
+      chosenWorkMask = settle(chosenWorkMask);
+      if (!chosenWorkMask && hasPortraitEvidence) {
+        // A second solve starts with the visible product separated from the person, so similar
+        // colors on either side of their outline cannot connect through their clothes.
+        const outsidePerson = Uint8Array.from(detectedPerson, value => value < 96 ? 255 : 0);
+        const pointed = readBusyPointMask(outsidePerson);
+        if (pointed) chosenWorkMask = settle(pointed);
+      }
+    }
+  }
 
   if (!chosenWorkMask) {
     const spotRadius = Math.max(4, Math.round(Math.min(work.width, work.height) * 0.08));

@@ -197,6 +197,15 @@ describe('computed subject and background replies', () => {
     const reply = describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: whole });
     expect(reply?.text).not.toMatch(/^(?:Background|Subject) /u);
   });
+  it('describes a subject correction as the same white background around the new subject', () => {
+    const fill = { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 } as const;
+    const before = regional(fill);
+    const lockers = { ...region, regionId: 'around-lockers' };
+    const after = { ...before, regions: [lockers],
+      operations: [{ ...fill, instanceId: 'regional', scope: { kind: 'region' as const, regionId: lockers.regionId } }] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'No, keep the lockers, not the woman', before, after })?.text)
+      .toBe('Made the background white.');
+  });
   it('names the side and strength when the backdrop is narrowed', () => {
     const fill = { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255,
       opacityPermille: 833, transparentPermille: 0 } as const;
@@ -445,6 +454,13 @@ it('labels subject confirmation as needs a check when automatic subject targetin
   const reply = describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'make the background white' }]);
   expect(reply).toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject });
   expect(reply.text).toMatch(/needs a check/i);
+});
+
+it('asks for a click on the subject a correction names, never how to protect it', () => {
+  expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'No, keep the lockers, not the woman' }]))
+    .toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the lockers') });
+  expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'The lockers are the product, put them on white instead' }]).text)
+    .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the lockers'));
 });
 
 it('asks for the named part to be marked when a recolour names one part of the product', () => {
