@@ -31,6 +31,8 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
+import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 export interface CompetitionKindCalibrationEntry {
   readonly enabled: boolean;
@@ -408,6 +410,7 @@ export interface RunLayerCompetitionInput {
   readonly runSource: RunSourceFn;
   readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
+  readonly sandboxConcurrency?: number;
   readonly sharePreviews: boolean;
   readonly rankCandidates?: CandidateRankerFn;
   readonly personMask?: Uint8Array | null;
@@ -415,6 +418,65 @@ export interface RunLayerCompetitionInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
   readonly signal?: AbortSignal;
+}
+
+type CandidateRender =
+  | {
+      proposal: ProposedLayerCandidate;
+      composited: CompositedLayerSource;
+      matte: ResolvedMatte;
+      limit: Uint8Array | undefined;
+      targetLab: RecolorTarget['lab'] | undefined;
+    }
+  | { refused: RefusedLayerCandidate }
+  | { error: unknown };
+
+async function renderCompetingSources(input: RunLayerCompetitionInput, swatch: RecolorTarget | null): Promise<readonly CandidateRender[]> {
+  if (input.signal?.aborted) return [];
+  const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
+  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
+  const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
+  const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
+    input.runSource(source, crop, alpha, band, sourceStage, input.signal);
+  const advertised = input.sandboxConcurrency ?? 1;
+  // Donor retains the whole render grid. Avoid overlapping those buffers on native-size grids.
+  const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
+    && Number.isSafeInteger(advertised) && advertised > 0
+    ? Math.min(advertised, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY) : 1;
+  const results: CandidateRender[] = [];
+  let next = 0;
+  let failed = false;
+
+  async function renderNext() {
+    while (next < proposals.length && !failed && !input.signal?.aborted) {
+      const index = next++;
+      const proposal = proposals[index]!;
+      try {
+        const settings = physicalRecolorSettings(proposal.source, swatch, Boolean(input.matte.edge));
+        const scope = settings && stage && physicalRecolorWriteScope(input.layer, stage.atlas, settings.protectHardware);
+        const limit = input.writeLimit?.(proposal.source);
+        let matte = input.matte;
+        if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
+        if (settings && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail);
+        results[index] = { proposal, composited, matte, limit, targetLab: settings ? swatch?.lab : undefined };
+      } catch (error) {
+        if (error instanceof SourceUnavailableError) {
+          results[index] = { refused: Object.freeze({
+            proposal,
+            sourceKind: error.sourceKind,
+            reason: error.message,
+          }) };
+        } else {
+          results[index] = { error };
+          failed = true;
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(capacity, proposals.length) }, renderNext));
+  return results;
 }
 
 /**
@@ -430,37 +492,20 @@ export async function runLayerCompetition(
     return null;
   }
 
-  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
   const swatch = kind !== 'recolor' ? null
     : input.recolorTarget === undefined ? requestedRecolorTarget(input.goal) : input.recolorTarget;
-  const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
-
-  for (const proposal of input.proposals) {
+  const results = await renderCompetingSources(input, swatch);
+  if (input.signal?.aborted) return null;
+  for (const result of results) {
     if (input.signal?.aborted) return null;
-    if (!isOnDeviceSource(proposal.source)) continue;
-    const settings = physicalRecolorSettings(proposal.source, swatch, Boolean(input.matte.edge));
-    const scope = settings && stage && physicalRecolorWriteScope(input.layer, stage.atlas, settings.protectHardware);
-    const limit = input.writeLimit?.(proposal.source);
-    let paintMatte = input.matte;
-    if (scope && stage) paintMatte = { ...paintMatte, alpha: limitWriteAlpha(paintMatte.alpha, scope(stage.grid, paintMatte.roi)) };
-    if (settings && limit) paintMatte = { ...paintMatte, alpha: limitWriteAlpha(paintMatte.alpha, limit) };
-    let composited: CompositedLayerSource;
-    try {
-      composited = await renderLayerSource(proposal.source, rgbCrop, paintMatte, stage, input.runSource, input.baseRaster, proposal.detail);
-    } catch (error) {
-      if (error instanceof SourceUnavailableError) {
-        refused.push(Object.freeze({
-          proposal,
-          sourceKind: error.sourceKind,
-          reason: error.message,
-        }));
-        continue;
-      }
-      throw error;
+    if ('error' in result) throw result.error;
+    if ('refused' in result) {
+      refused.push(result.refused);
+      continue;
     }
-    if (input.signal?.aborted) return null;
+    const { proposal, composited, matte, limit, targetLab } = result;
 
     const raster = limit
       ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit)
@@ -469,9 +514,9 @@ export async function runLayerCompetition(
       kind,
       before: input.baseRaster,
       after: raster,
-      matte: layerSourceVerificationMatte(proposal.source, paintMatte, swatch),
+      matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
       targetRgb: recolorReviewTarget(proposal.source, swatch),
-      targetLab: settings ? swatch?.lab : undefined,
+      targetLab,
       personMask: input.personMask,
       targetsPerson: input.targetsPerson,
       userPermissionMask: input.userPermissionMask,

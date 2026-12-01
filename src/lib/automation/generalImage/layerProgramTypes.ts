@@ -538,6 +538,7 @@ export type RunSourceFn = (
     where?: MatteExpr;
     recolorTarget?: import('./targetColorResolver').RecolorTarget | null;
   }>,
+  signal?: AbortSignal,
 ) => RgbCrop | Promise<RgbCrop>;
 
 export type RenderProgramFn = (

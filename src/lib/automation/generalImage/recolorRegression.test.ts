@@ -214,7 +214,7 @@ it.each([
       recolorTarget: resolveProgramRecolorTargets(program, scopedAtlas, () => goal).get(right),
       baseRaster: working, matte: resolveMatte(rightLayer.where, undefined, scopedAtlas, 'working'),
       runSource: plannerSource, stage: { atlas: scopedAtlas, frame: null, grid: 'working' },
-      proposals: proposeLayerCandidates(rightLayer, { maxCandidates: 2 }), sharePreviews: false,
+      proposals: proposeLayerCandidates(rightLayer, { maxCandidates: 2 }), sandboxConcurrency: 3, sharePreviews: false,
     });
     expect(competition?.winner.nativeReplay).toMatchObject({ kind: 'recolor', settings: { target: expected[1] } });
     expect(competition?.winner.score.recolor?.medianTargetDeltaE).toBeCloseTo(0);
