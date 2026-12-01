@@ -1,0 +1,373 @@
+{
+  "item": "plan-codex-4 item 2",
+  "base": "a1d5643fc50397b98432238f827271b3ddfe7c5a",
+  "implementation": "0bf08658624cac849f643e4d206c1312ab1a0711",
+  "focusedWorkerTests": "0a1b6199669a441d376d6401070a1a8e14af92e8",
+  "pythonTests": "77b960838a0d0bc530468eb63222198a9d1dbe2c",
+  "scope": {
+    "heldOutPathsOpened": 0,
+    "paidCalls": 0,
+    "modelCalls": 0,
+    "providerSpendDollars": 0
+  },
+  "reproduction": {
+    "random": {
+      "mainApplied": 1,
+      "mainChangedRgbPixels": 7168,
+      "ringRgbMae": 76.591,
+      "ringGradientMae": 24.215
+    },
+    "hardware": {
+      "mainApplied": 1,
+      "ringRgbMae": 0.339,
+      "ringGradientMae": 0.348,
+      "candidatePhaseChecked": 1,
+      "candidateApplied": 0
+    },
+    "curvedPhase": {
+      "ringRgbMae": 9.993,
+      "ringGradientMae": 3.82,
+      "candidatePhaseChecked": 1,
+      "candidateApplied": 0
+    }
+  },
+  "tests": {
+    "typecheck": "passed",
+    "python": {
+      "suite": "Queued",
+      "touchingNeighbourAndFastener": "Passed in isolation"
+    },
+    "focusedWorker": {
+      "filesPassed": 1,
+      "testsPassed": 15,
+      "sha256": "ac93391d4aa54bc04cf058a9fe122b423c63ee759ef97b930a09f4669fba0fc8"
+    },
+    "initialFolders": {
+      "runtime": {
+        "filesPassed": 41,
+        "testsPassed": 553
+      },
+      "worker": {
+        "filesPassed": 144,
+        "filesFailed": 2,
+        "testsPassed": 1877,
+        "testsFailed": 2
+      },
+      "failures": [
+        "The fixture proposed measured removal without providing its worker. Corrected in the focused rerun.",
+        "Shared measured-removal packing headroom is 1479 on both arms."
+      ],
+      "sha256": "0942334b6665bdf7b46c57db9b98c39a7ec367ba20a38617c598f17fba07f934"
+    },
+    "packing": {
+      "guard": {
+        "testsPassed": 10,
+        "testsFailed": 1,
+        "testsSkipped": 10,
+        "sha256": "714f23f44f006767ffe1fad5705446dd73b3c3fc49c6f64fbaa15ab6a56d6a8a"
+      },
+      "donorMaxCharacters": 30891,
+      "donorMinimumHeadroom": 1877,
+      "measuredRemovalMinimumHeadroom": 1479,
+      "baselineResult": "The packed measured-removal programs are byte-identical to pinned main, with minimum headroom 1479.",
+      "baselineProbeSha256": "16f44b43e300909865c197b1bf327583d64d19aaa5febe2abe7c7e14c24b27b0",
+      "baselineIsolatedTest": {
+        "result": "Queued"
+      }
+    }
+  },
+  "fastLanding": {
+    "cases": 94,
+    "nativeKeep": "v2-native-3",
+    "unexpected": [],
+    "allowChanged": [],
+    "wallSeconds": 540.7972166659999,
+    "donorCalls": 0,
+    "sha256": "c7da1ed04c7181538e43e8619fad23f097db42e7209c47077023c1cb68e6a0cb"
+  },
+  "catalogue": {
+    "savedLook": 30,
+    "roleProgram": 30,
+    "differencesFromMainGolden": 0,
+    "sha256": "2ffa09c1410f3f93b940db2b4ef8cfee8cd927e45c04334e762d9c197fd1ce23"
+  },
+  "donorEnabledReplay": {
+    "groups": {
+      "v1": {
+        "cases": 52,
+        "main": {
+          "dispatched": 104,
+          "dispatchCases": 52,
+          "fallbackCalls": 2,
+          "fallbackCases": [
+            "diagonal-multi-surface-45"
+          ],
+          "phaseChecks": 0,
+          "fallbackApplied": 2,
+          "acceptedDonors": 82,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        },
+        "candidate": {
+          "dispatched": 104,
+          "dispatchCases": 52,
+          "fallbackCalls": 2,
+          "fallbackCases": [
+            "diagonal-multi-surface-45"
+          ],
+          "phaseChecks": 2,
+          "fallbackApplied": 0,
+          "acceptedDonors": 80,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        }
+      },
+      "wide": {
+        "cases": 6,
+        "main": {
+          "dispatched": 12,
+          "dispatchCases": 6,
+          "fallbackCalls": 0,
+          "fallbackCases": [],
+          "phaseChecks": 0,
+          "fallbackApplied": 0,
+          "acceptedDonors": 10,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        },
+        "candidate": {
+          "dispatched": 12,
+          "dispatchCases": 6,
+          "fallbackCalls": 0,
+          "fallbackCases": [],
+          "phaseChecks": 0,
+          "fallbackApplied": 0,
+          "acceptedDonors": 10,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        }
+      },
+      "periodic": {
+        "cases": 6,
+        "main": {
+          "dispatched": 12,
+          "dispatchCases": 6,
+          "fallbackCalls": 0,
+          "fallbackCases": [],
+          "phaseChecks": 0,
+          "fallbackApplied": 0,
+          "acceptedDonors": 10,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        },
+        "candidate": {
+          "dispatched": 12,
+          "dispatchCases": 6,
+          "fallbackCalls": 0,
+          "fallbackCases": [],
+          "phaseChecks": 0,
+          "fallbackApplied": 0,
+          "acceptedDonors": 10,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        }
+      },
+      "retained": {
+        "cases": 14,
+        "main": {
+          "dispatched": 27,
+          "dispatchCases": 14,
+          "fallbackCalls": 0,
+          "fallbackCases": [],
+          "phaseChecks": 0,
+          "fallbackApplied": 0,
+          "acceptedDonors": 12,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        },
+        "candidate": {
+          "dispatched": 27,
+          "dispatchCases": 14,
+          "fallbackCalls": 0,
+          "fallbackCases": [],
+          "phaseChecks": 0,
+          "fallbackApplied": 0,
+          "acceptedDonors": 12,
+          "exteriorRgbChanges": 0,
+          "alphaChanges": 0
+        }
+      }
+    },
+    "branchTransitions": [
+      {
+        "id": "diagonal-multi-surface-45",
+        "index": 0,
+        "base": {
+          "isBase": true,
+          "measurements": {
+            "donorApplied": 1,
+            "donorShiftX": 0,
+            "donorShiftY": 52,
+            "donorRingMae": 1.8,
+            "donorRingGradMae": 0.479,
+            "donorConfidence": 0.957,
+            "donorPeriodic": 1
+          },
+          "seconds": 3.2053,
+          "width": 1000,
+          "height": 600,
+          "input": "700f37d4281c05ef19b27cf958b52a248f1fea81365a80c3784b1dfcb2bfa4eb",
+          "output": "28c474b93c3298386afeb2097bb86b904e8d20e943762bb2f41724b2bbbf07f2",
+          "changed": 160952,
+          "outside": 0,
+          "alpha": 0
+        },
+        "candidate": {
+          "isBase": false,
+          "measurements": {
+            "donorApplied": 0,
+            "donorVerified": 0,
+            "donorPeriodic": 1,
+            "donorPhaseChecked": 1,
+            "donorShiftX": 0,
+            "donorShiftY": 52,
+            "donorRingMae": 1.8,
+            "donorRingGradMae": 0.479,
+            "donorConfidence": 0
+          },
+          "seconds": 3.4514,
+          "width": 1000,
+          "height": 600,
+          "input": "700f37d4281c05ef19b27cf958b52a248f1fea81365a80c3784b1dfcb2bfa4eb",
+          "output": "79531e241a108d44e4a39b3ee0b48ab5f70f587dc340fc17934480a92dacc1e0",
+          "changed": 0,
+          "outside": 0,
+          "alpha": 0
+        }
+      },
+      {
+        "id": "diagonal-multi-surface-45",
+        "index": 1,
+        "base": {
+          "isBase": true,
+          "measurements": {
+            "donorApplied": 1,
+            "donorShiftX": 0,
+            "donorShiftY": 48,
+            "donorRingMae": 1.701,
+            "donorRingGradMae": 0.483,
+            "donorConfidence": 0.9586,
+            "donorPeriodic": 1
+          },
+          "seconds": 3.1306,
+          "width": 1000,
+          "height": 600,
+          "input": "fedc7845cbdd90093efdcaffafedbf2451215fcce1132afe8e912a95b7815d72",
+          "output": "a06d54e4a9292f78e4aa3ddd5e44b2a080d75b9e7f1c161ad24ea5dd74beb329",
+          "changed": 158775,
+          "outside": 0,
+          "alpha": 0
+        },
+        "candidate": {
+          "isBase": false,
+          "measurements": {
+            "donorApplied": 0,
+            "donorVerified": 0,
+            "donorPeriodic": 1,
+            "donorPhaseChecked": 1,
+            "donorShiftX": 0,
+            "donorShiftY": 48,
+            "donorRingMae": 1.701,
+            "donorRingGradMae": 0.483,
+            "donorConfidence": 0
+          },
+          "seconds": 3.1503,
+          "width": 1000,
+          "height": 600,
+          "input": "fedc7845cbdd90093efdcaffafedbf2451215fcce1132afe8e912a95b7815d72",
+          "output": "79531e241a108d44e4a39b3ee0b48ab5f70f587dc340fc17934480a92dacc1e0",
+          "changed": 0,
+          "outside": 0,
+          "alpha": 0
+        }
+      }
+    ],
+    "unexpected": [],
+    "allowListed": [
+      "diagonal-multi-surface-45: routedRgbaSha256, nativeKeepSha256, removalMethod"
+    ],
+    "unexpectedRouted": [],
+    "observedRouteChange": {
+      "id": "diagonal-multi-surface-45",
+      "main": "inpaint:donor",
+      "candidate": "fill:match-ring",
+      "mainDraft": {
+        "targetRgbMae": 25.653401232239407,
+        "collateralCleanRgbMae": 12.327239649630624,
+        "outsideRoutedMattePixels": 0,
+        "alphaPixelsChanged": 0,
+        "rgbChangedPixels": 158578
+      },
+      "candidateDraft": {
+        "targetRgbMae": 39.39964793159814,
+        "collateralCleanRgbMae": 14.931453614419315,
+        "outsideRoutedMattePixels": 0,
+        "alphaPixelsChanged": 0,
+        "rgbChangedPixels": 175867
+      },
+      "visual": "The baseline draft duplicates locks and door numbers. The alternate draft flattens the area and raises truth error."
+    },
+    "sha256": "297b9bdb418bb829034d6d314e49f3b08710b230ea1c824a6c584d37a36588c6"
+  },
+  "nativePhotoSources": {
+    "positive": {
+      "id": "v2-native-3",
+      "nativeSize": [
+        4000,
+        4000
+      ],
+      "workingSize": [
+        256,
+        256
+      ],
+      "donorApplied": 1,
+      "phaseChecked": 1,
+      "pixelsDifferentFromMain": 0,
+      "provenanceAndPhaseSeconds": 0.003294709022156894,
+      "outsidePixelsChanged": 0,
+      "alphaPixelsChanged": 0
+    },
+    "refusal": {
+      "id": "v2-native-1",
+      "nativeSize": [
+        4000,
+        4000
+      ],
+      "workingSize": [
+        256,
+        256
+      ],
+      "mainChangedPixels": 26240,
+      "candidateChangedPixels": 0,
+      "phaseChecked": 1
+    },
+    "browser": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "witness": "v2-native-1",
+      "inspection": "Opened the truth, main donor output and declined input in the editor.",
+      "screenshots": {
+        "main": "ad05aff4e97f3d9338d6b3a8cf6c79dce7d38bd921b164005cb2de33cd435cc1",
+        "candidate": "da83e8c51fa06dc7e3d081c33c58c7775ed6c68291d42679f8852938fcbad399",
+        "truth": "dba8381a9159280bc43c53ae1bc1d9d442ce7551da8dd2ca7e7ce936093e11e6"
+      }
+    }
+  },
+  "unverified": [
+    "Fresh qualification",
+    "Quality with the other removal sources enabled on the affected diagonal request",
+    "Interactive Ask publication and Undo on the browser witness"
+  ]
+}
