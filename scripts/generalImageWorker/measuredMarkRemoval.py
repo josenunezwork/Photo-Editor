@@ -1,10 +1,106 @@
 """Choose a removal method using the permitted native region and its immediate surround."""
 
+from zlib import crc32
+
 import numpy as np
-from scipy import ndimage, spatial
+from scipy import fft, ndimage, spatial
 
 _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
 _MEASURED_REMOVAL_VENT_GUARD = False
+
+
+def _removal_grain_correlation(field, dy, dx):
+    h, w = field.shape
+    a = field[max(0, -dy):min(h, h - dy), max(0, -dx):min(w, w - dx)]
+    b = field[max(0, dy):min(h, h + dy), max(0, dx):min(w, w + dx)]
+    norm = np.sqrt(np.vdot(a, a) * np.vdot(b, b))
+    return float(np.vdot(a, b) / norm) if norm else 0.0
+
+
+def _removal_directional_grain(rgb, residual, far, med, box, strip_shape):
+    y0, y1, x0, x1 = box
+    h, w = rgb.shape[:2]
+    shape = (y1 - y0, x1 - x0)
+    if shape[0] * shape[1] > 512 ** 2:
+        return None
+
+    # Compare the imposed mirror period with two independent strips running along that axis.
+    # The 12–24 px ring keeps the high-pass filter footprint clear of marked pixels.
+    if shape[0] >= 2 * strip_shape[0] + 16 and x0 >= 24 and w - x1 >= 24:
+        period = (2 * strip_shape[0], 0)
+        strips = (np.s_[y0:y1, x0 - 24:x0 - 12], np.s_[y0:y1, x1 + 12:x1 + 24])
+        corridors = (np.s_[y0:y1, x0 - 24:x0], np.s_[y0:y1, x1:x1 + 24])
+    elif shape[1] >= 2 * strip_shape[1] + 16 and y0 >= 24 and h - y1 >= 24:
+        period = (0, 2 * strip_shape[1])
+        strips = (np.s_[y0 - 24:y0 - 12, x0:x1], np.s_[y1 + 12:y1 + 24, x0:x1])
+        corridors = (np.s_[y0 - 24:y0, x0:x1], np.s_[y1:y1 + 24, x0:x1])
+    else:
+        return None
+    if not all(np.all(far[strip]) for strip in strips):
+        return None
+    if any(np.max(np.abs(rgb[corridor] - med)) > 12 for corridor in corridors):
+        return None
+
+    fields, profiles, scales, gains = [], [], [], []
+    offsets = ((0, 1), (1, 0), (1, 1), (1, -1), (0, 2), (2, 0), (2, 2), (2, -2))
+    for strip, corridor in zip(strips, corridors):
+        samples = rgb[corridor]
+        # A small coherent brightness step can pass the span check but belongs to the substrate geometry.
+        corridor_profile = samples.mean(axis=0 if period[0] else 1)
+        if np.max(np.abs(np.diff(corridor_profile, axis=0))) > 2:
+            return None
+        # Detrend each strip on its own. The legacy high-pass removes some of the grain's
+        # longer wavelengths, which biases the measured spectrum across the brush direction.
+        clean = rgb[strip]
+        yy, xx = np.indices(clean.shape[:2], dtype=np.float32)
+        design = np.column_stack([np.ones(yy.size), yy.ravel(), xx.ravel()])
+        fit, *_ = np.linalg.lstsq(design, clean.reshape(-1, 3), rcond=None)
+        texture = clean - (design @ fit).reshape(clean.shape).astype(np.float32)
+        field = texture.mean(axis=2)
+        scale = float(field.std())
+        high_pass_scale = residual[strip].mean(axis=2).std()
+        if not 0.45 <= scale <= 2 * high_pass_scale or abs(_removal_grain_correlation(field, *period)) > 0.85:
+            return None
+        gain = (texture * field[..., None]).mean(axis=(0, 1)) / scale ** 2
+        if np.std(texture - field[..., None] * gain) > 0.5 * scale:
+            return None
+        fields.append(field)
+        scales.append(scale)
+        gains.append(gain)
+        profiles.append(np.array([_removal_grain_correlation(field, dy, dx) for dy, dx in offsets]))
+
+    # Require the same direction, correlation decay and contrast in both witnesses.
+    a, b = profiles
+    directions = [p[[0, 2]] - p[[1, 3]] for p in profiles]
+    magnitudes = np.linalg.norm(directions, axis=1)
+    if (min(magnitudes) < 0.30 or np.dot(*directions) < 0.90 * np.prod(magnitudes)
+            or np.max(np.abs(a - b)) > 0.22 or max(scales) > 1.45 * min(scales)
+            or np.max(np.abs(gains[0] - gains[1])) > 0.20):
+        return None
+
+    # A tapered autocorrelation gives the noise filter its shape. Padding keeps wraparound
+    # out of the crop, and a local seed avoids repeating one saved noise tile across edits.
+    radius = 7
+    size = tuple(fft.next_fast_len(side + 2 * radius) for side in shape)
+    covariance = np.zeros(size, dtype=np.float32)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            lag = np.hypot(dy, dx)
+            if lag > radius:
+                continue
+            taper = np.cos(np.pi / 2 * max(0.0, lag - 2) / (radius - 2)) ** 2
+            covariance[dy, dx] = taper * sum(_removal_grain_correlation(f, dy, dx) for f in fields) / 2
+    spectrum = np.sqrt(np.maximum(0, fft.rfft2(covariance).real))
+    seed = crc32(rgb[strips[1]].tobytes(), crc32(rgb[strips[0]].tobytes()))
+    white = np.random.default_rng(seed).standard_normal(size, dtype=np.float32)
+    filtered = fft.irfft2(fft.rfft2(white) * spectrum, s=size)
+    grain = filtered[radius:radius + shape[0], radius:radius + shape[1]]
+    sigma = float(grain.std())
+    if sigma == 0:
+        return None
+    contrast = (scales[0] + scales[1]) / 2
+    grain = np.clip((grain - grain.mean()) * (contrast / sigma), -3 * contrast, 3 * contrast)
+    return grain[..., None] * (gains[0] + gains[1]) / 2
 
 
 def _removal_surface_faithful_fill(rgb, mask, far, med):
@@ -56,11 +152,13 @@ def _removal_surface_faithful_fill(rgb, mask, far, med):
                 break
         if strip is not None:
             mh, mw = y1 - y0, x1 - x0
-            tile_y = np.concatenate([strip, strip[::-1]], axis=0)
-            tile = np.concatenate([tile_y, tile_y[:, ::-1]], axis=1)
-            ry = (np.arange(mh) % tile.shape[0])[:, None]
-            rx = (np.arange(mw) % tile.shape[1])[None, :]
-            grain_patch = tile[ry, rx]
+            grain_patch = _removal_directional_grain(rgb_f, resid_full, far, med, (y0, y1, x0, x1), strip.shape[:2])
+            if grain_patch is None:
+                tile_y = np.concatenate([strip, strip[::-1]], axis=0)
+                tile = np.concatenate([tile_y, tile_y[:, ::-1]], axis=1)
+                ry = (np.arange(mh) % tile.shape[0])[:, None]
+                rx = (np.arange(mw) % tile.shape[1])[None, :]
+                grain_patch = tile[ry, rx]
             in_dist = ndimage.distance_transform_edt(mask)[y0:y1, x0:x1]
             feather = np.clip(in_dist / 3.0, 0.0, 1.0)[..., None]
             sub_mask = mask[y0:y1, x0:x1]
