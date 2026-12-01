@@ -101,7 +101,10 @@ describe('local photo framing', () => {
     await controller.start({ goal: 'Resize the long edge to 200 px', assets: [source], sourceKey: null, nativeSourceSize,
       binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 0 });
     expect(retained[0]).toMatchObject({ resizeSource: nativeSourceSize, requestedSize: { width: 200, height: 199 } });
-    expect(controller.getSnapshot().candidates[0]?.pixels).toMatchObject({ width: 100, height: 100 });
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: 'ready', modelCalls: 0, layerProgramVerdict: { state: 'clean' },
+      candidates: [{ resize: true, pixels: { width: 100, height: 100 }, measurement: { changedPixels: 0 } }],
+    });
     controller.dispose();
     for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
   });

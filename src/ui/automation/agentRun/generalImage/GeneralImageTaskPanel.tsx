@@ -1950,7 +1950,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   void state.controller?.repairLayerProgramDoubt?.(doubt);
                 }}
                 repairDisabled={loadingAsset || pairing || starting || !!view.transitionPending || ACTIVE.has(view.phase) || view.phase === 'published'}
-                onSteer={edit => {
+                onSteer={selected?.resize ? undefined : edit => {
                   setFocusedDoubt(null);
                   void state.controller?.steerLayerProgram?.(edit);
                 }}

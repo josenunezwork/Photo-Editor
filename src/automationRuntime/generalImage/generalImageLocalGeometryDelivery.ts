@@ -51,6 +51,7 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
     const { pixels, frame, measured, opaquePixels } = draft;
     const size = frame.requestedSize ?? pixels;
     const perspective = program.reframe.kind === 'perspective';
+    const resize = frame.resizeSource !== undefined;
     const summary = perspective ? PERSPECTIVE_STRAIGHTEN_COPY.draft(size.width, size.height) : LOCAL_FRAME_COPY.draft(size.width, size.height);
     const reviewSummary = perspective ? summary : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
@@ -61,6 +62,7 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       id: `candidate-${ports.nextCandidateNumber()}`,
       pixels,
       frame: frame.transform,
+      ...(resize ? { resize: true as const } : {}),
       summary,
       reviewSummary,
       layerProgram: true,
@@ -68,7 +70,7 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       reviewRevision: ports.view().intentRevision,
       hardChecks: 'passed',
       requirementIds,
-      metRequirementIds: perspective ? requirementIds : [],
+      metRequirementIds: perspective || resize ? requirementIds : [],
       measurement: Object.freeze(
         measuredDelta ?? { changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels },
       ),
@@ -109,7 +111,7 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       }),
       activeRequirementIds: [],
       selectedCandidateId: candidate.id,
-      ...(accepted && candidate.frame?.perspective
+      ...(accepted && (candidate.frame?.perspective || candidate.resize)
         ? { layerProgramVerdict: Object.freeze({ state: 'clean' as const, doubts: Object.freeze([]) }) } : {}),
       ...(accepted ? { incumbentCandidateId: candidate.id } : {}),
     });
