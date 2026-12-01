@@ -267,6 +267,81 @@ describe('native composite product protection', () => {
     },
   );
 
+  it.each(['bloated matte', 'unreliable matte', 'enclosed mask defect', 'explicit aperture'] as const)(
+    'preserves the actual product and allows explicit halo cleanup with a %s', async defect => {
+      const workingSize = { width: 120, height: 120 };
+      const truth = new Uint8Array(workingSize.width * workingSize.height);
+      const apparent = new Uint8Array(truth.length);
+      const pixels = { ...workingSize, data: new Uint8Array(truth.length * 4).fill(255) };
+      for (let y = 0; y < workingSize.height; y++) {
+        for (let x = 0; x < workingSize.width; x++) {
+          const i = y * workingSize.width + x;
+          const subject = x >= 25 && x < 95 && y >= 20 && y < 95;
+          const halo = defect === 'bloated matte' && x >= 19 && x < 101 && y >= 14 && y < 101;
+          const hole = (defect === 'enclosed mask defect' || defect === 'explicit aperture') && x >= 52 && x < 62 && y >= 74 && y < 84;
+          truth[i] = subject && !(hole && defect === 'explicit aperture') ? 255 : 0;
+          apparent[i] = halo || subject && !hole && (defect !== 'unreliable matte' || y < 55) ? 255 : 0;
+          pixels.data.fill(truth[i] ? 85 : halo ? 252 : 226, i * 4, i * 4 + 3);
+        }
+      }
+      for (const size of [workingSize, { width: 240, height: 240 }, { width: 241, height: 243 }]) {
+        const scene = buildTier0SceneModel({
+          pixels: encodeGeneralImagePixels(pixels.width, pixels.height, pixels.data)!, nativeSize: size, documentRevision: 'studio-matte',
+        })!;
+        const product = scene.getPart('product')!;
+        const mask = (workingAlpha: Uint8Array) => createScenePartMaskHandle({ workingAlpha, working: workingSize, native: size });
+        scene.registerPart({ ...product, mask: mask(apparent), ...(defect === 'unreliable matte' ? { unreliable: true } : {}) });
+        if (defect === 'bloated matte' || defect === 'unreliable matte') {
+          scene.registerPart({ ...product, name: 'confirmed-subject', mask: mask(truth) });
+        }
+        const sceneAtlas = scene.toPartAtlas();
+        const haloGrade = {
+          id: 'halo-grade', kind: 'adjust' as const, where: { not: { part: 'confirmed-subject' } },
+          node: { type: 'exposure' as const, params: { exposure: -0.75 } },
+        };
+        const solver = vi.fn<RunSourceFn>((_source, crop) => ({
+          ...crop, data: Uint8Array.from(crop.data, (value, i) =>
+            i % 4 === 3 || (defect === 'bloated matte' && value !== 252) ? value : Math.max(0, value - 20)),
+        }));
+        const ground = program.pre[0]!;
+        const pre = defect === 'bloated matte' ? [haloGrade, ground] : defect === 'explicit aperture'
+          ? [ground, { ...haloGrade, where: { holesOf: { part: 'product' } } }] : [ground];
+        const execution = await executeLayerProgram({
+          program: { ...program, pre },
+          atlas: sceneAtlas, cache: createLayerRenderCache(), target: 'preview',
+          workingSource: pixels, resolveMatte: adaptResolveMatteForRunner(), runSource: solver,
+        });
+        expect(solver).toHaveBeenCalledOnce();
+        assertCompositeProductBytes(pixels.data, execution.raster.data, truth);
+        const operation = buildLayerProgramOperationRaster(execution);
+        const native = { ...size, data: new Uint8Array(size.width * size.height * 4) };
+        const nativeTruth = new Uint8Array(size.width * size.height);
+        const haloPixels: number[] = [];
+        for (let y = 0; y < size.height; y++) {
+          for (let x = 0; x < size.width; x++) {
+            const wx = Math.floor((x + 0.5) * workingSize.width / size.width);
+            const wy = Math.floor((y + 0.5) * workingSize.height / size.height);
+            const si = wy * workingSize.width + wx;
+            const di = y * size.width + x;
+            nativeTruth[di] = truth[si]!;
+            native.data.set(pixels.data.subarray(si * 4, si * 4 + 4), di * 4);
+            if (defect === 'bloated matte' && apparent[si] && !truth[si]) haloPixels.push(di);
+          }
+        }
+        const kept = renderLayerProgramPublication(native, operation.programSteps!, undefined, operation.productInterior).after;
+        assertCompositeProductBytes(native.data, kept.data, nativeTruth);
+        if (defect === 'explicit aperture') {
+          const i = Math.floor(79 * size.height / workingSize.height) * size.width + Math.floor(57 * size.width / workingSize.width);
+          expect(kept.data[i * 4]).toBeLessThan(native.data[i * 4]!);
+        }
+        if (defect === 'bloated matte') {
+          expect(haloPixels.length).toBeGreaterThan(0);
+          expect(haloPixels.filter(i => kept.data[i * 4]! < native.data[i * 4]!).length).toBe(haloPixels.length);
+        }
+      }
+    },
+  );
+
   it('uses actual selection crop dimensions when the atlas describes the full document', async () => {
     const scopedAtlas: PartAtlas = { ...atlas, nativeSize: { width: 1000, height: 902 } };
     const execution = await executeLayerProgram({

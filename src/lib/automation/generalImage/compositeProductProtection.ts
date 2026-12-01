@@ -1,5 +1,6 @@
+import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { collectMatteRefs, projectWriteScope } from './matteExpr';
+import { collectMatteRefs, computeHolesOf, projectWriteScope } from './matteExpr';
 import type { Layer, PartAtlas, PartRef, PixelRect } from './layerProgramTypes';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
 import type { GeneralImagePixels } from './types';
@@ -37,32 +38,54 @@ function boxedProduct(layer: Layer, size: Size): Uint8Array | null {
 const compositeSubjectKind = /^(?:product|product-subpart|custom|person)$/u;
 const compositeFloorLabel = /\b(?:floor|ground|concrete|pavement|surface)\s*$/iu;
 
-function compositeSubjectRefs(atlas: PartAtlas, layer: Layer): PartRef[] {
+function compositeSubjectRefs(atlas: PartAtlas, grounding: Layer, layers: readonly Layer[]): PartRef[] {
   const parts = atlas.listPartMeta?.() ?? [];
   const subjects = parts.filter(part => compositeSubjectKind.test(part.kind)
     && (part.kind !== 'custom' || !compositeFloorLabel.test(part.label)));
-  const explicitlyExcluded = 'minus' in layer.where ? collectMatteRefs(layer.where.minus[1]) : [];
-  const excludedSubjects = explicitlyExcluded.filter(ref => {
-    const meta = atlas.getPartMeta?.(ref);
-    return meta && subjects.some(part => part.id === meta.id);
-  });
+  const explicitSubject = (layer: Layer): { part: string }[] => {
+    const { where } = layer;
+    const excluded = 'minus' in where ? where.minus[1] : 'not' in where ? where.not : undefined;
+    if (!excluded || !('part' in excluded || 'pick' in excluded)) return [];
+    const meta = atlas.getPartMeta?.(excluded);
+    return meta && subjects.some(part => part.id === meta.id) && meta.kind !== 'product-subpart'
+      ? [{ part: meta.id }] : [];
+  };
+  const explicit = new Set(layers.filter(layer => layer !== grounding).flatMap(explicitSubject).map(ref => ref.part));
   return [
+    ...explicitSubject(grounding),
+    ...(explicit.size === 1 ? [...explicit].map(part => ({ part })) : []),
     ...['product', 'subject'].filter(id => atlas.listParts().includes(id)).map(part => ({ part })),
     ...subjects.filter(part => part.kind === 'product').map(part => ({ part: part.id })),
-    ...excludedSubjects,
     ...subjects.map(part => ({ part: part.id })),
   ];
 }
 
+function subjectMask(alpha: Uint8Array, size: Size, includeHoles: boolean): Uint8Array {
+  const solid = alpha.map(value => value ? 255 : 0);
+  const bounds = includeHoles ? alphaBoundingBox(solid, size, 1) : null;
+  if (!bounds || bounds.width < 3 || bounds.height < 3) return solid;
+  const cropped = projectWriteScope(solid, size, size, bounds);
+  const holes = computeHolesOf(cropped, bounds.width, bounds.height);
+  for (let y = 0; y < bounds.height; y++) {
+    const row = (bounds.y + y) * size.width + bounds.x;
+    for (let x = 0; x < bounds.width; x++) {
+      if (holes[y * bounds.width + x]) solid[row + x] = 255;
+    }
+  }
+  return solid;
+}
+
 /** The product matte sets the boundary. Colour similarity to the destination grants no write permission. */
-export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer, nativeSize = atlas.nativeSize): CompositeProductProtection | null {
+export function resolveCompositeProduct(
+  atlas: PartAtlas, grounding: Layer, nativeSize = atlas.nativeSize, layers: readonly Layer[] = [grounding],
+): CompositeProductProtection | null {
   const size = Object.freeze({ ...nativeSize });
   const { width, height } = size;
   const cropGrid = atlas.nativeSize.width !== width || atlas.nativeSize.height !== height;
   const grid = cropGrid ? 'working' : 'native-roi';
   let subjectRef: PartRef | null = null;
   let grounded: Uint8Array | null = null;
-  for (const ref of compositeSubjectRefs(atlas, grounding)) {
+  for (const ref of compositeSubjectRefs(atlas, grounding, layers)) {
     if (!atlas.isReliable(ref)) continue;
     const mask = grid === 'native-roi'
       ? atlas.getNativeSilhouette?.(ref) ?? atlas.getMask(ref, grid)
@@ -82,10 +105,17 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer, nati
   const hasMatte = matte?.length === width * height && matte.some(Boolean);
   const product = hasMatte ? matte : boxedProduct(grounding, size);
   if (!product?.some(Boolean)) return null;
-  const exterior = product.map(value => value ? 0 : 255);
-  const interior = exterior.map(value => 255 - value);
-  const workingExterior = hasMatte && !cropGrid && subjectRef && atlas.getNativeSilhouette
-    ? atlas.getMask(subjectRef, 'working')?.map(value => value ? 0 : 255) : undefined;
+  // An enclosed gap can be missing subject coverage. A layer with an aperture target
+  // can still edit the opening while the surrounding product stays protected.
+  const subjectId = subjectRef && ('part' in subjectRef ? subjectRef.part : atlas.getPartMeta?.(subjectRef)?.id);
+  const editsOpenings = layers.some(({ where }) => ('holesOf' in where
+    && collectMatteRefs(where.holesOf).some(ref => ('part' in ref ? ref.part : atlas.getPartMeta?.(ref)?.id) === subjectId))
+    || (('part' in where || 'pick' in where) && atlas.getPartMeta?.(where)?.kind === 'interior-hole'));
+  const interior = subjectMask(product, size, !editsOpenings);
+  const exterior = interior.map(value => 255 - value);
+  const workingMatte = hasMatte && !cropGrid && subjectRef && atlas.getNativeSilhouette
+    ? atlas.getMask(subjectRef, 'working') : null;
+  const workingExterior = workingMatte && subjectMask(workingMatte, atlas.workingSize, !editsOpenings).map(value => 255 - value);
   return {
     interior: { size, alpha: interior },
     subjectRef: hasMatte ? subjectRef : null,

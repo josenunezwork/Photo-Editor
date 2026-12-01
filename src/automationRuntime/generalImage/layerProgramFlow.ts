@@ -1321,7 +1321,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
           const grounding = activeProgram.pre.find(isGroundCompositeLayer) ?? activeProgram.post.find(isGroundCompositeLayer);
           const product = grounding && !activeProgram.reframe
-            ? resolveCompositeProduct(sectionAtlas, grounding, input.writePermissionMask?.size) : null;
+            ? resolveCompositeProduct(sectionAtlas, grounding, input.writePermissionMask?.size, [...activeProgram.pre, ...activeProgram.post]) : null;
           const sourcePermission = conservativeWritePermission(product?.interior.size ?? atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
           const writePermissionMask = frame
             ? reframeLayerProgramPermission(sourcePermission, frame, initialBase, true) : sourcePermission;
