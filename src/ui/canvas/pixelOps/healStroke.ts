@@ -3,9 +3,15 @@ import {
   rawTextureTilesByteLength,
   type RawTextureTileSnapshot,
 } from '@/engine/gl/rawTextureTileSnapshot';
-import type { RegionTileDiff } from './regionTileHistory';
+import { regionTileRects, type PixelRegionRect, type RegionTileDiff } from './regionTileHistory';
 
 export interface HealPoint { x: number; y: number; }
+
+export function healStrokeTileRects(rect: PixelRegionRect, width: number, height: number) {
+  // Each dab captures tiles twice while the pointer is down. A finer fixed
+  // grid limits those readbacks and gives overlapping dabs the same tile keys.
+  return regionTileRects(rect, width, height, 64);
+}
 
 /** Carries distance across pointer events so input frequency cannot change dab density. */
 export class HealStrokeSpacing {

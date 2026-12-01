@@ -29,6 +29,7 @@ describe('bounded Spot Heal wiring', () => {
     expect(boundedSpot).toContain('live.document.revision !== currentDocument.revision');
     expect(boundedSpot).toContain('bridge.applyImageRegion');
     expect(boundedSpot).toContain('restoreDrawableTilesChecked');
+    expect(boundedSpot).toContain('rects: healStrokeTileRects(targetRect, target.width, target.height)');
   });
 
   it('collects dabs before publishing one History command', () => {

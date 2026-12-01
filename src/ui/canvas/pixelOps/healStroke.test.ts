@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import { createCompatibleRegionTileDiffCommandParts } from './regionTileHistory';
-import { HealStrokeSpacing, HealStrokeTiles } from './healStroke';
+import { healStrokeTileRects, HealStrokeSpacing, HealStrokeTiles } from './healStroke';
 
 function tile(value: number, x = 0): RawTextureTileSnapshot {
   return { x, y: 0, width: 1, height: 1, glY: 0, role: 'resource-color', storage: 'rgba16f-float32', data: new Float32Array([value, value / 7, 0, 1]) };
 }
 
 describe('healing stroke', () => {
+  it('captures a small, stable grid around overlapping dabs, including a clipped edge tile', () => {
+    const first = healStrokeTileRects({ x: 202, y: 262, w: 61, h: 61 }, 270, 330);
+    const second = healStrokeTileRects({ x: 209, y: 262, w: 61, h: 61 }, 270, 330);
+    expect(first).toEqual(second);
+    expect(first).toEqual([
+      { x: 192, y: 256, width: 64, height: 64 },
+      { x: 256, y: 256, width: 14, height: 64 },
+      { x: 192, y: 320, width: 64, height: 10 },
+      { x: 256, y: 320, width: 14, height: 10 },
+    ]);
+  });
+
   it('spaces overlapping dabs independently of event rate and carries distance around corners', () => {
     const sparse: { x: number; y: number }[] = [];
     const dense: { x: number; y: number }[] = [];
