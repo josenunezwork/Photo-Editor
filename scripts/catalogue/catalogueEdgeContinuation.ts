@@ -101,14 +101,12 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
           const nearAt = near.at(position);
           const crossing = nearAt + t * (far.at(position) - nearAt);
           if (Math.abs(crossing) > 1.5 * scale) continue;
-          const low = blendColour(near.low, far.low, t);
-          const high = blendColour(near.high, far.high, t);
           // A measured edge near an existing draft edge cannot distinguish subpixel placement.
-          if (draftEdgePresent(draft, pixel, cross, crossing, scale, low, high)) {
+          if (draftEdgePresent(draft, pixel, cross, crossing, scale)) {
             rejected.existingEdge++;
             continue;
           }
-          const prediction = crossing > 0 ? low : high;
+          const prediction = crossing > 0 ? blendColour(near.low, far.low, t) : blendColour(near.high, far.high, t);
           const existing = estimates.get(pixel);
           if (existing && distance(existing, prediction) > 12) {
             estimates.set(pixel, null);
@@ -167,13 +165,12 @@ function blendColour(a: Rgb, b: Rgb, t: number): Rgb {
   ];
 }
 
-function draftEdgePresent(draft: Raster, pixel: number, cross: number, crossing: number, scale: number, low: Rgb, high: Rgb) {
+function draftEdgePresent(draft: Raster, pixel: number, cross: number, crossing: number, scale: number) {
   const predicted = Math.floor(crossing);
   for (let offset = predicted - scale; offset <= predicted + scale; offset++) {
     const a = pixel + offset * cross, b = a + cross;
     if (draft.data[4 * a + 3] !== 255 || draft.data[4 * b + 3] !== 255) continue;
-    if (pixelDistance(draft.data, a, draft.data, b) >= 24
-      && distance(colourAt(draft, a), low) <= 18 && distance(colourAt(draft, b), high) <= 18) return true;
+    if (pixelDistance(draft.data, a, draft.data, b) >= 24) return true;
   }
   return false;
 }

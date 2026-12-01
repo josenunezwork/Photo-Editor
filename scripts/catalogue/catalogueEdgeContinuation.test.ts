@@ -80,12 +80,12 @@ describe('cohort edge continuation', () => {
     },
   );
 
-  it('leaves a complete draft edge within the source alignment uncertainty alone', () => {
+  it.each([{ side: seam }, { side: [90, 118, 173, 255] }])('keeps a draft edge within source alignment uncertainty (%j)', ({ side }) => {
     const width = 65, height = 49, y = Math.floor(height / 2);
     const mask = crossingMask(width, height);
     const { source, draft } = fixture({ width, height }, mask);
     for (let x = 27; x < 36; x++) {
-      draft.data.set(seam, 4 * ((y - 2) * width + x));
+      draft.data.set(side, 4 * ((y - 2) * width + x));
     }
     const actual = continueCatalogueEdges(source, draft, mask);
     expect(actual.confirmed).toBeGreaterThan(0);

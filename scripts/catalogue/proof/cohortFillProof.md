@@ -46,19 +46,20 @@ snapshot also yielded zero shop-ready exports on either side.
 In the first fit, eight diagonal photos gained a visible defect in at
 least one fixed crop. Most were one-pixel gray spurs on otherwise
 continuous cabinet silhouettes. One clipped a bright metal edge beside
-a flap. The continuation now checks the draft for a nearby edge with
-the witnessed colours on both sides. Replaying the eight losses
-preserved the integrated draft bytes in all 48 of their fixed crop
-locations. The existing-edge guard also has a synthetic positive test
-that counts its execution.
+a flap. A check for a nearby edge with matching flank colours recovered
+most of these defects. The first spot-check overstated that recovery.
+The generated crop for 0731 still had a dark strip beside the flap.
+The comparison now leaves a span alone whenever the draft already has
+a strong transition nearby, including when the two colours differ
+from the inferred edge. The batch path uses the integrated winner.
 [First native review and case findings](cohortFillInitialReview.json)
 
 ## Worker and default-path checks
 
 The periodic donor and donor exclusion merges reached the verified phase
 check on a wide repeating test alongside an excluded sticker. The old
-test expected a fill. Both original rays lacked independent support, so
-the combined solver refused while preserving the full input raster.
+test expected a fill. The combined solver found no independently
+verified phase and refused while preserving the full input raster.
 A separate verified donor control reached edge restoration and confirmed
 that it consumed the exclusion plane. The combined donor initially
 left 656 characters of headroom and failed the packing guard's 1,500
