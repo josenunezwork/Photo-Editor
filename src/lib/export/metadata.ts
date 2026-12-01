@@ -462,6 +462,13 @@ function withoutJpegIccProfiles(source: Uint8Array): Uint8Array {
   return concatenate(parts);
 }
 
+/** Attach an ICC profile to a newly encoded PNG without changing its pixel data. */
+export async function embedPngIccProfile(source: Uint8Array, profile: Uint8Array, profileName: 'sRGB' | 'Source ICC'): Promise<Uint8Array> {
+  const { zlibSync } = await import('fflate');
+  const payload = concatenate([textEncoder.encode(profileName + '\0\0'), zlibSync(profile)]);
+  return concatenate([source.subarray(0, 33), pngChunk('iCCP', payload), source.subarray(33)]);
+}
+
 /** Attach the fixed output profile, independently of the person's metadata policy. */
 export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' | 'png' | 'webp'): Promise<Uint8Array> {
   const { srgbIccProfile } = await import('./srgbProfile');
@@ -477,9 +484,7 @@ export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' 
     return concatenate([source.subarray(0, 2), segment, source.subarray(2)]);
   }
   if (format === 'png') {
-    const { zlibSync } = await import('fflate');
-    const payload = concatenate([textEncoder.encode('sRGB\0\0'), zlibSync(profile)]);
-    return concatenate([source.subarray(0, 33), pngChunk('iCCP', payload), source.subarray(33)]);
+    return embedPngIccProfile(source, profile, 'sRGB');
   }
   return embedWebpSrgbProfile(source, profile);
 }

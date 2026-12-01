@@ -4,6 +4,8 @@ import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
+npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --input MAILBOXES --batch MASK_BANK --local-replay LOCAL_PAIRS --out REVIEW_DIR
+npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG, no symlinks.
 Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
@@ -15,10 +17,18 @@ Registered cohort removal supports --tone-harmonisation with --cohort-mask-engin
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be separate from originals. Use --resume to verify and continue a run.
 Use --on-error report-and-continue or --on-error fail to override partial-run exit status.
-No network or model calls. Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
+Only generated clean-plate pilot and continuation contact Gemini. Both require --spend-cap USD (maximum $3).
+The default review set is the fixed 48. --review-set FILE may select other registered photos graded shopReady: false.
+Continuation requires --review FILE with eight { id, sha256, shopReady, note } verdicts. Keep writes a separate native PNG.
+Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) { process.stdout.write(CONSISTENCY_USAGE + '\n'); return; }
+  if (argv.some(arg => arg === '--generated-clean-plate' || arg.startsWith('--generated-clean-plate='))) {
+    const { runGeneratedCleanPlate } = await import('./generatedCleanPlateCli');
+    process.stdout.write(JSON.stringify(await runGeneratedCleanPlate(argv)) + '\n');
+    return;
+  }
   if (argv[0] === '--worker') {
     let input = ''; for await (const chunk of process.stdin) input += String(chunk);
     const work = JSON.parse(input) as Parameters<typeof worker>[0];
