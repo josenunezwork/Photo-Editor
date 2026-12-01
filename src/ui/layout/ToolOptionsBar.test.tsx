@@ -1408,6 +1408,32 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
   });
 
+  it.each(['move', 'transform'] as const)('sets the visible quad position from the %s toolbar', (tool) => {
+    renderReadyBar(tool);
+    const state = useEditorStore.getState();
+    const document = state.document!;
+    const layer = activeLayerOf(document)!;
+    const corners = [
+      { x: 120, y: 50 }, { x: 248, y: 50 }, { x: 248, y: 146 }, { x: 120, y: 146 },
+    ] as const;
+    const before = updateLayer(document, layer.id, (current) => ({ ...current, quad: { corners } }));
+    act(() => state.previewDocument(before));
+    const y = screen.getByRole('spinbutton', { name: `Set Y position for ${layer.name}` }) as HTMLInputElement;
+    expect(y.value).toBe('50');
+
+    const depth = state.history.undoStack.length;
+    fireEvent.change(y, { target: { value: '-10.25' } });
+    expect(useEditorStore.getState().document).toBe(before);
+    fireEvent.keyDown(y, { key: 'Enter' });
+    expect(y.value).toBe('-10.25');
+    expect(y.getAttribute('aria-describedby')).toBeNull();
+    expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners)
+      .toEqual(corners.map((corner) => ({ x: corner.x, y: corner.y - 60.25 })));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+    act(() => state.undo());
+    expect(useEditorStore.getState().document).toEqual(before);
+  });
+
   it('rotates the authoritative corners when Angle is entered after perspective', () => {
     renderReadyBar('transform');
     const layer = activeLayerOf(useEditorStore.getState().document);
