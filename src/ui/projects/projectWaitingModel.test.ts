@@ -247,16 +247,18 @@ function readyItems(documents: readonly LibraryDocumentRef[]): AutomationJobItem
   return documents.map((ref, ordinal) => ({ ...rows('changed')[0]!, ordinal, documentRefId: ref.id }));
 }
 
-it('counts only the five completed checks from a stopped 120-photo run, matching its photo filter', async () => {
+it.each(['cancelled', 'paused', 'interrupted'] as const)('counts only the five completed checks from a %s 120-photo run, matching its photo filter', async status => {
   const documents = Array.from({ length: 120 }, (_, index) => reviewPhoto(`photo-${index}`));
   const project = { id: 'project', createdAt: 1, name: 'Catalogue', updatedAt: 1, documents };
   const base = finishedRun('stopped', 2, documents);
-  const job: AutomationJobRecord = { ...base, status: 'cancelled', lease: null,
-    outcome: { kind: 'cancelled', completedAt: 3, reason: 'Stopped by the person.' },
+  const run = { ...base, lease: null,
     plan: { ...base.plan, kind: 'project-method-v1', target: { kind: 'project', projectId: project.id } },
     batchSummary: { total: 120, completed: 12, processed: 7, skipped: 5, needsCheck: 5, exported: 0,
       nextOrdinal: 12, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
-  };
+  } satisfies Pick<AutomationJobRecord, 'lease' | 'plan' | 'batchSummary'>;
+  const job: AutomationJobRecord = status === 'cancelled'
+    ? { ...run, status, outcome: { kind: 'cancelled', completedAt: 3, reason: 'Stopped by the person.' } }
+    : { ...run, status, outcome: null };
   const items = documents.map((ref, ordinal) => {
     const [item] = rows(ordinal < 7 ? 'changed' : ordinal < 12 ? 'skipped' : 'pending');
     return { ...item!, ordinal, documentRefId: ref.id, startedAt: ordinal < 12 ? 2 : null };
