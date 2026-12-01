@@ -74,11 +74,15 @@ it('uses the same review destination and follows Keep and Undo without using the
 });
 
 it('shows the stopped queue beside the Ready and check links', async () => {
-  const job = { ...lookApplication, status: 'cancelled', outcome: { kind: 'cancelled', completedAt: 4, reason: null },
+  const job: AutomationJobRecord = { ...lookApplication, status: 'cancelled', lease: null,
+    outcome: { kind: 'cancelled', completedAt: 4, reason: null },
     plan: { ...lookApplication.plan, projectMethod: { ...lookApplication.plan.projectMethod!,
-      targets: project.documents.map(ref => ({ documentRefId: ref.id })),
+      targets: project.documents.map(ref => ({
+        documentRefId: ref.id, headTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
+        revisionAtAdd: ref.revisionAtAdd ?? null, versionCount: ref.versions?.length ?? 0, sourceJson: '{}',
+      })),
     } },
-  } as AutomationJobRecord;
+  };
   listItems.mockResolvedValue({ items: [
     { ordinal: 0, documentRefId: 'old', status: 'succeeded', startedAt: 2, methodResult: {} },
     { ordinal: 1, documentRefId: 'fresh', status: 'skipped', startedAt: 2, needsCheck: true },
