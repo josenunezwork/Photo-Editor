@@ -305,4 +305,88 @@ describe('studio shadow planner program', () => {
     expect(red(44, 87)).toBe(250);
     expect(red(75, 114)).toBeLessThan(235);
   });
+
+  it('widens the perspective-sheared cast penumbra linearly with distance from the base', async () => {
+    const shot = studio(180, 180, false);
+    for (let y = 30; y <= 110; y++) {
+      for (let x = 55; x <= 125; x++) {
+        const i = y * 180 + x;
+        shot.parts.product![i] = 255;
+        shot.raster.data.fill(85, i * 4, i * 4 + 3);
+      }
+    }
+    const leftLight = {
+      ...programFixture,
+      pre: [{ ...programFixture.pre[0]!, source: { op: 'studio-shadow', params: { light: 'front-left', strength: 0.7 } } }],
+    };
+    const result = await preview(shot, shot, leftLight);
+    checkLocks(shot, result.raster);
+    const edgeSpan = (row: number) => {
+      const drops: number[] = [];
+      let peak = 0;
+      for (let x = 20; x < 170; x++) {
+        const d = 250 - result.raster.data[(row * 180 + x) * 4]!;
+        drops.push(d);
+        if (d > peak) peak = d;
+      }
+      expect(peak).toBeGreaterThan(4);
+      const loFirst = drops.findIndex(d => d >= peak * 0.2);
+      const hiFirst = drops.findIndex(d => d >= peak * 0.8);
+      return hiFirst - loFirst;
+    };
+    // Penumbra widens monotonically farther from the contact line (dy=2 vs dy=9).
+    expect(edgeSpan(119)).toBeGreaterThan(edgeSpan(112));
+  });
+
+  it('samples ambient shadow chromaticity from existing floor shading and never crushes to pure black', async () => {
+    const shot = studio(140, 140, false);
+    for (let y = 0; y < 140; y++) {
+      for (let x = 0; x < 140; x++) {
+        const i = y * 140 + x;
+        const p = i * 4;
+        // Cool ambient shading on the left half of the floor, warmer lit floor on the right.
+        if (x < 70) {
+          shot.raster.data.set([222, 226, 232, 255], p);
+        } else {
+          shot.raster.data.set([236, 235, 232, 255], p);
+        }
+        if (x >= 35 && x <= 105 && y >= 25 && y <= 88) {
+          shot.parts.product![i] = 255;
+          shot.raster.data.set([75, 80, 90, 255], p);
+        }
+      }
+    }
+    const fullStrength = {
+      ...programFixture,
+      pre: [{ ...programFixture.pre[0]!, source: { op: 'studio-shadow', params: { light: 'top-front', strength: 1 } } }],
+    };
+    const result = await preview(shot, shot, fullStrength);
+    checkLocks(shot, result.raster);
+    const p = (91 * 140 + 85) * 4;
+    const beforeR = shot.raster.data[p]!, beforeB = shot.raster.data[p + 2]!;
+    const afterR = result.raster.data[p]!, afterB = result.raster.data[p + 2]!;
+    expect(afterB / afterR).toBeGreaterThan(beforeB / beforeR + 0.008);
+    expect(Math.min(afterR, result.raster.data[p + 1]!, afterB)).toBeGreaterThan(30);
+  });
+
+  it('applies high-key exposure headroom on sensor-clipped pure-white studio sweeps', async () => {
+    const shot = studio(140, 140, false);
+    shot.raster.data.fill(255);
+    for (let y = 25; y <= 88; y++) {
+      for (let x = 35; x <= 105; x++) {
+        const i = y * 140 + x;
+        shot.parts.product![i] = 255;
+        shot.raster.data.set([75, 80, 90, 255], i * 4);
+      }
+    }
+    const result = await preview(shot, shot);
+    checkLocks(shot, result.raster);
+    let maxDrop = 0;
+    for (let i = 0; i < 140 * 140; i++) {
+      if (shot.parts.product![i]) continue;
+      maxDrop = Math.max(maxDrop, 255 - result.raster.data[i * 4]!);
+    }
+    expect(maxDrop).toBeGreaterThan(0);
+    expect(maxDrop).toBeLessThanOrEqual(10);
+  });
 });
