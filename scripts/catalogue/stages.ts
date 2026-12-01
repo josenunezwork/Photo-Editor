@@ -290,6 +290,7 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
   const editorSize = context.editorRendered?.sizes.find(size => size.name === item.size);
   const continuation = editorSize?.continuation ?? context.frameContinuation;
   if (!continuation) throw new StageFailure('mark', 'missing-presentation-plan', null);
+  const protectedAlpha = editorSize?.continuation.cropAnchor ? editorSize.canvasAlpha : undefined;
   const input = join(context.directory, 'mark-input-' + item.size), out = join(context.directory, 'mark-' + item.size);
   await mkdir(input);
   await writeFile(join(input, basename(item.source)), await readFile(item.source), { flag: 'wx' });
@@ -301,7 +302,7 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
     allowHeld: true,
     job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset: context.spec.mark.inset, opacity: context.spec.mark.opacity },
   }, async (source, mark, options, assetSha256) => {
-    const rendered = await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size, editorSize?.canvasAlpha);
+    const rendered = await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size, protectedAlpha);
     if (editorSize) markRaster = rendered;
     return rendered;
   });
