@@ -1641,9 +1641,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     });
                     // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
                     if (!recolorTargets.has(layer.id)) {
-                      const winningLimit = writeLimit(winningLayer.source);
-                      const winningMatte = ('fill' in winningLayer.source && isStructuralRemovalFill(winningLayer.source.fill)) && winningLimit
-                        ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte;
+                      const fitScope = competed.winner.seamFitScope;
+                      const winningLimit = fitScope ? fitScope.limit : writeLimit(winningLayer.source);
+                      const winningMatte = fitScope?.matte ?? (
+                        'fill' in winningLayer.source && winningLayer.source.fill === 'extrude-rail' && winningLimit
+                          ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte);
                       const matteDigest = await computeMatteDigest(winningMatte, winningLimit);
                       const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
                       cache.set(runningDigest, winningLayerHash, {
@@ -1661,15 +1663,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     if (canRetainLocalVariants && (terminal && input.onLocalVariants || canDefer)) {
                       const distinct = [competed.winner.raster.data];
                       for (const runner of terminal ? passingRunners : rankedRunners) {
-                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal } = runner;
+                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal, seamFitScope } = runner;
                         if (canDefer && (nativeReplay?.kind === 'recolor' || recolorTargets.has(layer.id))) continue;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
                         // Named paint must use the runner's stricter write scope before it can be kept.
-                        const runnerLimit = writeLimit(proposal.source);
-                        const runnerMatte = canDefer && nativeReplay?.kind === 'seam' && runnerLimit
-                          ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, runnerLimit) } : effectiveMatte;
+                        const runnerLimit = seamFitScope ? seamFitScope.limit : writeLimit(proposal.source);
+                        const runnerMatte = seamFitScope?.matte ?? effectiveMatte;
                         const cached = nativeReplay?.kind === 'recolor' ? null : {
                           parentDigest: runningDigest,
                           layerHash: computeLayerHash(runnerLayer,

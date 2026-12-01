@@ -1179,9 +1179,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
-      const previewSelection = target === 'preview' && markTarget && permission;
-      const userScoped = scoped && previewSelection
-        ? limitWriteAlpha(scoped, projectWriteScope(previewSelection.alpha, previewSelection.size, current, permittedMatte.roi)
+      const seam = layer.kind === 'patch' && 'fill' in layer.source && layer.source.fill === 'continue-seam';
+      const strictSelection = (seam || target === 'preview' && markTarget) && permission;
+      const userScoped = scoped && strictSelection
+        ? limitWriteAlpha(scoped, projectWriteScope(strictSelection.alpha, strictSelection.size, current, permittedMatte.roi)
           .map(value => value === 255 ? 255 : 0))
         : scoped && collarUserScope
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;

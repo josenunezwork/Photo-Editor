@@ -125,6 +125,7 @@ export interface RenderedLayerCandidate {
   readonly crop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: CompositedLayerSource['nativeReplay'];
+  readonly seamFitScope?: Readonly<{ matte: ResolvedMatte; limit: Uint8Array | undefined }>;
   readonly preserveCoverage?: true;
   readonly score: CandidateMeasuredScore;
 }
@@ -462,8 +463,8 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         const limit = input.writeLimit?.(proposal.source);
         let matte = input.matte;
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
-        const rail = 'fill' in proposal.source && proposal.source.fill === 'extrude-rail';
-        if ((settings || rail) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        const structural = 'fill' in proposal.source && isStructuralRemovalFill(proposal.source.fill);
+        if ((settings || structural) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
         const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail,
           undefined, input.structuralExclusion ?? input.matte.alpha);
         results[index] = { proposal, composited, matte, limit, targetLab: settings ? swatch?.lab : undefined };
@@ -490,10 +491,13 @@ async function competeStructuralFill(
   input: RunLayerCompetitionInput, crop: RgbCrop, winner: RenderedLayerCandidate | undefined,
   fill: 'continue-seam' | 'extrude-rail',
 ): Promise<RenderedLayerCandidate | undefined> {
-  const { matte, layer, baseRaster, signal } = input;
+  const { layer, baseRaster, signal } = input;
   const source = { fill } as const;
   const sourceKind = describeSourceKind(source);
-  if (!matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
+  if (!input.matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
+  const limit = input.writeLimit?.(source);
+  const matte = fill === 'continue-seam' && limit
+    ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte;
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
@@ -504,7 +508,6 @@ async function competeStructuralFill(
   }
   const { nativeReplay } = composited;
   if (signal?.aborted || (nativeReplay?.kind !== 'seam' && nativeReplay?.kind !== 'rail')) return;
-  const limit = input.writeLimit?.(source);
   // Protected pixels can be useful context. Their colour never enters the retained write footprint.
   const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
   const raster = limit ? constrainMatteWrites(baseRaster, composited.raster, matte.roi, alpha) : composited.raster;
@@ -532,6 +535,7 @@ async function competeStructuralFill(
         : 'Reconstruct the moulding from matching cross-sections on both sides of the mark.',
     }),
     raster, crop: composited.patch, alpha, nativeReplay, score,
+    ...(nativeReplay.kind === 'seam' ? { seamFitScope: { matte, limit } } : {}),
   });
 }
 
@@ -602,6 +606,7 @@ export async function runLayerCompetition(
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,
+      ...(composited.nativeReplay?.kind === 'seam' ? { seamFitScope: { matte, limit } } : {}),
       ...(boundedFill ? { preserveCoverage: true as const } : {}),
       score,
     }));
