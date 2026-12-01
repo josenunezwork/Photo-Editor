@@ -101,7 +101,10 @@ def audit_rung(case_id, grid, frame, rung):
         "_uot_fit_drop_shadow": lambda value: value is not None,
         "_removal_has_occluder": bool,
         "_removal_has_periodic_vent_pattern": bool,
+        "_removal_opaque_ink": lambda value: value is not None and bool(value.any()),
         "recover_refused_overlay": lambda value: value is not None,
+        "_donor_seam_conflicts_with_detail": bool,
+        "_donor_exposed_surface": bool,
         "donor_inpaint": lambda value: bool(value and not value["measurements"]["donorApplied"]),
     }
     calls, hits = Counter(), Counter()

@@ -115,6 +115,16 @@ describe('Ask review keys', () => {
     expect(onInput).not.toHaveBeenCalled();
   });
 
+  it('Esc in the empty box with nothing on the photo returns the keyboard to the canvas', () => {
+    workspace.tabIndex = -1;
+    const onInput = vi.fn();
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput })} />);
+    composer().focus();
+    expect(fireEvent.keyDown(composer(), { key: 'Escape' })).toBe(false);
+    expect(document.activeElement).toBe(workspace);
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
   it('Esc inside an open More Options closes it rather than discarding', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onInput = vi.fn();

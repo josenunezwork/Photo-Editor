@@ -831,28 +831,32 @@ export function localRemovalTarget(program: LayerProgram, layer: Layer, atlas: P
   return undefined;
 }
 
-type SurfaceRange = Readonly<{ low: readonly number[]; high: readonly number[] }>;
+type SurfaceRange = Readonly<{ low: readonly number[]; high: readonly number[]; tolerance?: number }>;
 
-function matchesSurface(data: Uint8Array, offset: number, { low, high }: SurfaceRange): boolean {
+function matchesSurface(data: Uint8Array, offset: number, { low, high }: SurfaceRange, tolerance = 1): boolean {
   return data[offset + 3] === 255 && low.every((value, channel) => {
     const sample = data[offset + channel]!;
-    return sample >= value - 1 && sample <= high[channel]! + 1;
+    return sample >= value - tolerance && sample <= high[channel]! + tolerance;
   });
 }
 
 /** A nearly uniform surround identifies clean surface pixels inside a loose mark hull. */
-function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array): SurfaceRange | null {
+function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array, allowNarrowGaps: boolean): SurfaceRange | null {
   const boundary = computeRing(alpha, crop.width, crop.height, 1);
   const low = [255, 255, 255], high = [0, 0, 0];
+  const colours = new Map<number, number>();
+  let samples = 0;
   for (let i = 0; i < boundary.length; i++) {
     if (!boundary[i]) continue;
     const offset = i * 4;
     if (crop.data[offset + 3] !== 255) return null;
+    const colour = (crop.data[offset]! << 16) | (crop.data[offset + 1]! << 8) | crop.data[offset + 2]!;
+    colours.set(colour, (colours.get(colour) ?? 0) + 1);
+    samples++;
     for (let c = 0; c < 3; c++) {
       const value = crop.data[offset + c]!;
       low[c] = Math.min(low[c]!, value);
       high[c] = Math.max(high[c]!, value);
-      if (high[c]! - low[c]! > 2) return null;
     }
   }
   const surface = { low, high };
@@ -862,14 +866,23 @@ function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array): SurfaceRang
     interior++;
     if (matchesSurface(crop.data, i * 4, surface)) continuous++;
   }
-  return continuous * 2 > interior ? surface : null;
+  if (continuous * 2 > interior && high.every((value, c) => value - low[c]! <= 2)) return surface;
+  if (!allowNarrowGaps) return null;
+  // A narrow gap can have little area even when it exactly matches the surrounding paint.
+  for (const [colour, count] of colours) {
+    if (count < 12 || count * 4 < samples * 3) continue;
+    const rgb = [colour >>> 16, (colour >>> 8) & 255, colour & 255];
+    const exact = { low: rgb, high: rgb };
+    if (alpha.some((value, i) => value && matchesSurface(crop.data, i * 4, exact, 0))) return { ...exact, tolerance: 0 };
+  }
+  return null;
 }
 
 function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: Raster, surface: SurfaceRange): Uint8Array {
   return allowed.map((value, i) => {
     if (!value) return 0;
     const pixel = (roi.y + Math.floor(i / roi.width)) * raster.width + roi.x + i % roi.width;
-    return matchesSurface(raster.data, pixel * 4, surface) ? 0 : value;
+    return matchesSurface(raster.data, pixel * 4, surface, surface.tolerance) ? 0 : value;
   });
 }
 
@@ -935,8 +948,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
       const measuredCollar = hasMeasuredMarkCollar(layer);
-      const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
+      const removalSource = layer.kind === 'patch'
         && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op)));
+      const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
+        && removalSource;
       let matte = generative
         ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
         : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
@@ -963,14 +978,20 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const markTarget = measuredCollar ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
+      const preserveAlpha = removalSource || Boolean(markTarget) || measuredCollar;
       const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
-      const userScoped = scoped && collarUserScope
+      const previewSelection = target === 'preview' && markTarget && permission;
+      const userScoped = scoped && previewSelection
+        ? limitWriteAlpha(scoped, projectWriteScope(previewSelection.alpha, previewSelection.size, current, permittedMatte.roi)
+          .map(value => value === 255 ? 255 : 0))
+        : scoped && collarUserScope
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
       const surface = markTarget && userScoped && layer.kind === 'patch' && 'inpaint' in layer.source
-        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped)) : null;
+        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped),
+          !layer.protect && !layer.over) : null;
       const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
@@ -1033,7 +1054,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeReplay: cached.nativeReplay,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
-            ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+            ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
             ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
             ...(excludeDetailMask ? { excludeDetailMask } : {}),
             band: effectiveMatte.band.slice(),
@@ -1089,10 +1110,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         if (isStale()) return false;
 
-        next = writeLimit
-          ? constrainMatteWrites(current, composited.raster, effectiveMatte.roi, writeLimit, measuredCollar)
-          : composited.raster;
-        changedPixels = writeLimit ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
+        next = constrainMatteWrites(current, composited.raster, effectiveMatte.roi, writeLimit, preserveAlpha);
+        changedPixels = writeLimit || preserveAlpha ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
         const produced = composited.patch;
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
         retainedAlpha = composited.alpha.slice();
@@ -1108,7 +1127,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeReplay,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
-          ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+          ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),
           band: effectiveMatte.band.slice(),

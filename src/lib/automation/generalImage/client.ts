@@ -56,7 +56,7 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceErr
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
-import { SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from './spendLedgerProtocol';
+import { parseGeneralImageWorkerSpendCaps, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE, type GeneralImageWorkerSpendCaps } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 export { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from './errors';
@@ -494,6 +494,21 @@ export function createProjectCapabilityAuthoringClient(pairingAddress: string) {
         throw new Error('The engine returned an invalid step authoring receipt.');
       }
       return result;
+    },
+  };
+}
+
+export function createGeneralImageWorkerCapsClient(pairingUri: string) {
+  const { request, admitted, sendable } = createTransport(pairingUri);
+  return {
+    async read(signal: AbortSignal) {
+      return admitted(parseGeneralImageWorkerSpendCaps(await request('spend/caps', null, signal)));
+    },
+    async save(caps: GeneralImageWorkerSpendCaps, signal: AbortSignal) {
+      const sent = sendable(parseGeneralImageWorkerSpendCaps(caps));
+      const saved = admitted(parseGeneralImageWorkerSpendCaps(await request('spend/caps', sent, signal)));
+      if (saved.sessionMicros !== sent.sessionMicros || saved.dailyMicros !== sent.dailyMicros) throw new Error('The image worker returned different spending limits.');
+      return saved;
     },
   };
 }

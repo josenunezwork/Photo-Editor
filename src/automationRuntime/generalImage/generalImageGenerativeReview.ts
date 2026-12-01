@@ -11,7 +11,7 @@ export function canAffordGeneralImageGenerativeReview(input: Readonly<{
     && input.assignmentReserved + input.expertCeiling <= input.assignmentAllowance && input.taskReserved + input.expertCeiling <= input.taskAllowance;
 }
 export const GENERAL_IMAGE_GENERATIVE_REVIEW_COPY = {
-  reviewUnavailable: 'The paired worker cannot provide expert review for this result. The candidate remains available for manual review.',
+  reviewUnavailable: 'The paired worker cannot provide expert review for this result. The result remains available for you to review.',
   peerUnavailable: 'The paired worker cannot provide expert review for this image edit. No image-service request was sent.',
   unavailable: 'The image edit needs expert review, but its full review allowance or review slot is unavailable. No image-service request was sent.',
 } as const;

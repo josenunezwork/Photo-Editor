@@ -257,6 +257,14 @@ const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as
  * and the File menu, swallowing every click there while showing nothing. A skip link that
  * is out of view must not be hit-testable; when focus brings it back it must be clickable.
  */
+/** Ask's composer is a lazily mounted textarea with a generated id, so its skip link focuses it directly. */
+function focusAskComposer(event: { preventDefault: () => void }): void {
+  const composer = document.querySelector<HTMLTextAreaElement>('[data-ask-composer="true"]');
+  if (!composer) return;
+  event.preventDefault();
+  composer.focus();
+}
+
 const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
 
 /*
@@ -1184,6 +1192,8 @@ export function AppShell() {
    * button, the restore button, or the agent column that replaces it.
    */
   const toolRailMounted = !creativeStudioOpen && !zenMode && !hubOpen;
+  // Ask's box is the one place a keyboard user types a request; without this link it sat ~48 Tab presses from the top.
+  const askSkipLinkMounted = agentWorkspaceActive && agentWorkspaceOpen && agentWorkspaceSurface === 'ask';
   const panelDockMounted =
     !hubOpen &&
     !zenMode &&
@@ -1241,6 +1251,11 @@ export function AppShell() {
                 <a className={SKIP_LINK_CLASS} href="#canvas-workspace">
                   Skip to canvas
                 </a>
+                {askSkipLinkMounted ? (
+                  <a className={SKIP_LINK_CLASS} href="#ask-composer" onClick={focusAskComposer}>
+                    Skip to Ask
+                  </a>
+                ) : null}
                 {toolRailMounted ? (
                   <a className={SKIP_LINK_CLASS} href="#editor-tool-rail">
                     Skip to tools

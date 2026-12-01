@@ -109,7 +109,7 @@ export function createLargeDocumentHost(docWidth: number, docHeight: number, bas
     generation: () => 1,
   });
 
-  return { port, originalDoc, installedRasters, uploadedMasks, disposedLayers };
+  return { port, compositor, originalDoc, installedRasters, uploadedMasks, disposedLayers };
 }
 
 export function makeLargeRgba(width: number, height: number): Uint8Array {
