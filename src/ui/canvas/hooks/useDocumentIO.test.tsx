@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
+import { ALL_CHANNELS_TARGETED, ALL_CHANNELS_VISIBLE, channelWriteMask } from '@/model/EditorValueTypes';
 import { createRasterLayer } from '@/model/Layer';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -1102,6 +1103,44 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useEditorStore.getState().document).toBe(target);
     expect(dispose).toHaveBeenCalledWith(sourceSession);
     expect(showToast).toHaveBeenCalledWith(IO_COPY.closedCleanup, 'error');
+  });
+
+  it.each(['red', 'green', 'blue'] as const)('retains a %s-only paint target across tab switches', async (channel) => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const target = createBlankDocument(8, 8, 'Target');
+    useEditorStore.getState().setDocument(target, { dirty: false });
+    const targetSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source)));
+
+    useEditorStore.getState().selectChannelRow(channel);
+    useEditorStore.getState().showAllChannelsVisible();
+    const sourceTarget = useEditorStore.getState().channelTarget;
+    const sourceMask = [Number(channel === 'red'), Number(channel === 'green'), Number(channel === 'blue'), 0];
+    expect(channelWriteMask(sourceTarget)).toEqual(sourceMask);
+
+    await result.current.switchDocumentTab('target');
+    expect(useEditorStore.getState().document).toBe(target);
+    expect(useEditorStore.getState().channelTarget).toBe(ALL_CHANNELS_TARGETED);
+    useEditorStore.getState().selectChannelRow(channel === 'red' ? 'blue' : 'red');
+    const targetTarget = useEditorStore.getState().channelTarget;
+
+    await result.current.switchDocumentTab('source');
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history).toBe(sourceSession.history);
+    expect(useEditorStore.getState().channelView).toBe(ALL_CHANNELS_VISIBLE);
+    expect(channelWriteMask(useEditorStore.getState().channelTarget)).toEqual(sourceMask);
+    useEditorStore.getState().selectChannelRow('composite');
+
+    await result.current.switchDocumentTab('target');
+    expect(useEditorStore.getState().channelTarget).toBe(targetTarget);
+    expect(useEditorStore.getState().channelView).toBe(ALL_CHANNELS_VISIBLE);
+
+    await result.current.switchDocumentTab('source');
+    expect(useEditorStore.getState().channelTarget).toBe(ALL_CHANNELS_TARGETED);
+    expect(useEditorStore.getState().history).toBe(sourceSession.history);
   });
 
   it('restores the inactive tab’s on-disk save destination when switching back', async () => {
