@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "00dca45d321da3298178b80714b565db438dd353",
-  "editorRevision": "00dca45d321da3298178b80714b565db438dd353",
+  "qualifiedBase": "418ecea65efe28b727d8e75585d6f9eaeef3077c",
+  "editorRevision": "418ecea65efe28b727d8e75585d6f9eaeef3077c",
   "files": [
     {
       "path": "index.html",
@@ -2951,8 +2951,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "5b06c14bf39859b9caf99f3f2df47210b9c3c9dc44938a1b059eb33b0c5e16c2",
-      "bytes": 285187
+      "sha256": "e0428ac4c965c0c0caa07e2aebddaee531de3fc4f1f104d2bad774b28608157d",
+      "bytes": 285494
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3021,8 +3021,8 @@
     },
     {
       "path": "src/engine/compositeDirtyRegion.ts",
-      "sha256": "807d79a267df54f0ba7aa7d4ab6ed643cd1604aebbc58d175475976ef23f7751",
-      "bytes": 13626
+      "sha256": "991f97e761b66309774592adf827a4fbde46d0b47088bc7ea7538da40aa3bb13",
+      "bytes": 14147
     },
     {
       "path": "src/engine/documentGeometryResources.ts",
