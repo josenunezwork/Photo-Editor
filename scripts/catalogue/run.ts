@@ -18,7 +18,7 @@ import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type P
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
-import { writeBatchTriage, type TriagePhoto } from './batchTriage';
+import { writeBatchTriage, type TriageDetail, type TriageVariant } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
@@ -204,7 +204,7 @@ function exception(row: ImageRow, stage: string, reason: string, evidence: unkno
 
 const brandingDetailFile = (size: string) => `branding-detail-${size}.png`;
 
-function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriagePhoto['detail'] {
+function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriageDetail | undefined {
   if (!isRecord(output.evidence) || !isRecord(output.evidence.mark)) return;
   const marked = output.evidence.mark;
   const receipt = isRecord(marked.mark) ? marked.mark : marked;
@@ -213,21 +213,44 @@ function triageMarkDetail(root: string, evidenceDirectory: string, output: Outpu
   const { width: imageWidth, height: imageHeight } = receipt.outputSize;
   if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
     || typeof imageWidth !== 'number' || typeof imageHeight !== 'number') return;
-  const detail = { box: { x, y, width, height }, size: { width: imageWidth, height: imageHeight }, afterSha256: output.sha256 };
+  const detail = { box: { x, y, width, height }, size: { width: imageWidth, height: imageHeight } };
   if (typeof marked.beforeDetailSha256 === 'string' && basename(output.size) === output.size) {
     return {
       ...detail,
-      before: join(root, evidenceDirectory, brandingDetailFile(output.size)),
-      beforeSha256: marked.beforeDetailSha256,
-      beforeIsCrop: true,
+      before: { path: join(root, evidenceDirectory, brandingDetailFile(output.size)),
+        sha256: marked.beforeDetailSha256, crop: true },
     };
   }
-  if (typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name || typeof receipt.sourceSha256 !== 'string') return;
+  if (typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name || typeof receipt.sourceSha256 !== 'string') return detail;
   return {
     ...detail,
-    before: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name),
-    beforeSha256: receipt.sourceSha256,
+    before: { path: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name), sha256: receipt.sourceSha256 },
   };
+}
+
+function exceptionSize(entry: ExceptionRow): string | undefined {
+  if (isRecord(entry.evidence) && typeof entry.evidence.size === 'string') return entry.evidence.size;
+  // Older graphics receipts encode the size only in the reason.
+  if (entry.stage === 'graphics' && entry.reason.startsWith('size-withheld:')) return entry.reason.slice('size-withheld:'.length);
+}
+
+function sizedFailureEvidence(size: string, evidence: unknown) {
+  return isRecord(evidence) ? { ...evidence, size } : { size, detail: evidence };
+}
+
+function triageVariants(root: string, row: ImageRow): TriageVariant[] {
+  const outputs = new Map(row.outputs.map(output => [output.size, output]));
+  return row.presentationSpec.sizes.map(({ name, width, height }) => {
+    const output = outputs.get(name);
+    const issues = row.exceptions.filter(entry => exceptionSize(entry) === name).map(({ stage, reason, blocking, evidence }) => {
+      const sizing = isRecord(evidence) && isRecord(evidence.sizing) ? evidence.sizing : evidence;
+      const evidenceReason = isRecord(sizing) && typeof sizing.reason === 'string' && sizing.reason !== reason ? sizing.reason : undefined;
+      return { stage, reason, blocking, evidenceReason };
+    });
+    return { size: name, dimensions: { width, height }, issues, candidate: output && {
+      path: join(root, output.path), sha256: output.sha256, detail: triageMarkDetail(root, row.evidenceDirectory, output),
+    } };
+  });
 }
 
 function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string) {
@@ -489,8 +512,9 @@ async function processRow(
           }
 
           let beforeDetailSha256: string | undefined;
-          // Triage shows the first retained output. Preserve its native close-up without another full-frame encode.
-          if (marked && row.outputs.length === 0) {
+          // Keep a close-up for the fallback overview and each size that needs its own review.
+          if (marked && (row.outputs.length === 0
+            || row.exceptions.some(entry => entry.blocking && exceptionSize(entry) === renderedSize.name))) {
             const detail = crop({ width: renderedSize.width, height: renderedSize.height, data: marked.result.unmarked },
               marked.evidence.mark.inspectionBox);
             const bytes = encodeRgba8Png(detail);
@@ -520,7 +544,7 @@ async function processRow(
             error instanceof StageFailure ? error.reason : message(error),
             relativePlan ? { size: renderedSize.name, markPolicy: relativePlan,
               detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
-              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: renderedSize.name },
+              : sizedFailureEvidence(renderedSize.name, error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory }),
           );
         }
       }
@@ -563,7 +587,7 @@ async function processRow(
             error instanceof StageFailure ? error.reason : message(error),
             relativePlan ? { size: itemOutput.size, markPolicy: relativePlan,
               detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
-              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size },
+              : sizedFailureEvidence(itemOutput.size, error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory }),
           );
         }
       }
@@ -986,12 +1010,12 @@ export async function runCatalogue(
     await writeBatchTriage(root, 'Catalogue Preparation', result.rows.map(row => ({
       photo: row.sourceImage,
       before: row.sourceSha256 ? join(assets, row.sourceImage) : undefined,
-      after: row.outputs[0] && join(root, row.outputs[0].path),
-      detail: row.outputs[0] && triageMarkDetail(root, row.evidenceDirectory, row.outputs[0]),
+      variants: triageVariants(root, row),
       status: row.status === 'error' ? 'failed' : row.approvedForRelease ? 'completed' : 'review',
       stage: row.exceptions[0]?.stage ?? 'prepare',
-      action: row.outputs.length ? 'Prepared ' + row.outputs.map(output => output.size).join(', ') : 'No candidate',
+      action: row.status === 'held' ? 'Held for review' : row.status === 'prepared' ? 'Prepared' : 'No candidate',
       reasons: row.exceptions.map(entry => entry.reason),
+      rowReasons: row.exceptions.filter(entry => !row.presentationSpec.sizes.some(size => exceptionSize(entry) === size.name)).map(entry => entry.reason),
       severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
       durationMs: row.timingsMs.total, timingsMs: row.timingsMs,
     })));

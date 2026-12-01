@@ -1,9 +1,10 @@
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
+import * as qualification from '@/lib/marketplace/qualification';
 import type { Rect } from '@/lib/marketplace/types';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../graphicsPack/decode';
@@ -309,8 +310,8 @@ it('retains the original framed branding detail and hides it when the crop bytes
     expect(clipped.rgba.subarray(cropY * width * 4, (cropY + 1) * width * 4))
       .toEqual(original.data.subarray(start, start + width * 4));
   }
-  const label = `Before branding, detail, ${row.sourceImage}`;
-  expect(await readFile(join(out, 'triage.html'), 'utf8')).toContain(label);
+  const cropLink = `href="./${relative(out, proof)}"`;
+  expect((await readFile(join(out, 'triage.html'), 'utf8')).includes(cropLink)).toBe(true);
 
   // Change the pixels while keeping a valid PNG on the exact same grid.
   clipped.rgba[0] = (clipped.rgba[0]! + 1) % 256;
@@ -318,5 +319,34 @@ it('retains the original framed branding detail and hides it when the crop bytes
   const resumed = (await run(true))!;
   expect(resumed.rows).toEqual(manifest.rows);
   expect(editor.renderCandidate).toHaveBeenCalledTimes(2);
-  expect(await readFile(join(out, 'triage.html'), 'utf8')).not.toContain(label);
+  const refreshed = await readFile(join(out, 'triage.html'), 'utf8');
+  expect(refreshed.includes(cropLink)).toBe(false);
+  expect(refreshed.includes(`href="./${output.path}"`)).toBe(true);
+});
+
+it('retains the native branding crop for a marked variant held after the first export', async () => {
+  const { out, run } = await fixture('png');
+  editor.renderCandidate.mockImplementation(frame);
+  const qualify = qualification.qualifyEncodedProductImage;
+  const check = vi.spyOn(qualification, 'qualifyEncodedProductImage').mockImplementation(input => ({
+    ...qualify(input), ...(input.expectedSize.width === sizes[1]!.width
+      ? { verdict: 'held', reasons: ['fixture qualification hold'] }
+      : { verdict: 'pass', reasons: [] }),
+  }));
+  try {
+    const manifest = (await run())!;
+    expect(check).toHaveBeenCalledTimes(4);
+    for (const row of manifest.rows) {
+      const output = row.outputs[1]!;
+      const bytes = await readFile(join(out, row.evidenceDirectory, 'branding-detail-wide.png'));
+      expect(output.evidence).toMatchObject({ mark: { beforeDetailSha256: hash(bytes) } });
+      expect(row.exceptions).toContainEqual(expect.objectContaining({ stage: 'qc', blocking: true,
+        reason: 'qualification:fixture qualification hold', evidence: expect.objectContaining({ size: 'wide' }) }));
+    }
+    const html = await readFile(join(out, 'triage.html'), 'utf8');
+    expect(html.match(/aria-label="Branding detail for wide"/gu)).toHaveLength(2);
+    expect(html).not.toContain('Branding detail for shop');
+  } finally {
+    check.mockRestore();
+  }
 });
