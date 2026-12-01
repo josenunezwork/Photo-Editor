@@ -865,6 +865,7 @@ export function createGeneralImageTaskController(
         canonicalRegion: _oldRegion,
         areaEdit: _oldAreaEdit,
         areaOrigin: _oldAreaOrigin,
+        approvedImageReferences: _oldReferenceApprovals,
         nativeSourceSize: previousNativeSize,
         ...restInput
       } = input;
@@ -889,6 +890,7 @@ export function createGeneralImageTaskController(
         maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
       });
+      taskApprovedReferences = [];
       lifecycle.currentSourceKey = capture.sourceKey;
       if (direction !== null && direction.trim().length > 0) {
         userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
