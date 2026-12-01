@@ -348,8 +348,8 @@ describe('exterior grain evidence', () => {
     },
   );
 
-  it('does not synthesize for a clean draft, a structure-only ring, or a pure white fill', () => {
-    for (const scenario of ['clean', 'contour', 'white'] as const) {
+  it('does not synthesize for a clean draft, a structure-only ring, or an unrelated fill', () => {
+    for (const scenario of ['clean', 'contour', 'white', 'different-reflectance'] as const) {
       const source = textureFixture('brushed'), output = source.slice();
       if (scenario === 'contour') for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         const value = y < height / 2 ? 51 : 184;
@@ -357,7 +357,7 @@ describe('exterior grain evidence', () => {
       }
       if (scenario !== 'clean') for (let y = bounds.y; y < bounds.y + bounds.height; y++) {
         for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
-          const value = scenario === 'white' ? 255 : 124;
+          const value = scenario === 'white' ? 255 : scenario === 'different-reflectance' ? encodeLinear(0.47) : 124;
           output.set([value, value, value, 255], (y * width + x) * 4);
         }
       }

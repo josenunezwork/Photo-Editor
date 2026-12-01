@@ -422,7 +422,7 @@ function interiorGrainSamples(input: ExteriorGrainInput): { levels: number[]; re
 }
 
 function readTextureWindow(
-  input: ExteriorGrainInput, left: number, top: number, material: number, tolerance: number,
+  input: ExteriorGrainInput, left: number, top: number, sameSurface: (luma: number) => boolean,
 ): TextureWindow | null {
   const { source: { data, width }, excludedAt, preferredAt } = input;
   const side = TEXTURE_PATCH;
@@ -439,7 +439,7 @@ function readTextureWindow(
     preferred &&= preferredAt!(left + x, top + y);
   }
   brightness /= side * side;
-  if (Math.abs(brightness - material) > tolerance) return null;
+  if (!sameSurface(brightness)) return null;
   // Remove a fitted illumination plane before sampling texture. A remaining hard step is a contour.
   const moment = side * side * (side * side - 1) / 12;
   gradientX /= moment;
@@ -508,7 +508,9 @@ function exteriorRingBlocks(occupied: Uint8Array, width: number, height: number)
   return outside;
 }
 
-function collectRingWindows(input: ExteriorGrainInput, material: number, tolerance: number, result: ExteriorGrainResult): TextureWindow[] {
+function collectRingWindows(
+  input: ExteriorGrainInput, sameSurface: (luma: number) => boolean, result: ExteriorGrainResult,
+): TextureWindow[] {
   const { source: { width, height }, bounds, excludedAt } = input;
   const block = TEXTURE_STEP;
   const left = Math.max(0, block * Math.floor((bounds.x - RING_RADIUS) / block));
@@ -544,7 +546,7 @@ function collectRingWindows(input: ExteriorGrainInput, material: number, toleran
       const corner = row * columns + col;
       if (!(exterior[corner] || exterior[corner + 1] || exterior[corner + columns] || exterior[corner + columns + 1])
         || count(Math.max(0, col - reach), Math.max(0, row - reach), Math.min(columns, col + reach), Math.min(rows, row + reach)) === 0) continue;
-      const window = readTextureWindow(input, left + col * block, top + row * block, material, tolerance);
+      const window = readTextureWindow(input, left + col * block, top + row * block, sameSurface);
       if (!window) { result.rejectedWindows++; continue; }
       seen++;
       // Reservoir sampling keeps long boundaries represented without giving extra weight to the first edge.
@@ -725,7 +727,10 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
   // Near clipping the quantization floor and asymmetric headroom make a variance match unreliable.
   if (code < 12 || code > 246) return result;
   const tolerance = (input.exposureShift ? 0.36 : 0.28) * Math.sqrt(material);
-  const windows = collectRingWindows(input, material, tolerance, result);
+  // Without exposure evidence, a large reflectance change is a different surface sample.
+  const sameSurface = (luma: number) => Math.abs(luma - material) <= tolerance
+    && (input.exposureShift || Math.max(luma, material) <= 1.5 * Math.min(luma, material));
+  const windows = collectRingWindows(input, sameSurface, result);
   if (windows.length < MIN_RING_WINDOWS) return result;
   const energies = windows.map(window => window.energy).sort((a, b) => a - b);
   const medianEnergy = energies[energies.length >> 1]!;
@@ -776,7 +781,7 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
     const at = (y * width + x) * 4;
     if (data[at + 3] !== 255 || output[at + 3] !== 255) continue;
     const luma = linearLuma(output, at);
-    if (luma <= 0 || Math.abs(luma - material) > tolerance) continue;
+    if (luma <= 0 || !sameSurface(luma)) continue;
     const peak = SRGB8_TO_LINEAR[Math.max(output[at]!, output[at + 1]!, output[at + 2]!)]!;
     const residual = (tile[(y % side) * side + x % side]! - mean) * scale * weight;
     const gain = gainWithHeadroom(peak, 1 + Math.max(-5 * result.addedSigma, Math.min(5 * result.addedSigma, residual)) / luma);
