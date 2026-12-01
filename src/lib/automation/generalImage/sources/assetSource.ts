@@ -2,7 +2,9 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { compositeBrandMarkChannel, fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
+import {
+  compositeBrandMarkChannel, fitBrandMarkToSlot, fitSurfaceArtwork, measureSurfacePanel, paintBrandMark,
+} from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { replaceCornerInCrop } from '@/lib/automation/generalImage/operationRaster';
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
@@ -102,6 +104,30 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       const replacement = resolvedCornerAsset(rgbCrop, alpha, ctx);
       if (replacement) return replacement;
       if (source.asset === 'replacement-logo') throw new SourceUnavailableError('asset', 'The replacement mark has no grounded corner.');
+    }
+
+    if (source.fit === 'contain') {
+      const panel = measureSurfacePanel(rgbCrop, alpha, box);
+      if (panel) {
+        // The rasterized panel edge can be half a pixel from the fitted line.
+        const corners = fitSurfaceArtwork(asset, panel, 2);
+        if (!corners) {
+          throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
+        }
+        const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
+          allowed: alpha, surface: { finish: 'print', panel: box },
+        });
+        if (!surface) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
+        return {
+          ...rgbCrop,
+          data: surface.data,
+          surfaceAsset: {
+            asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+            finish: 'print' as const,
+            insetPx: 2,
+          },
+        };
+      }
     }
 
     // Match the clean backdrop inside the matte before placing the transparent asset in linear light.
