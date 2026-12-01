@@ -379,6 +379,11 @@ export type StandardLayerEdgeReplay =
   | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
+  kind: 'studio-shadow';
+  atlas: PartAtlas;
+  source: Extract<Source, { op: string }>;
+  targetsBackdrop: boolean;
+}> | Readonly<{
   kind: 'silhouette';
   backdrop: Rgb | null;
   softness: number;
@@ -540,22 +545,26 @@ export type ResolveMatteFn = (
   confirmation?: MatteGroundingContext,
 ) => ResolvedMatte;
 
-export type RunSourceFn = (
-  source: Source,
-  rgbCrop: RgbCrop,
-  alpha: Uint8Array,
-  ring: Uint8Array,
-  stage?: Readonly<{
-    raster: Raster;
-    atlas: PartAtlas;
-    grid: MatteGrid;
-    frame: import('./framing').GeneralImageRetainedFrame | null;
-    compositeSubject?: PartRef | null;
-    where?: MatteExpr;
-    recolorTarget?: import('./targetColorResolver').RecolorTarget | null;
-  }>,
-  signal?: AbortSignal,
-) => RgbCrop | Promise<RgbCrop>;
+export type RunSourceFn = {
+  (
+    source: Source,
+    rgbCrop: RgbCrop,
+    alpha: Uint8Array,
+    ring: Uint8Array,
+    stage?: Readonly<{
+      raster: Raster;
+      atlas: PartAtlas;
+      grid: MatteGrid;
+      frame: import('./framing').GeneralImageRetainedFrame | null;
+      compositeSubject?: PartRef | null;
+      where?: MatteExpr;
+      recolorTarget?: import('./targetColorResolver').RecolorTarget | null;
+    }>,
+    signal?: AbortSignal,
+  ): RgbCrop | Promise<RgbCrop>;
+  /** Source read state that can change pixels without changing the destination matte. */
+  readonly cacheKey?: (source: Source) => string | undefined;
+};
 
 export type RenderProgramFn = (
   program: LayerProgram,

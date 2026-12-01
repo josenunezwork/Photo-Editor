@@ -141,6 +141,21 @@ async function makeV6CatalogueMethod(): Promise<GeneralImageMethodVersion> {
 }
 
 describe('roleProgramMemory', () => {
+  it('retains a fractional frame margin when the planner supplies zero pixel margin', () => {
+    const goal = 'Frame to 1200x1200 square with a 10% margin.';
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(),
+      pre: [],
+      intent: [{ id: 'frame', layerId: 'reframe', say: goal }],
+      reframe: {
+        kind: 'frame', width: 1200, height: 1200, square: true,
+        margin: 0.1, marginPixels: 0, subject: { pick: 1 }, padding: 'auto',
+      },
+    };
+    expect(generalizeLayerProgramToRoleProgram({ program, scene: makeProductScene(), goal })?.reframe)
+      .toMatchObject({ margin: 0.1, marginPixels: null });
+  });
+
   it('rebinds square framing with requested pixel padding to a 13 MP photo', async () => {
     const store = createProgramMemoryStore();
     const scene = makeProductScene();

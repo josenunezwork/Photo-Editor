@@ -1,6 +1,6 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
-import type { LayerEdgeReplay, PixelRect, Raster, ResolvedMatte, Rgb, RgbCrop } from './layerProgramTypes';
+import type { LayerEdgeReplay, PixelRect, Raster, ResolvedMatte, Rgb, RgbCrop, StandardLayerEdgeReplay } from './layerProgramTypes';
 
 const EDGE_RADIUS = 2;
 const SAMPLE_RADIUS = 5;
@@ -383,6 +383,7 @@ export function refineSilhouette(
 }
 
 export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
+  if (replay.kind === 'studio-shadow') return { ...replay, source: structuredClone(replay.source) };
   if (replay.kind === 'silhouette') {
     const { fallback } = replay;
     return { ...replay, backdrop: replay.backdrop ? [...replay.backdrop] : null,
@@ -394,7 +395,7 @@ export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
   return copyStandardLayerEdgeReplay(replay);
 }
 
-function copyStandardLayerEdgeReplay(replay: Exclude<LayerEdgeReplay, { kind: 'silhouette' }>) {
+function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
   if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
   if (replay.kind === 'recolor') return { ...replay, allowed: replay.allowed.slice() };
   return {

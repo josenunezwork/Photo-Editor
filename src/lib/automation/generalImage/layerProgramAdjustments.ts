@@ -1,5 +1,6 @@
 import { hasOp } from '@/engine/ops/registry';
 import { buildCurveLut } from '@/engine/ops/curveMath';
+import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { hexToRgba, hsvToRgb, rgbToHsv } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { CurveControlPoint, CurveMap, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
@@ -277,6 +278,13 @@ export function applyAdjustmentNodeToRaster(
   // Pre-read op parameters outside the pixel loop.
   const exposureBlack = numParam(node, 'blackLevel', 0);
   const exposureGain = 2 ** numParam(node, 'exposure', 0);
+  const studio = node.type === 'exposure' ? readStudioLightField(node.params.studioLightField) : null;
+  const [fieldX, fieldY, fieldWidth, fieldHeight] = studioLightFieldBounds(node.params.studioLightFieldBounds);
+  const studioExposure = studio ? 1 / Math.max(1 / exposureGain - exposureBlack, 1e-6) : 1;
+  const studioColumns = studio && Float64Array.from({ length: roi.width * 3 }, (_, i) => {
+    const x = clamp01(((roi.x + Math.floor(i / 3) + 0.5) / source.width - fieldX) / fieldWidth) * 2 - 1;
+    return 2 ** (x * studio[i % 3 + 3]!);
+  });
   const bcBright = numParam(node, 'brightness', 0) * 0.5;
   const bcSlant = Math.tan((numParam(node, 'contrast', 0) + 1) * (Math.PI / 4));
   const temp = numParam(node, 'temperature', 0);
@@ -333,6 +341,10 @@ export function applyAdjustmentNodeToRaster(
     const docY = roi.y + ry;
     const docRow = docY * source.width + roi.x;
     const vCoord = (docY + 0.5) / source.height;
+    const fieldV = studio ? clamp01((vCoord - fieldY) / fieldHeight) * 2 - 1 : 0;
+    const rowRed = studio ? studioExposure * 2 ** (studio[0] + fieldV * studio[6]) : 1;
+    const rowGreen = studio ? studioExposure * 2 ** (studio[1] + fieldV * studio[7]) : 1;
+    const rowBlue = studio ? studioExposure * 2 ** (studio[2] + fieldV * studio[8]) : 1;
     for (let rx = 0; rx < roi.width; rx += 1) {
       const mByte = alpha === null ? 255 : alpha[matteRow + rx]!;
       if (mByte === 0) continue;
@@ -349,6 +361,13 @@ export function applyAdjustmentNodeToRaster(
 
       switch (node.type) {
         case 'exposure': {
+          if (studioColumns) {
+            const column = rx * 3;
+            tR = clamp01((oR - exposureBlack) * rowRed * studioColumns[column]!);
+            tG = clamp01((oG - exposureBlack) * rowGreen * studioColumns[column + 1]!);
+            tB = clamp01((oB - exposureBlack) * rowBlue * studioColumns[column + 2]!);
+            break;
+          }
           tR = clamp01((oR - exposureBlack) * exposureGain);
           tG = clamp01((oG - exposureBlack) * exposureGain);
           tB = clamp01((oB - exposureBlack) * exposureGain);

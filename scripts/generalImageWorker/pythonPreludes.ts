@@ -174,6 +174,11 @@ export function measuredMarkRemovalProgram(inpaintQualified: boolean, ventGuard:
   ].join('\n');
 }
 
+// The donor entrypoint shares the packer without adding a planner-callable helper.
+export function packedDonorInpaintSource(): string {
+  return jointHelperPrelude([], 'donorInpaint.py').trimEnd();
+}
+
 /**
  * Packs all referenced helper files into one line using a shared zlib stream. Each helper
  * executes under its own `<helper_name>` filename in registry order. Long preludes use packed

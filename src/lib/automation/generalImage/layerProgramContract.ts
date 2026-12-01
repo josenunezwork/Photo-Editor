@@ -37,6 +37,7 @@ import {
   GENERAL_IMAGE_LOCAL_SKILL_VARIANTS,
   GENERAL_IMAGE_OPERATION_CORNERS,
   GENERAL_IMAGE_LAYER_OPERATIONS,
+  GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS,
   GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
   type OperationCorner,
 } from './operationRegistry';
@@ -563,6 +564,7 @@ const LAYER_PROGRAM_OPTIONAL_OP_PARAMS: Partial<Record<OperationKind, Readonly<R
     edgeSoftness: { type: 'number', minimum: 0, maximum: 2 },
   },
   'masked-tone': GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['masked-tone'],
+  'match-reference-look': { backdropOnly: { type: 'boolean' } },
 };
 
 function validOperationParamValue(rule: OperationParamRule, val: unknown): boolean {
@@ -575,17 +577,19 @@ function validOperationParamValue(rule: OperationParamRule, val: unknown): boole
 function parseOperationParams(op: OperationKind, raw: unknown): Readonly<Record<string, unknown>> | null {
   const def = GENERAL_IMAGE_LAYER_OPERATIONS[op];
   const keys = Object.keys(def.parameters);
+  const defaults: Readonly<Record<string, unknown>> | undefined =
+    op === 'studio-shadow' ? GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS : undefined;
   const optionalRules = LAYER_PROGRAM_OPTIONAL_OP_PARAMS[op];
   const optionalKeys = optionalRules ? Object.keys(optionalRules) : [];
   const v = readExactDataRecord(raw, {
-    required: keys,
-    ...(optionalKeys.length > 0 ? { optional: optionalKeys } : {}),
+    required: defaults ? [] : keys,
+    ...(defaults ? { optional: keys } : optionalKeys.length > 0 ? { optional: optionalKeys } : {}),
   });
   if (!v) return null;
   const out: Record<string, unknown> = {};
   for (const key of keys) {
     const rule = def.parameters[key as keyof typeof def.parameters] as OperationParamRule;
-    const val = v[key];
+    const val = Object.hasOwn(v, key) ? v[key] : defaults?.[key];
     if (!validOperationParamValue(rule, val)) return null;
     out[key] = val;
   }
@@ -1945,7 +1949,10 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
       required: ['op', 'params'],
       properties: {
         op: { type: 'string', enum: [op] },
-        params: {
+        params: op === 'match-reference-look' ? { anyOf: [
+          { type: 'object', additionalProperties: false, required: [], properties: {} },
+          { type: 'object', additionalProperties: false, required: ['backdropOnly'], properties: { backdropOnly: { type: 'boolean' } } },
+        ] } : {
           type: 'object',
           additionalProperties: false,
           required: Object.keys(paramDefs),

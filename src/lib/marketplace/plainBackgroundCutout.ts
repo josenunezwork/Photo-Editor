@@ -1,5 +1,6 @@
 import { createSelectionFromNormalizedMask, featherSelection, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
+import { encodeLinear, SRGB8_TO_LINEAR } from './color';
 import type { CutoutDetailMask } from './cutoutDetails';
 import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetails';
 import { dilate, erode, labelComponents } from './morphology';
@@ -38,6 +39,156 @@ export function sampleStudioSweepAt(field: StudioSweepField, x: number, y: numbe
     out[c] = (grid[i00 + c]! * (1 - fx) + grid[i01 + c]! * fx) * (1 - fy)
       + (grid[i10 + c]! * (1 - fx) + grid[i11 + c]! * fx) * fy;
   }
+}
+
+type PaperRgb = readonly [number, number, number];
+
+interface PaperSample {
+  readonly x: number;
+  readonly y: number;
+  readonly rgb: PaperRgb;
+}
+
+const PAPER_TILES = 8;
+const TILE_SAMPLES = 8;
+const PAPER_GRID = PAPER_TILES * TILE_SAMPLES;
+const LOG_LINEAR = Float64Array.from(SRGB8_TO_LINEAR, value => value > 0 ? Math.log2(value) : 0);
+
+interface StudioIllumination {
+  readonly centre: PaperRgb;
+  readonly horizontal: PaperRgb;
+  readonly vertical: PaperRgb;
+  readonly validation: readonly (readonly (PaperSample | undefined)[])[];
+}
+
+function paperRgb(channel: (c: 0 | 1 | 2) => number): PaperRgb {
+  return [channel(0), channel(1), channel(2)];
+}
+
+function spansPaper(tiles: readonly (readonly (PaperSample | undefined)[])[]): boolean {
+  const quadrants = [0, 0, 0, 0];
+  for (let i = 0; i < tiles.length; i++) {
+    if (!tiles[i]!.length) continue;
+    const q = Number(i % PAPER_TILES >= PAPER_TILES / 2) + 2 * Number(i >= PAPER_TILES ** 2 / 2);
+    quadrants[q]!++;
+  }
+  return quadrants.every(count => count >= 2);
+}
+
+/** Fits a plane in log-linear light using clean paper, then checks other locations for texture and model error. */
+export function fitStudioIllumination(source: PixelBuffer, clean: Uint8Array, sweep?: StudioSweepField): StudioIllumination | null {
+  const tiles: (PaperSample | undefined)[][] = Array.from({ length: PAPER_TILES ** 2 }, () => []);
+  const { width, height, data } = source;
+  const paper = new Float64Array(3);
+  const paperTolerance = Math.min(4, Math.max(3, (sweep?.noiseSigma ?? 0) * 1.5));
+  for (let gy = 0; gy < PAPER_GRID; gy++) for (let gx = 0; gx < PAPER_GRID; gx++) {
+    // Keep one sample per bin and avoid locking the fit to a repeating texture.
+    const ox = ((gx * 7 + gy * 11) % 17 + 0.5) / 17;
+    const oy = ((gx * 13 + gy * 3) % 19 + 0.5) / 19;
+    const px = Math.floor((gx + ox) * width / PAPER_GRID), py = Math.floor((gy + oy) * height / PAPER_GRID);
+    const i = py * width + px;
+    const tile = Math.floor(gy / TILE_SAMPLES) * PAPER_TILES + Math.floor(gx / TILE_SAMPLES);
+    const index = (gy % TILE_SAMPLES) * TILE_SAMPLES + gx % TILE_SAMPLES;
+    if (!clean[i]) continue;
+    const rgb = paperRgb(c => data[i * 4 + c]!);
+    if (Math.min(...rgb) < 128 || Math.max(...rgb) >= 251 || data[i * 4 + 3] !== 255) return null;
+    if (sweep) {
+      // The write mask includes shadows, but their penumbra must not vote for the paper's illumination.
+      sampleStudioSweepAt(sweep, px, py, paper);
+      if (rgb.some((value, c) => Math.abs(value - paper[c]!) > paperTolerance)) continue;
+    }
+    tiles[tile]![index] = { x: (px + 0.5) * 2 / width - 1, y: (py + 0.5) * 2 / height - 1, rgb };
+  }
+  const fit: PaperSample[] = [];
+  const training: PaperSample[][] = [], validation: (PaperSample | undefined)[][] = [];
+  for (const [i, samples] of tiles.entries()) {
+    const populated = samples.filter((sample): sample is PaperSample => sample !== undefined);
+    const train = (i % PAPER_TILES + Math.floor(i / PAPER_TILES)) % 2 === 0;
+    const usable = populated.length >= TILE_SAMPLES ** 2 * 0.75;
+    training.push(train && usable ? populated : []);
+    validation.push(!train && usable ? samples : []);
+    if (train && usable) fit.push(...populated);
+  }
+  if (!spansPaper(training) || !spansPaper(validation)) return null;
+
+  const xMean = fit.reduce((sum, sample) => sum + sample.x, 0) / fit.length;
+  const yMean = fit.reduce((sum, sample) => sum + sample.y, 0) / fit.length;
+  let xx = 0, xy = 0, yy = 0;
+  const z = [0, 0, 0], xz = [0, 0, 0], yz = [0, 0, 0];
+  for (const { x, y, rgb } of fit) {
+    const dx = x - xMean, dy = y - yMean;
+    xx += dx * dx;
+    xy += dx * dy;
+    yy += dy * dy;
+    for (let c = 0; c < 3; c++) {
+      const value = LOG_LINEAR[rgb[c]!]!;
+      z[c]! += value;
+      xz[c]! += dx * value;
+      yz[c]! += dy * value;
+    }
+  }
+  const determinant = xx * yy - xy * xy;
+  if (determinant <= fit.length ** 2 * 0.015) return null;
+  const horizontal = paperRgb(c => (xz[c]! * yy - yz[c]! * xy) / determinant);
+  const vertical = paperRgb(c => (yz[c]! * xx - xz[c]! * xy) / determinant);
+  const centre = paperRgb(c => z[c]! / fit.length - horizontal[c] * xMean - vertical[c] * yMean);
+
+  for (const c of [0, 1, 2] as const) {
+    const spread = Math.abs(horizontal[c]) + Math.abs(vertical[c]);
+    if (centre[c] - spread < LOG_LINEAR[128]! || centre[c] + spread > LOG_LINEAR[250]!) return null;
+  }
+  for (const tile of validation) {
+    let count = 0, squaredError = 0;
+    for (const sample of tile) {
+      if (!sample) continue;
+      count++;
+      for (const c of [0, 1, 2] as const) {
+        const code = encodeLinear(2 ** (centre[c] + horizontal[c] * sample.x + vertical[c] * sample.y));
+        squaredError += (code - sample.rgb[c]) ** 2;
+      }
+    }
+    if (squaredError > count * 3 * 2.5 ** 2) return null;
+  }
+  return { centre, horizontal, vertical, validation };
+}
+
+/** Returns a gain field only when independent paired tiles beat the current correction. */
+export function verifiedStudioIlluminationGain(
+  source: StudioIllumination, reference: StudioIllumination, scalar: (channel: 0 | 1 | 2, code: number) => number,
+): number[] | null {
+  const centre = paperRgb(c => reference.centre[c] - source.centre[c]);
+  const horizontal = paperRgb(c => reference.horizontal[c] - source.horizontal[c]);
+  const vertical = paperRgb(c => reference.vertical[c] - source.vertical[c]);
+  const variation = horizontal.map((value, c) => Math.abs(value) + Math.abs(vertical[c]!));
+  if (variation.every(spread => spread < 0.035) || variation.some((spread, c) => spread + Math.abs(centre[c]!) > 0.8)) return null;
+
+  let scalarSquared = 0, fieldSquared = 0, count = 0;
+  const paired: PaperSample[][] = [];
+  for (const [i, tile] of source.validation.entries()) {
+    let tileScalar = 0, tileField = 0;
+    const samples: PaperSample[] = [];
+    for (const [index, from] of tile.entries()) {
+      const to = reference.validation[i]![index];
+      if (!from || !to) continue;
+      samples.push(from);
+      for (const c of [0, 1, 2] as const) {
+        const gain = 2 ** (centre[c] + horizontal[c] * from.x + vertical[c] * from.y);
+        const corrected = encodeLinear(SRGB8_TO_LINEAR[from.rgb[c]]! * gain);
+        tileField += (corrected - to.rgb[c]) ** 2;
+        tileScalar += (scalar(c, from.rgb[c]) - to.rgb[c]) ** 2;
+      }
+    }
+    const n = samples.length * 3;
+    const usable = n >= TILE_SAMPLES ** 2 * 3 * 0.65;
+    paired.push(usable ? samples : []);
+    if (!usable) continue;
+    if (tileField > tileScalar + n * 1.5 ** 2) return null;
+    scalarSquared += tileScalar / n;
+    fieldSquared += tileField / n;
+    count++;
+  }
+  if (!spansPaper(paired) || scalarSquared - fieldSquared < count * 2 ** 2 || fieldSquared > scalarSquared * 0.5) return null;
+  return [...centre, ...horizontal, ...vertical];
 }
 
 function outerContourCompact(labels: Int32Array, keepIds: Uint8Array, width: number, height: number): boolean {

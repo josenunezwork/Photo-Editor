@@ -8,11 +8,11 @@ import {
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { measuredMarkRemovalProgram, packedWorkerPythonSource } from './pythonPreludes';
+import { measuredMarkRemovalProgram, packedDonorInpaintSource } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
 
-const DONOR_INPAINT_PY = packedWorkerPythonSource('donorInpaint.py');
+const DONOR_INPAINT_PY = packedDonorInpaintSource();
 
 /** Single source of truth for which LayerProgram worker Sources the runner can execute. */
 export function availableWorkerLayerSources(
@@ -47,27 +47,29 @@ function alphaAssetFromBase64(
   return { id, name, role, ...encoded };
 }
 
-function fullFrameAlphaAssetFromRoi(
-  id: string,
-  name: string,
-  fullW: number,
-  fullH: number,
-  roi: Readonly<{ x: number; y: number; width: number; height: number }>,
-  alpha8Base64: string,
+function donorMaskAsset(
+  request: Extract<GeneralImageLayerSourceRequest, { kind: 'donor' }>,
 ): GeneralImageAsset | null {
+  const { fullPhoto: { width, height }, roi, alpha8Base64, donorExclusion8Base64 } = request;
   const roiAlpha = decodeGeneralImageBytes(alpha8Base64, roi.width * roi.height);
   if (!roiAlpha) return null;
-  const rgba = new Uint8Array(fullW * fullH * 4);
+  const rgba = new Uint8Array(width * height * 4);
+  if (donorExclusion8Base64 !== undefined) {
+    const exclusion = decodeGeneralImageBytes(donorExclusion8Base64, width * height);
+    if (!exclusion) return null;
+    // A third full-frame asset would exceed the experiment pixel budget. Alpha alone grants writes.
+    for (let i = 0; i < exclusion.length; i += 1) rgba[i * 4] = exclusion[i]!;
+  }
   for (let ry = 0; ry < roi.height; ry += 1) {
-    const dstRow = (roi.y + ry) * fullW + roi.x;
+    const dstRow = (roi.y + ry) * width + roi.x;
     const srcRow = ry * roi.width;
     for (let rx = 0; rx < roi.width; rx += 1) {
       rgba[(dstRow + rx) * 4 + 3] = roiAlpha[srcRow + rx]!;
     }
   }
-  const encoded = encodeGeneralImagePixels(fullW, fullH, rgba);
+  const encoded = encodeGeneralImagePixels(width, height, rgba);
   if (!encoded) return null;
-  return { id, name, role: 'mask', ...encoded };
+  return { id: 'mask', name: 'Donor mask', role: 'mask', ...encoded };
 }
 
 function slicePixelsRoi(
@@ -255,12 +257,7 @@ function buildDonorProgram(requireVerified: boolean): string {
   return [
     DONOR_INPAINT_PY,
     'def edit(images, context):',
-    '    source = images[context["sourceAssetId"]]',
-    '    mask = images["mask"][..., 3] != 0',
-    `    res = donor_inpaint(source, mask, require_verified=${requireVerified ? 'True' : 'False'})`,
-    '    applied = res["measurements"].get("donorApplied", 0) == 1',
-    '    summary = "Reconstructed masked region from an aligned same-photo donor patch." if applied else "No verified same-photo donor patch was available for the masked region."',
-    '    return {"pixels": res["pixels"], "summary": summary, "measurements": res["measurements"]}',
+    `    return _edit_donor(images, context, require_verified=${requireVerified ? 'True' : 'False'})`,
   ].join('\n');
 }
 
@@ -347,14 +344,7 @@ export async function executeWorkerLayerSource(
       ],
     };
   } else if (request.kind === 'donor') {
-    const fullMask = fullFrameAlphaAssetFromRoi(
-      'mask',
-      'Donor mask',
-      request.fullPhoto.width,
-      request.fullPhoto.height,
-      request.roi,
-      request.alpha8Base64,
-    );
+    const fullMask = donorMaskAsset(request);
     if (!fullMask) return refused(request.kind, 'Invalid donor inpaint mask.');
     experimentReq = {
       version: GENERAL_IMAGE_PROTOCOL,

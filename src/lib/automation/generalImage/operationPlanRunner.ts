@@ -19,8 +19,9 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
-import { constrainMatteWrites } from './matteWriteScope';
+import { constrainMatteWrites, limitWriteAlpha } from './matteWriteScope';
 import { renderPhysicalRecolor } from './recolorLayer';
+import { renderStudioShadowPatch } from './studioShadowRaster';
 import { resampleRetainedMask } from './nativeMaskReplay';
 import { replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
@@ -53,7 +54,7 @@ export interface GeneralImageRetainedMaskedAdjustment {
   readonly mask: Uint8Array | null;
   readonly maskSize: Size;
   readonly roi?: PixelRect;
-  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
+  readonly nativeWriteLimit?: (roi: PixelRect, source: RgbaImage) => Uint8Array;
 }
 
 type RasterStep =
@@ -198,7 +199,9 @@ export function applyRetainedMaskedPatch(
   const limit = step.nativeWriteLimit?.(nativeRoi, current);
   const constrain = (result: RgbaImage) =>
     constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha);
-  const replay = sameGrid ? undefined : step.nativeReplay;
+  const studioShadow = step.nativeReplay?.kind === 'studio-shadow';
+  const recolor = step.nativeReplay?.kind === 'recolor';
+  const replay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
   if (replay?.kind === 'recolor') {
     const alpha = project(replay.allowed);
     if ((limit && limit.length !== alpha.length) || (permission && permission.length !== current.width * current.height)) return current;
@@ -225,7 +228,11 @@ export function applyRetainedMaskedPatch(
   }
   const workingAlpha = replay?.kind === 'edge' ? replay.matte.alpha : step.mask;
   const workingBand = replay?.kind === 'edge' ? replay.matte.band : step.band;
-  const fitAlpha = workingAlpha ? project(workingAlpha) : null;
+  // A working-grid backdrop can hide mixed pixels that only the native matte resolves.
+  const nativeBackdrop = !sameGrid && replay?.kind === 'studio-shadow' && replay.targetsBackdrop
+    ? replay.atlas.getMask({ part: 'backdrop' }, 'native-roi', nativeRoi) : null;
+  const fitAlpha = nativeBackdrop?.length === nativeRoi.width * nativeRoi.height
+    ? nativeBackdrop : workingAlpha ? project(workingAlpha) : null;
   let nativeAlpha = fitAlpha;
   const scaleX = step.sourceSize.width / current.width;
   const scaleY = step.sourceSize.height / current.height;
@@ -288,26 +295,34 @@ export function applyRetainedMaskedPatch(
     if (!cover || cover.length !== nativeRoi.width * nativeRoi.height) return current;
     nativeAlpha = Uint8Array.from(cover, (value, index) => value ? 0 : nativeAlpha?.[index] ?? 255);
   }
+  if (studioShadow) {
+    if (!nativeAlpha) return current;
+    if (limit) nativeAlpha = limitWriteAlpha(nativeAlpha, limit);
+  }
   const nativeBand = workingBand ? project(workingBand) : null;
-  const patch = replay?.kind === 'background' && nativeAlpha
-    ? renderBackgroundLayerSource(replay.source, { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) }, nativeAlpha)
-    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch;
+  const nativeCrop = () => ({ ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) });
+  const shadow = replay?.kind === 'studio-shadow' && nativeAlpha
+    ? renderStudioShadowPatch(replay.source, nativeCrop(), nativeAlpha, current, replay.atlas, 'native-roi')
+    : null;
+  const patch = shadow?.patch ?? (replay?.kind === 'background' && nativeAlpha
+    ? renderBackgroundLayerSource(replay.source, nativeCrop(), nativeAlpha)
+    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch);
   const result = compositeDetailTransferPatch({
     destination: current,
     roi: nativeRoi,
-    alpha: nativeAlpha,
+    alpha: shadow?.alpha ?? nativeAlpha,
     band: nativeBand,
     excludeDetailMask: step.excludeDetailMask ? project(step.excludeDetailMask) : undefined,
     patch,
     workingSource: step.workingSource ?? null,
-    detail: step.nativeReplay?.kind === 'recolor' ? 'none' : step.detail,
+    detail: studioShadow || recolor ? 'none' : step.detail,
     ...(mapping ? { patchCoordinates: {
       x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
         mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
       y: (y: number) => expansionPatchSample(mapping.toPreviewY(nativeRoi.y + y + 0.5),
         mapping.top, mapping.bottom, workingRoi.y, workingRoi.height, patch.height),
     } } : {}),
-    inwardFeatherPx: sameGrid && (step.nativeReplay?.kind === 'silhouette' || step.nativeReplay?.kind === 'recolor') ? 0 : step.featherPx,
+    inwardFeatherPx: studioShadow || (sameGrid && (recolor || step.nativeReplay?.kind === 'silhouette')) ? 0 : step.featherPx,
   }).raster;
   if (openEdge && fitAlpha && nativeAlpha && nativeBand) {
     const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;
@@ -318,12 +333,13 @@ export function applyRetainedMaskedPatch(
 
 /** Projects the adjustment once so the native replay and the editable node use the same mask. */
 export function nativeRetainedAdjustmentMask(
-  adjustment: GeneralImageRetainedMaskedAdjustment, size: Size, permission?: Uint8Array,
+  adjustment: GeneralImageRetainedMaskedAdjustment, source: RgbaImage, permission?: Uint8Array,
 ): Uint8Array {
+  const { width, height } = source;
   const mask = adjustment.mask
-    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, size.width, size.height, 'inward-bilinear')
-    : new Uint8Array(size.width * size.height).fill(255);
-  const limit = adjustment.nativeWriteLimit?.({ x: 0, y: 0, ...size }, size);
+    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, width, height, 'inward-bilinear')
+    : new Uint8Array(width * height).fill(255);
+  const limit = adjustment.nativeWriteLimit?.({ x: 0, y: 0, width, height }, source);
   if (!permission && !limit) return mask;
   return Uint8Array.from(mask, (value, index) => Math.min(value, permission ? permission[index] ?? 0 : 255, limit ? limit[index] ?? 0 : 255));
 }

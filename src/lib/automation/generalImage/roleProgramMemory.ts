@@ -1,6 +1,7 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { explicitGeneralImageFramePixelMargin } from './framing';
 import { DEFAULT_PROGRAM_MEMORY_STORAGE_KEY } from './programMemoryStorage';
 export { DEFAULT_PROGRAM_MEMORY_STORAGE_KEY, programMemoryStorageKeyForProject } from './programMemoryStorage';
 import type {
@@ -502,8 +503,9 @@ export function extractGoalShapeFromRoleProgram(program: RoleProgram, goal?: str
         square: program.reframe.square,
       }) : null;
       const shortEdge = Math.min(program.reframe.width, program.reframe.height);
-      frameMargin = program.reframe.marginPixels !== null && shortEdge > 0
-        ? program.reframe.marginPixels / shortEdge
+      const pixelMargin = explicitGeneralImageFramePixelMargin(program.reframe);
+      frameMargin = pixelMargin !== null && shortEdge > 0
+        ? pixelMargin / shortEdge
         : program.reframe.margin;
       if (program.reframe.subject) collectRolesFromMatteExpr(program.reframe.subject, targetRoles);
       else targetRoles.add('subject');

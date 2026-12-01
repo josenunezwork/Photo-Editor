@@ -17,6 +17,7 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { stripReviewPreview } from './generalImageProgramTask';
+import { attachGeneralImageDeliveryGatePeopleMeta } from './generalImageWorkerDeliveryGate';
 import { useEditorStore } from '@/state/editorStore';
 import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
 import { createGeneralImageFollowupController } from './generalImageFollowupController';
@@ -52,6 +53,79 @@ it('packs source, previous draft and repair once each at 1:1', async () => {
 });
 
 describe('generalImageTaskController LayerProgram integration', () => {
+  it.each([
+    { edit: 'global tone', failures: ['person-identity'], measured: [], delivered: true },
+    { edit: 'global tone', failures: [], measured: [], delivered: true },
+    { edit: 'global tone', failures: ['person-identity'], measured: ['person-identity'], delivered: false },
+    { edit: 'global tone', failures: ['person-identity', 'product-lettering'], measured: ['product-lettering'], delivered: false },
+    { edit: 'regional tone', failures: ['person-identity'], measured: [], delivered: false },
+    { edit: 'tone and patch', failures: ['person-identity'], measured: [], delivered: false },
+    { edit: 'tone and frame', failures: ['person-identity'], measured: [], delivered: false },
+  ])('handles person-check failures $failures (measured $measured) for $edit', async ({ edit, failures, measured, delivered }) => {
+    const size = { width: 64, height: 64 };
+    const goal = 'Neutralize the cast and lift shadows.';
+    const where = edit === 'regional tone' ? { pick: 2 } : { part: 'whole-photo' };
+    const scene: LayerProgramWireScene = {
+      native: size, working: size, backdrop: 'plain', subject: null, tilt: null,
+      corners: [], logoReference: false, upscale: false,
+      parts: [
+        { pick: 1, id: 'whole-photo', kind: 'product', label: 'Whole photo', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
+        { pick: 2, id: 'badge', kind: 'mark', label: 'Badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+      ],
+    };
+    const atlas: PartAtlas = {
+      workingSize: size, nativeSize: size, isReliable: () => true,
+      getMask: ref => 'part' in ref && ref.part === 'whole-photo' ? new Uint8Array(64 * 64).fill(255) : makeBoxMask(64, 64, 46, 46, 60, 60),
+      listPicks: () => [1, 2], listParts: () => ['whole-photo', 'badge'],
+    };
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, {
+      kind: 'layer-program-plan', queries: [], summary: goal,
+      intent: [{ id: 'tone-intent', layerId: 'tone', say: goal }],
+      pre: [
+        { id: 'tone', kind: 'adjust', where, node: { type: 'color-temperature', params: { temperature: -0.3, tint: 0 } } },
+        { id: 'clarity', kind: 'adjust', where, node: { type: 'clarity', params: { amount: 0.25, radius: 12 } } },
+        ...(edit === 'tone and patch' ? [{ id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: [120, 40, 30] }, detail: 'none' } as const] : []),
+      ],
+      post: [], reframe: edit === 'tone and frame'
+        ? { kind: 'frame', width: 80, height: 80, square: true, margin: null, marginPixels: 8, padding: 'auto', subject: { pick: 1 } }
+        : null,
+    }));
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published', historyEntryId: 'hist-1', layerId: 'layer-1', form: 'replacement',
+      binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source-key',
+    }));
+    const gate = vi.fn(async () => attachGeneralImageDeliveryGatePeopleMeta({
+      pass: failures.length === 0, failures, measured,
+    }, { sourceDetectedPerson: true, peopleUnchecked: !measured.includes('person-identity') }));
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
+      propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
+    }, { capture: vi.fn(async () => null), publish }, {
+      deliveryPolicy: { gate, gateVetoesAccept: true },
+      layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }), review: async () => ({ state: 'clean', doubts: [] }) },
+    });
+    onTestFinished(() => controller.dispose());
+    await controller.start({
+      goal, assets: [makeSourceAsset(64, 64)], binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: 'source-key', sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    const view = controller.getSnapshot();
+    expect(gate, view.summary).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    if (delivered) {
+      expect(view.delivery).toMatchObject({ gate: { pass: true }, notes: ['people could not be checked'] });
+      expect((await controller.keep()).status).toBe('published');
+      expect(publish).toHaveBeenCalledOnce();
+      expect(publish.mock.calls[0]?.[0].frameKeep?.operationRaster?.programSteps?.map(step => step.kind))
+        .toEqual(['adjust', 'adjust']);
+    } else {
+      expect(view.delivery?.gate.pass ?? false).toBe(false);
+      expect((await controller.keep()).status).toBe('invalid');
+      if (measured.length > 0) expect((await controller.keep('human')).status).toBe('invalid');
+      expect(publish).not.toHaveBeenCalled();
+    }
+  });
+
   it('offers and executes the automatic perspective crop through the typed planner wire', async () => {
     const raster = perspectiveRoomFixture();
     const source: GeneralImageAsset = { id: 'source', name: 'Room', role: 'source', ...encodeGeneralImagePixels(raster.width, raster.height, raster.data)! };
