@@ -937,10 +937,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     if (card) focusProjectMethodResultCard(card);
   };
   const pending = terminal || blockedByStaleLook ? [] : unfinished;
+  const showBulkKeepSummary = keepSummary && (keepSummary.kept < keepSummary.requested || kept < preparedCount);
   const keepStatus = singleKeepFailure
     ? rejectedRow ? COPY.singleKeepCheckFailed(refs.get(rejectedRow.documentRefId)?.title ?? rejectedRow.documentRefId,
       rejectedRow.state === 'needs-check' ? rejectedRow.reason : null) : COPY.keepOutcome['full-size-check-failed']
-    : keepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks)
+    : showBulkKeepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks)
       : COPY.keptCount(kept, preparedCount);
   const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
   const openEditor = (row: ProjectMethodResultRow) => <button className={BUTTON}

@@ -614,15 +614,22 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('dialog', { name: COPY.projectTitle })).toBeTruthy();
     const scopeSelect = screen.getByRole('combobox', { name: COPY.scopeLabel });
     expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames['edited-kept'], 2));
+    expect(screen.queryByText(COPY.unchangedPhotos(1))).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(1) })).toBeNull();
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents: editedKept,
+      scope: scopeNames['edited-kept'],
+      names: planConfiguredBatchExportNames(editedKept, 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS),
+      settings: expect.objectContaining({ sourceChoice: 'edited' }),
+    }));
+    onConfirm.mockClear();
+
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.all, 3));
     expect(screen.getByRole('button', { name: COPY.zip(3) })).toBeTruthy();
-    expect(screen.getByText(COPY.unchangedPhotos(2))).toBeTruthy();
-    const keptOnly = screen.getByRole('button', { name: COPY.exportOnlyKept(1) });
-    scopeSelect.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(keptOnly);
-    await user.keyboard('{Enter}');
-    expect(document.activeElement).toBe(scopeSelect);
+    expect(screen.getByText(COPY.unchangedPhotos(1))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(1) })).toBeNull();
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.kept, 1));
     expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames.kept, 1));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
@@ -647,6 +654,60 @@ describe('ProjectBatchExportReviewDialog', () => {
       names: expect.any(Array),
       documents: selectedDocs,
     });
+  });
+
+  it.each(['menu', 'shortcut', 'no shown kept photos'] as const)('limits Kept to the project filter (%s)', async route => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const scopes = PROJECT_COPY.photoScopes;
+    const [kept, raw] = [docs[0]!, docs[1]!];
+    const hiddenKept = { ...kept, id: 'c', title: 'hidden.jpg' };
+    const shown = route === 'no shown kept photos' ? [raw] : [kept, raw];
+    const photos = [kept, raw, hiddenKept];
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={photos}
+        scope={scopes.all}
+        lookStates={new Map([['a', 'kept'], ['c', 'kept']])}
+        scopeOptions={[
+          { id: 'shown', documents: shown, label: PROJECT_COPY.shownPicks },
+          { id: 'all', documents: photos },
+          { id: 'edited-kept', documents: [kept, hiddenKept] },
+        ]}
+        onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+
+    const scopeSelect = screen.getByRole('combobox', { name: COPY.scopeLabel });
+    expect(scopeSelect.textContent).toBe(COPY.scopeOption(PROJECT_COPY.shownPicks, shown.length));
+    const keptOption = new RegExp(`^${scopes.kept} `);
+    if (route === 'no shown kept photos') {
+      await user.click(scopeSelect);
+      expect(screen.queryByRole('option', { name: keptOption })).toBeNull();
+      return;
+    }
+    expect(screen.getByText(COPY.unchangedPhotos(1))).toBeTruthy();
+    if (route === 'menu') {
+      await user.click(scopeSelect);
+      await user.click(await screen.findByRole('option', { name: keptOption }));
+    } else {
+      const shortcut = screen.getByRole('button', { name: COPY.exportOnlyKept(1) });
+      scopeSelect.focus();
+      await user.tab();
+      expect(document.activeElement).toBe(shortcut);
+      await user.keyboard('{Enter}');
+      expect(document.activeElement).toBe(scopeSelect);
+    }
+    expect(onConfirm).not.toHaveBeenCalled();
+    await user.click(document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!);
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      scope: scopes.kept,
+      documents: [kept],
+      keptOnly: true,
+      names: planConfiguredBatchExportNames([kept], 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS),
+    }));
+    expect(scopeSelect.textContent).toBe(COPY.scopeOption(scopes.kept, 1));
   });
 
   it('keeps a chosen kept-only scope empty if the last kept look is undone', async () => {
