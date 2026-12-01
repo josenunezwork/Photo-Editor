@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f73d9be5b00dd3dbf2461a2c0354280a7e5b0869",
-  "editorRevision": "f73d9be5b00dd3dbf2461a2c0354280a7e5b0869",
+  "qualifiedBase": "3ee19017888e19e0deb20d6b84f01864bd0323d2",
+  "editorRevision": "3ee19017888e19e0deb20d6b84f01864bd0323d2",
   "files": [
     {
       "path": "index.html",
@@ -8841,8 +8841,8 @@
     },
     {
       "path": "src/lib/marketplace/toneAnchors.ts",
-      "sha256": "f16b4e24554d468e073c097665a72f2c8d5f606bc04cb84e7bac1f8cd92b3aae",
-      "bytes": 17228
+      "sha256": "4ab2dad585494dc99b5c5aaf51ec656a2940121398455e55f2a41323dbd3f4bc",
+      "bytes": 18144
     },
     {
       "path": "src/lib/marketplace/toneCompactHardware.ts",
@@ -8856,8 +8856,8 @@
     },
     {
       "path": "src/lib/marketplace/toneSampling.ts",
-      "sha256": "1f4c15b10c8b9f09b3bbef3710e4e6e3f21bc817ba038db746031f32f76ba053",
-      "bytes": 8574
+      "sha256": "ac5a371f9ca89a1d83ef637d6c71b956d493aa12c0b5389abdfb6b8a0ba9f00e",
+      "bytes": 9108
     },
     {
       "path": "src/lib/marketplace/types.ts",

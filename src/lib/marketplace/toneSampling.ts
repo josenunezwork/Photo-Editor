@@ -119,14 +119,14 @@ function nearestRank(sample: QuantileSample, percentile: number): number {
   return sample.at(rankOf(sample.count, percentile));
 }
 
-function quantile(sample: QuantileSample, spec: Quantile): number | null {
-  if (sample.count < spec.minimum) return null;
+function quantile(sample: QuantileSample, spec: Quantile, minimum: number): number | null {
+  if (sample.count < minimum) return null;
   if (spec.percentile !== undefined) return nearestRank(sample, spec.percentile);
   return (sample.at(Math.floor((sample.count - 1) / 2)) + sample.at(Math.floor(sample.count / 2))) / 2;
 }
 
-function crossesGap(sample: QuantileSample, spec: Quantile): boolean {
-  if (sample.count < spec.minimum) return false;
+function crossesGap(sample: QuantileSample, spec: Quantile, minimum: number): boolean {
+  if (sample.count < minimum) return false;
   const percentile = spec.percentile ?? 0.5;
   // A matte can leave only a fraction of the companion observations eligible for this statistic.
   const rankUncertainty = 3 * Math.sqrt(percentile * (1 - percentile) / sample.count);
@@ -156,13 +156,17 @@ export function measureToneQuantiles(
   const visitLegacy = readInto((metric, value) => legacyValues[metric]!.push(value));
   for (let i = 0; i < pixels; i += stride) visitLegacy(i);
   const legacy = legacyValues.map(sortedSample);
+  const legacyVisited = Math.ceil(pixels / stride);
+  // Minimums describe eligible coverage on the legacy grid. Denser passes need proportionally more observations.
+  const minimumFor = (spec: Quantile, visited: number) => visited === legacyVisited
+    ? spec.minimum : Math.ceil(spec.minimum * visited / legacyVisited);
   const result = (samples: readonly QuantileSample[], visited: number, pass: ToneSamplingPass) => ({
-    values: specs.map((spec, metric) => quantile(samples[metric]!, spec)),
+    values: specs.map((spec, metric) => quantile(samples[metric]!, spec, minimumFor(spec, visited))),
     counts: samples.map(sample => sample.count),
     visited,
     pass,
   });
-  const fast = result(legacy, Math.ceil(pixels / stride), 'legacy');
+  const fast = result(legacy, legacyVisited, 'legacy');
   if (stride === 1) return fast;
 
   const coverageDiffers = (metric: number, coverage: number) => (
@@ -181,6 +185,7 @@ export function measureToneQuantiles(
 
   const probeValues = specs.map(() => [] as number[]);
   const probed = visitStrata(width, height, COMPANION_BUDGET, 0x51a7, readInto((metric, value) => probeValues[metric]!.push(value)));
+  const probeSupports = (spec: Quantile, count: number) => count >= Math.max(2, minimumFor(spec, probed));
   const disagrees = specs.some((spec, metric) => {
     const probe = sortedSample(probeValues[metric]!);
     const count = probe.count;
@@ -188,9 +193,8 @@ export function measureToneQuantiles(
     const newCoverage = count / probed;
     if (coverageDiffers(metric, newCoverage)) return true;
     if (count === 0) return original != null;
-    if (original == null) return count >= 2 && newCoverage * fast.visited >= spec.minimum;
-    const probeSpec = { ...spec, minimum: 1 };
-    return spec.differs(original, quantile(probe, probeSpec)!) || crossesGap(probe, probeSpec);
+    if (original == null) return probeSupports(spec, count);
+    return spec.differs(original, quantile(probe, spec, 1)!) || crossesGap(probe, spec, 1);
   });
   if (!disagrees) return fast;
 
@@ -199,8 +203,10 @@ export function measureToneQuantiles(
   const sampled = visitStrata(width, height, HISTOGRAM_BUDGET, 0x8d17, visit);
   const needsFull = specs.some((spec, metric) => {
     const histogram = histograms[metric]!;
-    return crossesGap(histogram, spec) || (histogram.count < spec.minimum && (histogram.count > 0
-      || legacy[metric]!.count > 0 || probeValues[metric]!.length > 0));
+    const minimum = minimumFor(spec, sampled);
+    if (histogram.count >= minimum) return crossesGap(histogram, spec, minimum);
+    // A shortfall needs a tie-break only when another pass found enough evidence for this metric.
+    return fast.values[metric] != null || probeSupports(spec, probeValues[metric]!.length);
   });
   if (!needsFull) return confirmed(histograms, sampled, 'stratified');
 

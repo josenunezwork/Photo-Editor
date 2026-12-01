@@ -21,7 +21,7 @@ import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
-import { readComparableViews } from './comparableViews';
+import { readComparableViewLabels } from './comparableViews';
 import { presentationMarkClearance, presentationMarkOverlapsSubject } from './presentationFrameProgram';
 import { presentationMarkReference, type PresentationMarkResult } from './presentationMarkProgram';
 
@@ -553,12 +553,14 @@ export async function runCatalogue(
   }
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
   for (const item of planned) refuseHeldOutPath(item.image.path);
-  const views = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath,
-    planned.map(({ image }) => ({ path: image.path, productGroup: productToneGroup(image.path) }))) : null;
-  const sampleLabels = (path: string) => {
-    const productGroup = productToneGroup(path);
-    const comparableView = views?.get(path);
-    return comparableView === undefined ? { productGroup } : { productGroup: productGroup ?? 'photo:' + path, comparableView };
+  const views = options.comparableViewsPath ? await readComparableViewLabels(options.comparableViewsPath,
+    new Set(planned.map(({ image }) => image.path))) : null;
+  const annotatedListings = views && new Set(planned.filter(({ image }) => views.has(image.path)).map(({ listing }) => listing.id));
+  const sampleLabels = ({ image, listing }: PlannedImage) => {
+    if (annotatedListings?.has(listing.id)) {
+      return { productGroup: 'listing:' + listing.id, comparableView: views?.get(image.path) ?? null };
+    }
+    return { productGroup: productToneGroup(image.path) };
   };
   const assets = await batchInput(options.assets), root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
   const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
@@ -687,7 +689,7 @@ export async function runCatalogue(
             }
           }
         }
-        samples.push({ ...evidence, id: item.id, ...sampleLabels(item.image.path), ...(captureIdentity ? { captureIdentity } : {}) });
+        samples.push({ ...evidence, id: item.id, ...sampleLabels(item), ...(captureIdentity ? { captureIdentity } : {}) });
         tonePassMs.set(item.id, performance.now() - start);
       }
       const plan = planAnchorToneMatch(samples);
@@ -717,7 +719,7 @@ export async function runCatalogue(
             fileName: basename(item.image.path),
             cacheKey: loaded.sourceSha256,
           });
-          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item.image.path),
+          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item),
             captureIdentity: captureIdentityFor(loaded.source, loaded.sourceSha256) });
           toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
@@ -732,6 +734,8 @@ export async function runCatalogue(
       await atomic(root, 'tone-references.json', {
         ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - samples.length,
       });
+      const comparableViews = views && Object.fromEntries(planned.filter(({ listing }) => annotatedListings?.has(listing.id))
+        .map(({ image }) => [image.path, views.get(image.path) ?? null]));
       await atomic(root, 'tone-plan.json', {
         schema: 'catalogue-tone-plan-v1',
         scope: options.toneScope ?? 'product-groups',
@@ -742,7 +746,7 @@ export async function runCatalogue(
         backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
         groups: Object.fromEntries(plan.groups),
         productGroups: Object.fromEntries(samples.map(sample => [sample.id, sample.productGroup])),
-        ...(views ? { comparableViews: Object.fromEntries(views), eligibleComparablePairs: eligiblePairs } : {}),
+        ...(views ? { comparableViews, eligibleComparablePairs: eligiblePairs } : {}),
         adjustments: Object.fromEntries([...plan.adjustments.entries()]),
       });
     }

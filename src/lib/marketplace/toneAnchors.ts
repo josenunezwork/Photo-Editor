@@ -111,6 +111,20 @@ function spread(points: readonly { rgb: ToneRgb; ev: number }[]) {
     evSpreadIqr: quantile(stops, 0.75) - quantile(stops, 0.25), referenceCount: points.length };
 }
 
+const pairCount = (count: number) => count * (count - 1) / 2;
+
+function countHardwarePairs(rows: readonly { sample: ToneCapture; hardware: number | null; compact: number | null }[]): number {
+  const hardware = new Set<string>(), compact = new Set<string>();
+  for (const row of rows) {
+    const id = row.sample.captureIdentity ? 'capture:' + row.sample.captureIdentity : 'row:' + row.sample.id;
+    if (row.hardware !== null) hardware.add(id);
+    if (row.compact !== null) compact.add(id);
+  }
+  // A pair that shares both kinds of hardware still contributes only once.
+  const both = [...hardware].filter(id => compact.has(id)).length;
+  return pairCount(hardware.size) + pairCount(compact.size) - pairCount(both);
+}
+
 export function planAnchorToneMatch(samples: readonly AnchorToneSample[], referenceId?: string) {
   const verified = samples.filter(sample => sample.frameKind === 'product');
   const mixed = mixedToneGroups(samples);
@@ -144,7 +158,8 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
   for (const row of measured) {
     if (!scoped(row.sample)) continue;
     const key = subjectToneGroup(row.sample, mixed);
-    if (!key || !row.sample.bodyRgb) continue;
+    if (!key || (!row.sample.bodyRgb && anchorY(row.sample, 'hardware') === undefined
+      && anchorY(row.sample, 'compact-hardware') === undefined)) continue;
     const peers = scopedPeers.get(key) ?? [];
     peers.push(row);
     scopedPeers.set(key, peers);
@@ -192,8 +207,10 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
   const comparable = [...whites];
   for (const group of groups.values()) {
     const peers = distinctToneCaptures(group.map(row => row.sample)).map(sample => byId.get(sample.id)!);
-    if (peers.length < 2 || peers.some((row, i) => peers.slice(i + 1).some(other => !row.body || !other.body || !samePaint(row.body, other.body)))) continue;
-    if (peers[0]!.tagged) eligibleComparablePairs += peers.length * (peers.length - 1) / 2;
+    const sameColourway = peers.length >= 2 && !peers.some((row, i) =>
+      peers.slice(i + 1).some(other => !row.body || !other.body || !samePaint(row.body, other.body)));
+    if (peers[0]?.tagged) eligibleComparablePairs += sameColourway ? pairCount(peers.length) : countHardwarePairs(group);
+    if (!sameColourway) continue;
     const anchored = peers.flatMap(peer => {
       const hardware = peer.compact ?? peer.hardware;
       const ev = peer.backdrop ?? (hardware !== null && Math.abs(hardware) <= 0.85 ? hardware : null);
