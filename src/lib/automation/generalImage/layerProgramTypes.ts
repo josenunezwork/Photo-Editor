@@ -274,6 +274,7 @@ export interface PartAtlasPartMeta {
   readonly coverage: number;
   readonly dominantRgb: Rgb;
   readonly reliable: boolean;
+  readonly nativeMarkGrounded?: true;
   readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
 }
 
