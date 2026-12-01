@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
+import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 import { createHistoryState } from '@/state/history';
 import type { EditorDocumentSession } from '@/state/editorStore';
 
@@ -12,7 +13,8 @@ function session(): EditorDocumentSession {
     document, dirty: false, savedProjectName: null, viewport: { zoom: 1, panX: 0, panY: 0 }, activeLayerId: document.activeLayerId,
     selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
     history: createHistoryState(), layerThumbnails: {}, pendingInitialFit: false, opacityDraft: null, effectDraft: null,
-    selectedEffectId: null, activeEditTarget: null, quickMaskActive: false, lastPickedColor: null, lastPickedColorContext: null,
+    selectedEffectId: null, activeEditTarget: null, quickMaskActive: false, channelTarget: ALL_CHANNELS_TARGETED,
+    lastPickedColor: null, lastPickedColorContext: null,
     compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null, documentStartContext: null,
   };
 }
