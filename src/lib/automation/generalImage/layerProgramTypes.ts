@@ -393,6 +393,7 @@ export type StandardLayerEdgeReplay =
   | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>
   | Readonly<{ kind: 'seam'; continuation: NonNullable<RgbCrop['seamContinuation']> }>
   | Readonly<{ kind: 'rail'; extrusion: NonNullable<RgbCrop['railExtrusion']>; excluded: Uint8Array }>
+  | Readonly<{ kind: 'smooth-surface'; witness: import('./sources/fillSource').SmoothSurfaceWitness }>
   | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
@@ -581,6 +582,8 @@ export type RunSourceFn = {
   ): RgbCrop | Promise<RgbCrop>;
   /** Source read state that can change pixels without changing the destination matte. */
   readonly cacheKey?: (source: Source) => string | undefined;
+  /** Creates a source runner whose shared work belongs to one competition and its Stop signal. */
+  readonly forCompetition?: (signal?: AbortSignal) => RunSourceFn;
 };
 
 export type RenderProgramFn = (

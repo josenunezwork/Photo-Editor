@@ -1471,12 +1471,12 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
   expect(getAskAreaRawState().toolMode).toBe('point');
 });
 
-it('arms one-click Point mode for a correction that names the subject to keep', () => {
+it.each([false, true])('arms one-click Point mode for a named subject correction with an active draft: %s', async activeDraft => {
   act(() => {
     resetAskAreaState();
   });
   const words = 'No, keep the lockers, not the woman';
-  const base = creativeAssignmentViewFixtureV1();
+  const base = activeDraft ? await creativeAssignmentCheckedViewFixtureV1() : creativeAssignmentViewFixtureV1();
   const clause = { ...base.brief!.clauses[0]!, wording: words, support: 'needs-target' as const };
   const view = {
     ...base,

@@ -33,7 +33,7 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
-import { fillAgreedSurround } from './fillSource';
+import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
@@ -424,6 +424,11 @@ export interface RunLayerCompetitionInput {
   readonly targetsPerson?: boolean;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
+  /** Development replay opts in and supplies the retained patch's scoped native source check. */
+  readonly smoothSurface?: {
+    readonly confirmNative: (candidate: RenderedLayerCandidate) => boolean;
+    readonly evidence?: (stage: SmoothSurfaceEvidence | 'native-check' | 'selected') => void;
+  };
   readonly signal?: AbortSignal;
 }
 
@@ -442,8 +447,9 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
   if (input.signal?.aborted) return [];
   const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
   const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
+  const competitionSource = input.runSource.forCompetition?.(input.signal) ?? input.runSource;
   const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
-    input.runSource(source, crop, alpha, band, sourceStage, input.signal);
+    competitionSource(source, crop, alpha, band, sourceStage, input.signal);
   const advertised = input.sandboxConcurrency ?? 1;
   // Donor retains the whole render grid. Avoid overlapping those buffers on native-size grids.
   const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
@@ -539,6 +545,47 @@ async function competeStructuralFill(
   });
 }
 
+async function recoverSmoothSurface(
+  input: RunLayerCompetitionInput, crop: RgbCrop, flatDeclined: boolean,
+): Promise<RenderedLayerCandidate | undefined> {
+  const { matte, baseRaster, smoothSurface, signal } = input;
+  const source = { fill: 'match-ring' } as const;
+  const limit = input.writeLimit?.(source);
+  if (!smoothSurface || !matte.reliable || !limit || signal?.aborted) return;
+  const excluded = input.structuralExclusion ?? matte.alpha;
+  if (excluded.length !== matte.alpha.length || matte.alpha.some((value, i) => value && !excluded[i])) return;
+  // A full candidate list can omit match-ring. Keep its exact-flat witness ahead of smooth recovery.
+  if (!flatDeclined && fillAgreedSurround(crop, excluded, limit)) return;
+  const witness = fitSmoothSurface(crop, excluded, smoothSurface.evidence);
+  if (!witness) return;
+  const fill = renderSmoothSurface(crop, matte.alpha, limit, witness);
+  if (!fill) return;
+  const fillMatte = { ...matte, alpha: fill.alpha, edge: undefined };
+  const composited = await renderLayerSource(source, crop, fillMatte, undefined, () => fill.crop, baseRaster, 'none');
+  if (signal?.aborted) return;
+  const score = scoreLayerCandidate({
+    kind: 'removal', before: baseRaster, after: composited.raster, matte, writeLimit: limit,
+    groundedMarkTargets: input.groundedMarkTargets, personMask: input.personMask,
+    targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
+  });
+  if (!score.passedHardChecks) return;
+  const candidate: RenderedLayerCandidate = Object.freeze({
+    proposal: Object.freeze({
+      id: `${input.layer.id}:smooth-surface`,
+      label: CANDIDATE_LABELS[Math.min(input.proposals.length, CANDIDATE_LABELS.length - 1)]!,
+      source, sourceKind: describeSourceKind(source), detail: 'none',
+      rationale: 'Recover uninterrupted shading supported by the surrounding surface.',
+    }),
+    raster: composited.raster, crop: composited.patch, alpha: composited.alpha,
+    nativeReplay: { kind: 'smooth-surface' as const, witness }, preserveCoverage: true,
+    score,
+  });
+  smoothSurface.evidence?.('native-check');
+  if (!smoothSurface.confirmNative(candidate)) return;
+  smoothSurface.evidence?.('selected');
+  return candidate;
+}
+
 /**
  * Scores on-device Sources for one patch layer through the pixel-lock composite. Distinct passing
  * candidates can share one contact sheet. Witnessed structural fills are evaluated locally.
@@ -555,6 +602,7 @@ export async function runLayerCompetition(
     : input.recolorTarget === undefined ? requestedRecolorTarget(input.goal) : input.recolorTarget;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
+  let flatDeclined = false;
   const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
   const results = await renderCompetingSources(input, rgbCrop, swatch);
   if (input.signal?.aborted) return null;
@@ -575,6 +623,7 @@ export async function runLayerCompetition(
       const crop = sliceCrop(input.baseRaster, input.matte.roi);
       const fill = fillAgreedSurround(crop, input.matte.alpha, limit);
       if (!fill) {
+        flatDeclined = true;
         refused.push(Object.freeze({ proposal, sourceKind: proposal.sourceKind, reason: 'No flat surround agrees across the mark.' }));
         continue;
       }
@@ -699,6 +748,14 @@ export async function runLayerCompetition(
       const witnesses = traceBoundaryFlux(input.baseRaster, input.matte);
       boundaryFluxWitnesses = witnesses.length;
       winner = pickBoundaryFluxDraft(winner, distinct, witnesses);
+    } else if (!winner?.score.passedHardChecks && input.smoothSurface) {
+      const recovery = await recoverSmoothSurface(input, rgbCrop, flatDeclined);
+      if (input.signal?.aborted) return null;
+      if (recovery) {
+        winner = recovery;
+        if (rendered.length === CANDIDATE_LABELS.length) rendered.pop();
+        rendered.push(recovery);
+      }
     }
   }
   if (!winner) return null;

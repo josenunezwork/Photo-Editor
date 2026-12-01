@@ -15,7 +15,7 @@ import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerif
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModel, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
-import { proposeLayerCandidates, runLayerCompetition, type LayerCompetitionResult, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
+import { proposeLayerCandidates, runLayerCompetition, type LayerCompetitionResult, type RenderedLayerCandidate, type RunLayerCompetitionInput } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { erode } from '@/lib/marketplace/morphology';
@@ -421,6 +421,7 @@ interface IdentityCapture {
   readonly competition?: CompetitionIdentityTrace;
   readonly onRouted?: (preview: Raster, keep: Raster, preserveCoverage?: true) => void;
   readonly onCompetition?: (frame: RehearsalCompetitionFrame) => Promise<void>;
+  readonly smoothSurfaceEvidence?: NonNullable<RunLayerCompetitionInput['smoothSurface']>['evidence'];
   result?: RemovalIdentity;
 }
 
@@ -535,6 +536,11 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     layer, intent, baseRaster: working, matte, runSource,
     signal: observation?.signal,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
+    ...(identity?.smoothSurfaceEvidence && !landing ? { smoothSurface: {
+      evidence: identity.smoothSurfaceEvidence,
+      confirmNative: (candidate: RenderedLayerCandidate) =>
+        replayRehearsalCandidate(candidate, matte, working, native, scope).result !== native,
+    } } : {}),
     stage: { atlas, grid: 'working', frame: null },
     proposals: landing ? proposals.filter(proposal => proposal.id === `${layer.id}:baseline` || proposal.sourceKind === 'fill:match-ring') : proposals,
     sharePreviews: false,

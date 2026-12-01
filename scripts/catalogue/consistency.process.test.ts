@@ -1,12 +1,14 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile, symlink, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { PNG } from 'pngjs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { reportCatalogue, fixCatalogue } from './consistencyIO';
+import { PersistentPhotoWorker } from './batchSupervisor';
+import { reportCatalogue, fixCatalogue, worker } from './consistencyIO';
 
 async function fixture(background = [255, 255, 255]) {
   const root = await mkdtemp(join(tmpdir(), 'consistency-')), input = join(root, 'input');
@@ -21,6 +23,61 @@ async function fixture(background = [255, 255, 255]) {
   return { root, input };
 }
 const policy = { width: 80, height: 100, margin: 0.1 };
+
+it('withholds a content-bound view when a different image takes its path', async () => {
+  const { root, input } = await fixture();
+  const front = 'product-a/1.png', peer = 'product-a/2.png', side = 'product-b/1.png';
+  const mapping = join(root, 'views.json'), out = join(root, 'report');
+  // Run the real measure/fix worker locally so the approval invariant does not depend on child startup time.
+  const dispatch = vi.spyOn(PersistentPhotoWorker.prototype, 'request')
+    .mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    const labels = await Promise.all([front, peer].map(async path => ({
+      path, view: 'front', finish: 'painted',
+      sourceSha256: createHash('sha256').update(await readFile(join(input, path))).digest('hex'),
+    })));
+    const boundFile = JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels });
+    await writeFile(mapping, boundFile);
+    const initial = join(root, 'initial');
+    const verified = await reportCatalogue(input, initial, policy, 'product-groups', false, false, mapping);
+    expect(verified.comparableViews?.eligiblePairs).toBe(1);
+    await writeFile(join(input, front), await readFile(join(input, side)));
+    await writeFile(mapping, JSON.stringify(labels.map(({ path, view, finish }) => ({ path, view, finish }))));
+    const legacy = await reportCatalogue(input, join(root, 'legacy'), policy, 'product-groups', false, false, mapping);
+    expect(legacy.comparableViews?.eligiblePairs).toBe(1);
+
+    await writeFile(mapping, boundFile);
+    const bound = await reportCatalogue(input, out, policy, 'product-groups', false, false, mapping);
+    expect(bound.comparableViews?.eligiblePairs).toBe(0);
+    const report = JSON.parse(await readFile(join(out, 'report.json'), 'utf8'));
+    expect(report.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: front, comparableView: null, comparableViewApproval: expect.objectContaining({ status: 'source-mismatch' }) }),
+      expect.objectContaining({ path: peer, comparableView: 'front/painted', comparableViewApproval: expect.objectContaining({ status: 'verified' }) }),
+    ]));
+    await fixCatalogue(join(out, 'report.json'), join(root, 'fixed'));
+    const manifest = JSON.parse(await readFile(join(root, 'fixed', 'manifest.json'), 'utf8'));
+    expect(manifest.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: front, operations: expect.objectContaining({ exposureEv: 0 }),
+        comparableViewApproval: expect.objectContaining({ status: 'source-mismatch' }) }),
+    ]));
+    const staleOut = join(root, 'stale');
+    const stale = await fixCatalogue(join(initial, 'report.json'), staleOut);
+    expect(stale.comparableViews?.eligiblePairs).toBe(0);
+    const staleManifest = JSON.parse(await readFile(join(staleOut, 'manifest.json'), 'utf8'));
+    expect(staleManifest.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: front, comparableView: null, output: null,
+        comparableViewApproval: expect.objectContaining({ status: 'source-changed-after-analysis' }) }),
+      expect.objectContaining({ path: peer, operations: expect.objectContaining({ exposureEv: 0 }) }),
+    ]));
+    for (const path of [peer, side]) {
+      const outputSha = (rows: Array<{ path: string; outputSha256: string }>) => rows.find(row => row.path === path)?.outputSha256;
+      expect(outputSha(staleManifest.rows)).toBe(outputSha(manifest.rows));
+    }
+  } finally {
+    dispatch.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
 
 interface CaptureReport {
   sets: unknown;
@@ -154,7 +211,7 @@ it('accepts an explicit view and finish sidecar through the CLI and carries its 
   }
 }, 120_000);
 
-it('matches explicitly comparable captures by listing, view and finish in prepare', async () => {
+it.each([false, true])('matches explicitly comparable captures by listing, view and finish in prepare (bound=%s)', async bound => {
   const root = await mkdtemp(join(tmpdir(), 'catalogue-listing-views-'));
   const assets = join(root, 'assets'), out = join(root, 'prepare');
   const listings = join(root, 'listings.json'), mapping = join(root, 'views.json'), spec = join(root, 'spec.json');
@@ -174,7 +231,15 @@ it('matches explicitly comparable captures by listing, view and finish in prepar
       for (let y = 20; y < 76; y++) for (let x = 24; x < 72; x++) data.set([value, value, value, 255], (y * 96 + x) * 4);
       await writeFile(join(assets, path), encodeRgba8Png({ width: 96, height: 96, data }));
     }
-    await writeFile(mapping, JSON.stringify(frames.flatMap(([path, view, finish]) => view ? [{ path, view, finish }] : [])));
+    const labels = frames.flatMap(([path, view, finish]) => view ? [{ path, view, finish }] : []);
+    const replaced = 'front-a.png';
+    if (bound) {
+      const approvals = await Promise.all(labels.map(async label => ({
+        ...label, sourceSha256: createHash('sha256').update(await readFile(join(assets, label.path))).digest('hex'),
+      })));
+      await writeFile(join(assets, replaced), await readFile(join(assets, 'rear.png')));
+      await writeFile(mapping, JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels: approvals }));
+    } else await writeFile(mapping, JSON.stringify(labels));
     await writeFile(listings, JSON.stringify({ listings: [
       { id: 'SKU-100', title: 'Product A', images: frames.slice(0, -1).map(([path]) => ({ path })) },
       { id: 'SKU-200', title: 'Product B', images: [{ path: frames[6][0] }] },
@@ -184,15 +249,24 @@ it('matches explicitly comparable captures by listing, view and finish in prepar
     const prepared = await promisify(execFile)(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts',
       '--listings', listings, '--assets', assets, '--spec', spec, '--out', out, '--local-only', '--on-error', 'report-and-continue',
       '--comparable-views', mapping], { timeout: 150_000 });
-    expect(prepared.stdout).toContain('"eligiblePairs":3,"subjectCorrections":2');
+    expect(prepared.stdout).toContain(`"eligiblePairs":${bound ? 1 : 3}`);
+    if (!bound) expect(prepared.stdout).toContain('"eligiblePairs":3,"subjectCorrections":2');
     const tonePlan = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8'));
-    expect(tonePlan.eligibleComparablePairs).toBe(3);
+    expect(tonePlan.eligibleComparablePairs).toBe(bound ? 1 : 3);
     expect(tonePlan.comparableViews['unlabelled.png']).toBeNull();
-    expect(Object.values(tonePlan.groups)).toEqual([expect.objectContaining({ referenceCount: 3 })]);
+    expect(tonePlan.comparableViews[replaced]).toBe(bound ? null : 'front/matte');
+    expect(Object.values(tonePlan.groups)).toEqual([expect.objectContaining({ referenceCount: bound ? 2 : 3 })]);
     const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
     for (const row of manifest.rows) {
       expect(row.outputs.length).toBeGreaterThan(0);
-      expect(tonePlan.adjustments[row.imageId].identity).toBe(row.sourceImage !== 'front-a.png' && row.sourceImage !== 'front-b.png');
+      if (!bound) {
+        expect(tonePlan.adjustments[row.imageId].identity).toBe(row.sourceImage !== 'front-a.png' && row.sourceImage !== 'front-b.png');
+      } else if (row.sourceImage === replaced) {
+        expect(row.comparableViewApproval).toMatchObject({ status: 'source-mismatch' });
+        expect(tonePlan.adjustments[row.imageId]).toMatchObject({ identity: true, exposureEv: 0, wbGains: [1, 1, 1] });
+      } else if (row.sourceImage !== 'unlabelled.png') {
+        expect(row.comparableViewApproval).toMatchObject({ status: 'verified' });
+      }
     }
   } finally {
     await rm(root, { recursive: true, force: true });

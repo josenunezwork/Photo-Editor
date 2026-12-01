@@ -13,6 +13,8 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batch-export-review-lazy/bat
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 
+const initialJobs = useAutomationJobsStore.getState();
+
 vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({
   installedLocalMethodCatalog: async () => null,
 }));
@@ -23,7 +25,7 @@ vi.mock('@/lib/automation/generalImage/methodProtocol', () => ({
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  useAutomationJobsStore.setState({ jobs: [] });
+  useAutomationJobsStore.setState(initialJobs);
   useLibraryStore.setState({ projects: [] });
 });
 
@@ -53,7 +55,7 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
     { ordinal: 1, documentRefId: 'ready', status: 'succeeded', methodResult: { resultId: 'result-1' } },
     { ordinal: 2, documentRefId: 'manual', status: 'cancelled' },
   ] as unknown as AutomationJobItem[];
-  useAutomationJobsStore.setState({ jobs: [job] });
+  useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
   let resolveLedger: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
   const listItems = vi.spyOn(automationJobsDatabase, 'listItems').mockReturnValue(new Promise(resolve => { resolveLedger = resolve; }));
   const onConfirm = vi.fn();
@@ -78,8 +80,13 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: COPY.projectTitle }));
   const scope = await screen.findByRole('combobox', { name: COPY.scopeLabel });
-  expect(scope.textContent).toContain(COPY.scopeOption(scopes.all, 3));
-  expect(screen.getByText(capturedKept ? COPY.unchangedPhotos(2) : COPY.scopeAppearance(0, 0))).toBeTruthy();
+  const capturedCount = capturedKept ? 2 : 1;
+  expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], capturedCount));
+  expect(screen.getByText(COPY.lookStatus.loading)).toBeTruthy();
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(capturedCount) });
+  expect(confirm.disabled).toBe(true);
+  await user.click(confirm);
+  expect(onConfirm).not.toHaveBeenCalled();
   await waitFor(() => expect(listItems).toHaveBeenCalledExactlyOnceWith(job.id));
   await act(async () => resolveLedger({ items, corruptCount: 0 }));
   expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 2));

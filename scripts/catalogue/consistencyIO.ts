@@ -14,7 +14,8 @@ import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWr
 import { directory } from './storage';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import { writeBatchTriage } from './batchTriage';
-import { isComparableViewKey, readComparableViews } from './comparableViews';
+import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComparableViewApproval, isComparableViewKey,
+  readComparableViews, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
 
 const SCHEMA = 'catalogue-consistency-v1';
 export const COVERAGE = [
@@ -26,8 +27,8 @@ const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('h
 const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)); };
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 const escapeHtml = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-interface SourceRow { path: string; product: string; comparableView?: string | null; sha256: string; captureIdentity?: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
-interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
+interface SourceRow { path: string; product: string; comparableView?: string | null; comparableViewApproval?: ComparableViewApproval; sha256: string; captureIdentity?: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; comparableViewsSchema?: typeof COMPARABLE_VIEW_SCHEMA; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
@@ -147,9 +148,10 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, manifes
     const flagText = row.error ?? (row.flags.map(f => f.reason ?? `${f.metric}: ${JSON.stringify(f.measured)} → ${JSON.stringify(f.target)} (tolerance ${f.tolerance})`).join('; ') || 'No numeric flags');
     const withheld = results ? `<p>${escapeHtml(result?.status ?? 'skipped')}: ${escapeHtml(result?.operations?.mode ?? (result?.output && row.anchorAdjustment ? 'native tone' : 'no output'))}</p><p>${escapeHtml(result?.withheld.join('; ') || (result ? 'All corrections available' : failures.get(row.path) ?? row.error ?? 'worker failed'))}</p>` : '';
     const anchor = row.anchorAdjustment;
+    const viewReason = approvalReason(row.comparableViewApproval);
     const badge = anchor ? '<p>' + escapeHtml(anchor.abstained ? 'Abstained — ' + anchor.abstainReason
       : 'Anchored — ' + [...new Set([...anchor.expSources, ...anchor.wbSource])].join(', ')) + '</p>' : '';
-    return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${badge}${withheld}
+    return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${badge}${withheld}${viewReason ? '<p>' + escapeHtml(viewReason) + '</p>' : ''}
 <p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ comparableView: row.comparableView, before: row.measurement, setTarget: targets.get(row.path) ?? report.sets[row.product], after: result?.after, operations: result?.operations, confidence: result?.grades, withheld: result?.withheld }))}</pre></details></article>`;
   }).join('');
   const summaryLine = results && report.toneAnchors
@@ -235,8 +237,9 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (comparableViewsPath && toneScope === 'whole-set') throw new Error('Comparable views cannot be combined with whole-set tone');
   const input = await batchInput(inputPath), files = await sources(input, toneScope);
-  const views = comparableViewsPath ? await readComparableViews(comparableViewsPath,
+  const viewFile = comparableViewsPath ? await readComparableViews(comparableViewsPath,
     files.map(file => ({ path: file.path.split(sep).join('/'), productGroup: file.product }))) : null;
+  const views = viewFile?.labels;
   const out = await batchOutputRoot(outPath, input);
   return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; out: string; comparableViews?: { eligiblePairs: number } }>(
     out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
@@ -247,17 +250,30 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       const numbers = photoNumbers(journal, files.map(file => file.path));
       const rows: SourceRow[] = [], costs: Cost[] = [];
       for (const item of files) {
-        const view = views?.get(item.path.split(sep).join('/'));
-        const file = view === undefined ? item : { ...item, comparableView: view };
-        const source = join(input, file.path), start = performance.now();
+        const label = views?.get(item.path.split(sep).join('/'));
+        const source = join(input, item.path), start = performance.now();
         const digest = await batchRead(source).then(hash, () => null);
-        const row = await journalWork(journal, worker, file.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(file.path)!, policy, measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
+        const row = await journalWork(journal, worker, item.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(item.path)!, policy, measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
         const result = row.result;
+        const approval = verifyComparableView(label, result?.sha256 ?? digest);
+        const file = label === undefined ? item : { ...item, comparableView: effectiveComparableView(label, approval),
+          ...(approval ? { comparableViewApproval: approval } : {}) };
         if (result) {
           rows.push({ ...file, sha256: result.sha256, captureIdentity: result.captureIdentity, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
           costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
             ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
         } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: legacyWorkerError(row.reason), preview: null });
+      }
+      for (const row of rows) {
+        if (row.comparableViewApproval?.status !== 'verified') continue;
+        const current = await batchRead(join(input, row.path)).then(hash, () => null);
+        row.comparableViewApproval = recheckComparableView(row.comparableViewApproval, current);
+        if (row.comparableViewApproval.status === 'verified') continue;
+        row.comparableView = null;
+        row.measurement = null;
+        row.captureIdentity = undefined;
+        row.anchorEvidence = undefined;
+        row.error = approvalReason(row.comparableViewApproval)!;
       }
       const captures = rows.map(row => ({ ...row, id: row.path }));
       const measured = captures.flatMap(row => row.measurement ? [{ ...row, measurement: row.measurement }] : []);
@@ -273,6 +289,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       const toneReferences = anchors?.toneReferences ?? toneReferenceCounts(captures, comparable);
       const bindCaptures = (hardware || views) && toneReferences.captureCount < toneReferences.rowCount;
       const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget,
+        ...(viewFile?.schema ? { comparableViewsSchema: viewFile.schema } : {}),
         localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {},
         rows: rows.map(({ captureIdentity, ...row }) => ({ ...row, ...(bindCaptures && captureIdentity ? { captureIdentity } : {}),
           flags: row.measurement && !hardware ? findings(row.measurement, targets.get(row.path) ?? sets[row.product]!, policy) : [] })) };
@@ -293,13 +310,16 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       await batchWrite(out, 'contact-sheet.html', contactSheet(report));
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
       const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));
-      await writeBatchTriage(out, 'Catalogue Consistency', report.rows.map(row => ({
-        photo: row.path, before: join(input, row.path),
-        status: row.error ? 'failed' : row.flags.length ? 'review' : 'completed',
-        stage: 'measure', action: row.error ? 'Measurement failed' : 'Measured the original',
-        reasons: row.error ? [row.error] : row.flags.map(flag => flag.reason ?? flag.metric),
-        severity: flagSeverity(row.flags), durationMs: journalRows.get(row.path)?.durationMs,
-      })));
+      await writeBatchTriage(out, 'Catalogue Consistency', report.rows.map(row => {
+        const viewReason = approvalReason(row.comparableViewApproval);
+        return {
+          photo: row.path, before: join(input, row.path),
+          status: row.error ? 'failed' : row.flags.length || viewReason ? 'review' : 'completed',
+          stage: 'measure', action: row.error ? 'Measurement failed' : 'Measured the original',
+          reasons: row.error ? [row.error] : [...(viewReason ? [viewReason] : []), ...row.flags.map(flag => flag.reason ?? flag.metric)],
+          severity: flagSeverity(row.flags), durationMs: journalRows.get(row.path)?.durationMs,
+        };
+      }));
       return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out, ...(views ? { comparableViews: { eligiblePairs: pairs } } : {}) };
     } finally {
       await worker.close();
@@ -309,6 +329,9 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
 function parseReport(value: unknown): Report {
   if (!isRecord(value) || value.schema !== SCHEMA || typeof value.input !== 'string' || !isRecord(value.policy) || !Array.isArray(value.rows) || !isRecord(value.sets)) throw new Error('Invalid consistency report');
   if (value.toneScope !== undefined && value.toneScope !== 'product-groups' && value.toneScope !== 'whole-set') throw new Error('Invalid tone scope');
+  if (value.comparableViewsSchema !== undefined && (value.comparableViewsSchema !== COMPARABLE_VIEW_SCHEMA || value.toneScope !== 'product-groups')) {
+    throw new Error('Invalid comparable views schema');
+  }
   const backdrop = value.backdropTarget;
   if (backdrop != null && (!isRecord(backdrop) || typeof backdrop.targetLuminance !== 'number' || !(backdrop.targetLuminance > 0 && backdrop.targetLuminance <= 1)
     || !Number.isSafeInteger(backdrop.referenceCount) || Number(backdrop.referenceCount) < 2
@@ -317,10 +340,15 @@ function parseReport(value: unknown): Report {
   const policy = { width: Number(value.policy.width), height: Number(value.policy.height), margin: Number(value.policy.margin) };
   validatePolicy(policy);
   for (const row of value.rows) {
-    if (!isRecord(row) || typeof row.path !== 'string' || !row.path || isAbsolute(row.path) || row.path.split(/[\\/]/u).includes('..') || typeof row.product !== 'string' || typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(row.sha256)) throw new Error('Invalid source row');
+    if (!isRecord(row) || typeof row.path !== 'string' || !row.path || isAbsolute(row.path) || row.path.split(/[\\/]/u).includes('..') || typeof row.product !== 'string' || typeof row.sha256 !== 'string'
+      || !(/^[a-f0-9]{64}$/u.test(row.sha256) || (value.comparableViewsSchema && row.sha256 === '' && typeof row.error === 'string'))) throw new Error('Invalid source row');
     if (row.captureIdentity !== undefined && !isDecodedToneCaptureIdentity(row.captureIdentity)) throw new Error('Invalid tone capture identity');
     if (row.comparableView !== undefined && (value.toneScope !== 'product-groups'
       || (row.comparableView !== null && !isComparableViewKey(row.comparableView)))) throw new Error('Invalid comparable view');
+    const approval = row.comparableViewApproval;
+    if (approval !== undefined && (!value.comparableViewsSchema || !isComparableViewApproval(approval, row.sha256)
+      || row.comparableView !== (approval.status === 'verified' ? approval.view : null))) throw new Error('Invalid comparable view approval');
+    if (value.comparableViewsSchema && typeof row.comparableView === 'string' && !approval) throw new Error('Missing comparable view approval');
     const target = value.sets[row.product];
     if (!isRecord(target) || !Number.isSafeInteger(target.images) || Number(target.images) < 0 || (target.exposure !== null && (typeof target.exposure !== 'number' || !Number.isFinite(target.exposure) || target.exposure < -16 || target.exposure > 0))) throw new Error('Invalid set target');
     if (target.whiteBalance !== null && (!Array.isArray(target.whiteBalance) || target.whiteBalance.length !== 2 || target.whiteBalance.some(value => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 2))) throw new Error('Invalid white balance target');
@@ -345,11 +373,37 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
   const available = new Map((await sources(input, report.toneScope)).map(file => [file.path, file.product]));
   if (new Set(report.rows.map(row => row.path)).size !== report.rows.length) throw new Error('Duplicate report source');
-  // Verify every source before creating candidates; a stale report cannot mix revisions.
+  const stale = new Set<string>();
+  // Keep the report bound to its measured bytes, dropping stale approvals before deriving new cohort targets.
   for (const row of report.rows) {
-    if (available.get(row.path) !== row.product || !inside(input, await batchInput(join(input, row.path))) || hash(await batchRead(join(input, row.path))) !== row.sha256) throw new Error('Source changed or escaped input: ' + row.path);
+    const path = join(input, row.path);
+    const resolved = await batchInput(path).catch(error => { if (!row.comparableViewApproval) throw error; return null; });
+    if (resolved && !inside(input, resolved)) throw new Error('Source changed or escaped input: ' + row.path);
+    const current = available.get(row.path) === row.product && resolved ? await batchRead(path).then(hash, () => null) : null;
+    if (current === row.sha256) continue;
+    if (!row.comparableViewApproval) throw new Error('Source changed or escaped input: ' + row.path);
+    row.comparableViewApproval = recheckComparableView(row.comparableViewApproval, current);
+    row.comparableView = null;
+    row.error = 'Source changed since report';
+    row.measurement = null;
+    row.captureIdentity = undefined;
+    row.anchorEvidence = undefined;
+    row.anchorAdjustment = undefined;
+    row.flags = [];
+    stale.add(row.path);
+  }
+  if (stale.size) {
+    const measured = report.rows.flatMap(row => row.measurement ? [{ id: row.path, ...row, measurement: row.measurement }] : []);
+    for (const product of new Set(report.rows.filter(row => stale.has(row.path)).map(row => row.product))) {
+      report.sets[product] = {
+        ...setTarget(distinctToneCaptures(measured.filter(row => row.product === product)).map(row => row.measurement), report.toneScope),
+        exposure: null,
+      };
+    }
+    if (report.backdropTarget) report.backdropTarget = consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement));
   }
   const plan = report.toneAnchors ? anchorPlan(report.rows) : null;
+  if (plan && stale.size) for (const row of report.rows) row.anchorAdjustment = plan.adjustments.get(row.path);
   const { targets, eligiblePairs } = comparableTargets(report.rows, report.sets);
   let subjectCorrections = 0;
   let newClippedPixels = 0;
@@ -364,6 +418,17 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
       const numbers = photoNumbers(journal, report.rows.map(row => row.path));
       for (const row of report.rows) {
+        const view = () => ({
+          ...(row.comparableView !== undefined ? { comparableView: row.comparableView } : {}),
+          ...(row.comparableViewApproval ? { comparableViewApproval: row.comparableViewApproval,
+            comparableViewReason: approvalReason(row.comparableViewApproval) } : {}),
+        });
+        if (stale.has(row.path)) {
+          const error = row.error!;
+          failures.set(row.path, error);
+          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [error], error });
+          continue;
+        }
         const start = performance.now();
         const target = targets.get(row.path) ?? report.sets[row.product]!;
         const receipt = await journalWork(journal, worker, row.path, 'correct', { source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: report.backdropTarget, ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
@@ -374,13 +439,17 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           if (result.output && targets.has(row.path) && (row.anchorAdjustment ? !row.anchorAdjustment.identity
             : result.operations && (result.operations.exposureEv !== 0 || result.operations.whiteBalanceLinearGains.some(gain => gain !== 1)))) subjectCorrections++;
           const afterTarget = result.grades?.background.applied ? { ...target, whiteBalance: [0, 0] } : target;
-          rows.push({ path: row.path, product: row.product, ...(row.comparableView !== undefined ? { comparableView: row.comparableView } : {}), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy)) : null,
+          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy)) : null,
             ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
           costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
         } else {
           const error = legacyWorkerError(receipt.reason);
+          if (row.comparableViewApproval?.status === 'verified' && receipt.reason?.includes('Source hash changed since report')) {
+            row.comparableViewApproval = recheckComparableView(row.comparableViewApproval, null);
+            row.comparableView = null;
+          }
           failures.set(row.path, error);
-          rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [error], error });
+          rows.push({ path: row.path, product: row.product, ...(row.comparableViewApproval ? view() : {}), sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [error], error });
         }
       }
       if (plan) {

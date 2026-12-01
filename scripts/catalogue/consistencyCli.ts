@@ -10,6 +10,7 @@ Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
+For cohort-mask removal, --ghost-suppression requires --rail-extrusion and removes residual registered ink.
 Registered cohort removal supports --tone-harmonisation with --cohort-mask-engine IMAGE.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be separate from originals. Use --resume to verify and continue a run.
@@ -31,6 +32,7 @@ async function main() {
   let wholeSet = false;
   let removeSharedOverlay = false;
   let railExtrusion = false;
+  let ghostSuppression = false;
   let toneHarmonisation = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
@@ -44,6 +46,7 @@ async function main() {
     if (key === '--resume' && !resume) { resume = true; continue; }
     if (key === '--remove-shared-overlay' && !removeSharedOverlay) { removeSharedOverlay = true; continue; }
     if (key === '--rail-extrusion' && !railExtrusion) { railExtrusion = true; continue; }
+    if (key === '--ghost-suppression' && !ghostSuppression) { ghostSuppression = true; continue; }
     if (key === '--tone-harmonisation' && !toneHarmonisation) { toneHarmonisation = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
     if (key.startsWith('--tone-anchors=')) {
@@ -62,6 +65,7 @@ async function main() {
   if (!out) throw new Error('--out required');
   const textCensus = options.get('--text-census'), textArtwork = options.get('--text-artwork');
   const cohortMaskEngine = options.get('--cohort-mask-engine');
+  if (ghostSuppression && !railExtrusion) throw new Error('--ghost-suppression requires --rail-extrusion');
   if (railExtrusion && !cohortMaskEngine) throw new Error('--rail-extrusion requires --cohort-mask-engine');
   if (toneHarmonisation && !cohortMaskEngine) throw new Error('--tone-harmonisation requires --cohort-mask-engine');
   if (cohortMaskEngine) {
@@ -71,7 +75,7 @@ async function main() {
     }
     const { removeCatalogueCohortMask } = await import('./cohortMaskIO');
     process.stdout.write(await removeCatalogueCohortMask(input, out, textCensus, textArtwork, cohortMaskEngine,
-      { railExtrusion, toneHarmonisation }));
+      { railExtrusion, ghostSuppression, toneHarmonisation }));
     return;
   }
   if (textCensus || textArtwork) {

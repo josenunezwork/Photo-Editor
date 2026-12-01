@@ -7,12 +7,14 @@ import {
 } from '../engine-eval/rehearseStructuredRemoval';
 import { continueCatalogueEdges } from './catalogueEdgeContinuation';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
+import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 
 export interface CohortSupport {
   readonly mask: Uint8Array;
   readonly protectedPixels?: Uint8Array;
+  readonly ink?: CohortInk;
 }
 
 type ContinuationMetrics = Omit<ReturnType<typeof continueCatalogueEdges>, 'raster'>;
@@ -24,9 +26,11 @@ type RailMetrics = ReturnType<typeof extrudeCatalogueCrossings>['metrics'] & {
 interface CatalogueRemovalOptions {
   readonly continueEdges?: boolean;
   readonly railExtrusion?: boolean;
+  readonly ghostSuppression?: boolean;
   readonly toneHarmonisation?: boolean;
 }
 
+type GhostMetrics = ReturnType<typeof suppressCatalogueInkGhosts>['stats'];
 type ToneMetrics = ReturnType<typeof harmoniseCatalogueTone>['metrics'];
 
 export async function groundCatalogueRemoval(item: RehearsalCase, directory: string, path: string,
@@ -43,6 +47,7 @@ export async function runCatalogueRemoval(
   let result: Raster | undefined;
   let reference: Raster | undefined;
   let railExtrusion: RailMetrics | undefined;
+  let ghostSuppression: { preview: GhostMetrics; native: GhostMetrics } | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
   let toneHarmonisation: { preview: ToneMetrics; native: ToneMetrics; seconds: number } | undefined;
   let substitutions = 0;
@@ -91,7 +96,7 @@ export async function runCatalogueRemoval(
       };
       result = replay(winner);
       if (atlases) {
-        let previewDraft = winner.raster;
+        let previewResult = winner.raster;
         for (const candidate of competition.candidates) {
           const full = candidate === winner ? result : replay(candidate);
           previewOutsideWrites += outsideWrites(working, candidate.raster, atlases.work);
@@ -108,8 +113,8 @@ export async function runCatalogueRemoval(
             throw new Error('Rail crossings wrote outside the supplied mask.');
           }
           reference = result;
+          previewResult = repair.preview;
           result = repair.result;
-          previewDraft = repair.preview;
           railExtrusion = { ...repair.metrics, controlRoute: route, controlPassed: hardChecks };
         }
         if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
@@ -126,17 +131,29 @@ export async function runCatalogueRemoval(
             throw new Error('Edge continuation wrote outside the supplied mask.');
           }
           edgeContinuation = { preview: previewMetrics, native: nativeMetrics, seconds: (performance.now() - edgeStart) / 1000 };
-          previewDraft = preview;
+          previewResult = preview;
           result = repaired;
+        }
+        if (options.ghostSuppression && options.railExtrusion && support?.ink) {
+          const preview = suppressCatalogueInkGhosts(working, previewResult, atlases.work, support.ink, atlases.workProtected);
+          const nativeGhost = fullSize && previewResult === result ? preview
+            : suppressCatalogueInkGhosts(native, result, atlases.limit, support.ink, support.protectedPixels);
+          if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, nativeGhost.raster, atlases.limit)) {
+            throw new Error('Ink suppression wrote outside the supplied mask.');
+          }
+          ghostSuppression = { preview: preview.stats, native: nativeGhost.stats };
+          previewResult = preview.raster;
+          result = nativeGhost.raster;
         }
         if (options.toneHarmonisation && hardChecks) {
           signal?.throwIfAborted();
           const toneStart = performance.now();
-          const preview = harmoniseCatalogueTone({ source: working, draft: previewDraft,
+          const preview = harmoniseCatalogueTone({ source: working, draft: previewResult,
             permission: atlases.work, protectedPixels: atlases.workProtected });
-          const nativeTone = fullSize ? preview : harmoniseCatalogueTone({ source: native, draft: result,
-            permission: atlases.limit, protectedPixels: support?.protectedPixels });
-          if (outsideWrites(previewDraft, preview.raster, atlases.work) || outsideWrites(result, nativeTone.raster, atlases.limit)) {
+          const nativeTone = fullSize && previewResult === result ? preview
+            : harmoniseCatalogueTone({ source: native, draft: result,
+              permission: atlases.limit, protectedPixels: support?.protectedPixels });
+          if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, nativeTone.raster, atlases.limit)) {
             throw new Error('Tone harmonisation wrote outside the supplied mask.');
           }
           toneHarmonisation = { preview: preview.metrics, native: nativeTone.metrics, seconds: (performance.now() - toneStart) / 1000 };
@@ -153,7 +170,7 @@ export async function runCatalogueRemoval(
   });
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
-    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion,
+    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, ghostSuppression,
     ...(toneHarmonisation ? { toneHarmonisation } : {}), refusal: attempts.routed?.reason };
   return { result, reference, stats };
 }

@@ -7,6 +7,8 @@ import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { fillAgreedSurround, fillMatchRing } from './fillSource';
+import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
 import {
   COMPETITION_KIND_CALIBRATION,
   classifyCompetitionKind,
@@ -53,7 +55,198 @@ function makePeriodicStripedRaster(width: number, height: number): {
   };
 }
 
+type SurfaceControl = 'steep' | 'gentle' | 'flat' | 'seam' | 'rail' | 'edge' | 'vignette' | 'periodic' | 'short-context';
+const surfaceSize = { width: 135, height: 91 };
+const nativeSurfaceSize = { width: 273, height: 185 };
+const plantedInk = 22;
+
+function smoothSurfaceFixture(control: SurfaceControl = 'steep', { width, height } = surfaceSize) {
+  const roi = { x: 0, y: 0, width, height };
+  const truth = new Uint8Array(width * height * 4);
+  const data = new Uint8Array(truth.length);
+  const alpha = new Uint8Array(width * height);
+  const left = control === 'edge' ? 0 : control === 'short-context' ? 4 : 32;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const sx = (x + 0.5) * surfaceSize.width / width, sy = (y + 0.5) * surfaceSize.height / height;
+      const dx = sx - 0.5, dy = sy - 0.5;
+      const ramp = 115 + 0.52 * dx + 0.21 * dy;
+      const value = {
+        steep: ramp, gentle: 115 + 0.15 * dx + 0.13 * dy, flat: 115,
+        seam: ramp + (dx > 70 ? 26 : 0), rail: sy >= 43 && sy < 47 ? plantedInk : ramp,
+        edge: ramp, vignette: ramp - 0.016 * ((dx - 67) ** 2 + (dy - 45) ** 2),
+        periodic: ramp + (Math.floor(sy) % 6 < 3 ? 24 : 0), 'short-context': ramp,
+      }[control];
+      const v = Math.max(0, Math.round(value));
+      truth.set([v, v, v, 255], i * 4);
+      const inside = sx >= left && sx < 103 && sy >= 32 && sy < 59;
+      alpha[i] = inside ? 255 : 0;
+      data.set(inside ? [plantedInk, plantedInk, plantedInk, 255] : [v, v, v, 255], i * 4);
+    }
+  }
+  return {
+    marked: { width, height, data }, truth,
+    matte: { roi, alpha, band: computeRing(alpha, width, height, 6), reliable: true },
+  };
+}
+
+function surfaceCompetition(
+  { marked, matte }: ReturnType<typeof smoothSurfaceFixture>,
+  smoothSurface?: RunLayerCompetitionInput['smoothSurface'], limit = matte.alpha,
+) {
+  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+    source: { fill: 'match-ring' }, detail: 'none' } as const;
+  return runLayerCompetition({
+    layer, intent: 'Remove the mark.', baseRaster: marked, matte,
+    proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false }),
+    runSource: (source, crop, alpha, band, stage) => {
+      if ('inpaint' in source) throw new SourceUnavailableError('inpaint:donor', GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+      return runSource(source, crop, alpha, band, stage);
+    },
+    writeLimit: () => limit, sharePreviews: false, smoothSurface,
+  });
+}
+
+function keepSurface(
+  native: Raster, matte: ResolvedMatte, candidate: RenderedLayerCandidate, limit?: Uint8Array, user?: Uint8Array,
+) {
+  return applyRetainedMaskedPatch(native, {
+    sourceSize: surfaceSize, roi: matte.roi, patch: candidate.crop,
+    mask: candidate.alpha, detail: 'none', featherPx: 0, nativeReplay: candidate.nativeReplay,
+    ...(limit ? { nativeWriteLimit: () => limit } : {}),
+  }, user);
+}
+
+function surfaceError(data: Uint8Array, truth: Uint8Array, mask: Uint8Array) {
+  let sum = 0, pixels = 0;
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i] !== 255) continue;
+    pixels++;
+    for (let c = 0; c < 3; c++) sum += Math.abs(data[i * 4 + c]! - truth[i * 4 + c]!);
+  }
+  return sum / (3 * pixels);
+}
+
+function outsideSurfaceWrites(before: Raster, after: Raster, limit: Uint8Array, user = limit) {
+  let changed = 0;
+  for (let i = 0; i < limit.length; i++) {
+    if (limit[i] !== 255 || user[i] !== 255) {
+      if (before.data.subarray(i * 4, i * 4 + 4).some((value, c) => value !== after.data[i * 4 + c])) changed++;
+    } else if (before.data[i * 4 + 3] !== after.data[i * 4 + 3]) changed++;
+  }
+  return changed;
+}
+
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it.each(['gentle', 'steep'] as const)('recovers a %s two-axis slope after exact-flat fill declines', async control => {
+    const scene = smoothSurfaceFixture(control);
+    const { marked, truth, matte } = scene;
+    const native = smoothSurfaceFixture(control, nativeSurfaceSize);
+    const baseline = await surfaceCompetition(scene);
+    const evidence = vi.fn();
+    const confirmNative = vi.fn((candidate: RenderedLayerCandidate) =>
+      keepSurface(native.marked, matte, candidate, native.matte.alpha) !== native.marked);
+    const result = await surfaceCompetition(scene, { confirmNative, evidence });
+    expect(baseline).toBeNull();
+    expect(result?.winner.nativeReplay?.kind).toBe('smooth-surface');
+    expect(evidence.mock.calls.flat()).toEqual(['fit', 'withheld-horizontal', 'withheld-vertical', 'supported', 'native-check', 'selected']);
+    expect(confirmNative).toHaveBeenCalledOnce();
+    const winner = result!.winner;
+    const error = surfaceError(winner.raster.data, truth, matte.alpha);
+    const clean = { ...marked, roi: matte.roi };
+    expect(fillAgreedSurround(clean, matte.alpha)).toBeNull();
+    const generic = fillMatchRing(clean, matte.alpha, matte.alpha.map(alpha => 255 - alpha));
+    const genericError = surfaceError(generic.data, truth, matte.alpha);
+    expect(error).toBeLessThan(surfaceError(marked.data, truth, matte.alpha));
+    if (control === 'steep') expect(error).toBeLessThan(genericError);
+    else expect(error).toBeLessThan(0.05);
+    const kept = keepSurface(native.marked, matte, winner, native.matte.alpha);
+    expect(surfaceError(kept.data, native.truth, native.matte.alpha)).toBeLessThan(0.05);
+    expect(outsideSurfaceWrites(marked, winner.raster, matte.alpha)).toBe(0);
+    expect(outsideSurfaceWrites(native.marked, kept, native.matte.alpha)).toBe(0);
+  });
+
+  it.each([
+    ['flat', false], ['seam', true], ['rail', true], ['edge', true], ['vignette', true],
+    ['periodic', true], ['short-context', true],
+  ] as const)('preserves the main route and pixels on the %s control', async (control, triesFit) => {
+    const scene = smoothSurfaceFixture(control);
+    const baseline = await surfaceCompetition(scene);
+    const evidence = vi.fn(), confirmNative = vi.fn(() => true);
+    const result = await surfaceCompetition(scene, { confirmNative, evidence });
+    expect(result).toEqual(baseline);
+    expect(confirmNative).not.toHaveBeenCalled();
+    expect(evidence.mock.calls.some(([stage]) => stage === 'fit')).toBe(triesFit);
+    expect(evidence.mock.calls.some(([stage]) => stage === 'supported')).toBe(false);
+    if (control === 'seam' || control === 'rail' || control === 'vignette' || control === 'periodic') {
+      expect(evidence.mock.calls.flat()).toEqual(['fit', 'withheld-horizontal', 'withheld-vertical']);
+    }
+  });
+
+  it('checks flat evidence when normal removal candidates occupy every slot', async () => {
+    const { marked, matte } = smoothSurfaceFixture();
+    const native = smoothSurfaceFixture('steep', nativeSurfaceSize);
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+      source: { op: 'remove-mark', params: { inpaintQualified: true, ventGuard: false } }, detail: 'preserve-hf' } as const;
+    const proposals = proposeLayerCandidates(layer, {
+      markRemovalAvailable: true, inpaintDonorAvailable: true, inpaintLamaAvailable: true,
+    });
+    expect(proposals).toHaveLength(4);
+    expect(proposals.some(p => p.sourceKind === 'fill:match-ring')).toBe(false);
+    const refusal = vi.fn(() => { throw new SourceUnavailableError('op:remove-mark', 'No measured draft.'); });
+    const input = {
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, proposals,
+      runSource: refusal, writeLimit: () => matte.alpha, sharePreviews: false,
+    };
+    expect(await runLayerCompetition(input)).toBeNull();
+    const evidence = vi.fn();
+    const result = await runLayerCompetition({ ...input, smoothSurface: {
+      evidence, confirmNative: candidate => keepSurface(native.marked, matte, candidate, native.matte.alpha) !== native.marked,
+    } });
+    expect(result?.winner.nativeReplay?.kind).toBe('smooth-surface');
+    expect(refusal).toHaveBeenCalledTimes(8);
+    expect(evidence.mock.calls.flat()).toEqual(['fit', 'withheld-horizontal', 'withheld-vertical', 'supported', 'native-check', 'selected']);
+  });
+
+  it('preserves protected preview and native pixels and declines a native-only same-colour rail', async () => {
+    const scene = smoothSurfaceFixture();
+    const { marked, matte } = scene;
+    const native = smoothSurfaceFixture('steep', nativeSurfaceSize);
+    const workingLimit = matte.alpha.slice();
+    workingLimit[40 * marked.width + 60] = 0;
+    workingLimit[41 * marked.width + 60] = 254;
+    const limit = native.matte.alpha.slice();
+    limit[82 * native.marked.width + 127] = 0;
+    limit[83 * native.marked.width + 127] = 254;
+    const permission = native.matte.alpha.slice();
+    permission[87 * native.marked.width + 129] = 0;
+    permission[88 * native.marked.width + 129] = 254;
+    const result = await surfaceCompetition(scene, {
+      confirmNative: candidate => keepSurface(native.marked, matte, candidate, limit, permission) !== native.marked,
+    }, workingLimit);
+    expect(result?.winner.nativeReplay?.kind).toBe('smooth-surface');
+    const winner = result!.winner;
+    const kept = keepSurface(native.marked, matte, winner, limit, permission);
+    expect(kept).not.toBe(native.marked);
+    expect(outsideSurfaceWrites(marked, winner.raster, workingLimit)).toBe(0);
+    expect(outsideSurfaceWrites(native.marked, kept, limit, permission)).toBe(0);
+    expect(keepSurface(native.marked, matte, winner)).toBe(native.marked);
+
+    const crossing = { ...native.marked, data: native.marked.data.slice() };
+    for (let x = 0; x < crossing.width; x++) {
+      const i = (90 * crossing.width + x) * 4;
+      crossing.data.fill(plantedInk, i, i + 3);
+    }
+    const evidence = vi.fn();
+    const rejected = await surfaceCompetition(scene, {
+      evidence, confirmNative: candidate => keepSurface(crossing, matte, candidate, limit, permission) !== crossing,
+    }, workingLimit);
+    expect(rejected).toBeNull();
+    expect(evidence.mock.calls.flat()).toEqual(['fit', 'withheld-horizontal', 'withheld-vertical', 'supported', 'native-check']);
+    expect(keepSurface(crossing, matte, winner, limit, permission)).toBe(crossing);
+  });
+
   it.each([
     { mode: 'local ranking', sharedReview: false },
     { mode: 'a shared comparison without a reviewer decision', sharedReview: true },

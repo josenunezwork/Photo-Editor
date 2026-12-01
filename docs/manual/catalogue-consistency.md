@@ -19,6 +19,36 @@ and the correction manifest are byte-identical for the same input bytes, groupin
 policy and installed implementation. Runtime measurements live in a separate file and vary.
 Neither command changes an editor document, approves an output or publishes to a shop.
 
+## Approve comparable views
+
+Pass `--comparable-views FILE` to `catalogue:consistency`, to `catalogue:prepare` with tone
+matching enabled, or to `catalogue:tone` with `--cohere`. For new approvals, record the view
+and finish together with the SHA-256 of the exact original file you reviewed. For example, run
+`shasum -a 256 SKU_01.jpg` and use the 64 lowercase hexadecimal digits in `sourceSha256`.
+
+```json
+{
+  "schema": "catalogue-comparable-views-v1",
+  "labels": [
+    {
+      "path": "SKU_01.jpg",
+      "view": "front",
+      "finish": "painted",
+      "sourceSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  ]
+}
+```
+
+Use the path relative to the input or assets directory. If an identical original moves, update
+its path and keep its digest. Re-encoded or replacement files need their own approval. An
+unverified row's report records the reason and skips its comparable-view subject correction.
+Verified peers can still form independent cohorts. Backdrop and other independently planned
+stages may still apply.
+
+Existing JSON arrays of `{path, view, finish}` continue to associate labels by path alone. Use the
+versioned object to require byte verification, including when a label has a missing digest.
+
 ## Existing coverage and this extension
 
 `catalogue:prepare` already coordinates listing continuity, marketplace cutouts, sizing, marks,
@@ -70,9 +100,11 @@ the exact scale is recorded and should be reviewed for softness.
 ## What the fix does and withholds
 
 Before creating its output directory, the fix verifies every original SHA-256 against the
-report. Changed/missing sources, symlinks, duplicate sources, escaping paths or invalid policy
-fail closed. Both commands refuse all input symlinks. Output directories cannot contain or be
-contained by the input directory. Files are written exclusively, never over existing files.
+report. When a source with a content-bound approval has changed since measurement, the fix
+withholds that row and recalculates the cohort for the sources it can still verify. Other
+changed or missing sources stop the fix. Both commands refuse input symlinks and escaping
+paths. The fix also refuses duplicate sources and invalid policies. Output directories must
+be separate from the input directory. Files are written exclusively into new paths.
 
 For a usable source alpha or single-component plain-background cutout, the fix:
 

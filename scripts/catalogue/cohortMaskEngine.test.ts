@@ -41,11 +41,12 @@ it('refines the same cohort-mask winner without a second worker pass', async () 
     const path = join(directory, 'source.png');
     await writePngRgba(path, source);
     const ground = await groundCatalogueRemoval(item, directory, path);
-    const support = { mask, protectedPixels };
+    const support = { mask, protectedPixels, ink: { rgb: [209, 74, 54] as const, opacity: 0.69 } };
     const control = await runCatalogueRemoval(item, directory, worker, ground, support);
     expect(fit).not.toHaveBeenCalled();
     expect(control.stats).not.toHaveProperty('toneHarmonisation');
     const treatment = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, { railExtrusion: true });
+    expect(treatment.stats.ghostSuppression).toBeUndefined();
     expect(fit.mock.calls.length).toBeGreaterThan(0);
     expect(treatment.stats).toMatchObject({ substitutions: 1, route: control.stats.route,
       previewOutsideWrites: 0, nativeOutsideWrites: 0, workerCalls: control.stats.workerCalls,
@@ -55,6 +56,21 @@ it('refines the same cohort-mask winner without a second worker pass', async () 
     expect(treatment.reference?.data).toEqual(control.result?.data);
     const limit = mask.map((value, i) => protectedPixels[i] ? 0 : value);
     expect(outsideWrites(source, treatment.result!, limit)).toBe(0);
+
+    const ghostOptions = { railExtrusion: true, ghostSuppression: true };
+    const withGhost = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, ghostOptions);
+    expect(withGhost.stats).toMatchObject({ workerCalls: treatment.stats.workerCalls,
+      ghostSuppression: { preview: { entered: 1 }, native: { entered: 1 } } });
+    expect(outsideWrites(treatment.result!, withGhost.result!, limit)).toBe(0);
+
+    const combined = await runCatalogueRemoval(item, directory, worker, ground, support, undefined,
+      { ...ghostOptions, toneHarmonisation: true });
+    expect(combined.stats).toMatchObject({ workerCalls: withGhost.stats.workerCalls,
+      ghostSuppression: withGhost.stats.ghostSuppression,
+      toneHarmonisation: { preview: { status: expect.any(String) }, native: { status: expect.any(String) } } });
+    expect(combined.reference?.data).toEqual(withGhost.result!.data);
+    expect(outsideWrites(withGhost.result!, combined.result!, limit)).toBe(0);
+
     const toneOptions = { railExtrusion: false, toneHarmonisation: true };
     const cleanFill = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, toneOptions);
     expect(cleanFill.stats).toMatchObject({ toneHarmonisation: { native: { status: 'already-smooth', iterations: 0 } } });
@@ -88,4 +104,4 @@ it('refines the same cohort-mask winner without a second worker pass', async () 
     fit.mockRestore();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, 90_000);

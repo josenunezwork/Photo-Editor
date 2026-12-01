@@ -209,6 +209,7 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
+  readonly onRetryChangedPhoto?: (photoId: string) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
   readonly scanMarginMarks?: (project: LibraryProject, ordinals: readonly number[], signal: AbortSignal) => Promise<ScannedMarginTextMarks>;
   readonly marginMarkSetDigest?: string | null;
@@ -273,6 +274,7 @@ export function ProjectMethodNeedCheckGroups({
   onOpenInEditor,
   onOpenInAsk,
   onTryGroupAgain,
+  onRetryChangedPhoto,
   onSelectInProject,
   scanMarginMarks,
   marginMarkSetDigest,
@@ -588,6 +590,7 @@ export function ProjectMethodNeedCheckGroups({
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
+    const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
     const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
       && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row);
     const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
@@ -711,6 +714,14 @@ export function ProjectMethodNeedCheckGroups({
         {marginMarksHeld ? <p className="text-[12px] text-secondary">{COPY.marginMarksUnavailable}</p> : null}
         {terminal ? (
           <div className="flex flex-wrap gap-2">
+            {canRetryChangedPhoto ? <button
+              className={BUTTON}
+              disabled={busy}
+              onClick={() => onRetryChangedPhoto(row.documentRefId)}
+              type="button"
+            >
+              {COPY.applyAgain}
+            </button> : null}
             <button
               className={BUTTON}
               disabled={busy || !onOpenInEditor || !ref || ref.source.kind === 'placeholder'}
@@ -812,7 +823,8 @@ export function ProjectMethodNeedCheckGroups({
           : [];
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
-          && group.kind !== 'capability-held' && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
+          && group.kind !== 'capability-held' && !(group.kind === 'source-changed' && onRetryChangedPhoto)
+          && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
         const canSelectInProject = terminal && Boolean(onSelectInProject) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
         const heldCapability = group.kind === 'capability-held' ? group.capability : undefined;
         const canTurnOffStep = Boolean(
