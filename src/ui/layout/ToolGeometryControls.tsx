@@ -3,6 +3,7 @@ import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LayerTransformFields } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { geometryControlMeta } from '@/lib/shell/toolStatus';
+import { layerTransformPosition } from '@/lib/layer/layerQuad';
 import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 
@@ -15,6 +16,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const workflow = useToolGeometryDraft();
   const disabled = !layer || layer.type !== 'raster' || layer.locked;
+  const position = layer ? layerTransformPosition(layer) : null;
   const xMeta = geometryControlMeta('x', layer);
   const yMeta = geometryControlMeta('y', layer);
   const angleMeta = geometryControlMeta('angle', layer);
@@ -33,7 +35,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
         <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span>
         <div className="w-[72px]">
           <NumberInput
-            {...workflow.field('x', layer?.offset.x ?? 0)}
+            {...workflow.field('x', position?.x ?? 0)}
             aria-label={xMeta.ariaLabel}
             disabled={disabled}
             label="X"
@@ -43,7 +45,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
         </div>
         <div className="w-[72px]">
           <NumberInput
-            {...workflow.field('y', layer?.offset.y ?? 0)}
+            {...workflow.field('y', position?.y ?? 0)}
             aria-label={yMeta.ariaLabel}
             disabled={disabled}
             label="Y"

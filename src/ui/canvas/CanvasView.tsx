@@ -2945,6 +2945,8 @@ export function CanvasView() {
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
       strokeRef.current = null;
+      healStrokeRef.current?.dabs.cancel();
+      healStrokeRef.current?.retirePending?.();
       healStrokeRef.current = null;
       cloneRef.current?.sourceSnapshot?.dispose();
       cloneRef.current = null;
@@ -9878,6 +9880,7 @@ export function CanvasView() {
     cursorClass,
     endPointer,
     healEdgeReadoutRef,
+    onCanvasClick,
     onCanvasContextMenu,
     onCanvasDoubleClick,
     onPointerDown,
@@ -10302,6 +10305,7 @@ export function CanvasView() {
         : undefined}
       id="canvas-workspace"
       tabIndex={-1}
+      onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
       onDoubleClick={(event) => { if (isCanvasToolTarget(event)) onCanvasDoubleClick(event); }}
       onDrop={(event) => {

@@ -24,7 +24,7 @@ export interface BoundedRegionPixelOpTransaction {
   expectedRevision: number;
   original: ReadbackPixels;
   expected: ReadbackPixels;
-  /** Exact 256px tile grid covering the upload rectangle. */
+  /** Exact tile grid covering the upload rectangle. */
   rects: readonly { x: number; y: number; width: number; height: number }[];
   captureTiles: (rects: readonly { x: number; y: number; width: number; height: number }[]) => RawTextureTileSnapshot[];
   uploadReplaceRegion: () => boolean;

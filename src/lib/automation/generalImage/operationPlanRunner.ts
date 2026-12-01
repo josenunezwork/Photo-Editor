@@ -8,6 +8,7 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
 import { renderBackgroundLayerSource } from './sources/opSource';
+import { renderSeamContinuation } from './sources/seamContinuation';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { LocalFrameRequest } from './localFrameRequest';
 import { executeLocalPhotoFrame, readLocalPhotoFrameFacts, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';
@@ -248,7 +249,7 @@ export function applyRetainedMaskedPatch(
   // Removal patches already carry the intended coverage. Softening it brings the removed pigment back.
   const smoothInside = !sameGrid && !mapping && !step.preserveCoverage
     && current.width >= step.sourceSize.width && current.height >= step.sourceSize.height
-    && replay?.kind !== 'background' && !openEdge;
+    && replay?.kind !== 'background' && replay?.kind !== 'seam' && !openEdge;
   if ((replay?.kind === 'background' || openEdge || smoothInside) && workingAlpha && fitAlpha) {
     nativeAlpha = fitAlpha.slice();
     const { width, height } = workingRoi;
@@ -298,6 +299,10 @@ export function applyRetainedMaskedPatch(
   if (studioShadow) {
     if (!nativeAlpha) return current;
     if (limit) nativeAlpha = limitWriteAlpha(nativeAlpha, limit);
+  } else if (step.nativeReplay?.kind === 'seam') {
+    if (!nativeAlpha) return current;
+    // Keep uses the same full-coverage rule as the seam preview after applying its own write limits.
+    nativeAlpha = nativeAlpha.map((value, i) => value === 255 && (!limit || limit[i] === 255) ? 255 : 0);
   }
   const nativeBand = workingBand ? project(workingBand) : null;
   const nativeCrop = () => ({ ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) });
@@ -306,7 +311,9 @@ export function applyRetainedMaskedPatch(
     : null;
   const patch = shadow?.patch ?? (replay?.kind === 'background' && nativeAlpha
     ? renderBackgroundLayerSource(replay.source, nativeCrop(), nativeAlpha)
-    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch);
+    : replay?.kind === 'seam' && nativeAlpha
+      ? renderSeamContinuation(nativeCrop(), nativeAlpha, replay.continuation, mapX, mapY, mapX(1) - mapX(0), mapY(1) - mapY(0))
+      : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch);
   const result = compositeDetailTransferPatch({
     destination: current,
     roi: nativeRoi,
@@ -316,7 +323,7 @@ export function applyRetainedMaskedPatch(
     patch,
     workingSource: step.workingSource ?? null,
     detail: studioShadow || recolor ? 'none' : step.detail,
-    ...(mapping ? { patchCoordinates: {
+    ...(mapping && replay?.kind !== 'seam' ? { patchCoordinates: {
       x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
         mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
       y: (y: number) => expansionPatchSample(mapping.toPreviewY(nativeRoi.y + y + 0.5),

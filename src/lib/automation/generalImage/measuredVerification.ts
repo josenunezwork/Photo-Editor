@@ -72,7 +72,7 @@ export function normRectToPixelRect(rect: NormRect, width: number, height: numbe
 
 function sourceNeedsSurfaceCheck(source: Source): boolean {
   if ('inpaint' in source || 'generative' in source) return true;
-  if ('fill' in source) return source.fill === 'match-ring';
+  if ('fill' in source) return source.fill === 'match-ring' || source.fill === 'continue-seam';
   if ('op' in source) {
     return source.op !== 'frame' && source.op !== 'straighten' && source.op !== 'adjust-tone-colour'
       && source.op !== 'match-reference-look';
@@ -1188,7 +1188,7 @@ export function evaluateProgramMeasuredChecks(
   // 5. Typed solid/transparent background-fill patch layers check outer border padding when applicable.
   for (const layer of allLayers) {
     if (layer.kind !== 'patch') continue;
-    const fillTarget: Rgb | 'transparent' | null = 'fill' in layer.source && layer.source.fill !== 'match-ring'
+    const fillTarget: Rgb | 'transparent' | null = 'fill' in layer.source && layer.source.fill !== 'match-ring' && layer.source.fill !== 'continue-seam'
       ? layer.source.fill
       : null;
     if (!fillTarget) continue;

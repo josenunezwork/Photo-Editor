@@ -281,22 +281,28 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
   for (let c = 0; c < 3; c++) mean[c] = (mean[c] ?? 0) / boundaryCount;
   for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) membrane[i * 3 + c] = mean[c] ?? 0;
   const row = width * 3;
+  // Reuse the same stencil throughout the solve. Store both colours in the
+  // original red-black order so each sweep reads the same updated neighbours.
+  const covered = new Uint32Array(total - boundaryCount);
+  let coveredCount = 0;
+  for (let parity = 0; parity < 2; parity++) for (let y = 1; y < height - 1; y++) {
+    for (let x = 1 + ((y + parity) & 1); x < width - 1; x += 2) {
+      const pixel = y * width + x;
+      if (mask[pixel]) covered[coveredCount++] = pixel * 3;
+    }
+  }
   // Relaxation approaches 2 for wider patches; the cap bounds pointer latency.
   const omega = Math.min(1.94, 2 / (1 + Math.sin(Math.PI / Math.max(2, width, height))));
   for (let iteration = 0; iteration < 240; iteration++) {
     let change = 0;
-    for (let parity = 0; parity < 2; parity++) for (let y = 1; y < height - 1; y++) {
-      for (let x = 1 + ((y + parity) & 1); x < width - 1; x += 2) {
-        const pixel = y * width + x;
-        if (!mask[pixel]) continue;
-        const index = pixel * 3;
-        for (let c = 0; c < 3; c++) {
-          const k = index + c;
-          const previous = membrane[k]!;
-          const next = previous + omega * ((membrane[k - 3]! + membrane[k + 3]! + membrane[k - row]! + membrane[k + row]!) * 0.25 - previous);
-          membrane[k] = next;
-          change = Math.max(change, Math.abs(next - previous));
-        }
+    for (let i = 0; i < coveredCount; i++) {
+      const index = covered[i]!;
+      for (let c = 0; c < 3; c++) {
+        const k = index + c;
+        const previous = membrane[k]!;
+        const next = previous + omega * ((membrane[k - 3]! + membrane[k + 3]! + membrane[k - row]! + membrane[k + row]!) * 0.25 - previous);
+        membrane[k] = next;
+        change = Math.max(change, Math.abs(next - previous));
       }
     }
     if (change < 0.000015) break;

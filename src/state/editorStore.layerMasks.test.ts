@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask, type SelectionCombineMode } from '@/model/Selection';
-import { useEditorStore, type LayerResourceBridge } from './editorStore';
+import { registerPendingRasterCommit, useEditorStore, type LayerResourceBridge } from './editorStore';
 import { updateMovedLayerOffsets } from '@/ui/canvas/hooks/gestureGeometry';
 
 const masks = new Map<string, Float32Array>();
@@ -195,9 +195,46 @@ describe('layer mask history', () => {
   it('restores both the native pixels and original mask after Apply and replays exactly', () => {
     state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0.25])));
     state().addLayerMask('selection'); const before = state().document;
+    const count = state().history.undoStack.length;
     state().applyLayerMask('a'); expect(pixels.get('a')).toEqual([0.8, 0.1]); expect(layer().hasMask).toBe(false);
+    expect(state().history.undoStack).toHaveLength(count + 1);
+    expect(bridge.applyMask).toHaveBeenCalledExactlyOnceWith('a');
     state().undo(); expect(state().document).toBe(before); expect(pixels.get('a')).toEqual([0.8, 0.4]); expect(masks.get('a')).toEqual(new Float32Array([1, 0.25]));
     state().redo(); expect(pixels.get('a')).toEqual([0.8, 0.1]);
+  });
+
+  it('blocks direct Apply on a locked raster before touching pixels, mask resources, or History', () => {
+    state().setSelectionDirect(createSelectionFromMask(2, 1, Float32Array.of(1, 0.25)));
+    state().addLayerMask('selection');
+    state().setLayerLocked('a', true);
+    state().setActiveLayer('b');
+    const before = state();
+
+    state().applyLayerMask('a');
+
+    expect(bridge.applyMask).not.toHaveBeenCalled();
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(bridge.copyMask).not.toHaveBeenCalled();
+    expect(pixels.get('a')).toEqual([0.8, 0.4]);
+    expect(masks.get('a')).toEqual(Float32Array.of(1, 0.25));
+    expect(state().document).toBe(before.document);
+    expect(state().history).toBe(before.history);
+  });
+
+  it('checks the current lock again after settling a pending stroke', () => {
+    state().addLayerMask('black');
+    const flush = vi.fn(() => state().setLayerLocked('a', true));
+    const unregister = registerPendingRasterCommit(flush);
+    try {
+      state().applyLayerMask('a');
+    } finally {
+      unregister();
+    }
+
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(bridge.applyMask).not.toHaveBeenCalled();
+    expect(layer()).toMatchObject({ locked: true, hasMask: true });
+    expect(state().history.undoStack.map(command => command.label)).toEqual(['Add black mask', 'Lock layer']);
   });
 
   it.each(['replace', 'add', 'subtract', 'intersect'] satisfies SelectionCombineMode[])('combines a mask selection with %s and exact Undo', async mode => {

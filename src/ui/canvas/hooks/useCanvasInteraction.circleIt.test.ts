@@ -128,9 +128,10 @@ describe('Circle It ring assist — every abandonment clears', () => {
   it('does not let Enter commit a ring the way it commits a polygon', () => {
     const enter = sliceRequired(
       source,
-      "if (event.key === 'Enter' && interaction?.type === 'lasso' && interaction.mode === 'polygon') {",
-      'setInteraction(null);',
+      "if (event.key === 'Enter' && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {",
+      'event.preventDefault();',
     );
+    expect(enter).toContain('commitPolygonLasso(liveInteraction.points)');
     expect(enter).not.toContain('ring-assist');
   });
 });

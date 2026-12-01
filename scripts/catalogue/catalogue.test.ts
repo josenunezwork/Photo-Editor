@@ -11,6 +11,15 @@ const listings = (count: number) => parseListings({ listings: Array.from({ lengt
   arbitraryMetadata: { keep: true }, images: [{ path: `inputs/${i}.png` }, { path: `inputs/${i}-b.png` }] })) });
 
 describe('closed shop presentation', () => {
+  it('requires an approved role and view and a valid line on the per-size framing path', () => {
+    const baseline = { fraction: 0.9, role: 'product', view: 'front' };
+    const optIn = { ...exampleSpec, framing: { ...exampleSpec.framing, baseline } };
+    const stages = { separation: 'editor', tone: 'none' };
+    expect(parseSpec({ ...optIn, stages }).framing.baseline).toEqual(baseline);
+    expect(() => parseSpec(optIn)).toThrow('requires editor separation');
+    expect(() => parseSpec({ ...optIn, stages, framing: { ...optIn.framing, baseline: { fraction: 0.9, role: 'product' } } })).toThrow('baseline.view');
+    expect(() => parseSpec({ ...optIn, stages, framing: { ...optIn.framing, baseline: { ...baseline, fraction: 0 } } })).toThrow('baseline.fraction');
+  });
   it('admits explicit supported policy and rejects misspellings with field paths', () => {
     expect(parseSpec(exampleSpec).stages).toEqual({ separation: 'marketplace-cpu', tone: 'none' });
     expect(() => parseSpec({ ...exampleSpec, backgroud: '#ffffff' })).toThrow('spec.backgroud');
@@ -38,6 +47,20 @@ describe('closed shop presentation', () => {
   it('closes filename tokens and does not admit path traversal', () => {
     expect(() => parseSpec({ ...exampleSpec, filename: '../{sku}.png' })).toThrow('filename');
     expect(() => parseSpec({ ...exampleSpec, filename: '{secret}.png' })).toThrow('filename');
+  });
+  it('binds approved crop anchors to original bytes and a named editor output', () => {
+    const digest = 'a'.repeat(64);
+    const anchor = { reference: 'shop', sourceX: 0.43, sourceY: 0.56, outputX: 0.39, outputY: 0.55, scale: 0.5, allowPadding: false };
+    const spec = {
+      ...exampleSpec,
+      sizes: [...exampleSpec.sizes, { name: 'portrait', width: 180, height: 256 }],
+      stages: { separation: 'editor', tone: 'none' },
+      framing: { ...exampleSpec.framing, approvedCropAnchors: { [digest]: anchor } },
+    };
+    expect(parseSpec(spec).framing).toEqual(spec.framing);
+    expect(() => parseSpec({ ...spec, stages: undefined })).toThrow('editor');
+    expect(() => parseSpec({ ...spec, framing: { ...spec.framing, approvedCropAnchors: { wrong: anchor } } })).toThrow('SHA-256');
+    expect(() => parseSpec({ ...spec, framing: { ...spec.framing, approvedCropAnchors: { [digest]: { ...anchor, reference: 'absent' } } } })).toThrow('reference');
   });
 });
 

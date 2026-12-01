@@ -50,6 +50,16 @@ export function canCreateLayerMask(layer: Pick<Layer, 'hasMask'> | null): boolea
   return Boolean(layer && !layer.hasMask);
 }
 
+export const LAYER_MASK_APPLY_LOCKED_REASON = 'Unlock the layer first';
+
+export function layerMaskApplyDisabledReason(layer: Layer | null | undefined): string | undefined {
+  if (!layer) return 'Select a layer first';
+  if (!layer.hasMask) return 'Add a layer mask first';
+  if (layer.type !== 'raster') return 'Select a raster layer with a mask first';
+  if (layer.locked) return LAYER_MASK_APPLY_LOCKED_REASON;
+  return undefined;
+}
+
 export function layerMaskCreateOptions(
   layer: Pick<Layer, 'hasMask'> | null,
   hasSelection: boolean,

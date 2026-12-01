@@ -59,10 +59,11 @@ describe('Free Transform commit fork', () => {
   });
 
   it('is the only route the Enter key takes, so the strip cannot diverge from it', () => {
-    const enter = source.slice(
-      source.indexOf("if (event.key === 'Enter' && interaction?.type === 'transform')"),
-      source.indexOf("if (event.key === 'Enter' && interaction?.type === 'lasso'"),
-    );
+    const start = source.indexOf("if (event.key === 'Enter' && interaction?.type === 'transform')");
+    expect(start).toBeGreaterThan(-1);
+    const end = source.indexOf('\n      }', start);
+    expect(end).toBeGreaterThan(start);
+    const enter = source.slice(start, end);
 
     expect(enter).toContain('commitActiveTransform(interaction);');
     expect(enter).not.toContain('commitQuadTransform');

@@ -827,7 +827,8 @@ pixel work.
 ## Visibility, locking, and colour labels
 
 - **Eye icon** toggles visibility. **Option-click** (Alt-click) it to *solo* the layer — the same as
-  **Show only this layer**. **Show all layers** restores everything.
+  **Show only this layer**. Solo shows any clipping base needed by the selected layer or its parent groups.
+  **Show all layers** restores everything.
 - **Lock** is the padlock button on the **Layer Tools** row, **Layer ▸ Lock Layer / Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say

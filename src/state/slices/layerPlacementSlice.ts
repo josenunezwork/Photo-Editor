@@ -17,7 +17,7 @@ import {
   type LayerAnchor,
   type LayerFitTarget,
 } from '@/lib/layer/layerAlign';
-import { layerMovedToOffset, layerRotatedTo, layerSizedTo, layerTransformSize, layerQuadFromCorners, layerQuadFittedTo } from '@/lib/layer/layerQuad';
+import { layerMovedToOffset, layerMovedToPosition, layerRotatedTo, layerSizedTo, layerTransformSize, layerQuadFromCorners, layerQuadFittedTo } from '@/lib/layer/layerQuad';
 import { updateLayer, type Document } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
@@ -29,6 +29,7 @@ export interface LayerPlacementSliceState {
 
 export interface LayerPlacementSlice {
   setLayerOffset: (layerId: string, offset: Point) => void;
+  setLayerPosition: (layerId: string, axis: keyof Point, value: number) => void;
   alignLayer: (layerId: string | undefined, kind: LayerAlignKind, target?: LayerAlignTarget) => void;
   snapLayerToAnchor: (layerId: string | undefined, anchor: LayerAnchor, target?: LayerAlignTarget) => void;
   centerLayer: (layerId?: string, target?: LayerAlignTarget) => void;
@@ -76,6 +77,10 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
 
       commitTransform('Move layer', layerId, (layer) => layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y
         ? layer : layerMovedToOffset(layer, nextOffset));
+    },
+    setLayerPosition: (layerId, axis, value) => {
+      if (!Number.isFinite(value)) return;
+      commitTransform('Move layer', layerId, (layer) => layerMovedToPosition(layer, axis, value));
     },
     alignLayer: (layerId, kind, target = 'canvas') => {
       const label = target === 'selection' ? SELECTION_LAYER_ALIGN_LABELS[kind] : LAYER_ALIGN_LABELS[kind];

@@ -101,6 +101,27 @@ describe('findSpotHealSource', () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
+  it('does not inspect every alpha in candidates that cannot win at 48 or 96 px', () => {
+    for (const radius of [24, 48]) {
+      const width = 505;
+      const target = { x: 252, y: 252 };
+      let alphaReads = 0;
+      const data: ArrayLike<number> = new Proxy({ length: width * width * 4 } as ArrayLike<number>, {
+        get(array, property) {
+          if (property === 'length') return array.length;
+          if (Number(property) % 4 !== 3) return 120;
+          alphaReads++;
+          return 255;
+        },
+      });
+      let candidates = 0;
+      const result = findSpotHealSource({ width, height: width, data }, target, { radius }, () => { candidates++; return true; });
+      expect(candidates).toBe(128);
+      expect(result?.score).toBe(0);
+      expect(alphaReads).toBeLessThan(candidates * (radius * 2 + 1) ** 2 / 2);
+    }
+  });
+
   it('shares caller/helper search geometry and requires an explicit source above a 96px brush', () => {
     const plan = spotHealAutomaticSearchPlan(16);
     expect(SPOT_HEAL_AUTOMATIC_MAX_RADIUS).toBe(48);
@@ -138,6 +159,15 @@ describe('findSpotHealSource', () => {
     const pixels = image(60, 60, () => [80, 90, 100, 255]);
     pixels.data[((10 * 60 + 10) * 4) + 3] = 128;
     expect(spotHealSourceRegionIsOpaque(pixels)).toBe(false);
+  });
+
+  it('rejects a sampled score winner with a semi-transparent pixel between samples', () => {
+    const pixels = image(260, 260, () => [80, 90, 100, 255]);
+    const target = { x: 130, y: 130 };
+    const allowed = (x: number, y: number) => (x === 163 && y === 130) || (x === 133 && y === 96);
+    expect(findSpotHealSource(pixels, target, { radius: 16 }, allowed)).toMatchObject({ x: 163, y: 130 });
+    pixels.data[(131 * pixels.width + 163) * 4 + 3] = 128;
+    expect(findSpotHealSource(pixels, target, { radius: 16 }, allowed)).toMatchObject({ x: 133, y: 96 });
   });
 });
 

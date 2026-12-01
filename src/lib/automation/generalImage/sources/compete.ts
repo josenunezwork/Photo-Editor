@@ -32,6 +32,8 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
 import { fillAgreedSurround } from './fillSource';
+import { runSource as runLocalSource } from './runSource';
+import { missesWitnessedSeam } from './seamContinuation';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -149,7 +151,7 @@ export function isOnDeviceSource(source: Source): boolean {
 export function classifyCompetitionKind(source: Source): CandidateCompetitionKind | null {
   if (!isOnDeviceSource(source)) return null;
   if ('inpaint' in source) return 'removal';
-  if ('fill' in source) return source.fill === 'match-ring' ? 'removal' : null;
+  if ('fill' in source) return source.fill === 'match-ring' || source.fill === 'continue-seam' ? 'removal' : null;
   if ('op' in source) {
     switch (source.op) {
       case 'recolor-surface':
@@ -428,10 +430,9 @@ type CandidateRender =
   | { refused: RefusedLayerCandidate }
   | { error: unknown };
 
-async function renderCompetingSources(input: RunLayerCompetitionInput, swatch: RecolorTarget | null): Promise<readonly CandidateRender[]> {
+async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: RgbCrop, swatch: RecolorTarget | null): Promise<readonly CandidateRender[]> {
   if (input.signal?.aborted) return [];
   const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
-  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
   const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
   const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
     input.runSource(source, crop, alpha, band, sourceStage, input.signal);
@@ -476,10 +477,47 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, swatch: R
   return results;
 }
 
+async function competeSeamContinuation(
+  input: RunLayerCompetitionInput, crop: RgbCrop, winner: RenderedLayerCandidate | undefined,
+): Promise<RenderedLayerCandidate | undefined> {
+  const { matte, layer, baseRaster, signal } = input;
+  if (!matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === 'fill:continue-seam')) return;
+  const source = { fill: 'continue-seam' } as const;
+  let composited: CompositedLayerSource;
+  try {
+    composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none');
+  } catch (error) {
+    if (error instanceof SourceUnavailableError) return;
+    throw error;
+  }
+  if (signal?.aborted || composited.nativeReplay?.kind !== 'seam') return;
+  const { nativeReplay } = composited;
+  const limit = input.writeLimit?.(source);
+  // Protected pixels can be useful context. Their colour never enters the retained write footprint.
+  const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
+  const raster = limit ? constrainMatteWrites(baseRaster, composited.raster, matte.roi, alpha) : composited.raster;
+  if (winner?.score.passedHardChecks && !missesWitnessedSeam(winner.raster, raster, matte.roi, alpha, nativeReplay.continuation)) return;
+  const score = scoreLayerCandidate({
+    kind: 'removal', before: baseRaster, after: raster, matte,
+    personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
+  });
+  if (!score.passedHardChecks) return;
+  return Object.freeze({
+    proposal: Object.freeze({
+      id: `${layer.id}:continue-seam`,
+      label: CANDIDATE_LABELS[Math.min(input.proposals.length, CANDIDATE_LABELS.length - 1)]!,
+      source,
+      detail: 'none',
+      sourceKind: describeSourceKind(source),
+      rationale: 'Continue a single edge supported on both sides of the mark.',
+    }),
+    raster, crop: composited.patch, alpha, nativeReplay, score,
+  });
+}
+
 /**
- * Executes 2–4 on-device candidate Sources for one patch layer through the device pixel-lock composite,
- * scores them with `$0` measured checks, optionally ranks distinct passing candidates with ONE contact-sheet
- * reviewer call, and returns the winning candidate.
+ * Scores on-device Sources for one patch layer through the pixel-lock composite. Distinct passing
+ * candidates can share one contact sheet. The witnessed seam fallback is evaluated locally.
  */
 export async function runLayerCompetition(
   input: RunLayerCompetitionInput,
@@ -493,7 +531,8 @@ export async function runLayerCompetition(
     : input.recolorTarget === undefined ? requestedRecolorTarget(input.goal) : input.recolorTarget;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
-  const results = await renderCompetingSources(input, swatch);
+  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
+  const results = await renderCompetingSources(input, rgbCrop, swatch);
   if (input.signal?.aborted) return null;
   const phaseConflict = kind === 'removal' && results.some(result =>
     'refused' in result && result.refused.sourceKind === 'inpaint:donor'
@@ -546,8 +585,6 @@ export async function runLayerCompetition(
     }));
   }
 
-  if (rendered.length === 0) return null;
-
   const passing = rendered.filter(c => c.score.passedHardChecks);
   const pool = passing.length > 0 ? passing : rendered;
 
@@ -561,7 +598,7 @@ export async function runLayerCompetition(
 
   // Default winner: highest `$0` measured composite score (tie-breaking in proposal order so baseline wins exact ties).
   const byMeasured = [...distinct].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
-  let winner = byMeasured[0]!;
+  let winner: RenderedLayerCandidate | undefined = byMeasured[0];
   let usedReviewer = false;
   let contactSheet: CandidateContactSheetResult | null = null;
   let rankDecision: CandidateRankDecision | null = null;
@@ -617,6 +654,19 @@ export async function runLayerCompetition(
     }
   }
 
+  // Keep the existing reviewer comparison intact. The local fit is a fallback for missing structure,
+  // and does not add previews to the reviewer request or compete with an already continuous edge.
+  if (kind === 'removal') {
+    const continuation = await competeSeamContinuation(input, rgbCrop, winner);
+    if (input.signal?.aborted) return null;
+    if (continuation) {
+      winner = continuation;
+      rankDecision = null;
+      if (rendered.length === CANDIDATE_LABELS.length) rendered.pop();
+      rendered.push(continuation);
+    }
+  }
+  if (!winner) return null;
   return Object.freeze({
     layerId: input.layer.id,
     kind,

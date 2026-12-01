@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 
-import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -18,6 +18,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const actions = useCanvasActions();
   const source = useRef(useEditorStore.getState().document);
   const size = layerTransformSize(layer);
+  const position = showPosition ? layerTransformPosition(layer) : layer.offset;
   const original = layerSourceSize(layer);
   const corners = layerDocumentCorners(layer);
   const disabled = layer.locked || layer.type !== 'raster';
@@ -70,8 +71,8 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           aria-label={axis === 'x' ? copy.x : copy.y}
           key={axis}
           label={axis.toUpperCase()}
-          onCommit={(value) => guard(() => useEditorStore.getState().setLayerOffset(layer.id, { ...layer.offset, [axis]: value }))}
-          value={layer.offset[axis]}
+          onCommit={(value) => guard(() => useEditorStore.getState().setLayerPosition(layer.id, axis, value))}
+          value={position[axis]}
         />)}
         <LayerTransformNumberInput
           {...common}

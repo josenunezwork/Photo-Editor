@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { blendHealChannel, buildHoleMaskFromCoverage, healRegion } from './heal';
@@ -153,6 +154,34 @@ describe('healRegion', () => {
 
 
 describe('linear-light healing', () => {
+  it('indexes the covered pixels once even for a large, clipped brush', () => {
+    const width = 121;
+    const height = 121;
+    const source = grey(width, height, (x, y) => 100 + (x + y) % 23);
+    const destination = grey(width, height, (x, y) => 20 + (x * x + y) % 181);
+    const mask = Uint8Array.from({ length: width * height }, (_, i) => {
+      const x = i % width - 60;
+      const y = Math.floor(i / width) - 60;
+      return x * x + y * y < 48 * 48 && (x < 8 || y > 12) ? 1 : 0;
+    });
+    let maskReads = 0;
+    const countedMask = new Proxy(mask, {
+      get(array, property) {
+        maskReads++;
+        return Reflect.get(array, property, array);
+      },
+    });
+    const result = healRegion(source, destination, countedMask, width, height, { linearLight: true });
+    expect(result[(60 * width + 60) * 4]).not.toBe(source[(60 * width + 60) * 4]);
+    expect(createHash('sha256').update(result).digest('hex')).toBe('303501e8a63e07f18551123b3db955757d358450c21a67c7f5a7db431113c675');
+    expect(maskReads).toBeLessThanOrEqual(mask.length * 4);
+    for (let i = 0; i < mask.length; i++) {
+      if (mask[i]) continue;
+      const offset = i * 4;
+      expect(result.subarray(offset, offset + 4)).toEqual(source.subarray(offset, offset + 4));
+    }
+  });
+
   it('corrects large tone differences without clipping the signed membrane', () => {
     const source = grey(9, 9, () => 15);
     const destination = grey(9, 9, () => 240);

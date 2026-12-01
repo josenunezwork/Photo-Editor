@@ -123,7 +123,7 @@ import {
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
-import { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
@@ -1679,9 +1679,12 @@ export function circleItRingGestureFinishedV1(
   return document !== null && interaction?.type === 'lasso' && interaction.mode === 'ring-assist';
 }
 
+type LassoTraceMode = 'polygon' | 'magneticLasso';
+
 export interface CanvasInteractionResult {
   readonly cancelPaintGesture: (pointerId?: number) => boolean;
   readonly cursorClass: string;
+  readonly onCanvasClick: (event: ReactMouseEvent<HTMLElement>) => void;
   readonly onCanvasContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   readonly onCanvasDoubleClick: (event: ReactMouseEvent<HTMLElement>) => void;
   readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
@@ -1921,6 +1924,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
   const marqueeGestureRef = useRef<MarqueeGestureState | null>(null);
   const lassoGestureRef = useRef<LassoGestureState | null>(null);
+  const lassoTracePressRef = useRef<{
+    document: EditorDocument;
+    modifiers: SelectionModifierKeys;
+    mode: LassoTraceMode;
+    point: LocalPoint;
+    pointerId: number;
+  } | null>(null);
+  const lassoTraceClickRef = useRef<{
+    document: EditorDocument | null;
+    mode: LassoTraceMode;
+    vertices: readonly PointShape[] | null;
+  } | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
   const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
   const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
@@ -3146,15 +3161,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const session = healStrokeRef.current;
     if (!session) return;
     healStrokeRef.current = null;
+    session.dabs.cancel();
+    session.retirePending?.();
     const diff = session.tiles.diff();
     if (diff.before.length) session.bridge.restoreDrawableTilesChecked!(session.target.layer.id, 'layer', diff.before, diff.after);
     dirtyRef.current = true;
   }, [dirtyRef, healStrokeRef]);
 
   useLayoutEffect(() => {
-    const unsubscribe = useEditorStore.subscribe((current) => {
+    const unsubscribe = useEditorStore.subscribe((current, previous) => {
       const session = healStrokeRef.current;
-      if (session && (current.document !== session.document || current.resourceBridge !== session.bridge || current.activeTool !== 'heal')) cancelHealStroke();
+      if (!session) return;
+      if (current.document !== session.document || current.resourceBridge !== session.bridge
+        || current.activeEditTarget !== previous.activeEditTarget) {
+        cancelHealStroke();
+      } else if ((current.activeTool !== 'heal' && current.activeTool !== previous.activeTool)
+        || (current.quickMaskActive && !previous.quickMaskActive)) {
+        // A tool change can cancel an open gesture. A released gesture already
+        // owns a History entry and must settle before the next tool starts.
+        if (session.retirePending) session.dabs.settleSync();
+        else cancelHealStroke();
+      }
     });
     return () => { unsubscribe(); cancelHealStroke(); };
   }, [cancelHealStroke, healStrokeRef]);
@@ -3300,7 +3327,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       commitBoundedRegionPixelOpTransaction({
         expectedDocumentId: currentDocument.id, expectedRevision: currentDocument.revision,
         original, expected: { width: original.width, height: original.height, data: expectedData },
-        rects: regionTileRects(targetRect, target.width, target.height),
+        rects: healStrokeTileRects(targetRect, target.width, target.height),
         captureTiles: (rects) => bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true }),
         uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, targetRect, expectedData, 1, true),
         readbackRegion: () => compositor.readLayerRegionPixelsSrgb(target.layer, targetRect),
@@ -3330,6 +3357,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           pointerId: event.pointerId, layerId: target.layer.id, document: current.document, target, bridge: current.resourceBridge,
           cancel: cancelHealStroke,
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
+          dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
           tiles: new HealStrokeTiles(), origin: docPoint, source,
           options: { ...toolOptions },
         };
@@ -4451,6 +4479,36 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     });
   }, [magneticSourceKey]);
 
+  const finishLassoTrace = useCallback(() => {
+    lassoGestureRef.current = null;
+    lassoTracePressRef.current = null;
+    lassoTraceClickRef.current = null;
+    interactionRef.current = null;
+    setInteraction(null);
+  }, [interactionRef, setInteraction]);
+
+  const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
+    const currentDocument = useEditorStore.getState().document;
+    const combineMode = effectiveLassoCombineMode(
+      lassoGestureRef.current,
+      modifierKeysRef.current,
+      toolOptions.selectionMode,
+    );
+    finishLassoTrace();
+    if (!currentDocument || points.length < 3) return;
+
+    const selection = rasterizePolygon(points, {
+      width: currentDocument.width,
+      height: currentDocument.height,
+      antialias: true,
+    });
+    applySelection(
+      applyFeatherRadius(selection, toolOptions.featherRadius, true),
+      combineMode,
+      'Polygon lasso select',
+    );
+  }, [applySelection, finishLassoTrace, toolOptions.featherRadius, toolOptions.selectionMode]);
+
   const commitMagneticLasso = useCallback((session: MagneticLassoInteraction) => {
     const currentDocument = useEditorStore.getState().document;
     const first = session.anchors[0];
@@ -4482,10 +4540,80 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
-    lassoGestureRef.current = null;
-    setInteraction(null);
+    finishLassoTrace();
     releaseMagneticSession();
-  }, [applySelection, releaseMagneticSession, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [applySelection, finishLassoTrace, releaseMagneticSession, toolOptions.featherRadius, toolOptions.selectionMode]);
+
+  const onCanvasClick = (event: ReactMouseEvent<HTMLElement>) => {
+    const press = lassoTracePressRef.current;
+    const priorClick = lassoTraceClickRef.current;
+    lassoTracePressRef.current = null;
+    lassoTraceClickRef.current = null;
+    if (!press || tabOperationBusyRef.current || event.button !== 0 || event.detail === 0) return;
+
+    const live = useEditorStore.getState();
+    if (live.document !== press.document) return;
+    const polygon = press.mode === 'polygon';
+    if (polygon ? live.activeTool !== 'lasso' || live.toolOptions.lassoMode !== 'polygon' : live.activeTool !== 'magneticLasso') return;
+
+    const draft = interactionRef.current;
+    const polygonDraft = polygon && draft?.type === 'lasso' && draft.mode === 'polygon' ? draft : null;
+    const magneticDraft = !polygon && draft?.type === 'magneticLasso' ? draft : null;
+    const vertices = polygonDraft?.points ?? magneticDraft?.anchors ?? null;
+
+    // The native click carries the click count. Match it to the prior accepted
+    // vertex so a click on chrome or outside the photo cannot finish a trace.
+    if (event.detail === 2 && priorClick?.document === live.document && priorClick.mode === press.mode
+      && priorClick.vertices === vertices) {
+      if (polygonDraft) commitPolygonLasso(polygonDraft.points);
+      if (magneticDraft) commitMagneticLasso(magneticDraft);
+      return;
+    }
+
+    if (!vertices) {
+      lassoGestureRef.current = beginLassoSelectionGesture(
+        null, press.modifiers.shiftKey, press.modifiers.altKey, toolOptions.selectionMode,
+      );
+    }
+    const point = press.point;
+    if (polygon) {
+      const points = [...(polygonDraft?.points ?? []), point];
+      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: point });
+      lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: points };
+      return;
+    }
+
+    const anchor = {
+      x: Math.min(press.document.width - 1, Math.max(0, point.x)),
+      y: Math.min(press.document.height - 1, Math.max(0, point.y)),
+    };
+    if (magneticDraft && magneticDraft.anchors.length >= 2 && magneticSegmentEndsClose(magneticDraft.anchors[0], anchor)) {
+      commitMagneticLasso(magneticDraft);
+      // A second click on the closing anchor must not start another trace.
+      lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
+      return;
+    }
+
+    let segments: PointShape[][] = [];
+    if (magneticDraft) {
+      const last = magneticDraft.anchors[magneticDraft.anchors.length - 1];
+      // Freeze the path shown in the preview when it matches the placed anchor.
+      const previewed = magneticDraft.livePath;
+      const previewMatches = !magneticDraft.livePathFallback
+        && magneticSegmentEndsClose(previewed[0], last)
+        && magneticSegmentEndsClose(previewed[previewed.length - 1], anchor);
+      const segment = previewMatches
+        ? previewed
+        : last ? solveMagneticPath(last, anchor) ?? [last, anchor] : [anchor];
+      segments = [...magneticDraft.segments, segment];
+    } else {
+      releaseMagneticSession();
+    }
+
+    const anchors = [...(magneticDraft?.anchors ?? []), anchor];
+    setInteraction({ type: 'magneticLasso', anchors, cursor: anchor, segments, livePath: [], livePathFallback: false });
+    lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: anchors };
+  };
 
   // Fill takes the foreground swatch and stroke the background swatch, captured
   // once at creation; the layer owns its own colors from then on (Properties edits
@@ -5257,6 +5385,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    lassoTracePressRef.current = null;
     const hadPendingAsyncCommit = pendingAsyncCommitRef.current !== null;
     pendingAsyncCommitRef.current?.settleSync();
     const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
@@ -5450,7 +5579,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
+    const transformLayer = activeTool === 'transform' ? activeRasterLayer(document) : null;
+    const transformStartCorners = transformLayer && transformCorners(transformLayer);
+    const transformHandle = transformStartCorners && hitTransformHandle(transformStartCorners, docPoint, viewport.zoom);
+    const outsideDocument = docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height;
+    // The transform overlay can extend past the image. A hit there owns the
+    // press, while empty workspace must never start the box-scale fallback.
+    if (outsideDocument && !transformHandle) {
       return;
     }
 
@@ -5871,36 +6006,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (activeTool === 'lasso') {
-      if (toolOptions.lassoMode === 'polygon') {
-        const existing = interaction?.type === 'lasso' && interaction.mode === 'polygon' ? interaction : null;
-        if (!existing) {
-          lassoGestureRef.current = beginLassoSelectionGesture(
-            null,
-            event.shiftKey,
-            event.altKey,
-            toolOptions.selectionMode,
-          );
-        }
-        const points = existing ? [...existing.points, docPoint] : [docPoint];
-
-        if (event.detail >= 2 && points.length >= 3) {
-          const combineMode = effectiveLassoCombineMode(
-            lassoGestureRef.current,
-            { shiftKey: event.shiftKey, altKey: event.altKey },
-            toolOptions.selectionMode,
-          );
-          lassoGestureRef.current = null;
-          const selection = rasterizePolygon(points, { width: document.width, height: document.height, antialias: true });
-          applySelection(
-            applyFeatherRadius(selection, toolOptions.featherRadius, true),
-            combineMode,
-            'Polygon lasso select',
-          );
-          setInteraction(null);
-        } else {
-          setInteraction({ type: 'lasso', mode: 'polygon', points, preview: docPoint });
-        }
+    if (activeTool === 'lasso' || activeTool === 'magneticLasso') {
+      if (activeTool === 'magneticLasso' || toolOptions.lassoMode === 'polygon') {
+        if (event.button !== 0) return;
+        // Preventing native pointer focus leaves Enter and Escape on the tool
+        // rail unless the accepted canvas press explicitly takes focus.
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        if (!currentDocument || useEditorStore.getState().document !== currentDocument) return;
+        lassoTracePressRef.current = {
+          document: currentDocument,
+          modifiers: { shiftKey: event.shiftKey, altKey: event.altKey },
+          mode: activeTool === 'magneticLasso' ? 'magneticLasso' : 'polygon',
+          point: docPoint,
+          pointerId: event.pointerId,
+        };
       } else if (circleItRingRef.current?.armed) {
         // A new press abandons whatever ring was staged before it. Starting a
         // ring is never an acceptance of the previous one — the phone's
@@ -5916,64 +6036,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           toolOptions.selectionMode,
         );
       }
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'magneticLasso') {
-      const anchor = {
-        x: Math.min(document.width - 1, Math.max(0, docPoint.x)),
-        y: Math.min(document.height - 1, Math.max(0, docPoint.y)),
-      };
-      const existing = interaction?.type === 'magneticLasso' ? interaction : null;
-
-      if (!existing) {
-        lassoGestureRef.current = beginLassoSelectionGesture(
-          null,
-          event.shiftKey,
-          event.altKey,
-          toolOptions.selectionMode,
-        );
-        releaseMagneticSession();
-        setInteraction({
-          anchors: [anchor],
-          cursor: anchor,
-          livePath: [],
-          livePathFallback: false,
-          segments: [],
-          type: 'magneticLasso',
-        });
-      } else {
-        const first = existing.anchors[0];
-        const closesLoop = existing.anchors.length >= 2
-          && (event.detail >= 2 || magneticSegmentEndsClose(first, anchor));
-
-        if (closesLoop) {
-          commitMagneticLasso(existing);
-        } else {
-          const last = existing.anchors[existing.anchors.length - 1];
-          // The frozen segment is the live path when it already ends on this
-          // click, so a committed boundary always matches what was previewed.
-          const previewed = existing.livePath;
-          const previewMatches = !existing.livePathFallback
-            && magneticSegmentEndsClose(previewed[0], last)
-            && magneticSegmentEndsClose(previewed[previewed.length - 1], anchor);
-          const segment = previewMatches
-            ? previewed
-            : last ? solveMagneticPath(last, anchor) ?? [last, anchor] : [anchor];
-
-          setInteraction({
-            ...existing,
-            anchors: [...existing.anchors, anchor],
-            cursor: anchor,
-            livePath: [],
-            livePathFallback: false,
-            segments: [...existing.segments, segment],
-          });
-        }
-      }
-
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
@@ -6007,14 +6069,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      const layer = activeRasterLayer(document);
+      const layer = transformLayer;
+      const corners = transformStartCorners;
 
-      if (!layer) {
+      if (!layer || !corners) {
         return;
       }
 
-      const corners = transformCorners(layer);
-      const handle = hitTransformHandle(corners, docPoint, viewport.zoom);
+      const handle = transformHandle;
 
       // No handle under the pointer: keep the pre-quad behavior of rubber-banding
       // the layer box from a click anywhere. On a quad layer the box is superseded,
@@ -6221,8 +6283,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const healing = healStrokeRef.current;
     if (healing?.pointerId === event.pointerId) {
-      try { healing.spacing.extend(docPoint, applyBoundedSpotHeal); }
-      catch (error) { cancelHealStroke(); throw error; }
+      if (!healing.retirePending) healing.spacing.extend(docPoint, (point) => healing.dabs.append(point));
       event.preventDefault();
       return;
     }
@@ -6546,6 +6607,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    if ((event.type === 'pointercancel' || tabOperationBusyRef.current)
+      && lassoTracePressRef.current?.pointerId === event.pointerId) {
+      lassoTracePressRef.current = null;
+      lassoTraceClickRef.current = null;
+    }
     const askSpotPress = askSpotPressRef.current?.pointerId === event.pointerId ? askSpotPressRef.current : null;
     if (askSpotPress) askSpotPressRef.current = null;
     if (tabOperationBusyRef.current) {
@@ -6714,20 +6780,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       const healing = healStrokeRef.current;
       if (healing?.pointerId === event.pointerId) {
-        const diff = healing.tiles.diff();
-        flushHealRefusal();
-        healStrokeRef.current = null;
-        if (diff.before.length) {
-          try {
-            const witness = commitRegionTileCommand('Healing brush', healing.target, diff, { consumesFreshCanvas: true });
-            if (!witness) healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
-          } catch (error) {
-            if (useEditorStore.getState().document === healing.document) {
-              healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
+        const complete = () => {
+          healing.retirePending?.();
+          if (healStrokeRef.current !== healing) return;
+          const diff = healing.tiles.diff();
+          flushHealRefusal();
+          if (healStrokeRef.current !== healing) return;
+          healStrokeRef.current = null;
+          if (diff.before.length) {
+            try {
+              const witness = commitRegionTileCommand('Healing brush', healing.target, diff, { consumesFreshCanvas: true });
+              if (!witness) healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
+            } catch (error) {
+              if (useEditorStore.getState().document === healing.document) {
+                healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
+              }
+              throw error;
             }
-            throw error;
           }
+        };
+        if (healing.dabs.pending) {
+          const pending = { settleSync: () => healing.dabs.settleSync(), cancel: cancelHealStroke };
+          pendingAsyncCommitRef.current = pending;
+          const unregister = registerPendingRasterCommit(pending.settleSync);
+          healing.retirePending = () => {
+            unregister();
+            if (pendingAsyncCommitRef.current === pending) pendingAsyncCommitRef.current = null;
+          };
         }
+        healing.dabs.release(complete);
       }
       finishClone(event.pointerId);
       finishConvolve(event.pointerId);
@@ -6984,31 +7065,32 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
 
-      if (interaction?.type === 'magneticLasso') {
+      const liveInteraction = interactionRef.current;
+      if (liveInteraction?.type === 'magneticLasso') {
         if (event.key === 'Escape') {
-          setInteraction(null);
+          finishLassoTrace();
           releaseMagneticSession();
           event.preventDefault();
           return;
         }
 
         if (event.key === 'Enter') {
-          commitMagneticLasso(interaction);
+          commitMagneticLasso(liveInteraction);
           event.preventDefault();
           return;
         }
 
         if (event.key === 'Backspace' || event.key === 'Delete') {
-          if (interaction.anchors.length <= 1) {
+          if (liveInteraction.anchors.length <= 1) {
             setInteraction(null);
             releaseMagneticSession();
           } else {
             setInteraction({
-              ...interaction,
-              anchors: interaction.anchors.slice(0, -1),
+              ...liveInteraction,
+              anchors: liveInteraction.anchors.slice(0, -1),
               livePath: [],
               livePathFallback: false,
-              segments: interaction.segments.slice(0, -1),
+              segments: liveInteraction.segments.slice(0, -1),
             });
           }
 
@@ -7067,6 +7149,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (brushCursorRef.current) {
           brushCursorRef.current = { ...brushCursorRef.current };
         }
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Escape' && (lassoTracePressRef.current
+        || (liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon'))) {
+        finishLassoTrace();
         event.preventDefault();
         return;
       }
@@ -7140,25 +7229,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (event.key === 'Enter' && interaction?.type === 'lasso' && interaction.mode === 'polygon') {
-        const currentDocument = useEditorStore.getState().document;
-        const combineMode = effectiveLassoCombineMode(
-          lassoGestureRef.current,
-          modifierKeysRef.current,
-          toolOptions.selectionMode,
-        );
-        lassoGestureRef.current = null;
-
-        if (currentDocument && interaction.points.length >= 3) {
-          const selection = rasterizePolygon(interaction.points, { width: currentDocument.width, height: currentDocument.height, antialias: true });
-          applySelection(
-            applyFeatherRadius(selection, toolOptions.featherRadius, true),
-            combineMode,
-            'Polygon lasso select',
-          );
-        }
-
-        setInteraction(null);
+      if (event.key === 'Enter' && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
+        commitPolygonLasso(liveInteraction.points);
         event.preventDefault();
         return;
       }
@@ -7326,7 +7398,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applyCoverage, applySelection, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
+  }, [activeTool, applyCoverage, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -7435,6 +7507,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cursorClass,
     endPointer,
     healEdgeReadoutRef,
+    onCanvasClick,
     onCanvasContextMenu,
     onCanvasDoubleClick,
     onPointerDown,

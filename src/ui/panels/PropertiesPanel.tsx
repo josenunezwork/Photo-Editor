@@ -1,4 +1,4 @@
-import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
@@ -969,6 +969,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   // See the empty branch: the layout frame leads only when the document has one.
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
   const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
+  const position = layerTransformPosition(activeLayer);
 
   const sourceDetails = activeLayer.type === 'raster' ? (
     <InspectorDisclosure
@@ -1517,9 +1518,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
         open={inspectorDisclosures.position}
         summary={
-          Math.round(activeLayer.offset.x).toString()
+          Math.round(position.x).toString()
           + ', '
-          + Math.round(activeLayer.offset.y).toString()
+          + Math.round(position.y).toString()
           + ' · '
           + Math.round(layerTransformSize(activeLayer).w).toString()
           + '×'
@@ -1706,7 +1707,7 @@ function LayerPositionSection({
   const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
   const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
   const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
-  const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
+  const setLayerPosition = useEditorStore((state) => state.setLayerPosition);
   const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
   const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
   const canvasDisabledReason = layerPositionDisabledReason(layer, 'canvas', hasSelection);
@@ -1729,8 +1730,8 @@ function LayerPositionSection({
       actions?.showToast(clipboardErrorMessage(error, handoffPayload.errorMessage), 'error');
     }
   };
-  const nudgeLayer = (dx: number, dy: number) => {
-    runInspectorEdit(() => setLayerOffset(layer.id, { x: layer.offset.x + dx, y: layer.offset.y + dy }));
+  const nudgeLayer = (axis: 'x' | 'y', delta: number) => {
+    runInspectorEdit(() => setLayerPosition(layer.id, axis, layerTransformPosition(layer)[axis] + delta));
   };
   const centerButton = (target: LayerAlignTarget, label: string, disabledReason: string | null) => (
     <TooltipButton
@@ -1802,28 +1803,28 @@ function LayerPositionSection({
             disabled={canvasDisabled}
             icon={<ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />}
             label={'Nudge layer left ' + nudgeStep.toString() + ' px'}
-            onClick={() => nudgeLayer(-nudgeStep, 0)}
+            onClick={() => nudgeLayer('x', -nudgeStep)}
             tooltip={canvasDisabledReason ?? 'Nudge layer left ' + nudgeStep.toString() + ' px'}
           />
           <TextActionButton
             disabled={canvasDisabled}
             icon={<ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />}
             label={'Nudge layer up ' + nudgeStep.toString() + ' px'}
-            onClick={() => nudgeLayer(0, -nudgeStep)}
+            onClick={() => nudgeLayer('y', -nudgeStep)}
             tooltip={canvasDisabledReason ?? 'Nudge layer up ' + nudgeStep.toString() + ' px'}
           />
           <TextActionButton
             disabled={canvasDisabled}
             icon={<ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />}
             label={'Nudge layer down ' + nudgeStep.toString() + ' px'}
-            onClick={() => nudgeLayer(0, nudgeStep)}
+            onClick={() => nudgeLayer('y', nudgeStep)}
             tooltip={canvasDisabledReason ?? 'Nudge layer down ' + nudgeStep.toString() + ' px'}
           />
           <TextActionButton
             disabled={canvasDisabled}
             icon={<ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />}
             label={'Nudge layer right ' + nudgeStep.toString() + ' px'}
-            onClick={() => nudgeLayer(nudgeStep, 0)}
+            onClick={() => nudgeLayer('x', nudgeStep)}
             tooltip={canvasDisabledReason ?? 'Nudge layer right ' + nudgeStep.toString() + ' px'}
           />
         </div>

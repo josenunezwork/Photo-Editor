@@ -911,7 +911,8 @@ function markWriteFootprint(before: RgbCrop, after: Raster): Uint8Array {
 export function localRemovalTarget(program: LayerProgram, layer: Layer, atlas: PartAtlas, goal?: string): MatteExpr | undefined {
   if (layer.kind !== 'patch') return undefined;
   const intent = program.intent.find(entry => entry.layerId === layer.id)?.say ?? goal ?? '';
-  const typed = 'op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op);
+  const typed = ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))
+    || ('fill' in layer.source && layer.source.fill === 'continue-seam');
   const grounded = ('inpaint' in layer.source || layer.over && 'fill' in layer.source)
     && (isRemovalRequest(intent) || collectMatteRefs(layer.where).some(ref => 'part' in ref
       && program.queries.some(query => query.id === ref.part && query.query.kind === 'mark-stroke')));
@@ -1069,7 +1070,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const measuredCollar = hasMeasuredMarkCollar(layer);
       const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
       const removalSource = layer.kind === 'patch'
-        && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op)));
+        && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))
+          || ('fill' in layer.source && layer.source.fill === 'continue-seam'));
       const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
         && removalSource;
       let matte = generative

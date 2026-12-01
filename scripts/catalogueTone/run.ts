@@ -1,17 +1,20 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
-import { decodeSource } from '../marketplaceBatch/decode';
-import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { decodeSource, type DecodedSource } from '../marketplaceBatch/decode';
+import { cutout } from '../catalogue/consistency';
+import { readComparableViews, refuseComparableViewPath } from '../catalogue/comparableViews';
+import { batchInput } from '../catalogue/batchJournal';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { distinctToneCaptures, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
 import { planToneCorrection, proposeCatalogueTone, type TonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
-import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import type { ToneRenderer } from './browser';
 import { decodedToneCaptureIdentity } from '../catalogue/identity';
+import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { mixedToneGroups, productToneGroup, subjectToneGroup } from '@/lib/marketplace/toneMatch';
+import type { MaskedToneRegion, ToneRenderer } from './browser';
+import { catalogueToneDocument } from './toneDocument';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const limitBytes = 128 * 1024 * 1024, limitPixels = 64_000_000;
@@ -35,18 +38,46 @@ function preflight(bytes: Uint8Array): void {
   }
   if (!width || !height || width * height > limitPixels) throw new Error('Missing or excessive image dimensions');
 }
-export interface Options { input: string; out: string; policy: TonePolicy; cohere: boolean; assumeSrgb: boolean }
+export interface Options { input: string; out: string; policy: TonePolicy; cohere: boolean; assumeSrgb: boolean; comparableViewsPath?: string }
+
+function subjectStatistics(source: DecodedSource, alpha: Uint8Array): PhotoStatistics | null {
+  const { width, height, rgba } = source;
+  const sampledWidth = Math.min(256, width), sampledHeight = Math.min(256, height);
+  const pixels = new Uint8Array(sampledWidth * sampledHeight * 4);
+  const mask = new Uint8Array(sampledWidth * sampledHeight);
+  for (let y = 0; y < sampledHeight; y++) {
+    for (let x = 0; x < sampledWidth; x++) {
+      const i = Math.floor((y + 0.5) * height / sampledHeight) * width + Math.floor((x + 0.5) * width / sampledWidth);
+      if (alpha[i]! < 250) continue;
+      const sample = y * sampledWidth + x;
+      pixels.set(rgba.subarray(i * 4, i * 4 + 4), sample * 4);
+      mask[sample] = 255;
+    }
+  }
+  const stats = analysePhotoStatistics(pixels, mask);
+  return stats && stats.sampleCount >= 32 ? stats : null;
+}
+
+function trustedMatte(source: DecodedSource) {
+  const matte = cutout(source);
+  return matte.usable || matte.sweep ? matte : null;
+}
+
 export async function runCatalogueTone(options: Options, renderer: ToneRenderer) {
   if (!options.assumeSrgb) throw new Error('Pass --assume-srgb to acknowledge that embedded colour profiles are not converted');
+  if (options.comparableViewsPath && !options.cohere) throw new Error('--comparable-views requires --cohere');
+  refuseComparableViewPath(options.input);
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink');
-  const input = await realpath(options.input), output = resolve(options.out);
+  const input = refuseComparableViewPath(await batchInput(options.input)), output = refuseComparableViewPath(resolve(options.out));
   if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory');
-  const parent = await realpath(dirname(output));
+  const parent = refuseComparableViewPath(await batchInput(dirname(output)));
   const destination = join(parent, basename(output));
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate');
+  const names = (await readdir(input)).filter(name => ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl'].includes(extname(name).toLowerCase())).sort().map(refuseComparableViewPath);
+  const product = (name: string) => productToneGroup(name) ?? 'whole-set';
+  const views = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath, names.map(path => ({ path, productGroup: product(path) }))) : null;
   await mkdir(destination);
-  const names = (await readdir(input)).filter(name => ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl'].includes(extname(name).toLowerCase())).sort();
-  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
+  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
   for (const name of names) {
     const start = performance.now(); const entry: typeof entries[number] = { id: name, elapsedMs: 0 }; entries.push(entry);
     try {
@@ -58,6 +89,10 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       if (options.cohere) entry.captureIdentity = decodedToneCaptureIdentity(decoded.source);
       const sample = await renderer.render(decoded.source, [], false, options.policy.target.backdrop?.region);
+      if (views?.get(name)) {
+        const matte = trustedMatte(decoded.source);
+        entry.subject = matte ? subjectStatistics(decoded.source, matte.alpha) : null;
+      }
       entry.before = sample.statistics; entry.backdrop = sample.backdropStatistics;
     } catch (error) { entry.error = error instanceof Error ? error.message : String(error); }
     entry.elapsedMs = performance.now() - start;
@@ -66,6 +101,33 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
   const references = options.cohere ? distinctToneCaptures(valid) : [];
   const proposed = references.length ? proposeCatalogueTone(references.map(e => e.before), options.policy, references.map(e => e.backdrop ?? null)) : null;
   const reportByCapture = new Map(proposed?.images.map((report, index) => [references[index]!.captureIdentity, report]));
+  const viewSamples = views ? names.map(name => ({ name, productGroup: product(name), comparableView: views.get(name) })) : [];
+  const mixed = mixedToneGroups(viewSamples);
+  const viewKeys = new Map(viewSamples.map(sample => [sample.name, subjectToneGroup(sample, mixed)]));
+  const groups = new Map<string, { id: string; captureIdentity?: string; stats: PhotoStatistics }[]>();
+  for (const entry of valid) {
+    const key = viewKeys.get(entry.id);
+    if (!views?.has(entry.id) || !entry.subject || !key) continue;
+    const group = groups.get(key) ?? [];
+    group.push({ id: entry.id, captureIdentity: entry.captureIdentity, stats: entry.subject });
+    groups.set(key, group);
+  }
+  const { backdrop: backdropPolicy, ...subjectTarget } = options.policy.target;
+  const subjectPolicy = { ...options.policy, target: subjectTarget };
+  let eligiblePairs = 0;
+  const subjectPlans = new Map([...groups.values()].flatMap(group => {
+    const peers = distinctToneCaptures(group);
+    if (peers.length < 2) return [];
+    eligiblePairs += peers.length * (peers.length - 1) / 2;
+    const plan = proposeCatalogueTone(peers.map(row => row.stats), subjectPolicy);
+    const byCapture = new Map(peers.map((row, i) => [row.captureIdentity ?? row.id, plan.images[i]!]));
+    return group.map(row => {
+      const reference = byCapture.get(row.captureIdentity ?? row.id);
+      const correction = reference?.outlier ? reference : planToneCorrection(row.stats, plan.policy);
+      return [row.id, { policy: plan.policy, ...correction }] as const;
+    });
+  }));
+  let subjectCorrections = 0;
   const results: unknown[] = [];
   for (const entry of entries) {
     const start = performance.now();
@@ -80,16 +142,42 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       const source = decoded.source;
       const policy = proposed?.policy ?? options.policy;
+      const isComparable = views?.has(entry.id) ?? false;
+      const subjectPlan = subjectPlans.get(entry.id);
       const reference = reportByCapture.get(entry.captureIdentity);
       const planned = reference?.outlier ? reference : planToneCorrection(entry.before, policy, entry.backdrop ?? undefined);
-      const rendered = await renderer.render(source, planned.operations, true, policy.target.backdrop?.region);
+      const paperPlan = isComparable && backdropPolicy ? planToneCorrection(entry.before, {
+        ...options.policy,
+        allowed: { ...options.policy.allowed, contrast: false, shadowsHighlights: false, vibrance: false },
+      }, entry.backdrop) : null;
+      const masked: MaskedToneRegion[] = [];
+      if (isComparable && (subjectPlan?.operations.length || paperPlan?.operations.length)) {
+        const matte = trustedMatte(source);
+        if (matte && subjectPlan?.operations.length) masked.push({ id: 'subject', operations: subjectPlan.operations, mask: matte.alpha });
+        if (matte && !source.alphaInput && paperPlan?.operations.length) {
+          const paper = Uint8Array.from(matte.alpha, (alpha, i) => alpha === 0 && (!matte.sweep || matte.sweep.cleanSweep[i]) ? 255 : 0);
+          if (paper.some(alpha => alpha > 0)) masked.push({ id: 'backdrop', operations: paperPlan.operations, mask: paper });
+        }
+      }
+      const operations = isComparable ? [] : planned.operations;
+      const rendered = await renderer.render(source, operations, true, policy.target.backdrop?.region, masked);
       if (!rendered.rgba) throw new Error('Renderer did not return pixels');
       const png = encodeRgba8Png({ data: rendered.rgba, width: source.width, height: source.height });
-      const layer = createRasterLayer({ id: 'source', name: 'Source', width: source.width, height: source.height });
-      const { mapCreativeAssignmentTreatmentV1 } = await import('@/lib/automation/agent/creativePartner/treatmentMapping');
-      layer.effects = planned.operations.map((op, i) => { const node = mapCreativeAssignmentTreatmentV1(op, `tone-${i}`); if (!node) throw new Error('Unsupported tone operation'); return node; });
-      const document = createDocument({ id: 'catalogue-tone', name: 'Catalogue tone', width: source.width, height: source.height, layers: [layer] });
-      const archive = await createGimpshopArchive({ document, viewport: { zoom: 1, panX: 0, panY: 0 }, readLayerPixels: () => ({ data: source!.rgba, width: source!.width, height: source!.height }), readMaskPixels: () => null, encodePixels: async pixels => encodeRgba8Png(pixels) });
+      const document = catalogueToneDocument(source.width, source.height, operations, masked);
+      const archive = await createGimpshopArchive({ document, viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ data: source.rgba, width: source.width, height: source.height }),
+        readMaskPixels: layer => {
+          const mask = masked.find(region => region.id === layer.id)?.mask;
+          if (!mask) return null;
+          const data = new Uint8Array(mask.length * 4);
+          for (let i = 0; i < mask.length; i++) {
+            const value = mask[i]!, p = i * 4;
+            data[p] = data[p + 1] = data[p + 2] = value;
+            data[p + 3] = 255;
+          }
+          return { data, width: source.width, height: source.height };
+        },
+        encodePixels: async pixels => encodeRgba8Png(pixels) });
       const files = unzipSync(archive);
       const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']!)) as Record<string, unknown>;
       manifest.savedAt = '1980-01-01T00:00:00.000Z';
@@ -97,14 +185,24 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       const deterministic = zipSync(files, { level: 6, mtime: new Date(1980, 0, 1) });
       const pngName = `${entry.id}.png`, projectName = `${entry.id}.gimpshop`;
       await writeFile(join(destination, pngName), png, { flag: 'wx' }); await writeFile(join(destination, projectName), deterministic, { flag: 'wx' });
-      result = { ...result, status: planned.held ? 'held' : 'ok', held: planned.held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations: planned.operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: reference?.outlier ?? false };
+      const held = isComparable ? Boolean(subjectPlan?.held || paperPlan?.held) : planned.held;
+      result = { ...result, status: held ? 'held' : 'ok', held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: reference?.outlier ?? false };
+      if (isComparable) {
+        if (masked.some(region => region.id === 'subject')) subjectCorrections++;
+        result = { ...result, comparableView: views?.get(entry.id), subjectBefore: entry.subject ?? null,
+          policy: options.policy, subjectPolicy: subjectPlan?.policy ?? null,
+          regionalOperations: masked.map(({ id, operations }) => ({ id, operations })),
+          skipped: subjectPlan?.skipped ?? [{ correction: 'exposure', reason: 'no-comparable-view-peer' }],
+          ...(paperPlan ? { backdropSkipped: paperPlan.skipped } : {}),
+          uncertain: Boolean(subjectPlan?.uncertain || paperPlan?.uncertain), outlier: subjectPlan?.outlier ?? false };
+      }
     } catch (error) { result = { ...result, status: 'error', error: error instanceof Error ? error.message : String(error) }; }
     result.elapsedMs = Math.round((entry.elapsedMs + performance.now() - start) * 1000) / 1000;
     result.providerCalls = 0; result.spend = 0;
     await writeFile(join(destination, `${entry.id}.report.json`), JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
     results.push(result);
   }
-  const summary = { count: results.length, succeeded: results.filter(r => (r as { status: string }).status === 'ok').length, held: results.filter(r => (r as { status: string }).status === 'held').length, failed: results.filter(r => (r as { status: string }).status === 'error').length, policy: proposed?.policy ?? options.policy, mixedLighting: proposed?.mixedLighting ?? false, ...(options.cohere ? { toneReferences: toneReferenceCounts(entries, references) } : {}), providerCalls: 0, spend: 0, results };
+  const summary = { count: results.length, succeeded: results.filter(r => (r as { status: string }).status === 'ok').length, held: results.filter(r => (r as { status: string }).status === 'held').length, failed: results.filter(r => (r as { status: string }).status === 'error').length, policy: proposed?.policy ?? options.policy, mixedLighting: proposed?.mixedLighting ?? false, ...(options.cohere ? { toneReferences: toneReferenceCounts(entries, references) } : {}), providerCalls: 0, spend: 0, ...(views ? { comparableViews: { eligiblePairs, subjectCorrections } } : {}), results };
   await writeFile(join(destination, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' });
   return summary;
 }
