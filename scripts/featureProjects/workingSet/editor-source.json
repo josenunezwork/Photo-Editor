@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8ed80f2bd0eeb71dac45a11f69e766936fb27644",
-  "editorRevision": "8ed80f2bd0eeb71dac45a11f69e766936fb27644",
+  "qualifiedBase": "4d1b6e202c91d6739d893425ba61a24a92688f37",
+  "editorRevision": "4d1b6e202c91d6739d893425ba61a24a92688f37",
   "files": [
     {
       "path": "index.html",
@@ -15856,8 +15856,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "6c1e9023def5e188c0af9d8203bc21c180348198eb890fd3cd87f31d89bdbfb0",
-      "bytes": 18171
+      "sha256": "70b1ca2831a32552d190a137770452f4959c125c0251d734e363b9d55e32a51a",
+      "bytes": 18536
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
@@ -16031,8 +16031,8 @@
     },
     {
       "path": "src/ui/projects/ProjectWaitingNotice.tsx",
-      "sha256": "30fc90b42c618c709995248d8be52bd54dc9780beb64135e77806365fe853eaf",
-      "bytes": 5317
+      "sha256": "969020ea2b821d7948341e2c9cb899f794551b01612fe67e52e5e148dc87a23f",
+      "bytes": 5647
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
@@ -16401,8 +16401,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "50637cb2df89f78217b5399437aef551c12113fa2d1daeb903f5979738cd1115",
-      "bytes": 138324
+      "sha256": "fb5bd09366d58a2a4131b1ef015c030bdf453486e61c442993cd0d7e6fdc6c68",
+      "bytes": 138456
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -16606,8 +16606,8 @@
     },
     {
       "path": "src/ui/projects/projectCardCopy.ts",
-      "sha256": "a29fea9c24d3d0ac17796e50fb2d0df4d6a0c12cb153e167f8202dff2ef7890d",
-      "bytes": 4593
+      "sha256": "04fa7f715ce809f02383ca101642d1cec4c10eb8bc606ac4b3e92c29e1588b4c",
+      "bytes": 4706
     },
     {
       "path": "src/ui/projects/projectCleanupCopy.ts",
@@ -16876,8 +16876,8 @@
     },
     {
       "path": "src/ui/projects/projectWaitingModel.ts",
-      "sha256": "6f2d4995a059ed6e6a0a7e91913d34b2c03fb36532995146e1d495f724dff818",
-      "bytes": 16313
+      "sha256": "3cb94cbb652a9835a34de23df771cf39833d46316805e0ac0d10a68d9130f93a",
+      "bytes": 16871
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",
@@ -17101,8 +17101,8 @@
     },
     {
       "path": "src/ui/projects/useProjectWaiting.ts",
-      "sha256": "8517cd0b2850442c150a282d0128ac096517344e33213ae23abb657c3b7fc25d",
-      "bytes": 9576
+      "sha256": "2788f2068ba7b57f272a31061ab8ea66298ba0045e7864dfebaed4652acdc3a6",
+      "bytes": 9691
     },
     {
       "path": "src/ui/projects/version-review-lazy/ProjectVersionReviewDialog.tsx",
