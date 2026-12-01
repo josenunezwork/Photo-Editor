@@ -247,5 +247,17 @@
       ]
     },
     "rawReceiptSha256": "eeb7119586b7fcee443c10d701547501a0e93358dfa042eb5c099ee1e732bb6b"
+  },
+  "landingIdentity": {
+    "mode": "landing",
+    "cases": 94,
+    "nativeKeepCases": [
+      "v2-native-3"
+    ],
+    "unexpectedDifferences": [],
+    "allowedDifferences": [],
+    "workerDonorExecutions": 0,
+    "wallSeconds": 385.56,
+    "rawReceiptSha256": "a836ec76dff8d405f03153361050e43cb53001fe494a082e7f7ebfacf04df9bc"
   }
 }
