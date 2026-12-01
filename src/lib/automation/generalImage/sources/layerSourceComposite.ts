@@ -1,5 +1,5 @@
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { DetailTransferMode, LayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -63,21 +63,23 @@ export async function renderLayerSource(
   detail: DetailTransferMode,
   excludeDetailMask?: Uint8Array,
 ): Promise<CompositedLayerSource> {
-  const treatment = matte.edge ? edgeTreatment(source) : null;
-  const { width, height } = crop;
-  let patch: RgbCrop, alpha = matte.alpha;
-  let shadowWrites: Uint8Array | undefined;
-  let nativeReplay: LayerEdgeReplay | undefined;
   if ('op' in source && source.op === 'studio-shadow') {
     if (!stage || stage.frame || !matte.reliable) {
       throw new SourceUnavailableError('op:studio-shadow', COPY.studioShadowBaseUnavailable);
     }
-    const shadow = renderStudioShadowPatch(source, crop, alpha, stage.raster, stage.atlas, stage.grid);
-    patch = shadow.patch;
-    shadowWrites = shadow.alpha;
-    nativeReplay = { kind: 'studio-shadow', atlas: stage.atlas, source };
-    detail = 'none';
-  } else if (treatment && matte.edge) {
+    const shadow = renderStudioShadowPatch(source, crop, matte.alpha, stage.raster, stage.atlas, stage.grid);
+    const { raster, changedPixels } = compositeDetailTransferPatch({
+      destination, roi: matte.roi, alpha: shadow.alpha, patch: shadow.patch, detail: 'none',
+    });
+    // Keep needs the permitted region to reconstruct the soft footprint on the native grid.
+    return { raster, changedPixels, patch: shadow.patch, alpha: matte.alpha,
+      nativeReplay: { kind: 'studio-shadow', atlas: stage.atlas, source } };
+  }
+  const treatment = matte.edge ? edgeTreatment(source) : null;
+  const { width, height } = crop;
+  let patch: RgbCrop, alpha = matte.alpha;
+  let nativeReplay: StandardLayerEdgeReplay | undefined;
+  if (treatment && matte.edge) {
     const open = matte.edge === 'open';
     const { band } = matte;
     const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
@@ -159,7 +161,7 @@ export async function renderLayerSource(
   const composited = compositeDetailTransferPatch({
     destination,
     roi: matte.roi,
-    alpha: shadowWrites ?? alpha,
+    alpha,
     band: matte.band,
     patch,
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
@@ -188,5 +190,5 @@ export async function renderLayerSource(
   }
   return { raster: composited.raster, changedPixels, patch: { ...crop, data }, alpha: writes,
     nativeReplay: { kind: 'silhouette', ...isolation, alpha: matte.alpha, coverage, protection: matte.silhouetteProtection,
-      fallback: { patch, alpha, replay: nativeReplay?.kind === 'studio-shadow' ? undefined : nativeReplay } } };
+      fallback: { patch, alpha, replay: nativeReplay } } };
 }

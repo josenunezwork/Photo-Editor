@@ -110,7 +110,9 @@ describe('studio shadow planner program', () => {
     const result = await preview(working, native, programFixture, permission);
     const step = buildLayerProgramOperationRaster(result).programSteps!;
     const kept = renderLayerProgramPublication(native.raster, step, permission).after;
-    checkLocks(working, result.raster);
+    const previewPermission = new Uint8Array(working.raster.width * working.raster.height)
+      .map((_, i) => i % working.raster.width > working.raster.width * 0.73 ? 0 : 255);
+    checkLocks(working, result.raster, previewPermission);
     checkLocks(native, kept, permission);
     expect(kept).toMatchObject({ width: 257, height: 269 });
     const firstShadowY = (x: number) => {
