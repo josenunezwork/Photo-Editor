@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "62877523bc37d8cb5734fdbbfcad2a03523e26b8",
-  "editorRevision": "62877523bc37d8cb5734fdbbfcad2a03523e26b8",
+  "qualifiedBase": "746fbf33520e63ac574d6537d92f6ed468735a45",
+  "editorRevision": "746fbf33520e63ac574d6537d92f6ed468735a45",
   "files": [
     {
       "path": "index.html",
@@ -5451,8 +5451,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "96bfc848b8c49ac8efe5a9f382d22d73d5b7536297d77b47c3b1a6b3db89cb40",
-      "bytes": 59598
+      "sha256": "6ed0d6065c03c1ff5d25cf83737cb5285bf92b907a5e929b57e1f5492d3974a6",
+      "bytes": 60873
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5511,8 +5511,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/markCollarRepair.ts",
-      "sha256": "158fac4d629f0c2a40d72418cff895f641c6487cfacddc3dda01c1929abb0378",
-      "bytes": 14500
+      "sha256": "c950b018022f8c228dc14ad0ac5d67da87cf5c8b7c9105c1825139b409c4dfaf",
+      "bytes": 17607
     },
     {
       "path": "src/lib/automation/generalImage/markSegmentGrounding.ts",
@@ -5531,8 +5531,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteWriteScope.ts",
-      "sha256": "282d899dba2f39b22a8b49189b37fcdf5a8d80eadba39beaafc99552656960b4",
-      "bytes": 11025
+      "sha256": "c1965d635fce4e47800218ed101ebeb0c3a730876cd3ad3bd6e7042cafdc1a10",
+      "bytes": 11102
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
@@ -5806,8 +5806,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "dfac79cc846419c464d4080b4294b20412dd1012f3bb5b39e8ef225fc8e312d0",
-      "bytes": 32452
+      "sha256": "c41bb844ed8738f36eefa74d9bad726e4065c9b5fa42e29cae031bbe97540dd0",
+      "bytes": 32435
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
@@ -5861,8 +5861,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/overlayStrokeFootprint.ts",
-      "sha256": "8bb50691615d1f6a1fb47d890b2a36ae0dd53ce1494b099bb355b49d0a610314",
-      "bytes": 17759
+      "sha256": "2f60cfb9f742b4459903a7d2a312be801d1ecb4b859823aaae2b1ed5e8128041",
+      "bytes": 17976
     },
     {
       "path": "src/lib/automation/generalImage/overlayTextGuard.ts",
@@ -6056,8 +6056,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "e98a353e6a6e891b4d33328d13d046413badd65f0da11ca4fb8f9c0e6440883c",
-      "bytes": 130805
+      "sha256": "d0323c759a231fe0b69fde75c91247de029b7a4208ac5580cd8430df52e0d9d9",
+      "bytes": 131718
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
