@@ -67,6 +67,7 @@ export interface AskAreaCanvasOverlayProps {
   readonly suppressed?: boolean;
   readonly sampleMergedPixels?: ((maxEdge?: number) => PixelBuffer | null) | undefined;
   readonly composerRef?: RefObject<HTMLTextAreaElement | null>;
+  readonly returnManualMarkingFocusToCanvas?: boolean;
   readonly computeCutout?: PickObjectAtPointOptions['computeCutout'];
 }
 
@@ -79,6 +80,7 @@ export function AskAreaCanvasOverlay({
   suppressed = false,
   sampleMergedPixels,
   composerRef,
+  returnManualMarkingFocusToCanvas = false,
   computeCutout,
 }: AskAreaCanvasOverlayProps) {
   const openDocument = useEditorStore((s) => s.document);
@@ -125,17 +127,20 @@ export function AskAreaCanvasOverlay({
       return undefined;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        strokeRef.current = null;
-        setLiveBrushMask(null);
-        cancelAskAreaPendingRequest();
-        composerRef?.current?.focus({ preventScroll: true });
-      }
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || event.metaKey || event.ctrlKey || event.altKey) return;
+      const focusCanvas = returnManualMarkingFocusToCanvas && getAskAreaRawState().pendingRequest === null;
+      event.preventDefault();
+      strokeRef.current = null;
+      setLiveBrushMask(null);
+      cancelAskAreaPendingRequest();
+      // A pending request returns to the composer so its words can be revised.
+      const focusTarget = focusCanvas ? host : composerRef?.current;
+      focusTarget?.focus({ preventScroll: true });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [area.toolMode, composerRef]);
+  }, [area.toolMode, composerRef, host, returnManualMarkingFocusToCanvas]);
 
   const interactive = area.toolMode !== 'idle';
   const showsArea = active && !suppressed && host !== null && openDocument !== null && (!draftPresent || interactive);

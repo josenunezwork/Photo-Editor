@@ -44,6 +44,10 @@ const FIELD_CLASS =
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
+const CALLOUT_CLASS =
+  '-mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary';
+const CALLOUT_BUTTON_CLASS =
+  'focus-ring min-h-7 shrink-0 whitespace-nowrap rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackground[]).map(value => ({
   value, label: COPY.backgrounds[value],
 }));
@@ -58,6 +62,21 @@ export interface BatchExportScopeOption {
 
 function scopeLabel(option: BatchExportScopeOption): string {
   return option.label ?? PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id];
+}
+
+function suggestedScope(
+  scopeOptions: readonly BatchExportScopeOption[] | undefined,
+  lookStates: ReadonlyMap<string, ProjectPhotoLookState>,
+): BatchExportScopeId {
+  const first = scopeOptions?.[0];
+  if (!first) return 'all';
+  if (first.id !== 'all') return first.id;
+  const finished = scopeOptions.find(option => option.id === 'edited-kept')?.documents.length ?? 0;
+  if (finished === 0 || finished >= first.documents.length) return first.id;
+  return first.documents.some(photo => {
+    const state = lookStates.get(photo.id);
+    return state === 'needs-check' || state === 'ready';
+  }) ? 'edited-kept' : first.id;
 }
 
 export interface ConfirmedBatchExportReview {
@@ -104,14 +123,17 @@ export function ProjectBatchExportReviewDialog({
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
     resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings(),
   );
-  const defaultScopeId = scopeOptions?.[0]?.id ?? 'all';
-  const [scopeId, setScopeId] = useState<BatchExportScopeId>(defaultScopeId);
+  const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
+  const defaultScopeId = useMemo(() => suggestedScope(scopeOptions, lookStates), [scopeOptions, lookStates]);
+  const scopeId = chosenScopeId ?? defaultScopeId;
+  const scopeTrigger = useRef<HTMLButtonElement>(null);
 
   const folderPending = useRef(false);
   const mounted = useRef(false);
-  const [picking, setPicking] = useState(false);
+  const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined } | null>(null);
+  const picking = folderPick !== null;
   const [folderError, setFolderError] = useState(false);
-  const activeScope = scopeOptions?.find(option => option.id === scopeId) ?? scopeOptions?.[0];
+  const activeScope = folderPick?.scope ?? scopeOptions?.find(option => option.id === scopeId) ?? scopeOptions?.[0];
   const activeDocuments = activeScope?.documents ?? documents;
   const activeLabel = activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
@@ -136,6 +158,11 @@ export function ProjectBatchExportReviewDialog({
     return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
   }, [activeDocuments, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && appearance.distinctOriginal;
+  const warnUnchanged = appearance.kept > 0 && appearance.kept < count
+    && (!canChooseSource || draft.sourceChoice === 'edited');
+  const finishedPhotos = scopeOptions?.find(option => option.id === 'edited-kept')?.documents;
+  const offerKeptOnly = warnUnchanged && activeScope?.id === 'all'
+    && finishedPhotos && finishedPhotos.length > 0 && finishedPhotos.length < count;
 
   useEffect(() => {
     mounted.current = true;
@@ -145,9 +172,12 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (open) {
       setDraft(resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings());
-      setScopeId(defaultScopeId);
     }
-  }, [defaultScopeId, initialSettings, open, resume]);
+  }, [initialSettings, open, resume]);
+
+  useEffect(() => {
+    if (!open) setScopeId(null);
+  }, [open]);
 
   const previewNames = useMemo(
     () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume),
@@ -184,7 +214,8 @@ export function ProjectBatchExportReviewDialog({
   const pickFolder = async () => {
     if (folderPending.current || !window.showDirectoryPicker) return;
     folderPending.current = true;
-    setPicking(true);
+    // Keep the scope and count shown during the picker aligned with the click that will submit them.
+    setFolderPick({ scope: activeScope });
     setFolderError(false);
     try {
       const directory = await window.showDirectoryPicker({ mode: 'readwrite' });
@@ -193,7 +224,7 @@ export function ProjectBatchExportReviewDialog({
       if (mounted.current && !(error instanceof DOMException && error.name === 'AbortError')) setFolderError(true);
     } finally {
       folderPending.current = false;
-      if (mounted.current) setPicking(false);
+      if (mounted.current) setFolderPick(null);
     }
   };
 
@@ -238,17 +269,17 @@ export function ProjectBatchExportReviewDialog({
     <Dialog
       description={COPY.description}
       footer={
-        <>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={onCancel} type="button">
+        <div className="flex min-w-0 flex-wrap justify-end gap-2">
+          <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking} onClick={onCancel} type="button">
             {COPY.cancel}
           </button>
           {!individual && canPickFolder ? (
-            <button className={resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} disabled={picking || count === 0} onClick={() => void pickFolder()} type="button">
+            <button className={`${resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || count === 0} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
           ) : null}
           <button
-            className={resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : PRIMARY_BUTTON_CLASS}
+            className={`${resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : PRIMARY_BUTTON_CLASS} whitespace-nowrap`}
             data-batch-export-confirm="true"
             disabled={picking || count === 0}
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' })}
@@ -256,7 +287,7 @@ export function ProjectBatchExportReviewDialog({
           >
             {individual ? COPY.confirm(count) : COPY.zip(count)}
           </button>
-        </>
+        </div>
       }
       dismissable={!picking}
       onOpenChange={(shown) => {
@@ -264,7 +295,7 @@ export function ProjectBatchExportReviewDialog({
       }}
       showCloseButton={!picking}
       open={open}
-      surfaceWidthClass="w-[min(480px,calc(100vw-2rem))]"
+      surfaceWidthClass="w-[min(640px,calc(100vw-2rem))]"
       title={activeScope ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
     >
       <div className="mt-3 grid gap-3 text-[12px] text-primary">
@@ -280,6 +311,7 @@ export function ProjectBatchExportReviewDialog({
               label={COPY.scopeLabel}
               onChange={(value) => setScopeId(value as BatchExportScopeId)}
               options={scopeSelectOptions}
+              triggerRef={scopeTrigger}
               value={activeScope.id}
             />
           </div>
@@ -288,9 +320,20 @@ export function ProjectBatchExportReviewDialog({
             {PROJECT_BATCH_EXPORT_COPY.photoScopeCount(activeLabel, count)}
           </p>
         )}
-        <p aria-live="polite" className="-mt-1 text-[11px] text-secondary" data-batch-export-appearance="true">
-          {COPY.scopeAppearance(appearance.kept, appearance.needsCheck)}
-        </p>
+        <div className={warnUnchanged ? CALLOUT_CLASS : '-mt-1'}>
+          <p aria-live="polite" className={warnUnchanged ? 'min-w-0 grow basis-60' : 'text-[11px] text-secondary'}
+            data-batch-export-appearance="true">
+            {warnUnchanged ? COPY.unchangedPhotos(count - appearance.kept) : COPY.scopeAppearance(appearance.kept, appearance.needsCheck)}
+          </p>
+          {offerKeptOnly ? (
+            <button className={CALLOUT_BUTTON_CLASS} onClick={() => {
+              setScopeId('edited-kept');
+              scopeTrigger.current?.focus();
+            }} type="button">
+              {COPY.exportOnlyKept(finishedPhotos.length)}
+            </button>
+          ) : null}
+        </div>
         {canChooseSource ? (
           <div className="grid gap-1">
             <span className="text-[11px] font-medium text-secondary">
@@ -462,44 +505,27 @@ export function ProjectBatchExportReviewDialog({
           </button>
         </div> : null}
 
-        <div className="grid gap-1">
-          <span className="text-[11px] font-medium text-secondary">
-            {COPY.namingLabel}
-          </span>
-          <Select
-            className={SELECT_CLASS}
-            label={COPY.namingLabel}
-            onChange={(value) =>
-              setDraft((current) => ({
-                ...current,
-                namingPattern: value as BatchExportNamingPattern,
-              }))
-            }
-            options={namingSelectOptions}
-            value={draft.namingPattern}
-          />
-          {draft.namingPattern === 'sku' ? (
-            <p className="text-[11px] text-secondary">{COPY.skuNamingHelp}</p>
-          ) : null}
-        </div>
-
-        <div className={usesPrefix ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'grid'}>
-          {usesPrefix ? (
-            <div className="grid gap-1">
-              <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-prefix`}>
-                {COPY.prefixLabel}
-              </label>
-              <input
-                className={FIELD_CLASS}
-                id={`${formId}-prefix`}
-                maxLength={64}
-                onChange={event => setDraft(current => ({ ...current, customPrefix: event.target.value }))}
-                placeholder={COPY.prefixPlaceholder}
-                type="text"
-                value={draft.customPrefix}
-              />
-            </div>
-          ) : null}
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+          <div className="grid gap-1">
+            <span className="text-[11px] font-medium text-secondary">
+              {COPY.namingLabel}
+            </span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.namingLabel}
+              onChange={(value) =>
+                setDraft((current) => ({
+                  ...current,
+                  namingPattern: value as BatchExportNamingPattern,
+                }))
+              }
+              options={namingSelectOptions}
+              value={draft.namingPattern}
+            />
+            {draft.namingPattern === 'sku' ? (
+              <p className="text-[11px] text-secondary">{COPY.skuNamingHelp}</p>
+            ) : null}
+          </div>
           <div className="grid gap-1">
             <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-suffix`}>
               {COPY.suffixLabel}
@@ -514,6 +540,22 @@ export function ProjectBatchExportReviewDialog({
             />
           </div>
         </div>
+        {usesPrefix ? (
+          <div className="grid gap-1">
+            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-prefix`}>
+              {COPY.prefixLabel}
+            </label>
+            <input
+              className={FIELD_CLASS}
+              id={`${formId}-prefix`}
+              maxLength={64}
+              onChange={event => setDraft(current => ({ ...current, customPrefix: event.target.value }))}
+              placeholder={COPY.prefixPlaceholder}
+              type="text"
+              value={draft.customPrefix}
+            />
+          </div>
+        ) : null}
 
         {previewExample ? (
           <div className="rounded border border-border bg-panel-raised px-2.5 py-2">

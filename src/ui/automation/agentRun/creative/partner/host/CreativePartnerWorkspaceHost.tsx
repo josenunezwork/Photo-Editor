@@ -2298,6 +2298,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         suppressed={(generalImageOpen && !askAreaEngineOverlayActive) || regionReview !== null || askSet.view.open}
         sampleMergedPixels={actions?.sampleMergedPixels}
         composerRef={composerRef}
+        returnManualMarkingFocusToCanvas={presentation === 'column'}
       />
     </>}
   </div>;
