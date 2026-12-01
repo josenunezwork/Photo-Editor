@@ -262,6 +262,16 @@
     "pilot/pilot.json": "047d003aa368a3bd9d477b38ede587f25dabb98a701d9fb6e014de2c061ead61",
     "identity/landing.json": "7af28692a57f1fe0f58cedc2dd04657ca568e50148a7fdf4fab20372732589ea",
     "saved-look/identity.json": "0d86499d96300314679062e0d76912746e02d43cdefe9c1f037baf00f094c61d",
-    "review/browser.json": "b0f2f34a5148d18f63d6abc40a93721d8b6091f0804d4bcbc3c22f43a3f95b03"
+    "review/browser.json": "b0f2f34a5148d18f63d6abc40a93721d8b6091f0804d4bcbc3c22f43a3f95b03",
+    "identity/landing-current.json": "2f6fda96ff85a4929d2e3c3076d3ec1b293094cb3db92640338e8139998e3154"
+  },
+  "refreshedLandingIdentity": {
+    "base": "ea4942690e64a585725c6fc887270316721111f9",
+    "candidate": "fd63705733d06e806773873d0b568725f4ebe913",
+    "cases": 94,
+    "unexpected": [],
+    "allowedDifferences": [],
+    "nativeKeep": "v2-native-3",
+    "wallSeconds": 409.681348542
   }
 }

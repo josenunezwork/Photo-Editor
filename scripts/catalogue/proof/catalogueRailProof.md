@@ -101,6 +101,12 @@ rail-enabled replay in `rail-extrusion-evidence.json` recorded 52 fit calls,
 two witnesses and zero changed outputs on the 52 cases. It recorded three
 fit calls and zero witnesses on the retained mailbox drafts.
 
+The refreshed landing comparison from `ea4942690` to `fd6370573` also
+matched all 94 outputs, including native Keep, with an empty allow-list.
+The later upstream merge changed editor text placement and generated
+metadata. Its engine and catalogue source files match the refreshed
+comparison revision.
+
 The six focused Vitest files passed 49 tests. Worker packing and wire parity
 passed 11 selected tests. The catalogue Python suites passed 24 tests under
 Python 3.11’s `unittest` because `pytest` is absent from that interpreter.
@@ -120,7 +126,9 @@ RPC timeout. The failure count is reported independently of the landing
 identity and catalogue measurements. The five files reran serially with
 105 passing tests and one timeout on the 16 MP whole-photo adjustment and
 generative patch Keep and Undo control. The three originally failing HTTP
-assertions selected for the baseline also passed on `1f5d66212`.
+assertions selected for the baseline also passed on `1f5d66212`. The last
+native Keep and Undo control passed alone in 13.1 seconds on the lane
+and 11.3 seconds on `1f5d66212`, with the original test deadlines.
 
 ## Reproduction
 
