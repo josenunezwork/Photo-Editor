@@ -284,7 +284,7 @@ def _removal_has_mark(rgb, mask, backdrop):
     return np.count_nonzero(excursion & horizontal & vertical) >= 4
 
 
-def _removal_surface_faithful_fill(rgb, mask, far, med):
+def _removal_surface_faithful_fill(rgb, mask, far, med, *, directional_grain):
     # Preserve pure flat studio backdrops exactly while matching spatial shading and natural
     # paint or brushed-metal grain on uniform-looking product panels.
     rgb_f = rgb.astype(np.float32)
@@ -333,11 +333,13 @@ def _removal_surface_faithful_fill(rgb, mask, far, med):
                 break
         if strip is not None:
             mh, mw = y1 - y0, x1 - x0
-            tile_y = np.concatenate([strip, strip[::-1]], axis=0)
-            tile = np.concatenate([tile_y, tile_y[:, ::-1]], axis=1)
-            ry = (np.arange(mh) % tile.shape[0])[:, None]
-            rx = (np.arange(mw) % tile.shape[1])[None, :]
-            grain_patch = tile[ry, rx]
+            grain_patch = directional_grain(rgb_f, resid_full, far, med, (y0, y1, x0, x1), strip.shape[:2])
+            if grain_patch is None:
+                tile_y = np.concatenate([strip, strip[::-1]], axis=0)
+                tile = np.concatenate([tile_y, tile_y[:, ::-1]], axis=1)
+                ry = (np.arange(mh) % tile.shape[0])[:, None]
+                rx = (np.arange(mw) % tile.shape[1])[None, :]
+                grain_patch = tile[ry, rx]
             in_dist = ndimage.distance_transform_edt(mask)[y0:y1, x0:x1]
             feather = np.clip(in_dist / 3.0, 0.0, 1.0)[..., None]
             sub_mask = mask[y0:y1, x0:x1]

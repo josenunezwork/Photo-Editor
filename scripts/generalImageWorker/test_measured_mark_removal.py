@@ -15,6 +15,7 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.source = np.full((184, 220, 4), 255, dtype=np.uint8)
         self.mask = np.zeros(self.source.shape[:2], dtype=bool)
         self.mask[64:120, 48:174] = True
+        # The packed worker loads both modules into one namespace before running edit.
         self.enterContext(patch.multiple(
             removal, create=True, _removal_has_mark=_removal_has_mark,
             _removal_surface_faithful_fill=overlay_recovery._removal_surface_faithful_fill,
@@ -69,7 +70,9 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.source[..., :3] = 212
         marked = self.source.copy()
         marked[75:106, 60:156, :3] = (125, 15, 180)
-        result = self.run_edit(marked)
+        with patch.object(removal, "_removal_directional_grain") as transfer:
+            result = self.run_edit(marked)
+        transfer.assert_not_called()
         self.assertEqual(result["measurements"]["removalMethod"], 1)
         np.testing.assert_array_equal(result["pixels"], self.source)
 
@@ -225,6 +228,95 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertGreater(float(patch.std()), 0.8)
         self.assertLess(mae_vs_plane, mae_flat_vs_plane)
         self.assertLess(mae_vs_plane, 2.2)
+
+    def directional_grain_scene(self):
+        self.mask[:] = False
+        self.mask[45:139, 49:171] = True
+        noise = np.random.default_rng(73).normal(size=self.mask.shape)
+        grain = ndimage.gaussian_filter(noise, sigma=(2.2, 0.35))
+        self.source[..., :3] = np.rint(170 + 1.9 * grain[..., None] / grain.std())
+        marked = self.source.copy()
+        marked[self.mask, :3] = (220, 35, 60)
+        return marked
+
+    def test_directional_grain_does_not_repeat_the_surround_at_the_mirror_period(self):
+        marked = self.directional_grain_scene()
+        with patch.object(removal, "_removal_directional_grain", return_value=None):
+            mirrored = self.run_edit(marked)["pixels"]
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["removalMethod"], 1)
+
+        def correlation(field, axis, lag):
+            rows = np.moveaxis(field[51:133, 55:165, 0].astype(float), axis, 0)
+            return np.corrcoef(rows[:-lag].ravel(), rows[lag:].ravel())[0, 1]
+
+        repaired = result["pixels"]
+        truth_period = correlation(self.source, 0, 28)
+        self.assertGreater(abs(correlation(mirrored, 0, 28) - truth_period), 0.60)
+        self.assertAlmostEqual(correlation(repaired, 0, 28), truth_period, delta=0.20)
+        for axis in range(2):
+            self.assertAlmostEqual(correlation(repaired, axis, 2), correlation(self.source, axis, 2),
+                                   delta=0.24)
+        interior = np.s_[51:133, 55:165, 0]
+        self.assertAlmostEqual(repaired[interior].std(), self.source[interior].std(), delta=0.35)
+        boundary = self.mask[:, 1:] != self.mask[:, :-1]
+        def average_seam(image):
+            return np.abs(np.diff(image[..., 0].astype(float), axis=1))[boundary].mean()
+        self.assertLessEqual(average_seam(repaired), average_seam(mirrored) + 0.2)
+        np.testing.assert_array_equal(repaired, self.run_edit(marked)["pixels"])
+
+    def test_oblique_grain_preserves_its_own_wavelength(self):
+        self.mask[:] = False
+        self.mask[42:109, 34:113] = True
+        yy, xx = np.indices(self.mask.shape)
+        noise = np.random.default_rng(245).normal(0, 0.7, self.mask.shape)
+        self.source[..., :3] = np.rint(173 + 1.9 * np.sin(0.85 * (xx + yy / 4)) + noise)[..., None]
+        marked = self.source.copy()
+        marked[self.mask, :3] = (220, 35, 60)
+        with patch.object(removal, "_removal_directional_grain", return_value=None):
+            mirrored = self.run_edit(marked)["pixels"]
+        repaired = self.run_edit(marked)["pixels"]
+
+        def correlation(image, axis, lag):
+            samples = np.moveaxis(image[48:103, 40:107, 0].astype(float), axis, 0)
+            return np.corrcoef(samples[lag:].ravel(), samples[:-lag].ravel())[0, 1]
+
+        expected = correlation(self.source, 0, 28)
+        self.assertLess(abs(correlation(repaired, 0, 28) - expected),
+                        abs(correlation(mirrored, 0, 28) - expected))
+        self.assertAlmostEqual(correlation(repaired, 1, 7), correlation(self.source, 1, 7), delta=0.25)
+
+    def test_grain_transfer_preserves_the_one_pixel_exclusion(self):
+        marked = self.directional_grain_scene()
+        self.mask[88, 99] = False
+        # Keep an equal-colour pixel touching the mark, inside the mask's bounding rectangle.
+        marked[self.mask, :3] = 178
+        marked[88, 99, :3] = 178
+        with patch.object(removal, "_removal_directional_grain", return_value=None) as transfer:
+            legacy = self.run_edit(marked)["pixels"]
+        transfer.assert_called_once()
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["removalMethod"], 1)
+        self.assertGreater(np.count_nonzero(result["pixels"] != legacy), 0)
+        np.testing.assert_array_equal(result["pixels"][88, 99], marked[88, 99])
+
+    def test_conflicting_surround_returns_the_exact_prior_fill(self):
+        for conflict in ("direction", "contrast", "seam"):
+            with self.subTest(conflict=conflict):
+                marked = self.directional_grain_scene()
+                if conflict == "direction":
+                    marked[45:139, 171:195, :3] = self.source[:24, :94, :3].transpose(1, 0, 2)
+                elif conflict == "contrast":
+                    strip = marked[45:139, 171:195, :3]
+                    strip[:] = np.rint((strip.astype(float) - 170) * 1.8 + 170)
+                else:
+                    marked[45:139, 178:179, :3] += 6
+                with patch.object(removal, "_removal_directional_grain", return_value=None) as transfer:
+                    legacy = self.run_edit(marked)["pixels"]
+                transfer.assert_called_once()
+                result = self.run_edit(marked)
+                self.assertEqual(result["measurements"]["removalMethod"], 1)
+                np.testing.assert_array_equal(result["pixels"], legacy)
 
     def test_translucent_text_with_drop_shadow_runs_residue_refinement(self):
         self.source[:, :114, :3] = 255

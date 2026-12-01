@@ -1,10 +1,130 @@
 """Choose a removal method using the permitted native region and its immediate surround."""
 
+from zlib import crc32
+
 import numpy as np
-from scipy import ndimage, spatial
+from scipy import fft, ndimage, signal, spatial
 
 _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
 _MEASURED_REMOVAL_VENT_GUARD = False
+
+
+def _removal_grain_correlation(field, dy, dx):
+    h, w = field.shape
+    a = field[max(0, -dy):min(h, h - dy), max(0, -dx):min(w, w - dx)]
+    b = field[max(0, dy):min(h, h + dy), max(0, dx):min(w, w + dx)]
+    norm = np.sqrt(np.vdot(a, a) * np.vdot(b, b))
+    return float(np.vdot(a, b) / norm) if norm else 0.0
+
+
+def _removal_grain_spectrum(fields, size, period):
+    # Measure on the same physical lags in each strip. Downweight large offsets with few paired samples.
+    h, w = fields[0].shape
+    dy, dx = np.mgrid[1 - h:h, 1 - w:w]
+    overlap = (h - np.abs(dy)) * (w - np.abs(dx))
+    supported = (np.abs(dy) < size[0] // 2) & (np.abs(dx) < size[1] // 2) & (overlap >= 64)
+    indices = (dy[supported], dx[supported])
+    covariance = np.zeros(size, dtype=np.float32)
+    for field in fields:
+        correlation = signal.fftconvolve(field, field[::-1, ::-1])
+        covariance[indices] += correlation[supported] / overlap[supported]
+    covariance /= covariance[0, 0]
+    tapered = np.zeros_like(covariance)
+    tapered[indices] = covariance[indices] * np.minimum(overlap[supported] / (0.4 * h * w), 1)
+    power = np.maximum(0, fft.rfft2(tapered).real)
+    power /= power.max()
+
+    # Finite strips broaden a narrow spectral peak. Sharpen it only when that reproduces
+    # the measured short lags and long-range continuity more faithfully in the combined sample.
+    neighborhood = supported & (dy ** 2 + dx ** 2 <= 7 ** 2)
+    local = (dy[neighborhood], dx[neighborhood])
+    across = np.arange(2, min(h, w) - 3)
+    transverse = (np.zeros_like(across), across) if period[0] else (across, np.zeros_like(across))
+
+    def fit_error(candidate):
+        reconstructed = fft.irfft2(candidate, s=size)
+        reconstructed /= reconstructed[0, 0]
+        difference = reconstructed - covariance
+        return np.mean(difference[local] ** 2) + np.mean(difference[transverse] ** 2) + difference[period] ** 2
+
+    return np.sqrt(min((power, power ** 2, power ** 4), key=fit_error))
+
+
+def _removal_directional_grain(rgb, residual, far, med, box, strip_shape):
+    y0, y1, x0, x1 = box
+    h, w = rgb.shape[:2]
+    shape = (y1 - y0, x1 - x0)
+    if max(shape) > 1024 or shape[0] * shape[1] > 512 ** 2:
+        return None
+
+    # Compare the imposed mirror period with two independent strips running along that axis.
+    # The 12–24 px ring keeps the high-pass filter footprint clear of marked pixels.
+    if shape[0] >= 2 * strip_shape[0] + 16 and x0 >= 24 and w - x1 >= 24:
+        period = (2 * strip_shape[0], 0)
+        strips = (np.s_[y0:y1, x0 - 24:x0 - 12], np.s_[y0:y1, x1 + 12:x1 + 24])
+        corridors = (np.s_[y0:y1, x0 - 24:x0], np.s_[y0:y1, x1:x1 + 24])
+    elif shape[1] >= 2 * strip_shape[1] + 16 and y0 >= 24 and h - y1 >= 24:
+        period = (0, 2 * strip_shape[1])
+        strips = (np.s_[y0 - 24:y0 - 12, x0:x1], np.s_[y1 + 12:y1 + 24, x0:x1])
+        corridors = (np.s_[y0 - 24:y0, x0:x1], np.s_[y1:y1 + 24, x0:x1])
+    else:
+        return None
+    if not all(np.all(far[strip]) for strip in strips):
+        return None
+    if any(np.max(np.abs(rgb[corridor] - med)) > 12 for corridor in corridors):
+        return None
+
+    fields, profiles, scales, gains = [], [], [], []
+    offsets = ((0, 1), (1, 0), (1, 1), (1, -1), (0, 2), (2, 0), (2, 2), (2, -2), period)
+    for strip, corridor in zip(strips, corridors):
+        samples = rgb[corridor]
+        # A small coherent brightness step can pass the span check but belongs to the substrate geometry.
+        corridor_profile = samples.mean(axis=0 if period[0] else 1)
+        if np.max(np.abs(np.diff(corridor_profile, axis=0))) > 2:
+            return None
+        # Detrend each strip on its own. The legacy high-pass removes some of the grain's
+        # longer wavelengths, which biases the measured spectrum across the brush direction.
+        clean = rgb[strip]
+        yy, xx = np.indices(clean.shape[:2], dtype=np.float32)
+        design = np.column_stack([np.ones(yy.size), yy.ravel(), xx.ravel()])
+        fit, *_ = np.linalg.lstsq(design, clean.reshape(-1, 3), rcond=None)
+        texture = clean - (design @ fit).reshape(clean.shape).astype(np.float32)
+        field = texture.mean(axis=2)
+        scale = float(field.std())
+        high_pass_scale = residual[strip].mean(axis=2).std()
+        if not 0.45 <= scale <= 2 * high_pass_scale or abs(_removal_grain_correlation(field, *period)) > 0.85:
+            return None
+        gain = (texture * field[..., None]).mean(axis=(0, 1)) / scale ** 2
+        if np.std(texture - field[..., None] * gain) > 0.5 * scale:
+            return None
+        fields.append(field)
+        scales.append(scale)
+        gains.append(gain)
+        profiles.append(np.array([_removal_grain_correlation(field, dy, dx) for dy, dx in offsets]))
+
+    # Require the same direction, correlation decay and contrast in both witnesses.
+    a, b = profiles
+    directions = [p[[0, 2]] - p[[1, 3]] for p in profiles]
+    magnitudes = np.linalg.norm(directions, axis=1)
+    if (min(magnitudes) < 0.30 or np.dot(*directions) < 0.90 * np.prod(magnitudes)
+            or np.max(np.abs(a - b)) > 0.22 or max(scales) > 1.45 * min(scales)
+            or np.max(np.abs(gains[0] - gains[1])) > 0.20):
+        return None
+
+    # Padding separates opposing edges and keeps measured lags away from circular wraparound.
+    padding = max(period)
+    size = tuple(fft.next_fast_len(side + 2 * padding) for side in shape)
+    spectrum = _removal_grain_spectrum(fields, size, period)
+    seed = crc32(rgb[strips[1]].tobytes(), crc32(rgb[strips[0]].tobytes()))
+    white = np.random.default_rng(seed).standard_normal(size, dtype=np.float32)
+    filtered = fft.irfft2(fft.rfft2(white) * spectrum, s=size)
+    grain = filtered[padding:padding + shape[0], padding:padding + shape[1]]
+    sigma = float(grain.std())
+    if sigma == 0:
+        return None
+    contrast = (scales[0] + scales[1]) / 2
+    grain = np.clip((grain - grain.mean()) * (contrast / sigma), -3 * contrast, 3 * contrast)
+    return grain[..., None] * (gains[0] + gains[1]) / 2
 
 
 def _removal_has_occluder(rgb, mask, backdrop):
@@ -184,7 +304,9 @@ def edit(images, context):
             if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
                 measurements["ventGuardTriggered"] = 1
                 return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
-            patched, shaded = _removal_surface_faithful_fill(rgb, mask, uniform_ring, fill_med)
+            patched, shaded = _removal_surface_faithful_fill(
+                rgb, mask, uniform_ring, fill_med, directional_grain=_removal_directional_grain
+            )
             output[mask, :3] = patched
             measurements["removalMethod"] = 1
             return finish("Matched the surrounding shading and grain." if shaded else "Filled the mark from a uniform surrounding sample.")

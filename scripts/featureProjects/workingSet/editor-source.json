@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4c47ca8e88a20c9b46141d7a24f8c890c04f07a9",
-  "editorRevision": "4c47ca8e88a20c9b46141d7a24f8c890c04f07a9",
+  "qualifiedBase": "87466f764f69edcd8e0fff1f2953373dee2808b6",
+  "editorRevision": "87466f764f69edcd8e0fff1f2953373dee2808b6",
   "files": [
     {
       "path": "index.html",
@@ -1741,8 +1741,8 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "d1ade8aab06a1e83c217573acbec4c76f60da5495c69b76113e816e3888a626f",
-      "bytes": 19417
+      "sha256": "381e133748e5523455c2be1cfddef4664c333d20659f14dce854ee7e64aa623c",
+      "bytes": 19733
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
