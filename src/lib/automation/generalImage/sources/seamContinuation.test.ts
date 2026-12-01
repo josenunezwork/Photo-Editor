@@ -22,7 +22,7 @@ const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: false, 
 
 type Pattern = 'straight' | 'vertical' | 'angled' | 'mismatched' | 'highlight' | 'flat' | 'long';
 
-function fixture(pattern: Pattern, width = 79, height = 61, handle = false) {
+function fixture(pattern: Pattern, width = 79, height = 61, handle = false, edgeWidth = 1) {
   const truth = { width, height, data: new Uint8Array(width * height * 4) };
   const marked = { ...truth, data: truth.data.slice() };
   const alpha = new Uint8Array(width * height);
@@ -34,7 +34,7 @@ function fixture(pattern: Pattern, width = 79, height = 61, handle = false) {
       const v = transpose ? (x + 0.5) * 61 / width - 0.5 : (y + 0.5) * 61 / height - 0.5;
       const start = pattern === 'long' ? 9 : 29, end = pattern === 'long' ? 69 : 49;
       const position = 30.5 + (pattern === 'angled' ? 0.35 * (u - 39) : pattern === 'mismatched' && u >= end ? 6 : 0);
-      const f = Math.max(0, Math.min(1, (v - position) * (transpose ? width : height) / 61 + 0.5));
+      const f = Math.max(0, Math.min(1, (v - position) * (transpose ? width : height) / (61 * edgeWidth) + 0.5));
       const low = [72, 85, 97], high = [137, 150, 162], label = [209, 44, 100, 255];
       const i = y * width + x;
       const hardware = handle && u >= 29 && u < 33 && v >= 33 && v < 37;
@@ -82,12 +82,13 @@ const localSource: RunSourceFn = (source, crop, alpha, band) => {
 
 async function seamFlowFixture(clipAt: number, handle: boolean, clipWorking = true) {
   const working = fixture('straight', 79, 61, handle);
-  const native = fixture('straight', 239, 183, handle);
+  const native = fixture('straight', 239, 183, handle, 6);
   const restrict = ({ marked, matte }: ReturnType<typeof fixture>) => matte.alpha.map((a, i) => {
     const x = i % marked.width;
     return x + 0.5 >= clipAt * marked.width / 79 ? 0 : a;
   });
   const allowed = clipWorking ? restrict(working) : working.matte.alpha, nativeAllowed = restrict(native);
+  if (handle) allowed[35 * working.marked.width + 38] = 0;
   const workingSource = working.marked;
   const interior = projectWriteScope(nativeAllowed, native.marked, workingSource, working.matte.roi)
     .map((value, i) => Math.min(value, allowed[i]!));

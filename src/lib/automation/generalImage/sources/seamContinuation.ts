@@ -54,25 +54,32 @@ function matteBounds({ width, height }: RgbCrop, alpha: Uint8Array): Bounds | nu
 }
 
 function sampleEdge(
-  crop: RgbCrop, alpha: Uint8Array, transposed: boolean, u: number, from: number, to: number,
+  crop: RgbCrop, alpha: Uint8Array, transposed: boolean, u: number, from: number, to: number, step: number,
 ): EdgeSample | null {
   const { data, width } = crop;
-  const offset = (v: number) => (transposed ? u * width + v : v * width + u) * 4;
-  let peak = 0, position = from;
-  for (let v = from; v <= to; v++) {
+  const atPixel = (v: number) => (transposed ? u * width + v : v * width + u) * 4;
+  const offset = (sample: number) => atPixel(from + sample * step);
+  const last = Math.floor((to + 1 - from) / step) - 1;
+  // Measure edge contrast over a working pixel, while checking every native pixel
+  // on the witness strip for overlap with the matte or transparency.
+  for (let v = from; v <= to + 1; v++) {
+    const p = atPixel(v);
+    if (alpha[p / 4] || data[p + 3] !== 255) return null;
+  }
+  let peak = 0, position = 0;
+  for (let v = 0; v <= last; v++) {
     const a = offset(v), b = offset(v + 1);
-    if (alpha[a / 4] || data[a + 3] !== 255 || alpha[b / 4] || data[b + 3] !== 255) return null;
-    const step = contrastBytes(data, a, b);
-    if (step > peak) {
-      peak = step;
+    const contrast = contrastBytes(data, a, b);
+    if (contrast > peak) {
+      peak = contrast;
       position = v;
     }
   }
-  if (peak < MIN_STEP / 2 || position < from + 3 || position > to - 3) return null;
+  if (peak < MIN_STEP / 2 || position < 3 || position > last - 3) return null;
 
   // Two adjacent gradient samples can be the antialiasing of one boundary.
   // A distinct response or a reversal within the peak has no unique phase.
-  for (let v = from; v <= to; v++) {
+  for (let v = 0; v <= last; v++) {
     if (Math.abs(v - position) <= 1) continue;
     if (contrastBytes(data, offset(v), offset(v + 1)) >= Math.max(MIN_STEP / 2, peak * 0.5)) return null;
   }
@@ -82,8 +89,8 @@ function sampleEdge(
     return [channel(0), channel(1), channel(2)];
   };
   const low = mean(position - 3), high = mean(position + 2);
-  const step = (Math.abs(high[0] - low[0]) + Math.abs(high[1] - low[1]) + Math.abs(high[2] - low[2])) / 3;
-  if (step < MIN_STEP) return null;
+  const contrast = (Math.abs(high[0] - low[0]) + Math.abs(high[1] - low[1]) + Math.abs(high[2] - low[2])) / 3;
+  if (contrast < MIN_STEP) return null;
   for (const [start, tone] of [[position - 3, low], [position + 2, high]] as const) {
     for (let v = start; v < start + 3; v++) {
       const p = offset(v);
@@ -92,8 +99,8 @@ function sampleEdge(
   }
   const prev = contrastBytes(data, offset(position - 1), offset(position));
   const next = contrastBytes(data, offset(position + 1), offset(position + 2));
-  if (Math.abs(peak + prev + next - step) > step * 0.2) return null;
-  return { u, v: position + 0.5 + (next - prev) / (prev + peak + next), tones: [low, high] };
+  if (Math.abs(peak + prev + next - contrast) > contrast * 0.2) return null;
+  return { u, v: from + step * (position + 0.5) + step * (next - prev) / (prev + peak + next), tones: [low, high] };
 }
 
 function fitPhase(samples: readonly EdgeSample[]) {
@@ -113,6 +120,7 @@ function fitOrientation(crop: RgbCrop, alpha: Uint8Array, bounds: Bounds, transp
   const [alongScale, acrossScale] = transposed ? [scale.height, scale.width] : [scale.width, scale.height];
   const near = Math.round(2 * alongScale);
   const margin = Math.round(3 * acrossScale);
+  const acrossStep = Math.round(acrossScale);
   // The native ROI can have less padding in working pixels. Keep distinct witness strips within it.
   const context = Math.min(start, along - end - 1);
   const stride = Math.min(alongScale, (context - near) / (WITNESS_LENGTH - 1));
@@ -120,10 +128,11 @@ function fitOrientation(crop: RgbCrop, alpha: Uint8Array, bounds: Bounds, transp
     || to - from + 1 < Math.round(9 * acrossScale) || to - from + 1 > Math.round(64 * acrossScale)
     || stride < 1) return null;
   const left: EdgeSample[] = [], right: EdgeSample[] = [], heldLeft: EdgeSample[] = [], heldRight: EdgeSample[] = [];
+  const stripFrom = Math.max(0, from - margin), stripTo = Math.min(across - 2, to + margin);
   for (let i = 0; i < WITNESS_LENGTH; i++) {
     const offset = near + Math.round(i * stride);
-    const a = sampleEdge(crop, alpha, transposed, start - offset, Math.max(0, from - margin), Math.min(across - 2, to + margin));
-    const b = sampleEdge(crop, alpha, transposed, end + offset, Math.max(0, from - margin), Math.min(across - 2, to + margin));
+    const a = sampleEdge(crop, alpha, transposed, start - offset, stripFrom, stripTo, acrossStep);
+    const b = sampleEdge(crop, alpha, transposed, end + offset, stripFrom, stripTo, acrossStep);
     if (a) (i % 2 ? heldLeft : left).push(a);
     if (b) (i % 2 ? heldRight : right).push(b);
   }
