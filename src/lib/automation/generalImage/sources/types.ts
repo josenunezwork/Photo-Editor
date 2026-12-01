@@ -170,5 +170,6 @@ export function clampCropToMatte(
       }
     }
   }
-  return { width, height, roi: { ...roi }, data: out };
+  return { width, height, roi: { ...roi }, data: out,
+    ...(produced.seamContinuation ? { seamContinuation: produced.seamContinuation } : {}) };
 }
