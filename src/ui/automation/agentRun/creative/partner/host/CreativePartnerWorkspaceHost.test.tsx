@@ -57,7 +57,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   get: () => engineConnection.state, subscribe: () => () => undefined,
   discover: engineConnection.discover, connect: engineConnection.connect,
 } }));
-const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn(), sampleMergedPixels: vi.fn() }));
+const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn(), sampleMergedPixels: vi.fn(),
+  generalImage: { capture: vi.fn(async () => null) } }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
   GeneralImageTaskHost: ({ initialGoal, express, revealAddress, reviewBeforeSend }: { initialGoal: string; express?: boolean; revealAddress?: boolean; reviewBeforeSend?: boolean }) =>
@@ -3058,6 +3059,33 @@ it('retains the submitted request through connection setup when the composer cha
   fireEvent.click(within(document.querySelector('[data-engine-connection="found"]')!).getByRole('button', { name: ENGINE_CONNECTION_COPY.connect }));
   expect((await screen.findByTestId('engine-task')).textContent).toBe(words);
   generalImageSessionSetup.clear();
+});
+
+it('opens explicit engine setup for a compound perspective request without capturing the photo', async () => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  generalImageSessionSetup.clear();
+  const words = 'Fix the perspective and brighten the photo.';
+  const { dispatch } = sessionFixture();
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: words } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  expect(actions.generalImage.capture).not.toHaveBeenCalled();
+  const connect = await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.connect });
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(engineConnection.connect).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('engine-task')).toBeNull();
+  engineConnection.connect.mockImplementationOnce(async () => {
+    engineConnection.state = { phase: 'connected', worker: null };
+    generalImageSessionSetup.offer('e'.repeat(64));
+  });
+  try {
+    fireEvent.click(connect);
+    const task = await screen.findByTestId('engine-task');
+    expect(task.textContent).toBe(words);
+    expect(task.dataset.express).toBe('false');
+  } finally { generalImageSessionSetup.clear(); }
 });
 
 it('opens engine review from an inline set before sending even when engine options are already kept', async () => {

@@ -1830,7 +1830,11 @@ export function generalImageLayerProgramReplyAllowed(
       || reply.upsertPre.some(isReferenceLookLayer))) return false;
     const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
     const effectivePre = [...existingPre.filter(layer => !upsertPreIds.has(layer.id)), ...reply.upsertPre];
-    if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) return false;
+    if (context.mode === 'diff' && reply.keepReframe && effectiveReframe?.kind === 'perspective' && !context.scene.perspectiveCompound) {
+      // A retained perspective frame can keep its supported tone layers without a new compound request.
+      if (!perspectiveProgramScopeAllowed({ reframe: effectiveReframe, pre: effectivePre, post: effectivePost,
+        queries: [...baseProgram.queries, ...reply.queries] })) return false;
+    } else if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) return false;
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
