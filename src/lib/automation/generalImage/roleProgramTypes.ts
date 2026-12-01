@@ -414,6 +414,7 @@ export interface LayerProgramCataloguePorts {
   readonly buildAtlas: (source: Raster, sourceSha256: string, options?: {
     readonly learnedMarkMask?: Uint8Array | null;
     readonly subjectMask?: Uint8Array | null;
+    readonly strictSubject?: boolean;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
     readonly replacementAsset?: RoleProgramReplacementAsset;

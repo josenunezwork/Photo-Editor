@@ -3,7 +3,7 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { runRoleProgramPhoto, type RunRoleProgramPhotoInput } from './catalogueLayerRunner';
 import type { Raster } from './layerProgramTypes';
-import { digestRoleProgram, parseRoleProgram } from './roleProgram';
+import { digestRoleProgram, parseRoleProgram, partToSymbolicRole } from './roleProgram';
 import type { CataloguePhotoMeasurement, RoleMatteExpr, RoleProgram } from './roleProgramTypes';
 
 const PROOF_SCHEMA = 'project-role-method-proof-v1';
@@ -58,7 +58,7 @@ const isDigest = (value: unknown): value is string => typeof value === 'string' 
 
 function refersTo(matte: RoleMatteExpr, role: string): boolean {
   if ('role' in matte) return matte.role === role;
-  if ('part' in matte) return matte.part === role;
+  if ('part' in matte) return matte.part === role || (role === 'subject' && partToSymbolicRole(matte.part) === role);
   if ('union' in matte) return matte.union.some(item => refersTo(item, role));
   if ('intersect' in matte) return matte.intersect.some(item => refersTo(item, role));
   if ('minus' in matte) return matte.minus.some(item => refersTo(item, role));
@@ -163,7 +163,9 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
   if (result.degradations.length) reasons.push('operation-not-supported');
   if (result.verdict.doubts.some(doubt => doubt.layerId === 'compile')) reasons.push('required-role-missing');
   const frame = result.program.reframe;
-  if (frame?.kind === 'frame' && frame.subject && !m.subjectReliable) reasons.push('subject-unreliable');
+  const needsSubject = (frame?.kind === 'frame' && frame.subject) || [...program.pre, ...program.post].some(layer =>
+    refersTo(layer.where, 'subject') || (layer.protect && refersTo(layer.protect, 'subject')));
+  if (needsSubject && !m.subjectReliable) reasons.push('subject-unreliable');
   if (result.verdict.doubts.some(doubt => doubt.layerId === 'enlargement-limit')) reasons.push('enlargement-exceeded');
   if (!reasons.length && (m.outputWidth !== (frame?.width || m.width) || m.outputHeight !== (frame?.height || m.height))) {
     reasons.push('output-size-mismatch');

@@ -35,7 +35,7 @@ import {
   type BrandMarkSet,
 } from './methodBrandMarks';
 import { GENERAL_IMAGE_LIMITS } from './types';
-import { localMethodWorkingSource } from './methodLocalSubject';
+import { localMethodWorkingSource, SUBJECT_MATTE_ADMISSION, subjectMaskOverlap } from './methodLocalSubject';
 import type { MethodEscalationPlan } from './methodEscalation';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel } from './sceneModelBuilder';
@@ -189,6 +189,7 @@ export function buildCataloguePartAtlas(
   options?: {
     readonly learnedMarkMask?: Uint8Array | null;
     readonly subjectMask?: Uint8Array | null;
+    readonly strictSubject?: boolean;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
     readonly replacementAsset?: RoleProgramReplacementAsset;
@@ -218,7 +219,9 @@ export function buildCataloguePartAtlas(
     const productPart = scene.getPart('product') ?? scene.getPartsByKind('product')[0] ?? null;
     const productMask = productPart ? scene.resolvePartMask(productPart.name, size) : null;
     if (productMask) {
-      const reliable = !productPart?.unreliable && (productPart?.confidence ?? 0) >= 0.45;
+      // Scene grounding can recover a product part even when subject admission withheld its matte.
+      const reliable = !productPart?.unreliable && (productPart?.confidence ?? 0) >= 0.45
+        && (!options?.strictSubject || scene.getFrameFacts() !== null);
       masks.set('subject', { mask: productMask, reliable });
     }
     const backdropPart = scene.getPart('backdrop') ?? scene.getPartsByKind('backdrop')[0] ?? null;
@@ -275,10 +278,14 @@ export function buildCataloguePartAtlas(
 
   if (options?.subjectMask && options.subjectMask.length === n) {
     const subject = options.subjectMask.slice();
+    const detected = masks.get('subject');
+    // A supplied matte can have the right dimensions and still cut across the product.
+    const reliable = !options.strictSubject || (detected?.reliable === true
+      && subjectMaskOverlap(subject, detected.mask).iou >= SUBJECT_MATTE_ADMISSION.minimumClassicalOverlap);
     const backdrop = new Uint8Array(n);
     for (let i = 0; i < n; i++) backdrop[i] = 255 - subject[i]!;
-    masks.set('subject', { mask: subject, reliable: true });
-    masks.set('backdrop', { mask: backdrop, reliable: true });
+    masks.set('subject', { mask: subject, reliable });
+    masks.set('backdrop', { mask: backdrop, reliable });
   }
   if (options?.learnedMarkMask && options.learnedMarkMask.length === n) {
     masks.set('learned-brand-marks', { mask: options.learnedMarkMask, reliable: true });
@@ -502,6 +509,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     capabilityMasks: input.capabilityMasks,
     personMask: input.personMask,
     replacementAsset: input.template.replacementAsset,
+    ...(input.strictProjectMethod ? { strictSubject: true } : {}),
     ...(input.strictProjectMethod && input.source.width * input.source.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}),
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);

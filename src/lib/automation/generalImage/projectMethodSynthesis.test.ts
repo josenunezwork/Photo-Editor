@@ -35,11 +35,11 @@ function product(level: number) {
   return { source: { width, height, data }, subjectMask, peopleChecked: 'clear' as const };
 }
 
-async function approvedMethod() {
+async function approvedMethod(template = program) {
   const approvals = await Promise.all([90, 94, 98].map((level, index) =>
-    prepareProjectRoleSample(program, { photoId: `sample-${index}`, ...product(level) })));
+    prepareProjectRoleSample(template, { photoId: `sample-${index}`, ...product(level) })));
   expect(approvals.every(item => item.raster)).toBe(true);
-  const method = await synthesizeProjectRoleMethod(program, approvals);
+  const method = await synthesizeProjectRoleMethod(template, approvals);
   if (!method) throw new Error('Sample approval was refused.');
   return { method, approvals };
 }
@@ -101,6 +101,67 @@ it('screens ordinary, shifted, missing and person-present photos while preservin
     expect(actual.raster.data).toEqual(rgba);
   }
   console.log('Role method: 5 confidence cases, 2 native renders, 2 scoped preview/native comparisons.');
+});
+
+const protectedBackdrop: RoleProgram = {
+  ...program, pre: [{ ...program.pre[0]!, where: { role: 'full-frame' }, protect: { role: 'subject' } }],
+};
+
+it.each([['an edit to the product', program], ['a backdrop edit protecting the product', protectedBackdrop]] as const)(
+  'holds a matte that covers only half the product before preview or native rendering for %s',
+  async (_description, template) => {
+    const { method } = await approvedMethod(template);
+    const input = product(96);
+    const original = input.source.data.slice();
+    const seam = 24;
+    for (let y = 0; y < input.source.height; y++) {
+      input.subjectMask.fill(0, y * input.source.width + seam, (y + 1) * input.source.width);
+    }
+    const ports = createFallbackCataloguePorts();
+    const buildAtlas = vi.spyOn(ports, 'buildAtlas');
+    const render = vi.spyOn(ports, 'render');
+    const sample = await prepareProjectRoleSample(template, { ...input, photoId: 'partial-sample', ports });
+    const result = await runProjectRoleMethodPhoto(method, { ...input, photoId: 'partial-repeat', ports });
+    const attempts = await Promise.all((['preview', 'native-keep'] as const).map(target =>
+      runRoleProgramPhoto({ ...input, photoId: target, target, template, strictProjectMethod: true, ports })));
+
+    expect(buildAtlas).toHaveBeenCalledTimes(4);
+    expect(result.confidence).toMatchObject({ tier: 'escalate', score: 0, reasons: expect.arrayContaining(['subject-unreliable']) });
+    expect(sample.confidence.reasons).toContain('subject-unreliable');
+    expect([sample.raster, result.raster]).toEqual([null, null]);
+    expect(render).not.toHaveBeenCalled();
+    for (const attempt of attempts) {
+      expect(attempt.measurement.subjectReliable).toBe(false);
+      expect(attempt.raster.data).toEqual(original);
+    }
+    expect(input.source.data).toEqual(original);
+    console.log('Subject mask: 4 atlas checks, 0 renders, 0 changed bytes at preview and native size.');
+  },
+);
+
+it('holds a matte recovered only for scene grounding before an automatic subject edit', async () => {
+  const { method } = await approvedMethod();
+  const width = 96, height = 80;
+  const data = new Uint8Array(width * height * 4).fill(255);
+  const rectangle = (left: number, top: number, right: number, bottom: number, rgba: readonly number[]) => {
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) data.set(rgba, (y * width + x) * 4);
+    }
+  };
+  rectangle(46, 12, 76, 68, [96, 92, 104, 255]);
+  rectangle(26, 38, 40, 46, [124, 112, 119, 255]);
+  rectangle(42, 24, 62, 30, [196, 80, 62, 255]);
+  const input = { source: { width, height, data }, photoId: 'overlaid-product', peopleChecked: 'clear' as const };
+  const ports = createFallbackCataloguePorts();
+  const buildAtlas = vi.spyOn(ports, 'buildAtlas');
+  const render = vi.spyOn(ports, 'render');
+  const result = await runProjectRoleMethodPhoto(method, { ...input, ports });
+
+  expect(buildAtlas).toHaveBeenCalledOnce();
+  expect(result).toMatchObject({ raster: null, confidence: { tier: 'escalate',
+    reasons: expect.arrayContaining(['subject-unreliable']) } });
+  expect(render).not.toHaveBeenCalled();
+  console.log('Recovered subject mask: 1 atlas check, 0 automatic renders.');
 });
 
 it('withholds a render that touches exterior pixels and refuses stale outputs at export', async () => {
