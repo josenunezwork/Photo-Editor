@@ -43,3 +43,11 @@ Chromium at 1440 × 900 used the worktree Vite server on port 6321 and two fixtu
 The shadow is available to the LayerProgram planner on light studio groundings, which supply the product matte the operation needs. The default uses top-front light and a strength of 0.5.
 
 Contact is anchored on the product’s lowest continuous supports. Wider, softer falloff may bridge the spaces between those supports, and native Keep resolves the product protection again on the document grid.
+
+## Remaining verification
+
+The 52-case removal replay never acquired a shared test slot during the lane window. I canceled the waiter at the timebox. It executed zero cases and produced no current-main comparison. The saved development bank and isolated replay driver were prepared, and an empty allow-list was specified for the comparison. That allow-list is setup, and this receipt makes no removal-identity claim.
+
+The full worker folder remains red. Development qualification used no paid calls and opened no held-out fixtures. Live planner selection, held-out quality, and the integrator’s landing gate remain unverified.
+
+For the R3-L4 planning record, update item 3 to name the implemented LayerProgram-only `op:studio-shadow`, the top-front default, and native product-matte replay. Record the ten development outputs and the open removal replay. The lane left the planning file, changelog, ADRs, and generated pins for integration.
