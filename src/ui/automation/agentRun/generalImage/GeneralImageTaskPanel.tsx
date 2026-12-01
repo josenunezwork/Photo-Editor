@@ -1356,6 +1356,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const optionGroup = selected?.localVariant?.winnerId ?? selected?.id;
   const localOptions = optionGroup ? view?.candidates.filter(candidate => candidate.reviewRevision === view.intentRevision
     && (candidate.id === optionGroup || candidate.localVariant?.winnerId === optionGroup)) ?? [] : [];
+  const localAlternative = selected && view?.localAlternatives?.winnerId === selected.id ? view.localAlternatives : undefined;
   const options = view?.humanCandidates ? view.candidates : localOptions;
   const selectOption = selected && options.length > 1 ? (step: 1 | -1) => {
     const index = options.findIndex(candidate => candidate.id === selected.id);
@@ -2161,7 +2162,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}
           selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending || ACTIVE.has(view.phase)}
-          onSelect={id => state.controller?.selectCandidate(id)} /> : undefined}
+          onSelect={id => state.controller?.selectCandidate(id)} /> : localAlternative && state.controller?.openLocalAlternatives ? (
+            <button type="button" className={ASK_CONTROL_CLASS} disabled={localAlternative.loading || loadingAsset || pairing || view.transitionPending}
+              onClick={() => void state.controller?.openLocalAlternatives?.(selected.id).catch(() => { /* The active draft remains available. */ })}>
+              {localAlternative.loading ? CANDIDATE_COPY.preparingAlternative : CANDIDATE_COPY.showAlternative}
+            </button>
+          ) : undefined}
         candidateId={selected.id} framed={selected.frame !== undefined} pixels={selected.upscale || selected.frame ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}

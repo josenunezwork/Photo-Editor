@@ -1965,6 +1965,58 @@ it.each(['', 'Keep the background'])('continues a stopped assignment with the ex
   }
 });
 
+it('opens a deferred local option while the active draft stays available', async () => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  const photo = createBlankDocument(1, 1, 'Photo');
+  act(() => useEditorStore.setState({ document: photo }));
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:deferred-alternative');
+    static revokeObjectURL = vi.fn();
+  });
+  const winner = { ...candidate, reviewRevision: 0 };
+  const alternative = { ...winner, id: 'candidate-1-donor', localVariant: { winnerId: winner.id, option: 'donor' } };
+  const offer = { winnerId: winner.id, loading: false };
+  const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source,
+    candidates: [winner], selectedCandidateId: winner.id, localAlternatives: offer };
+  const task = liveController(idle);
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const open = vi.fn(async () => {
+    task.setView({ ...ready, localAlternatives: { ...offer, loading: true } });
+    await pending;
+    task.setView({ ...ready, localAlternatives: undefined, candidates: [winner, alternative] });
+  });
+  const captureCurrentPhoto = vi.fn(async () => ({
+    asset: source, binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, sourceKey: null,
+  }));
+  try {
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit photo" onClose={vi.fn()}
+      pairWorker={async () => ({ controller: { ...task.controller, openLocalAlternatives: open }, status: worker })}
+      readAsset={async () => null} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'local' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.start }).disabled).toBe(false));
+    act(() => task.setView(ready));
+    fireEvent.click(await within(workspace).findByRole('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.showAlternative }));
+    expect(open).toHaveBeenCalledExactlyOnceWith(winner.id);
+    expect(within(workspace).getByRole<HTMLButtonElement>('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.preparingAlternative }).disabled).toBe(true);
+    expect(within(workspace).getByRole<HTMLButtonElement>('button', { name: COPY.keep }).disabled).toBe(false);
+    await act(async () => { finish(); await pending; });
+    const strip = within(workspace).getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.drafts });
+    fireEvent.keyDown(strip, { key: 'ArrowRight' });
+    expect(task.controller.selectCandidate).toHaveBeenCalledWith(alternative.id);
+    expect(task.controller.keep).not.toHaveBeenCalled();
+  } finally {
+    finish();
+    workspace.remove();
+    act(() => useEditorStore.setState({ document: null }));
+  }
+});
+
 it('never hands Keep an undisplayed alternate after an image decode failure', async () => {
   const workspace = document.createElement('div');
   workspace.id = 'canvas-workspace';
