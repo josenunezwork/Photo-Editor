@@ -10,6 +10,8 @@ import {
   type GeneralImagePartialPreview,
 } from '@/lib/automation/generalImage/types';
 import { PARTIAL_STREAM_CAP, PARTIAL_STREAM_GOAL, partialStreamFixture } from './partialStreamFixture';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { attachAdapterSettlementEvidence } from './paidImageCall';
 import {
   createGeneralImageWorkerService,
   type GeneralImageComputeRunner,
@@ -78,6 +80,64 @@ function turnResult(request: GeneralImageModelRequest): GeneralImageModelTurnRes
 }
 
 describe('worker service /v1/image-edit NDJSON partial streaming', () => {
+  it('settles a billed no-image failure once and makes an explicit retry take a new hold', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const port = await freePort();
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      url.port = String(port);
+      const headers = new Headers(init?.headers);
+      headers.set('Origin', origin);
+      return realFetch(url, { ...init, headers });
+    });
+    const price = 33_600;
+    const chargedTasks: string[] = [];
+    const { backend } = partialStreamFixture(() => undefined, mask.id);
+    const imageEdit: GeneralImageWorkerBackend['imageEdit'] = async request => {
+      chargedTasks.push(request.taskId);
+      throw attachAdapterSettlementEvidence(new ImageServiceFailure('invalid', 'sent'), {
+        quoteMicros: PARTIAL_STREAM_CAP,
+        failedWithoutImage: true,
+        failedNoImageEstimateMicros: price,
+      });
+    };
+    service = createGeneralImageWorkerService({
+      backend: { ...backend, imageEdit }, runner: { available: async () => true, experiment: vi.fn(), cancel: async () => undefined },
+      origin, token, port,
+    });
+    await service.listen();
+
+    const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${token}`);
+    const controller = createGeneralImageTaskController(client, { capture: vi.fn(), publish: vi.fn() });
+    const input = {
+      goal: PARTIAL_STREAM_GOAL, assets: [source, mask], areaOrigin: 'person' as const,
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: null,
+      sharePreviews: false, maxImageCostMicros: PARTIAL_STREAM_CAP * 3, maxModelCostMicros: 500_000,
+    };
+    try {
+      await controller.start(input);
+      const first = controller.getSnapshot();
+      expect(chargedTasks).toEqual([first.taskId]);
+      expect(first.imageReceipts).toEqual([expect.objectContaining({ chargedMicros: price, usageStatus: 'estimated-failed-no-image' })]);
+      expect(first.journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(false);
+      const assignmentId = first.assignmentId!;
+      const firstSpend = service.spendLedgerSnapshot!(assignmentId);
+      expect(firstSpend).toMatchObject({ settledMicros: price, heldMicros: 0 });
+      expect(firstSpend.calls).toHaveLength(1);
+
+      await controller.start({ ...input, assignmentId, assignmentAllowanceMicros: input.maxImageCostMicros });
+      const second = controller.getSnapshot();
+      expect(chargedTasks).toEqual([first.taskId, second.taskId]);
+      const spend = service.spendLedgerSnapshot!(assignmentId);
+      expect(spend).toMatchObject({ settledMicros: price * 2, heldMicros: 0 });
+      expect(spend.calls).toHaveLength(2);
+      expect(spend.calls[1]!.reservationId).not.toBe(firstSpend.calls[0]!.reservationId);
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it('delivers SSE partials through the loopback worker to the controller before the completed image', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const started = performance.now();

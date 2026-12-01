@@ -29,6 +29,7 @@ const VALID_RESULT: GeneralImageServiceResult = {
 describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
   it('Ruling 3: refuses dispatch and releases a queued hold as notSent when a prior overage put the assignment over budget', async () => {
     const ledger = createInMemoryImageReservationLedger();
+    await ledger.setSpendCaps({ sessionMicros: 7_000_000, dailyMicros: 7_000_000 });
     await ledger.checkOrCreateAssignment('asg-1', 6_000_000);
     const runner = createPaidImageCallRunner(() => ledger, 5_000);
 

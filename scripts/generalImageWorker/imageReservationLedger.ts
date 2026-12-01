@@ -52,12 +52,19 @@ export interface AssignmentSpendLimits {
   readonly totalMicros: number;
 }
 
+export interface WorkerSpendCaps {
+  readonly sessionMicros: number;
+  readonly dailyMicros: number;
+}
+
 type SpendKind = 'image' | 'model';
 
 export interface ImageReservationLedger {
   health(): GeneralImageSpendLedgerHealth;
   healthMessage(): string | null;
   priorSpendUnknown(): boolean;
+  spendCaps(): WorkerSpendCaps;
+  setSpendCaps(caps: WorkerSpendCaps): Promise<boolean>;
   checkOrCreateAssignment(assignmentId: string, allowanceMicros: number, limits?: AssignmentSpendLimits): Promise<AssignmentAllowanceCheckResult>;
   ensureAssignment(assignmentId: string, allowanceMicros: number): Promise<boolean>;
   setAllowance(assignmentId: string, allowanceMicros: number): Promise<GeneralImageSpendLedgerSnapshot | null>;
@@ -94,6 +101,9 @@ export interface ImageReservationLedger {
 }
 
 const LEDGER_VERSION = 2;
+const CAPPED_LEDGER_VERSION = 4;
+const DAILY_SPEND_WINDOW_MS = 24 * 60 * 60_000;
+const DEFAULT_SPEND_CAPS: WorkerSpendCaps = Object.freeze({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
 const UNASSIGNED_UNMATCHED_ASSIGNMENT = '__unassigned__';
 const LOCK_PORT_MIN = 49_152;
 const LOCK_PORT_MAX = 65_535;
@@ -107,6 +117,7 @@ interface LedgerDiskState {
   records: Map<string, ImageReservationRecord>;
   unmatched: GeneralImageSpendUnmatchedReceipt[];
   priorSpendUnknown: boolean;
+  spendCaps: WorkerSpendCaps | null;
 }
 
 /**
@@ -214,6 +225,7 @@ function emptyState(priorSpendUnknown = false): LedgerDiskState {
     records: new Map(),
     unmatched: [],
     priorSpendUnknown,
+    spendCaps: null,
   };
 }
 
@@ -268,8 +280,9 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
     return { ok: true, state, migrated: true };
   }
 
-  const shared = parsed.version === LEDGER_VERSION + 1;
-  if ((!shared && parsed.version !== LEDGER_VERSION) || !Array.isArray(parsed.records) || !Array.isArray(parsed.assignments)
+  const capped = parsed.version === CAPPED_LEDGER_VERSION;
+  const shared = parsed.version === LEDGER_VERSION + 1 || capped && parsed.modelReservations !== undefined;
+  if ((!shared && !capped && parsed.version !== LEDGER_VERSION) || !Array.isArray(parsed.records) || !Array.isArray(parsed.assignments)
     || (shared ? !Array.isArray(parsed.modelReservations) : parsed.modelReservations !== undefined)) {
     return { ok: false };
   }
@@ -281,6 +294,14 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
   }
 
   const state = emptyState(parsed.priorSpendUnknown === true);
+  if (capped) {
+    if (!isRecord(parsed.spendCaps) || !isValidSettlementMicros(parsed.spendCaps.sessionMicros)
+      || !isValidSettlementMicros(parsed.spendCaps.dailyMicros)) return { ok: false };
+    state.spendCaps = {
+      sessionMicros: parsed.spendCaps.sessionMicros,
+      dailyMicros: parsed.spendCaps.dailyMicros,
+    };
+  } else if (parsed.spendCaps !== undefined) return { ok: false };
   for (const item of parsed.assignments) {
     if (
       !isRecord(item)
@@ -350,7 +371,8 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState): Promi
   const tempPath = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
   const body = JSON.stringify({
     // Older workers must refuse a ledger they cannot enforce.
-    version: state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
+    version: state.spendCaps ? CAPPED_LEDGER_VERSION : state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
+    ...(state.spendCaps ? { spendCaps: state.spendCaps } : {}),
     ...(state.priorSpendUnknown ? { priorSpendUnknown: true } : {}),
     assignments: [...state.assignments.entries()].map(([assignmentId, allowanceMicros]) => ({
       assignmentId, allowanceMicros, sharedLimits: state.sharedLimits.get(assignmentId),
@@ -486,6 +508,30 @@ function reservationOutcome(state: LedgerDiskState, assignmentId: string, kind: 
   return spend.shared && categoryLeft + heldForCategory >= amount && spend.totalLeft + spend.heldMicros >= amount ? 'wait' : 'refuse';
 }
 
+function remainingWorkerSpend(state: LedgerDiskState, sessionStartedAt: number): number {
+  const { sessionMicros, dailyMicros } = state.spendCaps ?? DEFAULT_SPEND_CAPS;
+  let sessionLeft = sessionMicros;
+  let dailyLeft = dailyMicros;
+  const dailyStart = Date.now() - DAILY_SPEND_WINDOW_MS;
+  for (const record of state.records.values()) {
+    if (record.status === 'held' || record.status === 'unconfirmed') {
+      // A provider may settle old unresolved calls during this session or rolling day.
+      sessionLeft -= record.reservedMicros;
+      dailyLeft -= record.reservedMicros;
+    } else if (record.status === 'settled') {
+      const charged = effectiveSpendCallChargedMicros(record);
+      const chargedAt = Math.max(record.settledAt ?? record.heldAt, ...(record.conflicts ?? []).map(conflict => conflict.recordedAt));
+      if (chargedAt >= sessionStartedAt) sessionLeft -= charged;
+      if (chargedAt >= dailyStart) dailyLeft -= charged;
+    }
+  }
+  for (const record of state.unmatched) {
+    if (record.recordedAt >= sessionStartedAt) sessionLeft -= record.chargedMicros;
+    if (record.recordedAt >= dailyStart) dailyLeft -= record.chargedMicros;
+  }
+  return Math.min(sessionLeft, dailyLeft);
+}
+
 function addHold(state: LedgerDiskState, record: Readonly<{ reservationId: string; assignmentId: string; taskId: string; reservedMicros: number }>): void {
   state.records.set(record.reservationId, serializeGeneralImageSpendCallEntry({ ...record, heldAt: Date.now(), status: 'held' }));
 }
@@ -547,6 +593,7 @@ function buildLedger(
   initialDisk: DiskBacking | null,
   lockedFilePath: string | null,
 ): ImageReservationLedger {
+  const sessionStartedAt = Date.now();
   let healthState: GeneralImageSpendLedgerHealth = initialHealth;
   let cache: LedgerDiskState = initialState;
   let disk: DiskBacking | null = initialDisk;
@@ -626,6 +673,18 @@ function buildLedger(
     health: () => healthState,
     healthMessage,
     priorSpendUnknown: () => cache.priorSpendUnknown,
+    spendCaps: () => Object.freeze({ ...(cache.spendCaps ?? DEFAULT_SPEND_CAPS) }),
+    setSpendCaps(caps) {
+      const { sessionMicros, dailyMicros } = caps;
+      if (!isValidSettlementMicros(sessionMicros) || !isValidSettlementMicros(dailyMicros)) return Promise.resolve(false);
+      return mutate(
+        () => false,
+        state => {
+          state.spendCaps = { sessionMicros, dailyMicros };
+          return { changed: true, result: true };
+        },
+      );
+    },
 
     async checkOrCreateAssignment(assignmentId, allowanceMicros, limits) {
       if (!assignmentId || assignmentId.length > 128 || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0 || allowanceMicros > MAX_SANE_IMAGE_CHARGE_MICROS) {
@@ -684,6 +743,7 @@ function buildLedger(
         () => false,
         state => {
           if (state.records.has(record.reservationId)
+            || remainingWorkerSpend(state, sessionStartedAt) < record.reservedMicros
             || reservationOutcome(state, record.assignmentId, 'image', record.reservedMicros) !== 'fits') {
             return { changed: false, result: false };
           }
@@ -709,7 +769,8 @@ function buildLedger(
       while (!signal.aborted) {
         const changed = changes.signal;
         const outcome = await mutate<'fits' | 'wait' | 'refuse'>(() => 'refuse', state => {
-          if (signal.aborted || !state.sharedLimits.has(assignmentId) || state.records.has(reservationId)) {
+          if (signal.aborted || !state.sharedLimits.has(assignmentId) || state.records.has(reservationId)
+            || remainingWorkerSpend(state, sessionStartedAt) < reservedMicros) {
             return { changed: false, result: 'refuse' };
           }
           const outcome = reservationOutcome(state, assignmentId, kind, reservedMicros);
@@ -744,7 +805,8 @@ function buildLedger(
           for (const item of items) {
             if (state.records.has(item.reservationId)) return { changed: false, result: false };
           }
-          if (reservationOutcome(state, assignmentId, 'image', total) !== 'fits') {
+          if (remainingWorkerSpend(state, sessionStartedAt) < total
+            || reservationOutcome(state, assignmentId, 'image', total) !== 'fits') {
             return { changed: false, result: false };
           }
           const now = Date.now();
@@ -772,7 +834,8 @@ function buildLedger(
             return { changed: false, result: false };
           }
           const spend = assignmentSpend(state, existing.assignmentId);
-          if (spend.blocked || spend.totalLeft < 0 || spend.imageLeft < 0 || spend.modelLeft < 0) {
+          if (spend.blocked || spend.totalLeft < 0 || spend.imageLeft < 0 || spend.modelLeft < 0
+            || remainingWorkerSpend(state, sessionStartedAt) < 0) {
             state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
               ...existing,
               status: 'released',
@@ -807,7 +870,8 @@ function buildLedger(
             return { changed: false, result: false };
           }
           const spend = assignmentSpend(state, assignmentId);
-          if (spend.blocked || spend.totalLeft < 0 || spend.imageLeft < 0 || spend.modelLeft < 0) {
+          if (spend.blocked || spend.totalLeft < 0 || spend.imageLeft < 0 || spend.modelLeft < 0
+            || remainingWorkerSpend(state, sessionStartedAt) < 0) {
             const now = Date.now();
             for (const entry of entries) {
               state.records.set(entry.reservationId, serializeGeneralImageSpendCallEntry({

@@ -7,10 +7,13 @@ else {
   try {
     const args = process.argv.slice(2);
     if (args.includes('--program')) {
-      const result = await runCatalogue(parseRoleCatalogueArgs(args));
-      if (result && (result.failedInputs.length || result.outliers.length || result.photos.some(photo => photo.verdict.state !== 'clean'))) process.exitCode = 2;
+      const options = parseRoleCatalogueArgs(args);
+      const result = await runCatalogue(options);
+      if (options.onError !== 'report-and-continue' && result && (result.failedInputs.length || result.outliers.length || result.photos.some(photo => photo.verdict.state !== 'clean'))) process.exitCode = 2;
     } else {
-      await runCatalogue(parseArgs(args));
+      const options = parseArgs(args);
+      const result = await runCatalogue(options);
+      if (options.onError === 'fail' && result?.rows.some(row => row.status !== 'prepared')) process.exitCode = 2;
     }
   }
   catch (error) { console.error('Catalogue preparation refused: ' + message(error)); process.exitCode = 2; }

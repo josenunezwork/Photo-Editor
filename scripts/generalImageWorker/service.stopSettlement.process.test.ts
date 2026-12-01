@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN, createGeneralImageWorkerClient } from '@/l
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { deriveSpendLedgerLockPort, resolveSpendLedgerRealPath } from './imageReservationLedger';
+import { deriveSpendLedgerLockPort, openImageReservationLedger, resolveSpendLedgerRealPath } from './imageReservationLedger';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -859,6 +859,12 @@ describe('worker single settlement path across edits, variants, stop, disconnect
   it('Ruling 4 & 9 end-to-end over real HTTP client + worker + controller: actual usage, overage after Stop, post-timeout late receipt, and restart re-pair all update the controller snapshot', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-e2e-wire-'));
     const ledgerPath = join(tempDir, 'image-reservations.json');
+    const ledger = await openImageReservationLedger(ledgerPath);
+    try {
+      expect(await ledger.setSpendCaps({ sessionMicros: 6_000_000, dailyMicros: 6_000_000 })).toBe(true);
+    } finally {
+      await ledger.close();
+    }
     const f = await startFixture({ ledgerPath, allowanceMicros: 6_000_000, providerTimeoutMs: 60, skipInitialTask: true });
     const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
 

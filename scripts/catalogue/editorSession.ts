@@ -22,6 +22,8 @@ export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 
   readonly sizes: readonly RenderedSizePayload[];
 }
 
+import { PersistentPhotoWorker } from './batchSupervisor';
+
 export interface CatalogueEditorSession {
   readonly startupMs: number;
   analyzeSource(input: {
@@ -42,6 +44,36 @@ export interface CatalogueEditorSession {
     readonly markBinding: PresentationMarkBinding | null;
   }): Promise<RenderedCandidatePayload>;
   close(): Promise<void>;
+}
+
+export type EditorWork =
+  | { kind: 'start' }
+  | { kind: 'analyze'; input: Parameters<CatalogueEditorSession['analyzeSource']>[0] }
+  | { kind: 'render'; input: Parameters<CatalogueEditorSession['renderCandidate']>[0] };
+
+export async function startSupervisedCatalogueEditorSession(): Promise<CatalogueEditorSession> {
+  const worker = new PersistentPhotoWorker<EditorWork, { startupMs: number } | AnalyzeSourceResponse | RenderedCandidatePayload>('editor');
+  try {
+    const startup = await worker.request({ kind: 'start' });
+    if (!('startupMs' in startup)) throw new Error('Editor worker did not start');
+    return {
+      startupMs: startup.startupMs,
+      async analyzeSource(input) {
+        const response = await worker.request({ kind: 'analyze', input });
+        if (!('toneSample' in response)) throw new Error('Invalid editor analysis response');
+        return response;
+      },
+      async renderCandidate(input) {
+        const response = await worker.request({ kind: 'render', input });
+        if (!('sizes' in response)) throw new Error('Invalid editor render response');
+        return response;
+      },
+      close: () => worker.close(),
+    };
+  } catch (error) {
+    await worker.close();
+    throw error;
+  }
 }
 
 function mimeForFileName(fileName: string): string {
