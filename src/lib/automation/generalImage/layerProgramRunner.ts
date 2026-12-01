@@ -944,6 +944,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (isStale()) return false;
 
       const generative = isGenerativePatch(layer);
+      const studioShadow = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow';
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
       const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
@@ -995,7 +996,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
-      const effectiveMatte = (generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
+      const effectiveMatte = (generative || studioShadow || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
@@ -1038,7 +1039,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      const cached = cache.get(parentDigest, layerHash);
+      // The writable backdrop does not identify the product mask or its native refinement.
+      const cached = studioShadow ? null : cache.get(parentDigest, layerHash);
       if (cached) {
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
@@ -1135,7 +1137,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
+      if (!studioShadow) {
+        cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
+      }
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({
         section,

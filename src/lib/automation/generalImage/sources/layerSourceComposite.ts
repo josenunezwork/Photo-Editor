@@ -1,7 +1,9 @@
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { DetailTransferMode, LayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { SourceUnavailableError } from './types';
 import { backgroundLayerParameters } from './opSource';
 
@@ -64,8 +66,15 @@ export async function renderLayerSource(
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
-  let nativeReplay: StandardLayerEdgeReplay | undefined;
-  if (treatment && matte.edge) {
+  let nativeReplay: LayerEdgeReplay | undefined;
+  if ('op' in source && source.op === 'studio-shadow') {
+    if (!stage || stage.frame || !matte.reliable) {
+      throw new SourceUnavailableError('op:studio-shadow', COPY.studioShadowBaseUnavailable);
+    }
+    patch = renderStudioShadowPatch(source, crop, alpha, stage.raster, stage.atlas, stage.grid);
+    nativeReplay = { kind: 'studio-shadow', atlas: stage.atlas, source };
+    detail = 'none';
+  } else if (treatment && matte.edge) {
     const open = matte.edge === 'open';
     const { band } = matte;
     const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
@@ -176,5 +185,5 @@ export async function renderLayerSource(
   }
   return { raster: composited.raster, changedPixels, patch: { ...crop, data }, alpha: writes,
     nativeReplay: { kind: 'silhouette', ...isolation, alpha: matte.alpha, coverage, protection: matte.silhouetteProtection,
-      fallback: { patch, alpha, replay: nativeReplay } } };
+      fallback: { patch, alpha, replay: nativeReplay?.kind === 'studio-shadow' ? undefined : nativeReplay } } };
 }

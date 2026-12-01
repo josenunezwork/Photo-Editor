@@ -65,6 +65,7 @@ const hasLocalMatte = (scene: GeneralImageOperationScene) => scene.localSkills !
 const regionCoordinate = integer(0, GENERAL_IMAGE_REMOVAL_GRID);
 const regionBox = { left: regionCoordinate, top: regionCoordinate, right: regionCoordinate, bottom: regionCoordinate };
 const rgb = { red: integer(0, 255), green: integer(0, 255), blue: integer(0, 255) };
+export const GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS = { light: 'top-front', strength: 0.5 } as const;
 
 export const GENERAL_IMAGE_LOCAL_SKILL_VARIANTS = {
   'recolor-surface': { strength: number(0.5, 1), featherPx: number(0, 4) },
@@ -142,6 +143,12 @@ export const GENERAL_IMAGE_OPERATIONS = {
     measurements: ['edge-fringe', 'scene-cast', 'floor-only-shadow', 'outside-support-exact'],
     executor: 'local-worker', available: scene => scene.localSkills !== undefined && scene.localSkillSegmentation === true && !scene.logoReference,
     description: 'Blend a single identifiable subject into its existing scene. Supply a tight subject box and a separate floor box on the 0–10000 source grid. Does not insert, move, replace, or relight objects.',
+  },
+  'studio-shadow': {
+    parameters: { light: choice('top-front', 'front-left', 'front-right'), strength: number(0.1, 1) },
+    measurements: ['effect-present', 'outside-support-exact'],
+    executor: 'device', available: scene => scene.backdrop === 'plain' && scene.subject !== null,
+    description: 'Add a soft contact and drop shadow under a product on a light studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
   },
   'cutout-background': {
     parameters: { ...regionBox, mode: choice('solid', 'transparent'), ...rgb },
@@ -236,6 +243,7 @@ export const GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY: Readonly<Record<GeneralIma
   'adjust-tone-colour': 'masked-exposure',
   'recolor-surface': 'color-variant',
   'ground-composite': 'composite',
+  'studio-shadow': 'composite',
   'cutout-background': 'cutout',
   'masked-tone': 'masked-exposure',
 });
@@ -265,6 +273,8 @@ const exactObject = <P extends Readonly<Record<string, unknown>>>(properties: P)
 });
 
 export function generalImageOperationAvailable(kind: GeneralImageOperationKind, scene: GeneralImageOperationScene): boolean {
+  // Studio shadow needs the LayerProgram atlas and retained native replay.
+  if (kind === 'studio-shadow') return false;
   return GENERAL_IMAGE_OPERATIONS[kind].available(scene) && (!isGeneralImageLocalSkill(kind) || scene.localSkills === 'evaluation'
     || assessGeneralImageSkillEvidence(GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE[kind] ?? null) === 'admitted');
 }

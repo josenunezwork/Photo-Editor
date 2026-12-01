@@ -18,7 +18,8 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
-import { constrainMatteWrites } from './matteWriteScope';
+import { constrainMatteWrites, limitWriteAlpha } from './matteWriteScope';
+import { renderStudioShadowPatch } from './studioShadowRaster';
 
 export interface GeneralImageMaskedPatchStep {
   readonly sourceSize: Size;
@@ -279,9 +280,15 @@ export function applyRetainedMaskedPatch(
     if (!cover || cover.length !== nativeRoi.width * nativeRoi.height) return current;
     nativeAlpha = Uint8Array.from(cover, (value, index) => value ? 0 : nativeAlpha?.[index] ?? 255);
   }
+  if (replay?.kind === 'studio-shadow' && nativeAlpha && limit) {
+    nativeAlpha = limitWriteAlpha(nativeAlpha, limit);
+  }
   const nativeBand = workingBand ? project(workingBand) : null;
-  const patch = replay?.kind === 'background' && nativeAlpha
-    ? renderBackgroundLayerSource(replay.source, { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) }, nativeAlpha)
+  const nativeCrop = () => ({ ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) });
+  const patch = replay?.kind === 'studio-shadow' && nativeAlpha
+    ? renderStudioShadowPatch(replay.source, nativeCrop(), nativeAlpha, current, replay.atlas, 'native-roi')
+    : replay?.kind === 'background' && nativeAlpha
+    ? renderBackgroundLayerSource(replay.source, nativeCrop(), nativeAlpha)
     : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch;
   const result = compositeDetailTransferPatch({
     destination: current,
@@ -291,14 +298,14 @@ export function applyRetainedMaskedPatch(
     excludeDetailMask: step.excludeDetailMask ? project(step.excludeDetailMask) : undefined,
     patch,
     workingSource: step.workingSource ?? null,
-    detail: step.detail,
+    detail: step.nativeReplay?.kind === 'studio-shadow' ? 'none' : step.detail,
     ...(mapping ? { patchCoordinates: {
       x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
         mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
       y: (y: number) => expansionPatchSample(mapping.toPreviewY(nativeRoi.y + y + 0.5),
         mapping.top, mapping.bottom, workingRoi.y, workingRoi.height, patch.height),
     } } : {}),
-    inwardFeatherPx: sameGrid && step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
+    inwardFeatherPx: step.nativeReplay?.kind === 'studio-shadow' || sameGrid && step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
   }).raster;
   if (openEdge && fitAlpha && nativeAlpha && nativeBand) {
     const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;
@@ -557,6 +564,7 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
       }
       case 'recolor-surface':
       case 'ground-composite':
+      case 'studio-shadow':
       case 'cutout-background':
       case 'masked-tone':
       case 'upscale':

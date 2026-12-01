@@ -3,6 +3,7 @@ import type { Doubt } from './layerProgramTypes';
 
 /** User-facing plain-language copy for the LayerProgram flow and Ask intent/doubt panel. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
+  studioShadowBaseUnavailable: 'I couldn’t find a clear product base and a light backdrop for the shadow.',
   planTitle: 'What Ask is doing',
   verdictClean: 'Ready to keep',
   verdictLook: 'Have a look before keeping',

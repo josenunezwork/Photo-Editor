@@ -45,6 +45,24 @@ const planContext: GeneralImageLayerProgramContext = {
 };
 
 describe('layerProgramContract', () => {
+  it('offers the studio shadow to the planner on a plain backdrop and enforces its parameter bounds', () => {
+    const plan = (params: Record<string, unknown>) => parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Ground the product with a soft shadow.',
+      intent: [{ id: 'contact', layerId: 'shadow', say: 'Add a soft contact shadow.' }],
+      pre: [{ id: 'shadow', kind: 'patch', where: { part: 'backdrop' }, detail: 'none',
+        source: { op: 'studio-shadow', params } }],
+    });
+    const result = plan({});
+    expect(result).toMatchObject({ pre: [{ source: { params: { light: 'top-front', strength: 0.5 } } }] });
+    expect(generalImageLayerProgramReplyAllowed(result!, planContext, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed(result!, { ...planContext, scene: { ...baseScene, backdrop: 'uncertain' } }, false)).toBe(false);
+    expect(plan({ light: 'back' })).toBeNull();
+    expect(plan({ strength: 1.1 })).toBeNull();
+    const schema = JSON.stringify(generalImageLayerProgramSchema(planContext, false, true));
+    expect(schema).toContain('"studio-shadow"');
+    expect(schema.length).toBeLessThan(55 * 1024);
+  });
+
   it.each([
     { op: 'remove-mark', params: { left: 2300, top: 2000, right: 2900, bottom: 3100 } },
     { inpaint: 'donor' }, { inpaint: 'lama' }, { fill: 'match-ring' },

@@ -159,6 +159,9 @@ export function layerWriteScope(
   markTarget?: MatteExpr,
 ): MatteWriteScope | undefined {
   const scopes = matte.writeScope ? [matte.writeScope] : [];
+  if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow' && layer.protect) {
+    scopes.push(exactMatteScope(layer.protect, atlas, true));
+  }
   if (markTarget) {
     const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, true);
     const protectedParts = protectedMarkWriteScope(markTarget, atlas);
