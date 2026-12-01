@@ -7,12 +7,12 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
-  type WheelEvent,
 } from 'react';
 
 import { loadOriginalVersionRegion } from './originalVersionPreview';
 import type { VersionReviewSource } from './versionReviewModel';
 import * as projectDocuments from '@/lib/library/projectDocuments';
+import { pinchWheelFactor, useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
 
 import {
   fittedVersionReviewSize,
@@ -109,7 +109,7 @@ export function useVersionReviewViewport(input: {
   readonly prepare: (task: () => Promise<void>) => void;
   readonly layoutKey?: string;
 }) {
-  const stageRef = useRef<HTMLDivElement>(null);
+  const measuredStage = useRef<HTMLDivElement | null>(null);
   const headPatchCanvas = useRef<HTMLCanvasElement>(null);
   const versionPatchCanvas = useRef<HTMLCanvasElement>(null);
   const headPatchImageRef = useRef<ImageData | null>(null);
@@ -126,6 +126,7 @@ export function useVersionReviewViewport(input: {
   const [mode, setMode] = useState<VersionCompareMode>('side-by-side');
   const [zoomMode, setZoomMode] = useState<'fit' | 'scale'>('fit');
   const [explicitScale, setExplicitScale] = useState(1);
+  const wheelScale = useRef<number | null>(null);
   const [center, setCenter] = useState({ u: 0.5, v: 0.5 });
   const [splitPercent, setSplitPercent] = useState(50);
   const [stageSize, setStageSize] = useState(DEFAULT_STAGE_SIZE);
@@ -140,7 +141,7 @@ export function useVersionReviewViewport(input: {
   const primaryMeta = headMeta ?? versionMeta;
 
   useLayoutEffect(() => {
-    const node = stageRef.current;
+    const node = measuredStage.current;
     if (!node) return undefined;
     const measure = () => {
       const w = node.clientWidth;
@@ -180,6 +181,7 @@ export function useVersionReviewViewport(input: {
   }, [center.u, center.v, effectiveScale, primaryMeta, stageSize.height, stageSize.width, zoomMode]);
 
   const setZoomToFit = useCallback(() => {
+    wheelScale.current = null;
     setZoomMode('fit');
     setCenter({ u: 0.5, v: 0.5 });
   }, []);
@@ -187,6 +189,7 @@ export function useVersionReviewViewport(input: {
   const setZoomScale = useCallback(
     (nextScale: number) => {
       const clamped = clamp(nextScale, Math.min(MIN_EXPLICIT_SCALE, fitScale), MAX_EXPLICIT_SCALE);
+      wheelScale.current = clamped;
       setZoomMode('scale');
       setExplicitScale(clamped);
     },
@@ -229,20 +232,27 @@ export function useVersionReviewViewport(input: {
     [effectiveScale, primaryMeta, stageSize.height, stageSize.width, zoomMode],
   );
 
-  const handleStageWheel = useCallback(
-    (event: WheelEvent<HTMLElement>) => {
-      if (!primaryMeta) return;
-      event.preventDefault();
-      const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2;
-      const next = clamp(effectiveScale * factor, fitScale, MAX_EXPLICIT_SCALE);
-      if (Math.abs(next - fitScale) < 0.005 && event.deltaY > 0) {
-        setZoomToFit();
-      } else {
-        setZoomScale(next);
-      }
-    },
-    [effectiveScale, fitScale, primaryMeta, setZoomScale, setZoomToFit],
-  );
+  const handleStageWheel = (event: WheelEvent) => {
+    if (!primaryMeta && !event.ctrlKey) return;
+    event.preventDefault();
+    if (!primaryMeta || (event.ctrlKey && event.deltaY === 0)) return;
+    const wheelStep = event.deltaY < 0 ? 1.2 : 1 / 1.2;
+    const factor = event.ctrlKey ? pinchWheelFactor(event.deltaY) : wheelStep;
+    // Accumulate wheel events that land before React renders the new scale.
+    const next = clamp((wheelScale.current ?? fitScale) * factor, fitScale, MAX_EXPLICIT_SCALE);
+    const atFit = event.ctrlKey ? next === fitScale : Math.abs(next - fitScale) < 0.005;
+    if (atFit && event.deltaY > 0) {
+      setZoomToFit();
+    } else {
+      setZoomScale(next);
+    }
+  };
+  const setMeasuredWheelTarget = useNativeWheelRef(handleStageWheel);
+  const secondaryStageRef = useNativeWheelRef(handleStageWheel);
+  const stageRef = useCallback((element: HTMLDivElement | null) => {
+    measuredStage.current = element;
+    setMeasuredWheelTarget(element);
+  }, [setMeasuredWheelTarget]);
 
   const handlePanPointerDown = useCallback(
     (event: PointerEvent<HTMLElement>) => {
@@ -304,7 +314,7 @@ export function useVersionReviewViewport(input: {
   const handleSplitPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    const host = stageRef.current;
+    const host = measuredStage.current;
     try {
       host?.setPointerCapture?.(event.pointerId);
     } catch {
@@ -501,6 +511,7 @@ export function useVersionReviewViewport(input: {
     splitPercent,
     setSplitPercent,
     stageRef,
+    secondaryStageRef,
     headPatchCanvas,
     versionPatchCanvas,
     headPatch,
@@ -513,7 +524,6 @@ export function useVersionReviewViewport(input: {
     resetPan: () => setCenter({ u: 0.5, v: 0.5 }),
     isPanned: Math.abs(clampedCenter.u - 0.5) > 0.002 || Math.abs(clampedCenter.v - 0.5) > 0.002,
     frameTransform,
-    handleStageWheel,
     handlePanPointerDown,
     handlePointerMove,
     handlePointerUp,

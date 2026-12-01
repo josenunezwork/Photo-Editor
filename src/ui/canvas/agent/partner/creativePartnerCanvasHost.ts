@@ -669,14 +669,19 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       let recolorRevision: { request: SubjectRecolorRequest; region: CreativeAssignmentRegionV1 } | null = null;
       if (palette) {
         const draft = request.currentDraft!;
+        const paletteTreatment = (region: CreativeAssignmentRegionV1) => {
+          const operation = request.graph.operations.find(op => (op.kind === 'color-range' || op.kind === 'recolor')
+            && op.scope.kind === 'region' && op.scope.regionId === region.regionId);
+          return operation?.kind === 'color-range' || operation?.kind === 'recolor' ? operation.kind : undefined;
+        };
         const regions = request.graph.regions.filter(region => subjectRecolors.has(region.acceptanceId)
           && draft.graph.regions.some(previous => previous.acceptanceId === region.acceptanceId)
-          && request.graph.operations.some(op => op.kind === 'color-range' && op.scope.kind === 'region'
-            && op.scope.regionId === region.regionId));
+          && paletteTreatment(region));
         if (regions.length > 1) return refused('needs-clarification');
         const region = regions[0];
         if (region) {
-          const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette };
+          // Each treatment builds a different matte. Palette steering reuses the admitted treatment and checks its digest.
+          const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette, treatment: paletteTreatment(region) };
           recolorRevision = { request: recolor, region };
           targets = [{ target: 'subject', operations: [], recolor }];
         }
@@ -703,19 +708,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text, { markedArea: hasMarkedAskArea }) : null;
       if (markRemoval) {
         // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
-        if (stepOffset !== undefined) return refused('unsupported');
+        if (stepOffset !== undefined || !markRemoval.supported || request.scope.kind !== 'whole-photo'
+          || request.graph.operations.length !== 0 || request.graph.regions.length !== 0 || request.graph.protection) return refused('unsupported');
         const adapter = native;
         // The marked area says where the mark is, so the repair is built inside it instead of searching the photo
         // for a single detached mark. The patch's own guards still refuse a non-plain backdrop or the product.
         const markedArea = hasMarkedAskArea ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
-        const markRemovalReady = request.scope.kind === 'whole-photo' && (!hasMarkedAskArea || markedArea !== null)
-          && request.graph.operations.length === 0 && request.graph.regions.length === 0 && !request.graph.protection
-          && !!(await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea));
+        if (hasMarkedAskArea && markedArea === null) return refused('unsupported');
+        const preparation = await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea);
         if (signal.aborted) return refused('cancelled');
         if (adapter !== native || !environmentCurrent()) return refused('stale-source');
         if (markedArea && resolveActiveAskArea(liveDoc).featheredMask !== activeAskArea?.featheredMask) return refused('stale-region');
-        if (!markRemovalReady) return refused('unsupported');
-        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady, markRemovalInMarkedArea: markedArea !== null });
+        if (preparation === 'not-isolated') return refused('mark-removal-not-isolated');
+        if (preparation !== 'ready') return refused('unsupported');
+        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady: true, markRemovalInMarkedArea: markedArea !== null });
       }
       const needsAreaInterpretation = () => {
         const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;

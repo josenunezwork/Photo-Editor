@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import { activeLayerOf } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import {
+  useCanvasInteraction,
+  useCanvasInteractionState,
+  type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+
+const showZoomReadout = vi.fn();
+
+function Canvas() {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef<HTMLElement | null>(null);
+  const ports: CanvasInteractionPorts = {
+    state, containerRef,
+    compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
+    activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
+    showRulers: false, showGuides: false, snapToGuides: false,
+    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
+    beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
+    inlineTextEdit: null, showZoomReadout, setViewport: editor.setViewport,
+    zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide,
+    deleteGuide: editor.deleteGuide, applySelection: editor.applySelection,
+    previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange,
+    executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
+    recordPickedColor: editor.recordPickedColor, activeRasterLayer: activeLayerOf,
+  };
+  useCanvasInteraction(ports);
+  return (
+    <section aria-label="Canvas" ref={containerRef}>
+      <div data-canvas-tool-surface="true" data-testid="photo" />
+      <div aria-label="View controls" role="toolbar"><button type="button">Fit</button></div>
+    </section>
+  );
+}
+
+const START_ZOOM = 0.5;
+const AT = { clientX: 300, clientY: 200 } as const;
+
+function wheel(target: Element, init: WheelEventInit): WheelEvent {
+  const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...AT, ...init });
+  target.dispatchEvent(event);
+  return event;
+}
+
+const viewport = () => useEditorStore.getState().viewport;
+const imagePointUnder = () => {
+  const { zoom, panX, panY } = viewport();
+  return { x: (AT.clientX - panX) / zoom, y: (AT.clientY - panY) / zoom };
+};
+
+describe('canvas wheel zoom', () => {
+  beforeEach(() => {
+    showZoomReadout.mockClear();
+    useEditorStore.getState().setDocument(createBlankDocument(1000, 1000, 'Pinch'));
+    useEditorStore.setState({
+      activeTool: 'move', experienceMode: 'pro', hubOpen: false,
+      viewport: { zoom: START_ZOOM, panX: 20, panY: 10 },
+    });
+    render(<Canvas />);
+  });
+
+  afterEach(() => {
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it.each([2, 0.5])('cancels and compounds a %s× pinch around the pointer before React re-renders', (scale) => {
+    const anchor = imagePointUnder();
+    const photo = screen.getByTestId('photo');
+    const events: WheelEvent[] = [];
+    act(() => {
+      for (let i = 0; i < 4; i += 1) {
+        events.push(wheel(photo, { ctrlKey: true, deltaY: -100 * Math.log(scale) / 4 }));
+      }
+    });
+
+    expect(events.map(event => event.defaultPrevented)).toEqual([true, true, true, true]);
+    expect(showZoomReadout).toHaveBeenCalledTimes(4);
+    expect(viewport().zoom).toBeCloseTo(START_ZOOM * scale, 9);
+    expect(imagePointUnder().x).toBeCloseTo(anchor.x, 9);
+    expect(imagePointUnder().y).toBeCloseTo(anchor.y, 9);
+  });
+
+  it('preserves the plain mouse wheel rate over the photo', () => {
+    act(() => {
+      expect(wheel(screen.getByTestId('photo'), { deltaY: 100 }).defaultPrevented).toBe(true);
+    });
+    expect(viewport().zoom).toBeCloseTo(START_ZOOM * Math.exp(-0.15), 9);
+    expect(showZoomReadout).toHaveBeenCalledOnce();
+  });
+
+  it('reports the applied scale when a pinch reaches the zoom limit', () => {
+    act(() => { useEditorStore.getState().zoomAtPoint(0, 0, 64); });
+    act(() => {
+      wheel(screen.getByTestId('photo'), { ctrlKey: true, deltaY: -10 });
+    });
+    expect(viewport().zoom).toBe(64);
+    expect(showZoomReadout).toHaveBeenCalledExactlyOnceWith(64);
+  });
+
+  it('blocks page pinch without zooming when the pinch lands on canvas controls or an empty workspace', () => {
+    const button = screen.getByRole('button', { name: 'Fit' });
+    expect(wheel(button, { deltaY: 40 }).defaultPrevented).toBe(false);
+    expect(wheel(button, { ctrlKey: true, deltaY: -20 }).defaultPrevented).toBe(true);
+    expect(viewport().zoom).toBe(START_ZOOM);
+
+    act(() => { useEditorStore.getState().setDocument(null); });
+    const workspace = screen.getByRole('region', { name: 'Canvas' });
+    expect(wheel(workspace, { ctrlKey: true, deltaY: -20 }).defaultPrevented).toBe(true);
+    expect(wheel(workspace, { deltaY: 40 }).defaultPrevented).toBe(false);
+    expect(showZoomReadout).not.toHaveBeenCalled();
+  });
+
+  it('unbinds wheel zoom when the workspace unmounts', () => {
+    const workspace = screen.getByRole('region', { name: 'Canvas' });
+    cleanup();
+    expect(wheel(workspace, { ctrlKey: true, deltaY: -20 }).defaultPrevented).toBe(false);
+    expect(showZoomReadout).not.toHaveBeenCalled();
+  });
+});

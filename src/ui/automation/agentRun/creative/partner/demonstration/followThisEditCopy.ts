@@ -41,6 +41,7 @@ const DEMONSTRATION_REFUSAL_COPY: Readonly<Record<DemonstrationRefusalV1, string
 const ASSIGNMENT_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = Object.freeze({
   'invalid-input': 'This direction no longer has valid request input. Your manual edit remains applied.',
   unsupported: 'This request cannot use the selected edit as a direction. Your manual edit remains applied.',
+  'mark-removal-not-isolated': 'This request couldn’t isolate the mark. Your manual edit remains applied.',
   'needs-source': 'Open or create a document before preparing this direction.',
   'needs-target': 'This request needs a current target before it can use the edit as a direction.',
   'needs-clarification': 'This request needs clarification before it can use the edit as a direction.',

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { ProjectVersionReviewDialog } from './ProjectVersionReviewDialog';
+import { computeFitScale } from './useVersionReviewViewport';
 import { VERSION_REVIEW_COPY } from './versionReviewCopy';
 import { VERSION_REVIEW_PREVIEW_EDGE, fittedVersionReviewSize, type VersionReviewTarget } from './versionReviewModel';
 
@@ -211,14 +212,34 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     expect(versionWrapper.style.transform).toBe(headWrapper.style.transform);
     expect(headWrapper.style.width).toBe('6016px');
 
+    const versionStage = screen.getByRole('region', { name: VERSION_REVIEW_COPY.version });
+    const pinchStep = { ctrlKey: true, deltaY: -100 * Math.log(2) / 2 };
+    act(() => {
+      expect(fireEvent.wheel(versionStage, pinchStep)).toBe(false);
+      expect(fireEvent.wheel(headStage, pinchStep)).toBe(false);
+    });
+    expect(document.querySelector('[data-version-review-zoom-readout]')?.textContent).toBe('200%');
+    expect(versionWrapper.style.width).toBe(headWrapper.style.width);
+
     fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.split }));
     expect(screen.queryByText(VERSION_REVIEW_COPY.added(target.addedAt))).toBeNull();
+    const splitStage = screen.getByRole('region', { name: VERSION_REVIEW_COPY.compareModeLabel });
+    expect(fireEvent.wheel(splitStage, { deltaY: 100 })).toBe(false);
+    expect(document.querySelector('[data-version-review-zoom-readout]')?.textContent).toBe('167%');
     const splitCanvases = screen.getAllByRole('img') as HTMLCanvasElement[];
     expect(splitCanvases[0]?.width).toBe(fitted.width);
     expect(splitCanvases[1]?.width).toBe(fitted.width);
     const slider = screen.getByRole('slider', { name: VERSION_REVIEW_COPY.splitSliderLabel });
     fireEvent.change(slider, { target: { value: '30' } });
     expect((slider as HTMLInputElement).value).toBe('30');
+
+    const fitScale = computeFitScale(width, height, 520, 420);
+    const justAboveFit = 100 * Math.log((2 / 1.2) / (fitScale + 0.004));
+    fireEvent.wheel(splitStage, { ctrlKey: true, deltaY: justAboveFit });
+    const fit = screen.getByRole('button', { name: VERSION_REVIEW_COPY.fit });
+    expect(fit.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.wheel(splitStage, { ctrlKey: true, deltaY: 10 });
+    expect(fit.getAttribute('aria-pressed')).toBe('true');
   });
   it('compares a smaller first edit with its linked full-size original as a read-only choice, including native detail', async () => {
     const head = createBlankDocument(8192, 5461, 'Photo');

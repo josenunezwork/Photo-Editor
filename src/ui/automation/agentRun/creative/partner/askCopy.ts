@@ -91,6 +91,8 @@ export const ASK_COPY = Object.freeze({
     : `To remove the ${target}, use Healing Brush or Clone.`,
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
   markedAreaRemovalDeclined: 'I couldn’t safely remove a mark in this area. Try brushing just over the mark and leaving the product clear.',
+  markRemovalScope: (target: string) => `I can remove a ${target} on this device when it’s separate from the subject on a plain background.`,
+  markRemovalUnavailable: (target: string) => `I can’t prepare a removal for the ${target} in this photo on this device.`,
   matchNoPeers: (project: string | null) => project
     ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`
     : 'I couldn’t find comparable photos among the open photos. This photo stayed as it was.',
@@ -212,6 +214,7 @@ export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Rea
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'Review your request before sending it.',
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
+  'mark-removal-not-isolated': 'I couldn’t isolate the mark on a plain background.',
   'needs-source': ASK_COPY.noSource,
   'needs-target': 'Choose and review an area for this part of your request.',
   'needs-clarification': 'A detail in your request needs your answer.',
