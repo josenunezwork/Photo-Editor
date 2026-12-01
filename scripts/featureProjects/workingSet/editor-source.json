@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7a9d436e7e8310e74fcff4b99bcccfd62d3edcb3",
-  "editorRevision": "7a9d436e7e8310e74fcff4b99bcccfd62d3edcb3",
+  "qualifiedBase": "23631593cc06a6f2afb1ae0ef6ac7a5f43635262",
+  "editorRevision": "23631593cc06a6f2afb1ae0ef6ac7a5f43635262",
   "files": [
     {
       "path": "index.html",
@@ -3161,8 +3161,8 @@
     },
     {
       "path": "src/engine/ops/executor.ts",
-      "sha256": "eccb2d1815fe4ff8d4ff3b80f585025105255d928c3cc3704c52bb7ede2e999a",
-      "bytes": 111985
+      "sha256": "c4b76aaed84de6558e2a49d8244e6391ae02ed255baaca53ad94ee2655fdb19c",
+      "bytes": 112781
     },
     {
       "path": "src/engine/ops/gaussianPyramid.ts",
@@ -3251,8 +3251,8 @@
     },
     {
       "path": "src/engine/shaders/ops/composite.ts",
-      "sha256": "21823f7bd9f4650c7c397cd6dd3c01e989b58a338b1e3b86bd7665660818ef0f",
-      "bytes": 7603
+      "sha256": "5fa05d160d45b6d2125cb27e0727cc2473b9fe0234ed4bbac77ffffefa1f079e",
+      "bytes": 7650
     },
     {
       "path": "src/engine/shaders/ops/distort.ts",
@@ -7041,8 +7041,8 @@
     },
     {
       "path": "src/lib/automation/recipe/historyRecipeMintWitness.ts",
-      "sha256": "4905d7a3428dad37bc7f1cb99e6e8b3493ca5d57de7f62855683b400701930c0",
-      "bytes": 7703
+      "sha256": "2ad34cab6989ed9757a1257d4f5fe27ae10cc533db1807798ffefc6cfde5172f",
+      "bytes": 9308
     },
     {
       "path": "src/lib/automation/recipe/historyRecipeRecorder.ts",
@@ -12921,8 +12921,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "c5c6f1d8461aedf7eb46d49c62ae69f597e2db2438b704fbd83e59495dedf7d8",
-      "bytes": 299688
+      "sha256": "b273ffa07e3eb15221a1084b8e3759a14db1647fefa93adf2674c9473747269d",
+      "bytes": 299974
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -12931,8 +12931,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasKeyboardInteraction.ts",
-      "sha256": "f8bbef0df9b8271bb5e6459f2f14ea26c2fbdabece92a4fddb0fd7aae6854eb4",
-      "bytes": 3891
+      "sha256": "ac7bfcd60762e88b93da6f1a0cf34c05c2cc193b77d0a61c3bf598edb3e6f236",
+      "bytes": 8032
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasPointerBoundary.ts",
@@ -14421,8 +14421,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "e72ef7db777d65484086a8e95740a76ab0f5d330d7386c141c5b6b374c7a025a",
-      "bytes": 241738
+      "sha256": "f81ffd4d9d47384ee7b0380bf4f074c721e78d469bfe42e3c667f35592b6ff8d",
+      "bytes": 241766
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
