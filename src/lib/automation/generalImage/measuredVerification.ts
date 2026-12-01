@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from './layerProgramTypes';
+import { isStructuralRemovalFill } from './structuralRemovalFill';
 import type {
   Check,
   Doubt,
