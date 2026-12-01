@@ -132,6 +132,28 @@ describe('studio shadow planner program', () => {
     checkLocks(shot, kept);
   });
 
+  it('uses the newly exposed native backdrop beneath a fully covered working pixel', async () => {
+    const working = studio(100, 100);
+    const native = studio(251, 253);
+    const edge = 173 * native.raster.width + 150;
+    const protectedEdge = edge + 3;
+    const excludedEdge = edge + 6;
+    for (let x = 59; x < 63; x++) working.parts.backdrop![68 * working.raster.width + x] = 0;
+    for (const i of [edge, protectedEdge, excludedEdge]) {
+      native.parts.backdrop![i] = 80;
+      native.parts.product![i] = 175;
+    }
+    native.parts.neighbour![protectedEdge] = 64;
+    const permission = new Uint8Array(native.raster.width * native.raster.height).fill(255);
+    permission[excludedEdge] = 0;
+    const draft = await preview(working, native, programFixture, permission);
+    const kept = renderLayerProgramPublication(native.raster, buildLayerProgramOperationRaster(draft).programSteps!, permission).after;
+    expect(kept.data[edge * 4]).toBeLessThan(250);
+    expect(kept.data[protectedEdge * 4]).toBe(250);
+    expect(kept.data[excludedEdge * 4]).toBe(250);
+    checkLocks(native, kept, permission);
+  });
+
   it('follows an angled base and preserves product, neighbour, and permitted scope at preview and native Keep', async () => {
     const working = studio(101, 107);
     const native = studio(257, 269);

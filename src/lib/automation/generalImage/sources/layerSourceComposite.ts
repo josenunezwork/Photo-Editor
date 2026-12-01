@@ -73,7 +73,8 @@ export async function renderLayerSource(
     });
     // Keep needs the permitted region to reconstruct the soft footprint on the native grid.
     return { raster, changedPixels, patch: shadow.patch, alpha: matte.alpha,
-      nativeReplay: { kind: 'studio-shadow', atlas: stage.atlas, source } };
+      nativeReplay: { kind: 'studio-shadow', atlas: stage.atlas, source,
+        targetsBackdrop: !!stage.where && 'part' in stage.where && stage.where.part === 'backdrop' } };
   }
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const { width, height } = crop;

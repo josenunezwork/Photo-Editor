@@ -209,7 +209,11 @@ export function applyRetainedMaskedPatch(
   }
   const workingAlpha = replay?.kind === 'edge' ? replay.matte.alpha : step.mask;
   const workingBand = replay?.kind === 'edge' ? replay.matte.band : step.band;
-  const fitAlpha = workingAlpha ? project(workingAlpha) : null;
+  // A working-grid backdrop can hide mixed pixels that only the native matte resolves.
+  const nativeBackdrop = !sameGrid && replay?.kind === 'studio-shadow' && replay.targetsBackdrop
+    ? replay.atlas.getMask({ part: 'backdrop' }, 'native-roi', nativeRoi) : null;
+  const fitAlpha = nativeBackdrop?.length === nativeRoi.width * nativeRoi.height
+    ? nativeBackdrop : workingAlpha ? project(workingAlpha) : null;
   let nativeAlpha = fitAlpha;
   const scaleX = step.sourceSize.width / current.width;
   const scaleY = step.sourceSize.height / current.height;
