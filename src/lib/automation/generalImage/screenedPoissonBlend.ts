@@ -229,11 +229,17 @@ function relax(grid: Grid, sweeps: number): void {
         const i = 3 * p;
         const left = right[p - 1]!, east = right[p]!, up = down[p - stride]!, south = down[p]!;
         const inv = inverseDiagonal[p]!;
-        for (let c = i; c < i + 3; c++) {
-          const update = inv * (rhs[c]! + left * correction[c - 3]! + east * correction[c + 3]!
-            + up * correction[c - row]! + south * correction[c + row]!);
-          correction[c]! += 1.35 * (update - correction[c]!);
-        }
+        // The RGB stencil reuses the same weights without a channel loop in the smoother.
+        const north = i - row, below = i + row;
+        const red = inv * (rhs[i]! + left * correction[i - 3]! + east * correction[i + 3]!
+          + up * correction[north]! + south * correction[below]!);
+        const green = inv * (rhs[i + 1]! + left * correction[i - 2]! + east * correction[i + 4]!
+          + up * correction[north + 1]! + south * correction[below + 1]!);
+        const blue = inv * (rhs[i + 2]! + left * correction[i - 1]! + east * correction[i + 5]!
+          + up * correction[north + 2]! + south * correction[below + 2]!);
+        correction[i]! += 1.35 * (red - correction[i]!);
+        correction[i + 1]! += 1.35 * (green - correction[i + 1]!);
+        correction[i + 2]! += 1.35 * (blue - correction[i + 2]!);
       }
     }
   }
@@ -251,9 +257,10 @@ function restrictResidual(fine: Grid, coarse: Grid): void {
       const q = ((y >> 1) + 1) * coarse.stride + (x >> 1) + 1;
       if (!coarse.inverseDiagonal[q]) continue;
       const left = right[p - 1]!, east = right[p]!, up = down[p - stride]!, south = down[p]!;
+      const inverse = inverseDiagonal[p]!;
       for (let channel = 0; channel < 3; channel++) {
         const i = p * 3 + channel;
-        coarse.rhs[q * 3 + channel]! += rhs[i]! - correction[i]! / inverseDiagonal[p]!
+        coarse.rhs[q * 3 + channel]! += rhs[i]! - correction[i]! / inverse
           + left * correction[i - 3]! + east * correction[i + 3]!
           + up * correction[i - row]! + south * correction[i + row]!;
       }
