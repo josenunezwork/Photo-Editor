@@ -182,6 +182,16 @@
       "native-browser-whole.png": "013c3e2723e8d96b23e487394f0aa7727393a429250cdec148022676ef374cef"
     }
   },
+  "verificationIncomplete": {
+    "reason": "The shared test limiter did not admit these commands within the lane window. The interrupted requests were resubmitted and the resubmitted waiters were then terminated while queued.",
+    "commandsWithoutResults": [
+      "npm run engine:guards -- packing",
+      "E15 saved-look and role-program golden digest tests",
+      "Vitest folders src/lib/automation/generalImage, src/automationRuntime/generalImage and scripts/generalImageWorker, plus generalImageCanvasHost.layerProgram.test.ts",
+      "npm run engine:guards -- identity --landing"
+    ],
+    "landingIdentitiesCompared": 0
+  },
   "modelRequests": 0,
   "paidCalls": 0
 }
