@@ -223,7 +223,7 @@ it.each(['format', 'qualification'] as const)('retains the first output and a fa
   expect(partial?.outputs.map(output => output.size)).toEqual(['shop']);
   expect(partial?.status).toBe('held');
   const retained = JSON.parse(await readFile(join(out, partial!.evidenceDirectory!, 'row.json'), 'utf8'));
-  expect(retained).toEqual(partial);
+  expect(retained).toEqual({ ...partial, renderFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/u) });
   expect(retained.exceptions).toContainEqual(expect.objectContaining({
     stage, reason: error.message, evidence: expect.objectContaining({ size: 'wide' }),
   }));
