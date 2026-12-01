@@ -15,7 +15,7 @@
 // stand-in must not reach the name-dialog focus pins.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement, ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type SelectStubProps = {
@@ -40,9 +40,11 @@ vi.mock('@/ui/primitives', async (importOriginal) => {
   };
 });
 
+import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorRangeDialog } from './ColorRangeDialog';
+import { DocumentSizeDialog } from './DocumentSizeDialog';
 import { NewGuideDialog } from './NewGuideDialog';
 import { NEW_GUIDE_ERROR_COPY } from './newGuideDialogCopy';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
@@ -265,5 +267,150 @@ describe('new guide position', () => {
 
     fireEvent.input(field('X position'), { target: { value: '101' } });
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Enter and Escape in a dialog number field', () => {
+  function CanvasSizeHost({ onSubmit }: { onSubmit: (size: { height: number; width: number }) => void }) {
+    const [width, setWidth] = useState(1000);
+    const [height, setHeight] = useState(1000);
+
+    return (
+      <SizeOnlyDialog actionLabel="Apply" height={height} onHeightChange={setHeight} onOpenChange={vi.fn()}
+        onSubmit={() => onSubmit({ height, width })} onWidthChange={setWidth} open title="Canvas Size" width={width} />
+    );
+  }
+
+  function focusInsideDialog(name: string): boolean {
+    return screen.getByRole('dialog', { name }).contains(document.activeElement);
+  }
+
+  it('applies Canvas Size with the typed width on Enter, and focus stays in the dialog', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderDialog(<CanvasSizeHost onSubmit={onSubmit} />);
+    const width = field('Width in pixels');
+
+    await user.clear(width);
+    await user.type(width, '1200{Enter}');
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 1000, width: 1200 });
+    expect(document.activeElement).toBe(width);
+    expect(focusInsideDialog('Canvas Size')).toBe(true);
+  });
+
+  it('applies the committed size on Enter when nothing was typed', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderDialog(<CanvasSizeHost onSubmit={onSubmit} />);
+
+    await user.click(field('Height in pixels'));
+    await user.keyboard('{Enter}');
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 1000, width: 1000 });
+  });
+
+  it('restores an empty draft without applying the previous size', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderDialog(<CanvasSizeHost onSubmit={onSubmit} />);
+    const width = field('Width in pixels');
+
+    await user.clear(width);
+    await user.keyboard('{Enter}');
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(width.value).toBe('1000');
+    expect(document.activeElement).toBe(width);
+  });
+
+  it('applies New Document from its DPI field', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    function NewDocumentHost() {
+      const [dpi, setDpi] = useState(72);
+      return (
+        <DocumentSizeDialog actionLabel="Create" dpi={dpi} fill="white" height={768} includeDpi onFillChange={vi.fn()}
+          onHeightChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={() => onSubmit(dpi)} onWidthChange={vi.fn()} open
+          setDpi={setDpi} title="New Document" width={1024} />
+      );
+    }
+    renderDialog(<NewDocumentHost />);
+    const dpi = field('DPI');
+
+    await user.clear(dpi);
+    await user.type(dpi, '300{Enter}');
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(300);
+    expect(focusInsideDialog('New Document')).toBe(true);
+  });
+
+  it('applies Color Range from its Threshold field, and refuses while Select is unavailable', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    function ColorRangeHost({ documentWidth }: { documentWidth: number | null }) {
+      const [settings, setSettings] = useState<ColorRangeSettings>({ ...COLOR_RANGE_SETTINGS });
+      return (
+        <ColorRangeDialog documentHeight={768} documentWidth={documentWidth} onOpenChange={vi.fn()}
+          onSettingsChange={(patch) => setSettings((current) => ({ ...current, ...patch }))}
+          onSubmit={() => onSubmit(settings.threshold)} open previewBounds={null} settings={settings} />
+      );
+    }
+    const view = render(<TooltipProvider><ColorRangeHost documentWidth={1024} /></TooltipProvider>);
+
+    await user.clear(field('Threshold'));
+    await user.type(field('Threshold'), '40{Enter}');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(40);
+    expect(focusInsideDialog('Color Range')).toBe(true);
+
+    view.unmount();
+    onSubmit.mockClear();
+    renderDialog(<ColorRangeHost documentWidth={null} />);
+    await user.clear(field('Threshold'));
+    await user.type(field('Threshold'), '60{Enter}');
+    // The same rule as a native implicit submission: a disabled default button
+    // blocks it. The draft is still committed, and focus still stays put.
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(field('Threshold').value).toBe('60');
+    expect(focusInsideDialog('Color Range')).toBe(true);
+  });
+
+  it('applies a selection adjustment from its radius field', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    function FeatherHost() {
+      const [radius, setRadius] = useState(4);
+      return (
+        <SelectionAdjustDialog documentHeight={768} documentWidth={1024} kind="feather" onOpenChange={vi.fn()}
+          onRadiusChange={setRadius} onSubmit={() => onSubmit(radius)} open radius={radius}
+          selectionBounds={{ x: 0, y: 0, w: 100, h: 100 }} />
+      );
+    }
+    renderDialog(<FeatherHost />);
+    const radius = field(SELECTION_REFINEMENT_COPY.radius);
+
+    await user.clear(radius);
+    await user.type(radius, '12{Enter}');
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(12);
+    expect(focusInsideDialog('Feather Selection')).toBe(true);
+  });
+
+  it('keeps New Guide to one submit of the typed coordinate, and keeps focus after a refusal', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(() => NEW_GUIDE_ERROR_COPY.duplicate);
+    renderDialog(
+      <NewGuideDialog documentHeight={768} documentWidth={1024} onOpenChange={vi.fn()}
+        onOrientationChange={vi.fn()} onPositionChange={vi.fn()} onSubmit={onSubmit}
+        open orientation="vertical" position={100} />,
+    );
+    const input = field('X position');
+
+    await user.clear(input);
+    await user.type(input, '333{Enter}');
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(333);
+    expect(screen.getByRole('alert').textContent).toBe(NEW_GUIDE_ERROR_COPY.duplicate);
+    expect(document.activeElement).toBe(input);
   });
 });

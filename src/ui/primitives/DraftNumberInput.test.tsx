@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef } from 'react';
+import { createRef, type FormEvent } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { Dialog } from './Dialog';
 import { DraftNumberInput } from './DraftNumberInput';
 import { TooltipProvider } from './Tooltip';
 
@@ -53,6 +54,31 @@ describe('DraftNumberInput', () => {
 
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith(12);
+  });
+
+  it('commits and keeps focus in a modal with a custom submit button', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
+    render(
+      <TooltipProvider>
+        <Dialog open onOpenChange={vi.fn()} title="Export Image">
+          <form onSubmit={onSubmit}>
+            <DraftNumberInput label="Width" onCommit={onCommit} value={10} />
+            <button type="submit">Export</button>
+          </form>
+        </Dialog>
+      </TooltipProvider>,
+    );
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    await user.click(input);
+    fireEvent.change(input, { target: { value: '12' } });
+    await user.keyboard('{Enter}');
+
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(12);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
   });
 
   it('discards a genuine edit with Escape and returns to the current external value', async () => {
