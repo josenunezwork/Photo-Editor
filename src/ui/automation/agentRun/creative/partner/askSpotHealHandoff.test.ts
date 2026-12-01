@@ -78,7 +78,9 @@ function setup() {
 describe('Ask spot healing handoff', () => {
   it('previews 12 marked spots without editing, then keeps and undoes the whole repair once', async () => {
     const { points, source, gap, port, handoff, update, draw, preview, document, history, resources } = setup();
-    for (const point of points) expect(markAskSpot(point, port)).toBe(true);
+    expect(markAskSpot(points[0]!, port)).toBe(true);
+    expect(markAskSpot(points[0]!, port)).toBe(true);
+    for (const point of points.slice(1)) expect(markAskSpot(point, port)).toBe(true);
     await Promise.resolve();
     await Promise.resolve();
     expect(update).toHaveBeenLastCalledWith({ marked: 12, changed: 12, refused: 0, pending: false, keepable: true });
