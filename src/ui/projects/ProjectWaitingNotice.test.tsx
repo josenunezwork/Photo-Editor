@@ -73,6 +73,29 @@ it('uses the same review destination and follows Keep and Undo without using the
   expect(container.querySelectorAll('[data-project-waiting]')).toHaveLength(1);
 });
 
+it('shows the stopped queue beside the Ready and check links', async () => {
+  const job: AutomationJobRecord = { ...lookApplication, status: 'cancelled', lease: null,
+    outcome: { kind: 'cancelled', completedAt: 4, reason: null },
+    plan: { ...lookApplication.plan, projectMethod: { ...lookApplication.plan.projectMethod!,
+      targets: project.documents.map(ref => ({
+        documentRefId: ref.id, headTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
+        revisionAtAdd: ref.revisionAtAdd ?? null, versionCount: ref.versions?.length ?? 0, sourceJson: '{}',
+      })),
+    } },
+  };
+  listItems.mockResolvedValue({ items: [
+    { ordinal: 0, documentRefId: 'old', status: 'succeeded', startedAt: 2, methodResult: {} },
+    { ordinal: 1, documentRefId: 'fresh', status: 'skipped', startedAt: 2, needsCheck: true },
+    { ordinal: 2, documentRefId: 'fresh-2', status: 'pending', startedAt: null },
+  ], corruptCount: 0 });
+  const open = vi.fn();
+  render(<Notice inputs={{ jobs: [job], looks }} onOpen={open} />);
+  const notice = within(await screen.findByRole('group', { name: COPY.ready(1) }));
+  expect(notice.getByText(COPY.leftToProcess(1))).toBeTruthy();
+  fireEvent.click(notice.getByRole('button', { name: COPY.reviewWaitingFor(COPY.checks(1)) }));
+  expect(open).toHaveBeenCalledWith({ reviewJobId: job.id, reviewSection: 'checks' });
+});
+
 it('surfaces only the five arrivals beside earlier checks and leaves review reachable after Dismiss', async () => {
   const checkedIds = Array.from({ length: 16 }, (_, index) => `check-${index}`);
   const freshIds = Array.from({ length: 5 }, (_, index) => `fresh-${index}`);

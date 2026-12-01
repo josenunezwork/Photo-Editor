@@ -878,9 +878,14 @@ it('requests Stop in the open Review and leaves its completed results available'
   const footer = renderReview({ onStopRun });
   const ready = await screen.findByRole('region', { name: COPY.readySection(2) });
   expect(within(ready).queryByRole('button', { name: COPY.keep })).toBeNull();
-  fireEvent.click(footer.getByRole('button', { name: COPY.stopRun }));
+  const stop = footer.getByRole('button', { name: COPY.stopRun });
+  stop.focus();
+  fireEvent.click(stop);
   await waitFor(() => expect(onStopRun).toHaveBeenCalledOnce());
-  expect(await screen.findByText(COPY.runStopped(2, 3))).toBeTruthy();
+  const stopStatus = await screen.findByText(COPY.runStopped(2, 3, 1));
+  expect(stopStatus.getAttribute('role')).toBe('status');
+  expect(document.activeElement).toBe(stopStatus);
+  expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
   expect(footer.queryByRole('button', { name: COPY.stopRun })).toBeNull();
   await waitFor(() => expect(footer.getByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(2) }).disabled).toBe(false));
   expect(keep).not.toHaveBeenCalled();
@@ -1040,9 +1045,12 @@ it('counts completed photos as running results arrive and reports an interrupted
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...running, updatedAt: 2 }] }));
   await screen.findByText(COPY.preparing(2, 3));
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...running, status: 'interrupted', lease: null, updatedAt: 3 }] }));
-  await screen.findByText(COPY.runStopped(2, 3));
-  await waitFor(() => expect(document.activeElement?.textContent).toBe(COPY.runStopped(2, 3)));
-  expect(screen.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['not-processed'].title, 1))).toBeTruthy();
+  await screen.findByText(COPY.runStopped(2, 3, 1));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(COPY.runStopped(2, 3, 1)));
+  const checks = screen.getByRole('region', { name: COPY.checksSection(1) });
+  expect(within(checks).getByRole('heading', { name: 'Photo b' })).toBeTruthy();
+  expect(within(checks).queryByRole('heading', { name: 'Photo c' })).toBeNull();
+  expect(keep).not.toHaveBeenCalled();
 });
 
 it.each([

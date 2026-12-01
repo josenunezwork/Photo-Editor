@@ -114,7 +114,7 @@ it('queues the device-only method job for the selected photos and stores only de
   expect(useEditorStore.getState().document).toBe(document);
 });
 
-it('reads queued, kept and prepared results using only readonly transactions in both databases', async () => {
+it('reads stopped, queued, kept and prepared results using only readonly transactions in both databases', async () => {
   const { project, request, sources } = await savedLookFixture();
   vi.spyOn(automationExecutionGate, 'assertAvailable').mockImplementation(() => {});
   const readSource = vi.spyOn(sourceReader, 'readProjectMethodSource')
@@ -153,6 +153,12 @@ it('reads queued, kept and prepared results using only readonly transactions in 
   expect(new Set(transactions.mock.results.map(result => result.value.db.name))).toEqual(new Set(['gimpshop-library', AUTOMATION_JOBS_DB_NAME]));
   expect(transactions.mock.results.every(result => result.value.mode === 'readonly')).toBe(true);
   expect(readSource).not.toHaveBeenCalled();
+
+  expect(await automationJobsDatabase.requestControl(queued.jobId, 'cancel', 'person')).toMatchObject({ status: 'updated' });
+  await expect(run('get-project-look-results', { ...request, jobId: queued.jobId }, null)).resolves.toMatchObject({
+    coverage: { kept: 0, ready: 0, preparing: 0, needsCheck: 0, noLookYet: 3 },
+    photos: [{ state: 'no-look-yet' }, { state: 'no-look-yet' }, { state: 'no-look-yet' }],
+  });
 });
 
 it('keeps the bridge start independent of a dialog reading photos for the same project', async () => {

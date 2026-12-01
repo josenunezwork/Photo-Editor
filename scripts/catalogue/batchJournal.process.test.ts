@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
-import { BatchJournal, batchLock, type BatchRow } from './batchJournal';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { BatchJournal, SeparationCheckpoints, batchLock, refuseHeldOutPath, type BatchRow } from './batchJournal';
 import { hash } from './identity';
+import type { Manifest } from './report';
 import { example } from './sharedOverlayTestFixture';
 
 const execute = promisify(execFile);
@@ -14,6 +16,83 @@ const viteNode = resolve('node_modules/vite-node/vite-node.mjs');
 
 const readRows = async (destination: string): Promise<BatchRow<unknown>[]> =>
   (await readFile(join(destination, 'rows.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as BatchRow<unknown>);
+
+it('refuses an oversized checkpoint before reading and adds no bytes to a full campaign', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = refuseHeldOutPath(await mkdtemp(resolve('.tmp/catalogue-checkpoint-budget-')));
+  try {
+    const large = 'a'.repeat(64), next = 'b'.repeat(64);
+    const initial = new SeparationCheckpoints(root);
+    await initial.write(large, { saved: true });
+    await expect(initial.read(large)).resolves.toEqual({ saved: true });
+    await truncate(join(root, '.separation-checkpoints', large + '.bin'), 256 * 1024 ** 2);
+    const resumed = new SeparationCheckpoints(root);
+    await expect(resumed.read(large)).resolves.toBeUndefined();
+    await resumed.write(next, { saved: true });
+    expect(await readdir(join(root, '.separation-checkpoints'))).toEqual([large + '.bin']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('resumes a CPU catalogue after interruption on either side of checkpoint publication', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = refuseHeldOutPath(await mkdtemp(resolve('.tmp/catalogue-checkpoint-crash-')));
+  try {
+    const inputs = join(root, 'inputs'), spec = join(root, 'spec.json'), listings = join(root, 'listings.json');
+    await mkdir(inputs);
+    const width = 240, height = 240;
+    const data = new Uint8Array(width * height * 4).fill(255);
+    for (let y = 35; y < 205; y++) for (let x = 75; x < 165; x++) data.set([28, 50, 75, 255], (y * width + x) * 4);
+    await writeFile(join(inputs, 'product.png'), encodeRgba8Png({ width, height, data }));
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'p', title: 'Product', images: [{ path: 'product.png' }] }] }));
+    await writeFile(spec, JSON.stringify({
+      version: 1, background: '#ffffff', format: 'png', quality: 95, mark: null,
+      sizes: [{ name: 'shop', width, height }], framing: { rule: 'centre', margin: 0.08 },
+      filename: '{sku}-{size}.{ext}', blockingQc: [],
+    }));
+    const command = [viteNode, resolve('scripts/catalogue/cli.ts'), '--assets', inputs, '--listings', listings,
+      '--spec', spec, '--local-only', '--on-error', 'report-and-continue'];
+    const readRow = async (out: string) => {
+      const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8')) as Manifest;
+      return manifest.rows[0]!;
+    };
+    const clean = join(root, 'clean');
+    await execute(process.execPath, [...command, '--out', clean], { timeout: 90_000 });
+    const expected = await readRow(clean);
+    expect(expected.outputs).toHaveLength(1);
+
+    for (const point of ['before', 'after'] as const) {
+      const hook = join(root, point + '.mjs'), out = join(root, point);
+      await writeFile(hook, `
+        import fs from 'node:fs/promises';
+        import { syncBuiltinESMExports } from 'node:module';
+        const rename = fs.rename;
+        fs.rename = async (source, destination) => {
+          if (!destination.includes('/.separation-checkpoints/')) return rename(source, destination);
+          if (${JSON.stringify(point)} === 'after') await rename(source, destination);
+          process.kill(process.pid, 'SIGKILL');
+        };
+        syncBuiltinESMExports();
+      `);
+      const args = [...command, '--out', out];
+      await expect(execute(process.execPath, ['--import', hook, ...args], { timeout: 90_000 })).rejects.toMatchObject({ signal: 'SIGKILL' });
+      expect(await readdir(join(out, '.batch-pending'))).toHaveLength(point === 'before' ? 1 : 0);
+      expect(await readdir(join(out, '.separation-checkpoints'))).toHaveLength(point === 'before' ? 0 : 1);
+      await expect(stat(join(out, 'manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await execute(process.execPath, [...args, '--resume'], { timeout: 90_000 });
+      const row = await readRow(out);
+      expect(row.marketplace?.verdict).toEqual(expected.marketplace?.verdict);
+      expect(row.outputs.map(output => output.sha256)).toEqual(expected.outputs.map(output => output.sha256));
+      const report = JSON.parse(await readFile(join(out, row.evidenceDirectory, 'marketplace/report.json'), 'utf8'));
+      expect(Object.hasOwn(report.images[0].timingsMs, 'segment')).toBe(point === 'before');
+      expect(await readdir(join(out, '.batch-pending'))).toEqual([]);
+      expect(await readdir(join(out, '.batch-locks'))).toEqual([]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 240_000);
 
 async function interruptedRun(root: string, input: string, clean: string, checkpoint: string) {
   const hook = join(root, checkpoint + '.mjs');
