@@ -1,0 +1,248 @@
+{
+  "implementation": "9ea96fc185f7c88afe078b7b5f6172eafbf87ec8",
+  "originMainAtVerification": "c6a3975d4bdc5cdf5231b809ffaf7bbaab6c97f0",
+  "offlineIdentity": {
+    "landing": {
+      "base": "c40d7015329bd5d2d669f9bddcb10ab06a456f06",
+      "candidate": "12686f3ae1a5b95b3de1467a14e7a7609f1da97f",
+      "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+      "receiptSha256": "fcea3dfbb768d9c3aa5d90ee2c1d3c83468a5b1f03281e5c66ad7de765342e43",
+      "wallSeconds": 487.24496241599996,
+      "allowChanged": [],
+      "unexpected": [],
+      "removalCases": 94,
+      "nativeKeepComparisons": [
+        "v2-native-3"
+      ],
+      "savedLookOutputs": 0,
+      "roleProgramOutputs": 0
+    },
+    "initialCatalogue": {
+      "base": "c40d7015329bd5d2d669f9bddcb10ab06a456f06",
+      "candidate": "12686f3ae1a5b95b3de1467a14e7a7609f1da97f",
+      "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+      "receiptSha256": "88c494027d921157694a42be5ee0aa9b85a4c5bb851695a93a73edd0f97b0492",
+      "wallSeconds": 515.3992120409999,
+      "allowChanged": [],
+      "unexpected": [],
+      "removalCases": 0,
+      "nativeKeepComparisons": [],
+      "savedLookOutputs": 30,
+      "roleProgramOutputs": 30
+    },
+    "mergedCatalogue": {
+      "base": "c6a3975d4bdc5cdf5231b809ffaf7bbaab6c97f0",
+      "candidate": "9ea96fc185f7c88afe078b7b5f6172eafbf87ec8",
+      "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+      "receiptSha256": "bf29623f3d846e79e1850296343ccee8f32dcee092cf598be2d75a87aad9886e",
+      "wallSeconds": 470.404149792,
+      "allowChanged": [],
+      "unexpected": [],
+      "removalCases": 0,
+      "nativeKeepComparisons": [],
+      "savedLookOutputs": 30,
+      "roleProgramOutputs": 30
+    }
+  },
+  "browser": {
+    "revision": "2dc8fd9ea9be400d7c0fab6edfedab2c97f0eb10",
+    "viewports": [
+      [
+        1440,
+        900
+      ],
+      [
+        1280,
+        720
+      ]
+    ],
+    "developmentPhotos": [
+      "mailboxes/30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+      "mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg"
+    ],
+    "productBottomSpreadPixels": {
+      "centered": 164,
+      "approvedBaseline": 1,
+      "outputHeight": 640
+    },
+    "fallbackAndContactProbe": [
+      {
+        "raw": "Tall replacement door",
+        "segmentation": "uncertain",
+        "reason": "subject-matte-needs-check",
+        "baseline": {
+          "status": "unavailable",
+          "requested": 0.92,
+          "reason": "contact-uncertain",
+          "sourceContactY": null
+        }
+      },
+      {
+        "raw": "Wide replacement door",
+        "segmentation": "uncertain",
+        "reason": "subject-matte-needs-check",
+        "baseline": {
+          "status": "unavailable",
+          "requested": 0.92,
+          "reason": "contact-uncertain",
+          "sourceContactY": null
+        }
+      },
+      {
+        "approvedFixture": "Tall replacement door",
+        "route": "source-alpha",
+        "excludedPieces": 10
+      },
+      {
+        "approvedFixture": "Wide replacement door",
+        "route": "source-alpha",
+        "excludedPieces": 10
+      },
+      {
+        "contactProbe": {
+          "sourcePixels": 12000000,
+          "measuredCalls": 7,
+          "medianMs": 11.300000011920929
+        }
+      }
+    ],
+    "renders": [
+      {
+        "name": "Tall replacement door",
+        "mode": "centre",
+        "token": "0-centre",
+        "source": [
+          1000,
+          1000
+        ],
+        "segmentation": "ok",
+        "groundline": 0.9203125,
+        "scale": 0.6123006833712984,
+        "baseline": null,
+        "elapsedMs": 742
+      },
+      {
+        "name": "Tall replacement door",
+        "mode": "baseline",
+        "token": "0-baseline",
+        "source": [
+          1000,
+          1000
+        ],
+        "segmentation": "ok",
+        "groundline": 0.9203125,
+        "scale": 0.6123006833712984,
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9190688154086853,
+          "sourceContactY": 897.026690391459
+        },
+        "elapsedMs": 415
+      },
+      {
+        "name": "Wide replacement door",
+        "mode": "centre",
+        "token": "1-centre",
+        "source": [
+          1000,
+          1000
+        ],
+        "segmentation": "ok",
+        "groundline": 0.6640625,
+        "scale": 0.6302461899179367,
+        "baseline": null,
+        "elapsedMs": 540
+      },
+      {
+        "name": "Wide replacement door",
+        "mode": "baseline",
+        "token": "1-baseline",
+        "source": [
+          1000,
+          1000
+        ],
+        "segmentation": "ok",
+        "groundline": 0.91875,
+        "scale": 0.6302461899179367,
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9161055630621504,
+          "sourceContactY": 644.0452920143027
+        },
+        "elapsedMs": 630
+      }
+    ],
+    "screenshotSha256": {
+      "centred-1440.png": "843ad48fd02f76d2d49085eb191fca85f0d0734851321b46740fb8cad336a15e",
+      "baseline-1440.png": "5361cd07ace963387542ce31cc0a180677a0f4d6627004e57462a659385ab486",
+      "centred-1280.png": "7673a9d5c0b0eff6dd437c537bf18aa66a25bdd8cc21a95fb9d74d0362207769",
+      "baseline-1280.png": "7f8488df788bb8f5b27b32baa75dc8dfa711f50398217215b2006817db2ca395"
+    }
+  },
+  "tests": {
+    "typecheck": "passed on the merged implementation",
+    "scriptsTypecheck": "passed on the merged implementation",
+    "focused": {
+      "revision": "9ea96fc185f7c88afe078b7b5f6172eafbf87ec8",
+      "filesPassed": 5,
+      "filesSkippedByFilter": 1,
+      "testsPassed": 9,
+      "testsSkippedByFilter": 108,
+      "wallSeconds": 15.02,
+      "defaultContactEstimatorCalls": 0,
+      "approvedContactEstimatorCalls": 1,
+      "threeShapeContactEstimates": 3,
+      "threeShapePositionChanges": 2
+    },
+    "packing": {
+      "filesPassed": 2,
+      "testsPassed": 11,
+      "testsSkippedByFilter": 10,
+      "minimumHeadroomCharacters": 1500
+    },
+    "directVitestCatalogueParity": {
+      "revision": "9ea96fc185f7c88afe078b7b5f6172eafbf87ec8",
+      "testsPassed": 2,
+      "testsTimedOut": 2,
+      "timeoutSeconds": { "savedLook": 180, "roleProgram": 90 },
+      "completedByteComparison": "offlineIdentity.mergedCatalogue"
+    },
+    "workerAndRuntime": {
+      "revision": "5bbd61be2",
+      "filesPassed": 191,
+      "filesFailed": 1,
+      "testsPassed": 2511,
+      "testsFailed": 1,
+      "matchedBaseFailure": "service.programMemoryAndCompetition.process.test.ts observed one of two expected source starts before the deadline"
+    },
+    "broadFolders": {
+      "status": "interrupted after visible timeouts and a prolonged stall, with no final totals",
+      "paths": [
+        "scripts/catalogue",
+        "src/lib/automation/generalImage",
+        "src/lib/marketplace"
+      ]
+    },
+    "isolatedExistingMethodCases": {
+      "candidatePassed": 4,
+      "basePassed": 4
+    },
+    "isolatedExistingCliCases": {
+      "candidatePassed": 3,
+      "basePassed": 3,
+      "timedOutOnBoth": "asymmetric replacement-logo insets"
+    },
+    "deterministicContactAndNativeProbe": {
+      "revision": "9ea96fc185f7c88afe078b7b5f6172eafbf87ec8",
+      "shadowAndCordContactY": 140,
+      "shadowAndCordPlacement": "clamped",
+      "nativeAndDirectPixelDigest": "2476a5a3353342449630d5dc1b46959000ca1d600c82c837937fc958ab305aa5",
+      "previewAndNativeVerifiedCorePixels": 86240
+    },
+    "mechanicalSourcePin": "methodLocalCatalog.ts must be refreshed by the integrator after the lanes are merged"
+  },
+  "providerCalls": 0,
+  "paidSpendMicros": 0
+}
