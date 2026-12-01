@@ -1,16 +1,26 @@
 import { basename, join, relative, resolve, sep } from 'node:path';
-import { decodeSource } from '../marketplaceBatch/decode';
+import { decodeSource, type DecodedSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import type { MarketplaceReportImage } from '@/lib/marketplace';
-import { batchJson, batchRead, batchWrite, refuseHeldOutPath } from './batchJournal';
+import type { Rect, Size } from '@/lib/marketplace/types';
+import { batchInput, batchJson, batchRead, batchWrite, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
-import { directory } from './storage';
+import { directory, inside } from './storage';
 
 type Status = 'failed' | 'review' | 'abstained' | 'completed';
+interface TriageDetail {
+  box: Rect;
+  size: Size;
+  before: string;
+  beforeSha256: string;
+  afterSha256: string;
+}
+
 export interface TriagePhoto {
   photo: string;
   before?: string;
   after?: string;
+  detail?: TriageDetail;
   status: Status;
   stage: string;
   action: string;
@@ -27,6 +37,8 @@ const STATUS: { status: Status; name: string }[] = [
   { status: 'completed', name: 'Completed' },
 ];
 const WIDTH = 144, HEIGHT = 108;
+const DETAIL_WIDTH = 192, DETAIL_HEIGHT = 144;
+const LETTERBOX = [229, 235, 234, 255];
 
 const escape = (text: string) => text.replace(/[&<>"']/gu, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -36,33 +48,61 @@ function localLink(root: string, path: string): string {
   return './' + relative(root, refuseHeldOutPath(resolve(path))).split(sep).map(encodeURIComponent).join('/');
 }
 
-async function preview(root: string, path: string): Promise<string | null> {
+function thumbnail(source: DecodedSource, box: Rect, native: boolean) {
+  const zoom = native ? Math.min(1, DETAIL_WIDTH / box.width, DETAIL_HEIGHT / box.height)
+    : Math.min(WIDTH / box.width, HEIGHT / box.height);
+  const width = Math.max(1, Math.round(box.width * zoom)), height = Math.max(1, Math.round(box.height * zoom));
+  const canvasWidth = native ? width : WIDTH, canvasHeight = native ? height : HEIGHT;
+  const left = Math.floor((canvasWidth - width) / 2), top = Math.floor((canvasHeight - height) / 2);
+  const pixels = new Uint8Array(canvasWidth * canvasHeight * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.set(LETTERBOX, i);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const sy = box.y + Math.floor((y + 0.5) * box.height / height);
+    const sx = box.x + Math.floor((x + 0.5) * box.width / width);
+    const from = (sy * source.width + sx) * 4;
+    const to = ((y + top) * canvasWidth + x + left) * 4;
+    const alpha = source.rgba[from + 3]! / 255;
+    for (let channel = 0; channel < 3; channel++) pixels[to + channel] = Math.round(255 + alpha * (source.rgba[from + channel]! - 255));
+  }
+  return { pixels, width: canvasWidth, height: canvasHeight };
+}
+
+function boundedBox({ x, y, width, height }: Rect, size: Size): boolean {
+  return [x, y, width, height, size.width, size.height].every(Number.isSafeInteger)
+    && x >= 0 && y >= 0 && width > 0 && height > 0
+    && x + width <= size.width && y + height <= size.height;
+}
+
+async function previews(root: string, path: string, overview: boolean, detail?: { box: Rect; size: Size; sha256: string }) {
+  const result: { overview: string | null; detail: string | null } = { overview: null, detail: null };
   try {
     const sourceBytes = await batchRead(path);
-    const cachePath = '.batch-thumbnails/center-144x108-v1-' + hash(sourceBytes) + '.jpg';
-    const uri = (bytes: Uint8Array) => 'data:image/jpeg;base64,' + Buffer.from(bytes).toString('base64');
-    const cached = await batchRead(join(root, cachePath)).catch(() => null);
-    if (cached?.[0] === 255 && cached[1] === 216) return uri(cached);
-    const decoded = decodeSource(sourceBytes);
-    if (!decoded.ok) return null;
-    const { width, height, rgba } = decoded.source;
-    const zoom = Math.max(WIDTH / width, HEIGHT / height);
-    const left = (width - WIDTH / zoom) / 2, top = (height - HEIGHT / zoom) / 2;
-    const pixels = new Uint8Array(WIDTH * HEIGHT * 4);
-    for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
-      const source = 4 * (Math.min(height - 1, Math.floor(top + (y + 0.5) / zoom)) * width
-        + Math.min(width - 1, Math.floor(left + (x + 0.5) / zoom)));
-      const target = (y * WIDTH + x) * 4;
-      const alpha = rgba[source + 3]! / 255;
-      for (let channel = 0; channel < 3; channel++) pixels[target + channel] = Math.round(255 + alpha * (rgba[source + channel]! - 255));
-      pixels[target + 3] = 255;
+    const digest = hash(sourceBytes);
+    let decoded: ReturnType<typeof decodeSource> | undefined;
+    async function render(region?: { box: Rect; size: Size }) {
+      const format = region ? 'png' : 'jpeg';
+      const version = region
+        ? `detail-v1-${DETAIL_WIDTH}x${DETAIL_HEIGHT}-${region.size.width}x${region.size.height}-${region.box.x}-${region.box.y}-${region.box.width}-${region.box.height}`
+        : `whole-v2-${WIDTH}x${HEIGHT}`;
+      const cachePath = `.batch-thumbnails/${version}-${digest}.${region ? 'png' : 'jpg'}`;
+      const uri = (bytes: Uint8Array) => `data:image/${format};base64,` + Buffer.from(bytes).toString('base64');
+      const cached = await batchRead(join(root, cachePath)).catch(() => null);
+      if (cached && (region ? cached[0] === 137 && cached[1] === 80 : cached[0] === 255 && cached[1] === 216)) return uri(cached);
+      decoded ??= decodeSource(sourceBytes);
+      if (!decoded.ok) return null;
+      const { width, height } = decoded.source;
+      if (region && (width !== region.size.width || height !== region.size.height)) return null;
+      const rendered = thumbnail(decoded.source, region?.box ?? { x: 0, y: 0, width, height }, !!region);
+      const encoded = encodeOutput(rendered.pixels, rendered.width, rendered.height, format, 74);
+      await batchWrite(root, cachePath, encoded.bytes);
+      return uri(encoded.bytes);
     }
-    const encoded = encodeOutput(pixels, WIDTH, HEIGHT, 'jpeg', 74);
-    await batchWrite(root, cachePath, encoded.bytes);
-    return uri(encoded.bytes);
+    if (overview) result.overview = await render();
+    if (detail && digest === detail.sha256 && boundedBox(detail.box, detail.size)) result.detail = await render(detail);
   } catch {
-    return null;
+    // A missing preview must leave the original artifact link usable.
   }
+  return result;
 }
 
 function rank(a: TriagePhoto, b: TriagePhoto): number {
@@ -100,8 +140,10 @@ export function marketplaceTriage(image: MarketplaceReportImage, root: string, d
 }
 
 async function card(root: string, photo: TriagePhoto): Promise<string> {
-  const before = photo.before ? await preview(root, photo.before) : null;
-  const after = photo.after ? await preview(root, photo.after) : null;
+  const detail = photo.detail;
+  const before = photo.before && (await previews(root, photo.before, true)).overview;
+  const after = photo.after && await previews(root, photo.after, true, detail && { ...detail, sha256: detail.afterSha256 });
+  let detailPair = '';
   function figure(label: string, path: string | undefined, thumbnail: string | null) {
     const body = thumbnail ? `<img loading="lazy" width="${WIDTH}" height="${HEIGHT}" src="${thumbnail}" alt="">`
       : '<span class="empty">' + (path ? 'Preview unavailable' : 'No candidate') + '</span>';
@@ -109,8 +151,17 @@ async function card(root: string, photo: TriagePhoto): Promise<string> {
       ? `<a class="preview" href="${escape(localLink(root, path))}" aria-label="${label}, full size, ${escape(photo.photo)}">${body}<span>${label} · full size</span></a>`
       : `<div class="preview">${body}<span>${label}</span></div>`;
   }
+  if (detail && after && after.detail) {
+    const detailInput = await batchInput(detail.before).catch(() => null);
+    if (detailInput && inside(root, detailInput)) {
+      const framed = await previews(root, detailInput, false, { ...detail, sha256: detail.beforeSha256 });
+      if (framed.detail) {
+        detailPair = `<div class="pair detail" role="group" aria-label="Branding detail">${figure('Before branding', detailInput, framed.detail)}${figure('After export', photo.after, after.detail)}</div>`;
+      }
+    }
+  }
   return `<article><h3 title="${escape(photo.photo)}">${escape(photo.photo)}</h3>
-<div class="pair">${figure('Before', photo.before, before)}${figure('After', photo.after, after)}</div>
+<div class="pair">${figure('Before', photo.before, before ?? null)}${figure('After', photo.after, after ? after.overview : null)}</div>${detailPair}
 <p>${escape(photo.action)}</p>${photo.reasons.length ? `<ul>${photo.reasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}</article>`;
 }
 
@@ -153,11 +204,13 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
   }
   const metadata = {
     schema: 'catalogue-batch-triage-v1', localOnly: true, providerRequests: 0, providerSpend: 0,
-    thumbnail: { width: WIDTH, height: HEIGHT, crop: 'center' },
+    thumbnail: { width: WIDTH, height: HEIGHT, crop: 'none', fit: 'contain' },
     counts: Object.fromEntries(groups.map(group => [group.status, group.rows.length])),
     hostPeakRssMiB: process.resourceUsage().maxRSS / 1024,
     stageTimes: stageTimes(rows), reasonCounts,
-    rows: groups.flatMap(group => group.rows.map(row => ({ ...row, before: row.before && localLink(root, row.before), after: row.after && localLink(root, row.after) }))),
+    rows: groups.flatMap(group => group.rows.map(({ detail, ...row }) => ({
+      ...row, before: row.before && localLink(root, row.before), after: row.after && localLink(root, row.after),
+    }))),
   };
   const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -174,6 +227,7 @@ details{margin:14px 0;border-top:1px solid #adc4c1}summary{padding:11px 0;cursor
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:11px}article{min-width:0;padding:10px;background:#fff;border:1px solid #cad8d6;border-radius:6px}
 h3{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 9px}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .preview{display:block;font-size:12px}.preview img,.empty{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#f1f5f4;border:1px solid #e0e6e5}
+.detail{margin-top:7px}.detail img{object-fit:contain}
 .empty{display:grid;place-items:center;color:#425b58}.preview span{display:block;margin-top:3px}.preview span.empty{display:grid}
 ul{padding-left:17px;margin:5px 0 0;font-size:13px;color:#394f4d}button{font:inherit;padding:4px 8px;margin:0 3px 3px 0;background:#f8fbfb;color:#23413e;border:1px solid #b9cdcb;border-radius:4px;cursor:pointer}
 </style>

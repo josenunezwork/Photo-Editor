@@ -600,6 +600,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Leaving them in the shared shell chunk makes it and editor-core import each
   // other, so keymap can read the Ask shortcuts before they initialize.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/effectHistoryCopy.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/untouchedEffect.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/lutEffect.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },

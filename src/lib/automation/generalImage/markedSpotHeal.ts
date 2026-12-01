@@ -8,7 +8,7 @@ import {
   spotHealSearchRect,
   spotHealSourceRegionIsOpaque,
 } from '@/tools/paint/spotHeal';
-import { SPOT_HEAL_MAX_POINTS, type MarkedHealPoint, type SpotHealRect } from './operationRegistry';
+import { SPOT_HEAL_MAX_POINTS, type MarkedHealPoint, type SpotHealRect } from './markedSpotHealContract';
 
 export interface SpotHealPatch extends SpotHealRect {
   /** Straight sRGB. Alpha is 255 only where RGB changed on the opaque source. */

@@ -454,6 +454,23 @@ export interface LayerResourceBridge {
     blendMode?: BlendMode,
     effect?: PaintCoverageEffect,
   ) => void;
+  applySelectionCoverage?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    coverage: Uint8Array | null,
+    color: readonly [number, number, number, number],
+    erase: boolean,
+  ) => boolean;
+  beginSelectionEditDifference?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    rect: { x: number; y: number; w: number; h: number },
+  ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
   /**
    * Dirty-rect image composite: writes only `rect` (drawable pixel space) while

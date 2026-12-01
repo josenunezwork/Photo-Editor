@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { createRef, useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
+import { peelProjectDetailEscape } from './projectDetailEscape';
 import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
@@ -67,6 +68,24 @@ describe('compact photo filters', () => {
     fireEvent.click(stars);
     expect(stars.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
+  });
+
+  it('collapses Filters on Escape and returns focus to its disclosure', () => {
+    const { unmount } = render(<Filters />);
+    const filters = screen.getByRole('button', { name: COPY.filters });
+    expect(peelProjectDetailEscape()).toBe(false);
+
+    fireEvent.click(filters);
+    screen.getByRole('button', { name: COPY.picks }).focus();
+    act(() => { expect(peelProjectDetailEscape()).toBe(true); });
+    expect(filters.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('group', { name: COPY.quickFilters })).toBeNull();
+    expect(document.activeElement).toBe(filters);
+    expect(peelProjectDetailEscape()).toBe(false);
+
+    fireEvent.click(filters);
+    unmount();
+    expect(peelProjectDetailEscape()).toBe(false);
   });
 
   it('exposes size, shape and look filters, shows a count when narrowed, and clears in one click', () => {

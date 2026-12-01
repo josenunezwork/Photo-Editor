@@ -46,14 +46,16 @@ function waitingAppearance(destination: ProjectWaitingDestination) {
   return { isNew, isReview, tone, action };
 }
 
-function WaitingAction({ waiting, labelId, onOpen }: {
+function WaitingAction({ waiting, labelId, distinguishReview, onOpen }: {
   readonly waiting: ProjectWaiting;
   readonly labelId: string;
+  readonly distinguishReview: boolean;
   readonly onOpen: OpenWaiting;
 }) {
   const { destination, reviewBatches } = waiting;
   const { isReview, action } = waitingAppearance(destination);
-  const button = <button aria-describedby={labelId}
+  const button = <button aria-describedby={distinguishReview ? undefined : labelId}
+    aria-label={distinguishReview ? COPY.reviewWaitingFor(waiting.label) : undefined}
     className="focus-ring min-h-7 shrink-0 rounded px-1 font-medium text-primary underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
     data-project-method-review-open={isReview ? 'true' : undefined}
     onClick={reviewBatches ? undefined : event => onOpen(destination, event.currentTarget)} type="button">{action}</button>;
@@ -71,6 +73,7 @@ export function ProjectWaitingNotice({ waiting, secondaryWaiting = null, onOpen,
   const { destination } = waiting;
   const primary = waitingAppearance(destination);
   const secondary = secondaryWaiting ? waitingAppearance(secondaryWaiting.destination) : null;
+  const distinguishReview = primary.isReview && secondary?.isReview === true;
   const isArrival = destination.kind === 'new-photos' && destination.arrivals;
   return <div aria-labelledby={labelId} className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-secondary"
     data-project-waiting data-project-new-photos={primary.isNew ? '' : undefined}
@@ -78,7 +81,7 @@ export function ProjectWaitingNotice({ waiting, secondaryWaiting = null, onOpen,
     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${primary.tone}`} />
     <span id={labelId}>{waiting.label}</span>
     <span aria-hidden="true">·</span>
-    <WaitingAction waiting={waiting} labelId={labelId} onOpen={onOpen} />
+    <WaitingAction waiting={waiting} labelId={labelId} distinguishReview={distinguishReview} onOpen={onOpen} />
     {primary.isNew ? <button aria-label={isArrival ? COPY.dismissNewPhotos : COPY.dismissPhotosToTry}
       className="focus-ring grid size-7 place-items-center rounded text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
       onClick={onDismissNewPhotos} type="button"><X aria-hidden="true" className="size-3.5" /></button> : null}
@@ -86,7 +89,7 @@ export function ProjectWaitingNotice({ waiting, secondaryWaiting = null, onOpen,
       <span aria-hidden="true">·</span>
       <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${secondary.tone}`} />
       <span id={secondaryLabelId}>{secondaryWaiting.label}</span>
-      <WaitingAction waiting={secondaryWaiting} labelId={secondaryLabelId} onOpen={onOpen} />
+      <WaitingAction waiting={secondaryWaiting} labelId={secondaryLabelId} distinguishReview={distinguishReview} onOpen={onOpen} />
     </span> : null}
   </div>;
 }

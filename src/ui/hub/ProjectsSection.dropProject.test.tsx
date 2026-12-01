@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ReactNode } from 'react';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -19,7 +20,8 @@ vi.mock('@/ui/projects/SyncControls', () => ({
 }));
 
 vi.mock('@/ui/projects/ProjectDetail', () => ({
-  ProjectDetail: ({ project }: { project: LibraryProject }) => <div data-testid="detail">{project.name}</div>,
+  ProjectDetail: ({ project, importNotice }: { project: LibraryProject; importNotice?: ReactNode }) =>
+    <div data-testid="detail">{project.name}{importNotice}</div>,
 }));
 
 vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
@@ -417,7 +419,7 @@ describe('several photos dropped on the hub', () => {
     expect(created[0]!.documents).toHaveLength(2);
     await waitFor(() => expect(document.querySelector('[data-project-import-results]')).not.toBeNull());
     expect(document.querySelector('[data-hub-drop-project="landed"]')).toBeNull();
-    expect(document.querySelector('[data-project-import-result] [data-hub-drop-open-tabs]')).not.toBeNull();
+    expect(screen.getByTestId('detail').querySelector('[data-project-import-result] [data-hub-drop-open-tabs]')).not.toBeNull();
   });
 
   it('discards the pixels already saved for photos read before the person chose tabs', async () => {

@@ -6,11 +6,13 @@ import { generalImageFrameMarginPixels, generalImageFramePreviewSize } from './f
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { parseLayerProgram } from './layerProgramContract';
 import {
+  applyLayerPhotoResize,
   applyLayerReframe,
   createLayerProgramRenderer,
   createLayerRenderCache,
   emitFencedPartialPreview,
   executeLayerProgram,
+  independentLayerProgramSuffix,
   planLayerFrameExpansion,
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
@@ -65,6 +67,43 @@ function rectMask(width: number, height: number, rect: PixelRect): Uint8Array {
   }
   return mask;
 }
+
+it('replays a chosen global adjustment after a cached patch and refuses a cache miss before it', async () => {
+  const source = makePhoto(32, 24);
+  const atlas = makeTestAtlas(source, {
+    mark: { x: 3, y: 5, width: 9, height: 6 },
+    'whole-photo': { x: 0, y: 0, width: source.width, height: source.height },
+  });
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [50, 70, 90] }, detail: 'none' } as const;
+  const tone = { id: 'tone', kind: 'adjust', where: { part: 'whole-photo' },
+    node: { type: 'exposure', params: { exposure: 0.5, blackLevel: 0 } } } as const;
+  const prefix: LayerProgram = {
+    programId: 'mark', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    pre: [patch], post: [], reframe: null, intent: [], queries: [], attempts: [],
+  };
+  const program = { ...prefix, post: [tone] };
+  const sourceCall = vi.fn(runSource);
+  const input = { workingSource: source, atlas, resolveMatte: adaptResolveMatteForRunner(), runSource: sourceCall, target: 'preview' as const };
+  const cache = createLayerRenderCache();
+  const beforeTone = await executeLayerProgram({ ...input, cache, program: prefix });
+  const replay = { cacheOnly: true, replaySuffixAfter: patch.id };
+  const result = await executeLayerProgram({ ...input, cache, program, ...replay });
+  expect(result.traces.map(trace => [trace.layerId, trace.fromCache])).toEqual([['mark', true], ['tone', false]]);
+  expect(result.raster.data).not.toEqual(beforeTone.raster.data);
+  expect(result.retainedAdjustments).toHaveLength(1);
+  await expect(executeLayerProgram({ ...input, program, cache: createLayerRenderCache(), ...replay })).rejects.toThrow('no longer cached');
+  for (const dependent of [
+    { ...program, post: [{ ...tone, where: { part: 'mark' } }] },
+    { ...program, post: [{ ...patch, id: 'another-patch' }] },
+    { ...program, reframe: { kind: 'perspective', width: 0, height: 0 } as const },
+    { ...program, reframe: { kind: 'frame', width: 48, height: 28, square: false,
+      margin: null, marginPixels: null, padding: [200, 200, 200], subject: { part: 'mark' } } as const },
+  ]) {
+    expect(independentLayerProgramSuffix(dependent, patch.id)).toBeNull();
+    await expect(executeLayerProgram({ ...input, program: dependent, cache, ...replay })).rejects.toThrow('cannot be replayed independently');
+  }
+  expect(sourceCall).toHaveBeenCalledOnce();
+});
 
 describe('measured collar publication limits', () => {
   const size = { width: 16, height: 16 };
@@ -260,6 +299,34 @@ const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
 };
 
 describe('LayerProgram runner, cache, and slider steering', () => {
+  it('replays a bounded resize on native pixels and projects odd-axis masks by the full source footprint', async () => {
+    const native = makePhoto(11, 9);
+    const workingSource = makePhoto(5, 4);
+    const size = { width: 8, height: 7 };
+    const prepared = applyLayerPhotoResize(workingSource, size, native)!;
+    const reframe = { kind: 'frame', ...size, square: false, margin: null, marginPixels: null, padding: 'transparent' } as const;
+    const program: LayerProgram = {
+      programId: 'resize', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], post: [], reframe, intent: [], queries: [], attempts: [],
+    };
+    const execution = await executeLayerProgram({
+      program, atlas: { ...makeTestAtlas(workingSource, {}), nativeSize: native }, workingSource,
+      target: 'preview', cache: createLayerRenderCache(), runSource, resolveMatte: resolveTestMatte,
+      retainedReframe: () => prepared.frame,
+    });
+    expect(execution.raster).toEqual(workingSource);
+    expect(execution.reframeFrame).toBe(prepared.frame);
+    const steps = buildLayerProgramOperationRaster(execution).programSteps!;
+    expect(renderLayerProgramPublication(native, steps).after).toEqual({
+      ...size, data: downsampleWholePhotoRgba(native.data, native.width, native.height, size.width, size.height),
+    });
+    const alpha = new Uint8Array(native.width * native.height).fill(255);
+    for (let y = 0; y < native.height; y++) alpha[y * native.width + 1] = 0;
+    const projected = reframeLayerProgramPermission({ alpha, size: native }, prepared.frame, size, true)!.alpha;
+    for (let y = 0; y < size.height; y++) expect(projected.slice(y * size.width, (y + 1) * size.width))
+      .toEqual(Uint8Array.of(0, 0, 255, 255, 255, 255, 255, 255));
+  });
+
   it('keeps 10% margins at native size and on a reduced preview', () => {
     const requested = { width: 3000, height: 3000 };
     const preview = generalImageFramePreviewSize(requested)!;

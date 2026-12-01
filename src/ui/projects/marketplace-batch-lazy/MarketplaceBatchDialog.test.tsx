@@ -147,7 +147,7 @@ it('announces the result limit and unfinished count in the single status', async
 it('seeds the open photo without reading pixels, allows files and removal', async () => {
   const source = createDocument({ name: 'Current.png', width: 1200, height: 800 });
   const capture = vi.fn();
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: capture, canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ readExportPreviewPixels: capture, canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
   expect(screen.getByText(COPY.thisPhoto(source.name, '1200 × 800 px'))).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(false);
   expect(screen.queryByText(COPY.noImages)).toBeNull();
@@ -160,13 +160,13 @@ it('seeds the open photo without reading pixels, allows files and removal', asyn
 });
 it('removing the only photo restores the empty batch and does not reload it', () => {
   const source = createDocument({ name: 'Current.png', width: 100, height: 80 });
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ readExportPreviewPixels: vi.fn(), canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
   fireEvent.click(screen.getByRole('button', { name: COPY.removeImage(source.name) }));
   expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByText(COPY.noImages)).toBeTruthy();
 });
 it('does not seed a document without a canvas capture path', () => {
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={createDocument({ name: 'Current', width: 10, height: 10 })} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={createDocument({ name: 'Current', width: 10, height: 10 })} canvasActions={{ canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
   expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
 });
 
@@ -179,7 +179,7 @@ it('opens only an explicit result click and closes only after a successful open'
   const source = createDocument({ name: 'Current', width: 10, height: 10 });
   vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
   const onClose = vi.fn(), open = vi.fn().mockResolvedValue({ opened: false });
-  render(<MarketplaceBatchDialog onClose={onClose} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: true, openFileByMode: open }} />);
+  render(<MarketplaceBatchDialog onClose={onClose} sourceDocument={source} canvasActions={{ readExportPreviewPixels: vi.fn(), canAddDocumentTab: true, openFileByMode: open }} />);
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   const button = await screen.findByRole('button', { name: COPY.openResult });
   expect(open).not.toHaveBeenCalled();
@@ -195,7 +195,7 @@ it('keeps the tab-limit reason readable beside a disabled Open Result', async ()
   const source = createDocument({ name: 'Current', width: 10, height: 10 });
   vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
   const open = vi.fn();
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: false, openFileByMode: open }} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ readExportPreviewPixels: vi.fn(), canAddDocumentTab: false, openFileByMode: open }} />);
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   const button = await screen.findByRole('button', { name: COPY.openResult });
   expect(button.hasAttribute('disabled')).toBe(true);
@@ -208,7 +208,7 @@ it('does not offer Open Result for added-file results or missing output bytes', 
   const result = openPhotoResult(source);
   result.files = new Map();
   vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(result);
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ readExportPreviewPixels: vi.fn(), canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   await screen.findByRole('heading', { name: COPY.results });
   expect(screen.queryByRole('button', { name: COPY.openResult })).toBeNull();
@@ -300,17 +300,20 @@ it('cuts out the exact open-photo capture without another document read or Histo
   const source = createDocument({ name: 'Original', width: 2, height: 1 });
   useEditorStore.setState({ document: source });
   const before = useEditorStore.getState();
-  const snapshot = vi.fn().mockResolvedValue({ width: 2, height: 1, blob: { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } });
+  const rgba = new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255]);
+  const readPixels = vi.fn().mockResolvedValue({ width: 2, height: 1, data: rgba });
   vi.mocked(runMarketplaceBatchInBrowser).mockImplementationOnce(async items => {
-    await items[0]!.load(new AbortController().signal);
+    const loaded = await items[0]!.load(new AbortController().signal);
+    expect(loaded.kind).toBe('pixels');
+    if (loaded.kind === 'pixels') loaded.rgba = new Uint8Array();
     return { ...stubResult(), report: { ...stubResult().report, images: [] }, skipped: [{ item: items[0]!, reason: 'opaque' }] };
   });
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: snapshot, canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ readExportPreviewPixels: readPixels, canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   await screen.findByRole('button', { name: COPY.cutout });
-  expect(snapshot).toHaveBeenCalledTimes(1);
+  expect(readPixels).toHaveBeenCalledTimes(1);
   vi.mocked(cutoutMarketplaceInput).mockImplementationOnce(async captured => {
-    expect(await captured.load(new AbortController().signal)).toEqual({ kind: 'bytes', bytes: new Uint8Array([1, 2, 3]) });
+    expect(await captured.load(new AbortController().signal)).toEqual({ kind: 'pixels', width: 2, height: 1, rgba });
     return { item: retainMarketplaceInput(captured, { kind: 'bytes', bytes: new Uint8Array([9]) }), preview: new Blob(['cutout']) };
   });
   fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
@@ -321,7 +324,7 @@ it('cuts out the exact open-photo capture without another document read or Histo
   });
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   await screen.findByRole('button', { name: COPY.openResult });
-  expect(snapshot).toHaveBeenCalledTimes(1);
+  expect(readPixels).toHaveBeenCalledTimes(1);
   expect(useEditorStore.getState()).toBe(before);
 });
 
@@ -429,7 +432,7 @@ it('previews a failed source and requires an explicit keep-background choice bef
 it.each([false, true])('offers the engine only for a saved tab setup and never auto-starts it (%s)', async connected => {
   if (connected) generalImageSessionSetup.set({ pairingAddress: 'http://127.0.0.1:8765/#' + 'a'.repeat(64), sharePreviews: false, maxModelCostMicros: 0, pace: 'each-candidate', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
   const source = createDocument({ name: 'Open', width: 2, height: 1 }), open = vi.fn(), close = vi.fn(), sam = vi.fn();
-  render(<MarketplaceBatchDialog onClose={close} canvasActions={{ snapshotComposite: vi.fn(), openFileByMode: open, canAddDocumentTab: true, openSamSelection: sam }} sourceDocument={source} />);
+  render(<MarketplaceBatchDialog onClose={close} canvasActions={{ readExportPreviewPixels: vi.fn(), openFileByMode: open, canAddDocumentTab: true, openSamSelection: sam }} sourceDocument={source} />);
   await failProduct();
   expect(sam).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
@@ -442,7 +445,7 @@ it.each([false, true])('offers the engine only for a saved tab setup and never a
 });
 it('opens the failed source and arms Magic Wand only on its own click', async () => {
   const close = vi.fn(), open = vi.fn().mockResolvedValue({ opened: true });
-  render(<MarketplaceBatchDialog onClose={close} canvasActions={{ snapshotComposite: vi.fn(), openFileByMode: open, canAddDocumentTab: true }} />);
+  render(<MarketplaceBatchDialog onClose={close} canvasActions={{ readExportPreviewPixels: vi.fn(), openFileByMode: open, canAddDocumentTab: true }} />);
   await failProduct();
   expect(open).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.manual }));

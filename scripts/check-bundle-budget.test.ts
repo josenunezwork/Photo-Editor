@@ -81,6 +81,7 @@ import {
   type WasmReport,
 } from './check-bundle-budget';
 import { WORKER_OUTPUT_FILE_KINDS, workerOutputFileName } from './chunk-policy';
+import { buildPrecacheManifest } from './sw-build';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 describe('evaluateSourcePathPinExistence', () => {
@@ -538,7 +539,9 @@ describe('evaluateBundleBudget', () => {
     // Verify readBundleReport wires hosted (no precache manifest) vs standalone automatically.
     const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-hosted-closure-'));
     try {
+      const codec = 'image-codecs-lazy/image-codecs-B82yU20D.js';
       mkdirSync(resolve(dist, 'assets'), { recursive: true });
+      mkdirSync(resolve(dist, 'image-codecs-lazy'), { recursive: true });
       mkdirSync(resolve(dist, 'export-dialog-lazy'), { recursive: true });
       writeFileSync(
         resolve(dist, 'index.html'),
@@ -548,9 +551,10 @@ describe('evaluateBundleBudget', () => {
       writeFileSync(resolve(dist, 'assets', 'AutomationRoot-aaa.js'), 'import "./automation-dep-bbb.js";');
       writeFileSync(resolve(dist, 'assets', 'automation-dep-bbb.js'), 'export const a = 1;');
       writeFileSync(resolve(dist, 'assets', 'non-resident-dep.js'), 'export const dep = "payload";');
+      writeFileSync(resolve(dist, codec), 'export const decode = 1;');
       writeFileSync(
         resolve(dist, 'export-dialog-lazy', 'dialog-1.js'),
-        'import "../assets/index-abc.js"; import "../assets/AutomationRoot-aaa.js"; import "../assets/non-resident-dep.js";',
+        `import "../assets/index-abc.js"; import "../assets/AutomationRoot-aaa.js"; import "../assets/non-resident-dep.js"; import "../${codec}";`,
       );
 
       // Hosted dist: no manifest.webmanifest / precache-manifest.json -> includes non-resident-dep.js.
@@ -559,6 +563,7 @@ describe('evaluateBundleBudget', () => {
       expect(hostedDialog?.closureChunkPaths).toEqual([
         'assets/non-resident-dep.js',
         'export-dialog-lazy/dialog-1.js',
+        codec,
       ]);
 
       // Standalone dist: manifest.webmanifest + precache-manifest.json -> excludes precached assets/.
@@ -572,9 +577,15 @@ describe('evaluateBundleBudget', () => {
           './assets/AutomationRoot-aaa.js',
           './assets/automation-dep-bbb.js',
           './assets/non-resident-dep.js',
+          `./${codec}`,
         ]),
       );
       const standaloneDiskReport = readBundleReport(dist);
+      const codecBytes = hostedDiskReport.nonAgentOnDemandChunkGzipBytes['image-codecs-lazy']?.['image-codecs-B82yU20D.js'];
+      expect(codecBytes).toBeGreaterThan(0);
+      expect(standaloneDiskReport.precachedImageDecodeChunkGzipBytes).toEqual({ [codec]: codecBytes });
+      expect(standaloneDiskReport.nonAgentOnDemandChunkGzipBytes['image-codecs-lazy']).toEqual({});
+      expect(standaloneDiskReport.precacheUrlCountsByExt?.['.js']).toBe(5);
       const standaloneDialog = standaloneDiskReport.firstUseChunks?.find(
         (c) => c.path === 'export-dialog-lazy/dialog-1.js',
       );
@@ -1877,6 +1888,29 @@ describe('evaluatePrecacheManifest', () => {
 
 describe('evaluatePrecacheStaticImportBoundary', () => {
   const shell = ['./', './index.html'];
+
+  it('requires the emitted first-open worker and its codec imports in the install manifest', () => {
+    const worker = 'worker-lazy/codec-worker-decode-Dqz0QmXG.js';
+    const codec = 'image-codecs-lazy/image-codecs-B82yU20D.js';
+    const exportEncoder = 'image-codecs-lazy/export-jpeg-encoder-c833dW91.js';
+    const artifacts = {
+      [worker]: `import "../${codec}";`,
+      [codec]: `const loadExport = () => import("./${exportEncoder.split('/')[1]}");`,
+      [exportEncoder]: 'export const encoder = 1;',
+    };
+    const urls = JSON.parse(buildPrecacheManifest(Object.keys(artifacts))) as string[];
+    const installed = { offlineArtifact: true, urls };
+    expect(evaluatePrecacheManifest(installed, precachePolicy)).toEqual([]);
+    expect(evaluatePrecacheStaticImportBoundary(artifacts, installed, precachePolicy)).toEqual([]);
+    expect(evaluatePrecacheManifest({ ...installed, urls: [...urls, `./${exportEncoder}`] }, precachePolicy))
+      .toEqual([expect.stringContaining(exportEncoder)]);
+    expect(evaluatePrecacheStaticImportBoundary(
+      artifacts, { ...installed, urls: urls.filter((url) => url !== `./${worker}`) }, precachePolicy,
+    )).toEqual([expect.stringContaining(`missing ${worker}`)]);
+    expect(evaluatePrecacheStaticImportBoundary(
+      artifacts, { ...installed, urls: urls.filter((url) => url !== `./${codec}`) }, precachePolicy,
+    )).toContainEqual(expect.stringContaining(`${worker} STATICALLY imports ${codec}`));
+  });
 
   it('allows a precached chunk to DYNAMICALLY import a first-use root', () => {
     // The shell can load an Ask draft on demand without caching it at install.

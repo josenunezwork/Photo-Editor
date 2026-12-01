@@ -1,4 +1,4 @@
-import type { MarkedHealPoint, SpotHealRect } from '@/lib/automation/generalImage/operationRegistry';
+import type { MarkedHealPoint, SpotHealRect } from '@/lib/automation/generalImage/markedSpotHealContract';
 
 export const SPOT_FIXTURE_SIZE = { width: 191, height: 157 };
 export const SPOT_FIXTURE_RGB = [166, 152, 132] as const;

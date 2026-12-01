@@ -494,6 +494,31 @@ describe('standalonePrecachePaths', () => {
     expect(list).toEqual(['./', './index.html', './assets/editor-core.js', './assets/saveProjectEdit.js']);
   });
 
+  it('precaches the first-open decoder and its shared codec chunks without warming optional workers', () => {
+    for (const hash of ['Dqz0QmXG', '-9_aB4de']) {
+      const list = JSON.parse(standalonePrecachePaths(['app.js', 'worker-codec-core.js'], [], [], {
+        worker: [
+          `codec-worker-decode-${hash}.js`,
+          `codec-worker-pack-${hash}.js`,
+          `codec-worker-export-${hash}.js`,
+          `codec-worker-recovery-${hash}.js`,
+          `wholeLayerKernels-${hash}.js`,
+          `nested/codec-worker-decode-${hash}.js`,
+        ],
+        imageCodecs: [`image-codecs-${hash}.js`, `export-jpeg-encoder-${hash}.js`],
+      }));
+      expect(list).toEqual([
+        './',
+        './index.html',
+        './assets/app.js',
+        './assets/worker-codec-core.js',
+        `./image-codecs-lazy/image-codecs-${hash}.js`,
+        `./worker-lazy/codec-worker-decode-${hash}.js`,
+        `./worker-lazy/codec-worker-pack-${hash}.js`,
+      ]);
+    }
+  });
+
   it('matches the worker-build root without capturing a nested lookalike', () => {
     expect(isOnDemandWorkerAssetPath('worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
     expect(isOnDemandWorkerAssetPath('./worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
