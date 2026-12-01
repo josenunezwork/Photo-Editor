@@ -27,7 +27,7 @@ describe.each([
     let frame = refined;
     const restart = vi.fn(() => { frame = sessionCropRect('free', canvas); });
     render(<CropSessionOptions restart={restart} />);
-    const field = screen.getByRole('spinbutton', { name: label });
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: label });
     const nextControl = screen.getByRole(key === 'width' ? 'spinbutton' : 'button', { name: nextLabel });
     const blur = vi.fn();
     field.addEventListener('blur', blur);
@@ -54,7 +54,7 @@ describe.each([
     expect(currentFrame()).toBe(refined);
     expect(restart).not.toHaveBeenCalled();
     expect(useCropSession.getState()[key]).toBe(initial);
-    expect(field).toHaveValue(initial);
+    expect(field.valueAsNumber).toBe(initial);
   });
 
   it('commits a valid change once and rebuilds with the new ratio', async () => {
