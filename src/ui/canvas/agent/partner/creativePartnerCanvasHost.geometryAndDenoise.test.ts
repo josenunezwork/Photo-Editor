@@ -8,6 +8,7 @@ import {
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -379,6 +380,46 @@ function createTiltedHorizonPixels(width: number, height: number, tiltDegrees: n
   }
   return data;
 }
+
+it.each(['make this area much brighter', 'make it brighter'])('keeps "%s" as a feathered adjustment and undoes it in one step', async text => {
+  const width = 17, height = 11;
+  const h = createRealSessionHarness({ width, height });
+  const mask = new Float32Array(width * height);
+  for (let x = 3; x <= 8; x++) mask[4 * width + x] = x === 3 ? 0.25 : x === 8 ? 0.5 : 1;
+  const state = useEditorStore.getState();
+  const document = { ...state.document!, selection: createSelectionFromMask(width, height, mask, 2) };
+  useEditorStore.setState({ document });
+  const pixels = h.layerStore.get('base')!.data.slice();
+  expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
+  expect(h.session.client.dispatch({ type: 'submit', text, context: h.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+
+  const expected = Float32Array.from(mask, (_, index) => {
+    const topDown = (height - 1 - Math.floor(index / width)) * width + index % width;
+    return Math.round(mask[topDown]! * 255) / 255;
+  });
+  const preview = h.shownPreview()!;
+  const previewLayer = preview.layers.find(layer => layer.type === 'adjustment');
+  expect(previewLayer).toMatchObject({ hasMask: true, effects: [{ type: 'exposure' }] });
+  expect(h.maskStore.get(previewLayer!.id)?.data).toEqual(expected);
+  expect(useEditorStore.getState().document).toBe(document);
+  expect(useEditorStore.getState().history).toBe(state.history);
+
+  expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
+  const kept = useEditorStore.getState();
+  const keptLayer = kept.document?.layers.find(layer => layer.type === 'adjustment');
+  expect(keptLayer).toMatchObject({ hasMask: true, effects: [{ type: 'exposure' }] });
+  expect(h.maskStore.get(keptLayer!.id)).toMatchObject({ width, height, data: expected });
+  expect(kept.document?.selection).toBe(document.selection);
+  expect(kept.history.undoStack).toHaveLength(state.history.undoStack.length + 1);
+  expect(h.layerStore.get('base')?.data).toEqual(pixels);
+
+  kept.undo();
+  expect(useEditorStore.getState().document).toBe(document);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(state.history.undoStack.length);
+  expect(h.maskStore.has(keptLayer!.id)).toBe(false);
+  expect(h.layerStore.get('base')?.data).toEqual(pixels);
+});
 
 describe('Ask crop, straighten and denoise end-to-end through the canvas host', () => {
   it('renders and keeps the effect before the crop on the source and the effects after it on the framed backdrop', async () => {

@@ -1,0 +1,171 @@
+{
+  "base": "40bf5141d",
+  "baselineSourceSha256": "ebce233c7bd158db27284669b9b2b450814820692f60639007480438540fbf93",
+  "cases": [
+    {
+      "case": "procedural white",
+      "width": 320,
+      "height": 320,
+      "digest": "a1280f72a2ffa270668569fba830f1aa6535c981e4330221c8421c7b3dfe8526",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "procedural clutter",
+      "width": 320,
+      "height": 320,
+      "digest": "256a04149b147c68a88e140e15f284f7c2197689928320c44311815e8216ed0a",
+      "calls": {
+        "srgb8_to_lab": 3,
+        "linear_rgb_to_lab": 3,
+        "lab_curve": 3,
+        "delta_e2000_lab": 2,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "01-61362GY-A_f1.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "caa4b41e70df130ffa5e031cbb98fc7605972edeb495135706ac8fc31be1df0b",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "02-62362TN-A_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "a645633e79bfd5d50e86fb5455f370f329497a287f185582fee45568503f076a",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "03-63362BL-A_f1.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "d452b3c08009f60c2a4f5341e607a2a1d85fef47deb0061ac60c8a3f6f47d18f",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "05-66362GY-A_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "b452a017cfe7df4bdf943eaf8bbf6c6b85cfcbabb86eac59c9977827767cfcd5",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "06-66016TN-A_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "d186a8d2e8e0dc529229dde6c54b5c26177378d44cf1750e6adef6f927cc2b9e",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "07-51365GY-A_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "33052149b8e26cd22e63464e0f77f650709b775f8feb6367ea601ea01edbcac1",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "08-52365TN-A_f1.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "044893c4dac444df2fcfbc50ad182587e5b5a9686b3a855ff84baa7b7adb16c6",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "09-53365BL-A_f1.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "261759887de715eec2cb61b9e269e4c9868a4185ad7de7206b5ac6c72f54cc69",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "10-54368TN-A_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "35db0a7d16a1ae50b3b52ff6c5f5bd39fc839356aee08eb6c1e90d37ffb2cebe",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    },
+    {
+      "case": "20-S-61362GY-A_f3.jpg",
+      "width": 1000,
+      "height": 1000,
+      "digest": "f710eb1e63489d447564a813bbc7d3ba275ddec8afead1e09fc5a82b41f23c4f",
+      "calls": {
+        "srgb8_to_lab": 4,
+        "linear_rgb_to_lab": 4,
+        "lab_curve": 4,
+        "delta_e2000_lab": 3,
+        "linear_to_srgb": 3
+      }
+    }
+  ],
+  "candidate": "d9ece6067",
+  "inputBank": "E15 lockers-1000 development photos and the white and clutter cases from marketplaceCutout_test.py",
+  "digestContents": [
+    "alpha float32 little endian",
+    "foreground RGB bytes",
+    "sorted measurements JSON"
+  ],
+  "runtime": "Python 3.11.12, NumPy 1.26.4, SciPy 1.11.4, Pillow 10.2.0",
+  "differences": 0
+}

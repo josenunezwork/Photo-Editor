@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { createGeneralImageWorkerClient, GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from '@/lib/automation/generalImage/client';
@@ -125,8 +126,8 @@ function makeHarness(status: GeneralImageWorkerStatus = geminiStatus()) {
     publish: vi.fn(async () => ({ status: 'cancelled' as const })),
   };
 
-  const controller = createGeneralImageTaskController(worker, canvas);
-  return { controller, worker, source, mask, plannerRequests, imageRequests };
+  const createController = () => createGeneralImageTaskController(worker, canvas);
+  return { createController, controller: createController(), canvas, worker, source, mask, plannerRequests, imageRequests };
 }
 
 describe('GeneralImageTaskController approved reference photo consent & digest recording (ADR 0164)', () => {
@@ -236,6 +237,41 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
     const view = controller.getSnapshot();
     expect(view.sentApprovedReferenceDigests).toEqual([digestA, digestB]);
     controller.dispose();
+  });
+
+  it.each(['assignment continuation', 'fresh follow-up'] as const)('requires a fresh reference tick for a %s', async route => {
+    const { createController, controller, canvas, source, mask, imageRequests } = makeHarness();
+    const active = route === 'assignment continuation' ? controller : createGeneralImageFollowupController(createController, canvas, 0);
+    if (active !== controller) controller.dispose();
+    const binding = { documentId: 'doc-1', revision: 1, generation: 1 };
+    const reference = solidAsset('ref-locker', 'lockers.png', 'reference', 4, 4, [20, 40, 80, 255]);
+    vi.mocked(canvas.capture).mockResolvedValue({ asset: source, binding, sourceKey: 'doc-1' });
+    try {
+      await active.start({
+        goal: 'Match the marked panel to the reference',
+        assets: [source, mask, reference],
+        binding, sourceKey: 'doc-1', areaEdit: true, areaOrigin: 'person', sharePreviews: false,
+        maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000,
+        approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true }],
+      });
+      expect(imageRequests).toHaveLength(1);
+      expect(imageRequests[0]?.approvedReference?.asset.rgbaBase64).toBe(reference.rgbaBase64);
+      if (route === 'assignment continuation') {
+        active.stop();
+        await vi.waitFor(() => expect(active.getSnapshot().canContinue).toBe(true));
+        await active.continueAssignment('Try a new edit on this area.');
+      } else {
+        await generalImageFollowups(active)!.send('Try again');
+      }
+      expect(imageRequests).toHaveLength(2);
+      expect(imageRequests[1]!.taskId).not.toBe(imageRequests[0]!.taskId);
+      expect(imageRequests[1]!.approvedReference).toBeUndefined();
+      expect(imageRequests[1]!.approvedReferences).toBeUndefined();
+      expect(imageRequests[1]!.approvedReferenceDigests).toBeUndefined();
+      expect(JSON.stringify(imageRequests[1])).not.toContain(reference.rgbaBase64);
+    } finally {
+      active.dispose();
+    }
   });
 
   it('releases the hold without sending an approved photo when Stop lands at dispatch', async () => {

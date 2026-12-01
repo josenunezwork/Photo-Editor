@@ -40,6 +40,7 @@ import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
 import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
 import { registerMarkCollar } from './markCollarRepair';
+import { registerPaidMarkSource } from './paidMarkFootprint';
 
 function makePhoto(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -1171,4 +1172,52 @@ it('samples outside a spatial adjustment ROI in preview and native Keep without 
     fullFrameDeltas.push(measureOutsideMatteMaxDelta(reference, result, fullFrame, new Uint8Array(matte.length)));
   }
   expect(fullFrameDeltas).toEqual([0, 0]);
+});
+
+it('keeps a paid source-reverted cell unchanged at native size on fresh and cached previews', async () => {
+  const working = makePhoto(16, 16);
+  const native = makePhoto(32, 32);
+  const roi = { x: 0, y: 0, width: 16, height: 16 };
+  const alpha = new Uint8Array(16 * 16).fill(255);
+  const source = { generative: { prompt: 'Remove the mark.', refs: [] } } as const;
+  registerPaidMarkSource(source, { roi, alpha });
+  const program: LayerProgram = {
+    programId: 'paid-revert', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source, detail: 'none' }],
+    post: [], reframe: null, intent: [], queries: [], attempts: [],
+  };
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(working, { mark: roi }),
+    nativeSize: native,
+    getMask(_ref, grid, crop) {
+      const size = crop ?? (grid === 'working' ? working : native);
+      return new Uint8Array(size.width * size.height).fill(255);
+    },
+  };
+  const cache = createLayerRenderCache();
+  const producer = vi.fn<RunSourceFn>((_source, crop) => {
+    const data = crop.data.slice();
+    for (let i = 0; i < data.length; i += 4) {
+      if (i / 4 === 8 * 16 + 8) continue;
+      data.set([220, 220, 220, 255], i);
+    }
+    return { ...crop, data };
+  });
+  const preview = () => executeLayerProgram({
+    program, atlas, workingSource: working, target: 'preview', resolveMatte: adaptResolveMatteForRunner(),
+    cache, runSource: producer,
+  });
+  for (let run = 0; run < 2; run++) {
+    const execution = await preview();
+    expect(execution.retainedPatches).toHaveLength(1);
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!).after;
+    for (const y of [16, 17]) for (const x of [16, 17]) {
+      const offset = (y * 32 + x) * 4;
+      expect(kept.data.slice(offset, offset + 4)).toEqual(native.data.slice(offset, offset + 4));
+    }
+    expect(kept.data[(16 * 32 + 8) * 4]).toBe(220);
+    expect(execution.retainedPatches[0]!.alpha[8 * 16 + 8]).toBe(0);
+    expect(execution.retainedPatches[0]!.alpha[8 * 16 + 7]).toBe(255);
+  }
+  expect(producer).toHaveBeenCalledTimes(1);
 });
