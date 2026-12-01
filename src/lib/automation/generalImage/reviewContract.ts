@@ -115,7 +115,7 @@ export function layerKindOf(layer: Layer): ReviewLayerKind {
 export function reframeKindOf(reframe: ReframeSpec): ReviewLayerKind {
   if (reframe.kind === 'frame') return 'reframe-frame';
   if (reframe.kind === 'crop') return 'reframe-crop';
-  if (reframe.kind === 'straighten') return 'reframe-straighten';
+  if (reframe.kind === 'straighten' || reframe.kind === 'perspective') return 'reframe-straighten';
   return 'reframe-upscale';
 }
 

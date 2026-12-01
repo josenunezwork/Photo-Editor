@@ -138,6 +138,7 @@ export type ReframeSpec =
       height: number;
       rotationDegrees: number | null;
     }>
+  | Readonly<{ kind: 'perspective'; width: 0; height: 0 }>
   | Readonly<{
       kind: 'upscale';
       scale: number;
@@ -396,6 +397,7 @@ export interface LayerRenderCacheEntry {
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly preserveCoverage?: true;
 }
 
 export type RenderTarget = 'preview' | 'native-keep';

@@ -66,6 +66,26 @@ describe('layerProgramContract', () => {
     expect(parseReframeSpec({ ...reframe, box: { ...reframe.box, right: 2650 } })).toBeNull();
   });
 
+  it('accepts an automatically measured perspective crop without planner-supplied angles', () => {
+    const reframe = { kind: 'perspective', width: 0, height: 0 };
+    expect(parseReframeSpec(reframe)).toEqual(reframe);
+    expect(parseReframeSpec({ ...reframe, verticalTiltDeg: 12 })).toBeNull();
+    const reply = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', summary: 'Straighten the verticals.', reframe, pre: [], post: [], queries: [],
+      intent: [{ id: 'goal', layerId: 'reframe', say: 'Straighten the verticals.' }],
+    })!;
+    expect(reply).not.toBeNull();
+    const requestedScene = { ...baseScene, perspective: true as const };
+    const context = { ...planContext, scene: requestedScene };
+    const schema = JSON.stringify(generalImageLayerProgramSchema(context, false));
+    expect(schema).toContain('"perspective"');
+    expect(schema.length).toBeLessThan(55 * 1024);
+    expect(JSON.stringify(generalImageLayerProgramSchema(planContext, false))).not.toContain('"perspective"');
+    expect(generalImageLayerProgramReplyAllowed(reply, context, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed(reply, planContext, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(reply, { ...context, scene: { ...requestedScene, hasUserMask: true } }, false)).toBe(false);
+  });
+
   it('admits an offline studio reference match only with an attached photo', () => {
     const scene = {
       ...baseScene,

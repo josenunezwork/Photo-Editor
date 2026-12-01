@@ -222,12 +222,13 @@ describe('host-shipped Python helper preludes', () => {
 
   it('admits the shipped measured removal program with its overlay helper', () => {
     const program = measuredMarkRemovalProgram(false, false);
-    expect(generalImageReferencedPythonHelpers(program)).toEqual([
-      GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME,
+    expect(prepareGeneralImageProgram(program)).toEqual({ program, lineOffset: 0 });
+    const [prelude, inpaint, vent] = program.split('\n');
+    expect(shippedEntries(prelude!).map(entry => entry.name)).toEqual([
+      GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, 'measuredMarkRemoval.py',
     ]);
-    const prepared = prepareGeneralImageProgram(program);
-    expect(prepared?.lineOffset).toBe(1);
-    expect(prepared?.program.endsWith(program)).toBe(true);
+    expect(inpaint).toBe('_MEASURED_REMOVAL_INPAINT_QUALIFIED = False');
+    expect(vent).toBe('_MEASURED_REMOVAL_VENT_GUARD = False');
   });
 
   it('checks the combined length of every shipped prelude, not each one alone', () => {
