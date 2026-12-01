@@ -8,25 +8,30 @@ import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
+import { crop } from '../studioAssets/images';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
-import { canonical, decodedToneCaptureIdentity, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
+import { canonical, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
-import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
-import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
+import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
+import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
+import { BatchJournal, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
-import { readComparableViews } from './comparableViews';
-import { presentationMarkClearance, presentationMarkOverlapsSubject } from './presentationFrameProgram';
-import { presentationMarkReference, type PresentationMarkResult } from './presentationMarkProgram';
+import { readComparableViewLabels } from './comparableViews';
+import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
+import { presentationMarkReference, type ApprovedPresentationMark } from './presentationMarkProgram';
 
 const REVISION = 'catalogue-prepare-v1';
+// Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
+const RENDER_REVISION: number = 1;
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
+// Revisit retained variants that may have used an out-of-bounds or overlapping mark.
+const ASPECT_MARK_SEPARATION_REVISION = 'editor-cutout-v1-aspect-mark-v1';
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
 
 async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknown> {
@@ -42,13 +47,7 @@ async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknow
   }
 }
 
-async function sourceFor(
-  assets: string,
-  item: PlannedImage,
-  spec: PresentationSpec,
-  specSha256: string,
-  toneAdjustment: ImageToneAdjustment | null = null,
-) {
+async function sourceFor(assets: string, item: PlannedImage) {
   let source: Buffer | null = null, sourceError: string | null = null;
   try {
     const path = refuseHeldOutPath(await assetPath(assets, refuseHeldOutPath(item.image.path)));
@@ -58,19 +57,31 @@ async function sourceFor(
     if (environmentError(error)) throw error;
     sourceError = message(error);
   }
-  const sourceSha256 = source ? hash(source) : null;
-  const separationRevision = spec.stages.separation === 'editor' ? EDITOR_SEPARATION_REVISION : SEGMENTATION_REVISION;
-  const fingerprintPayload: Record<string, unknown> = {
+  return { source, sourceError, sourceSha256: source ? hash(source) : null };
+}
+
+function identityFor(
+  item: PlannedImage,
+  { sourceSha256, sourceError }: Awaited<ReturnType<typeof sourceFor>>,
+  spec: PresentationSpec, specSha256: string, listingRenderSha256: string,
+  profile: { toneMode: string; toneLabels: { productGroup: string | null; comparableView?: string | null } | null; markSize: { width: number; height: number } | null },
+  toneAdjustment: ImageToneAdjustment | null,
+): CatalogueRenderIdentity {
+  const separationRevision = spec.stages.separation !== 'editor' ? SEGMENTATION_REVISION
+    : spec.mark && spec.mark.mode !== 'relative' && reviewsAspectVariantsSeparately(spec)
+      ? ASPECT_MARK_SEPARATION_REVISION : EDITOR_SEPARATION_REVISION;
+  const shared = {
     revision: REVISION,
     separationRevision,
     ...(spec.stages.separation === 'editor' && spec.mark ? { markQualification: 'encoded-footprint-v1' } : {}),
     sourceSha256,
     sourceError,
     specSha256,
-    listing: item.listing,
     image: item.image,
     filenames: item.filenames,
   };
+  // Exact resumes can still validate the snapshot fingerprint written by older manifests.
+  const fingerprintPayload: Record<string, unknown> = { ...shared, listing: item.listing };
   if (spec.stages.tone === 'match' && toneAdjustment) {
     fingerprintPayload.toneAdjustment = {
       exposureEv: toneAdjustment.exposureEv,
@@ -79,8 +90,10 @@ async function sourceFor(
       ...(isHardwareAdjustment(toneAdjustment) ? { hardwareAnchors: 1, toneEvidence: toneAdjustment } : {}),
     };
   }
-  const fingerprint = hash(canonical(fingerprintPayload));
-  return { source, sourceError, sourceSha256, fingerprint };
+  return {
+    fingerprint: hash(canonical(fingerprintPayload)),
+    renderFingerprint: hash(canonical({ ...shared, renderRevision: RENDER_REVISION, listingRenderSha256, profile, toneAdjustment })),
+  };
 }
 
 async function previousRows(root: string): Promise<{ rows: ImageRow[]; listingSnapshots: Record<string, Listing> }> {
@@ -118,18 +131,6 @@ async function previousRows(root: string): Promise<{ rows: ImageRow[]; listingSn
   return { rows: saved.rows as ImageRow[], listingSnapshots: saved.listingSnapshots as Record<string, Listing> };
 }
 
-async function intact(root: string, row: ImageRow): Promise<boolean> {
-  for (const output of row.outputs) {
-    try {
-      const path = await batchInput(join(root, output.path));
-      if (!inside(root, path) || hash(await readFile(path)) !== output.sha256) return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
-}
-
 async function retainedRows(root: string, repair = true) {
   const saved = await previousRows(root), journal = await BatchJournal.read<ImageRow>(root, repair);
   const rows = new Map(saved.rows.map(row => [row.imageId, row]));
@@ -147,7 +148,7 @@ async function retainedRows(root: string, repair = true) {
   return { rows: [...rows.values()], listingSnapshots: saved.listingSnapshots, journal };
 }
 
-async function recoverAttempt(root: string, imageId: string, fingerprint: string, resume: boolean): Promise<ImageRow | undefined> {
+async function recoverAttempt(root: string, imageId: string, accept: (row: ImageRow) => Promise<boolean>): Promise<ImageRow | undefined> {
   const rowRoot = join(root, 'stages', imageId);
   const names = await readdir(rowRoot).catch(error => { if (missing(error)) return []; throw error; });
   const attempt = names.filter(name => /^attempt-\d{6}$/u.test(name)).sort().at(-1);
@@ -158,8 +159,7 @@ async function recoverAttempt(root: string, imageId: string, fingerprint: string
   if (!isRecord(intent) || typeof intent.fingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(intent.fingerprint)) return;
   const completed = await readJson(join(work, 'row.json')).catch(error => { if (!missing(error)) throw error; }) as ImageRow | undefined;
   if (completed) {
-    if (resume && completed.imageId === imageId && completed.fingerprint === fingerprint
-      && completed.complete && completed.status !== 'error' && await intact(root, completed)) return completed;
+    if (completed.imageId === imageId && completed.evidenceDirectory === relative(root, work) && await accept(completed)) return completed;
     return;
   }
   // These two directories are scratch allocated by this runner before publishing row.json.
@@ -170,7 +170,7 @@ async function recoverAttempt(root: string, imageId: string, fingerprint: string
   await rm(work, { recursive: true });
 }
 
-function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | null, spec: PresentationSpec): ImageRow {
+function rowFor(item: PlannedImage, identity: CatalogueRenderIdentity, sourceSha256: string | null, spec: PresentationSpec): ImageRow {
   return {
     imageId: item.id,
     listingId: item.listing.id,
@@ -180,7 +180,7 @@ function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | 
     url: item.listing.pageUrl ?? item.listing.url ?? null,
     listingSnapshotSha256: hash(canonical(item.listing)),
     image: item.image,
-    fingerprint,
+    ...identity,
     sourceSha256,
     presentationSpec: spec,
     status: 'error',
@@ -198,43 +198,61 @@ function exception(row: ImageRow, stage: string, reason: string, evidence: unkno
   row.exceptions.push({ imageId: row.imageId, listingId: row.listingId, sourceImage: row.sourceImage, stage, reason, blocking, evidence });
 }
 
+const brandingDetailFile = (size: string) => `branding-detail-${size}.png`;
+
 function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriagePhoto['detail'] {
   if (!isRecord(output.evidence) || !isRecord(output.evidence.mark)) return;
   const marked = output.evidence.mark;
   const receipt = isRecord(marked.mark) ? marked.mark : marked;
-  if (receipt.status !== 'delivered' || typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name
-    || typeof receipt.sourceSha256 !== 'string' || !isRecord(receipt.inspectionBox) || !isRecord(receipt.outputSize)) return;
+  if (receipt.status !== 'delivered' || !isRecord(receipt.inspectionBox) || !isRecord(receipt.outputSize)) return;
   const { x, y, width, height } = receipt.inspectionBox;
   const { width: imageWidth, height: imageHeight } = receipt.outputSize;
   if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
     || typeof imageWidth !== 'number' || typeof imageHeight !== 'number') return;
-  // Marking keeps the framed raster on the same grid as the final export. The original photo can have a different frame.
+  const detail = { box: { x, y, width, height }, size: { width: imageWidth, height: imageHeight }, afterSha256: output.sha256 };
+  if (typeof marked.beforeDetailSha256 === 'string' && basename(output.size) === output.size) {
+    return {
+      ...detail,
+      before: join(root, evidenceDirectory, brandingDetailFile(output.size)),
+      beforeSha256: marked.beforeDetailSha256,
+      beforeIsCrop: true,
+    };
+  }
+  if (typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name || typeof receipt.sourceSha256 !== 'string') return;
   return {
-    box: { x, y, width, height },
-    size: { width: imageWidth, height: imageHeight },
+    ...detail,
     before: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name),
     beforeSha256: receipt.sourceSha256,
-    afterSha256: output.sha256,
   };
 }
 
-function computeMarkBox(
-  spec: PresentationSpec,
-  markSize: { width: number; height: number } | null,
-  canvasWidth: number,
-  canvasHeight: number,
-  pad = 4,
-): Rect | null {
-  if (!spec.mark || !markSize) return null;
-  const inset = spec.mark.inset;
-  const x = spec.mark.anchor.endsWith('right') ? canvasWidth - inset - markSize.width : inset;
-  const y = spec.mark.anchor.startsWith('bottom') ? canvasHeight - inset - markSize.height : inset;
-  return {
-    x: Math.max(0, x - pad),
-    y: Math.max(0, y - pad),
-    width: Math.min(canvasWidth, markSize.width + pad * 2),
-    height: Math.min(canvasHeight, markSize.height + pad * 2),
-  };
+function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string) {
+  const variant = relativeMarkVariant(binding, size);
+  if (!binding?.relative || !variant) throw new Error('Missing relative placement for presentation output.');
+  return { ...binding.relative, anchor: binding.options.anchor, opacity: binding.options.opacity,
+    artworkSha256: binding.sha256, artwork: binding.artwork, ...variant };
+}
+
+async function prepareRelativeMark<T>(
+  row: ImageRow, plan: ReturnType<typeof relativeMarkPlan>,
+  clearance: (box: Rect) => string | null, render: () => Promise<T>,
+) {
+  let reviewReason = plan.placement ? clearance(plan.placement) : 'placement-out-of-bounds';
+  let output: T | null = null;
+  let visibility: unknown = null;
+  if (!reviewReason) {
+    try {
+      output = await render();
+      if (plan.minimumApplied) reviewReason = 'minimum-height-applied';
+    } catch (error) {
+      if (!(error instanceof RelativeMarkHold)) throw error;
+      reviewReason = error.reason;
+      visibility = error.evidence;
+    }
+  }
+  const evidence = { ...plan, applied: output !== null, reviewReason, ...(visibility ? { visibility } : {}) };
+  if (reviewReason) exception(row, 'mark', reviewReason, { size: plan.name, markPolicy: evidence });
+  return { output, evidence };
 }
 
 async function processRow(
@@ -244,7 +262,8 @@ async function processRow(
   sourceError: string | null,
   root: string,
   markBytes: Buffer | null,
-  markSize: { width: number; height: number } | null,
+  approvedMark: ApprovedPresentationMark | null,
+  markBinding: PresentationMarkBinding | null,
   editorSession: CatalogueEditorSession | null,
   toneAdjustment: ImageToneAdjustment | null,
 ): Promise<void> {
@@ -276,6 +295,8 @@ async function processRow(
     markFile = join(work, 'supplied-mark.png');
     await writeFile(markFile, markBytes, { flag: 'wx' });
   }
+  const markSize = approvedMark ? { width: approvedMark.raster.width, height: approvedMark.raster.height } : null;
+  const reviewVariantsSeparately = reviewsAspectVariantsSeparately(row.presentationSpec);
   const approved = row.presentationSpec.framing.baseline;
   const baseline = approved && item.image.role === approved.role && item.image.view === approved.view ? approved.fraction : undefined;
   const context: StageContext = {
@@ -289,16 +310,13 @@ async function processRow(
     toneAdjustment,
     skipIntermediateMasterPng: row.presentationSpec.stages.separation === 'editor',
     editorRendered: null,
-    markBinding: markBytes && row.presentationSpec.mark
-      ? { sha256: hash(markBytes), options: {
-          anchor: row.presentationSpec.mark.anchor,
-          inset: row.presentationSpec.mark.inset,
-          opacity: row.presentationSpec.mark.opacity,
-        }, outputs: row.presentationSpec.sizes }
-      : null,
+    markBinding,
     frameContinuation: null,
-    ...(baseline !== undefined ? { baseline, baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
-      [size.name, computeMarkBox(row.presentationSpec, markSize, size.width, size.height, 0)])) } : {}),
+    ...(baseline !== undefined ? {
+      baseline,
+      baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
+        [size.name, markBinding ? presentationMarkClearance(size, markBinding, markSize, 0) : null])),
+    } : {}),
   };
   let stage = 'tone';
   const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
@@ -349,16 +367,12 @@ async function processRow(
         const baseline = renderedSize.baseline;
         const cropAnchor = renderedSize.continuation.cropAnchor;
         const baselineMarkBlocked = baseline?.status === 'unavailable' && baseline.reason === 'mark-clearance';
+        const relativePlan = markBinding?.relative ? relativeMarkPlan(markBinding, renderedSize.name) : null;
         if (baseline && baseline.status !== 'aligned') {
           exception(row, 'framing', `baseline-${baseline.status}`, { size: renderedSize.name, baseline }, baselineMarkBlocked);
-          if (baselineMarkBlocked && !cropAnchor) continue;
+          if (baselineMarkBlocked && !reviewVariantsSeparately && !relativePlan) continue;
         }
         try {
-          let finalBytes: Buffer;
-          let finalSha256: string;
-          let encoderInfo: unknown;
-          let markEvidence: unknown = null;
-          let markRaster: PresentationMarkResult | undefined;
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -366,64 +380,56 @@ async function processRow(
                 row.presentationSpec.blockingQc.includes(rule.rule));
             }
           }
-          if (cropAnchor?.mode === 'independent') {
+          const cropReportedMarkClearance = cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance';
+          if (cropAnchor?.mode === 'independent' && !(baselineMarkBlocked && cropReportedMarkClearance && !relativePlan)) {
             exception(row, 'qc', 'crop-anchor:' + cropAnchor.reason, { size: renderedSize.name, cropAnchor });
           }
-          const mark = row.presentationSpec.mark;
-          const markBox = cropAnchor && mark ? presentationMarkClearance(renderedSize, mark, markSize)
-            : computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height);
-          const markBlocked = baselineMarkBlocked || Boolean(cropAnchor && mark && (!markBox
-            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox)));
-          if (markBlocked && !(cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance')) {
-            exception(row, 'qc', 'crop-anchor:mark-clearance', { size: renderedSize.name, markBox });
+          // Variant review defers mark fit from preflight for every row, even when this photo has no crop approval.
+          const reviewFixedMark = reviewVariantsSeparately && markBinding && !markBinding.relative;
+          const markBox = reviewFixedMark ? presentationMarkClearance(renderedSize, markBinding, markSize) : null;
+          const markBlocked = !relativePlan && (baselineMarkBlocked || Boolean(reviewFixedMark && (!markBox
+            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox))));
+          if (markBlocked && !baselineMarkBlocked && !cropReportedMarkClearance) {
+            exception(row, cropAnchor ? 'qc' : 'framing', cropAnchor ? 'crop-anchor:mark-clearance' : 'mark-clearance',
+              { size: renderedSize.name, markBox });
           }
 
-          if (mark && markFile && !markBlocked) {
-            const sizePngPath = join(work, `editor-size-${renderedSize.name}.png`);
-            await writeFile(sizePngPath, encodeRgba8Png({
-              width: renderedSize.width,
-              height: renderedSize.height,
-              data: renderedSize.rgba,
-            }), { flag: 'wx' });
-            const sizedItem: SizedOutput = {
-              size: renderedSize.name,
-              source: sizePngPath,
-              evidence: { method: 'editor-direct-frame', width: renderedSize.width, height: renderedSize.height },
-            };
-            const marked = await timed('mark', () => markOutput(sizedItem, context));
-            markEvidence = marked.evidence;
-            markRaster = marked.markRaster;
-            if (!markRaster) throw new StageFailure('mark', 'missing-native-mark-evidence', null);
-            const finalEncoded = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
-            finalBytes = finalEncoded.bytes;
-            finalSha256 = finalEncoded.sha256;
-            encoderInfo = finalEncoded.encoder;
-          } else {
-            const encoded = await timed('format', async () => {
-              const exported = encodeOutput(
-                renderedSize.rgba,
-                renderedSize.width,
-                renderedSize.height,
-                row.presentationSpec.format,
-                row.presentationSpec.quality,
-              );
-              return {
-                bytes: Buffer.from(exported.bytes.buffer, exported.bytes.byteOffset, exported.bytes.byteLength),
-                sha256: hash(exported.bytes),
-                encoder: exported.encoder,
-              };
-            });
-            finalBytes = encoded.bytes;
-            finalSha256 = encoded.sha256;
-            encoderInfo = encoded.encoder;
+          const applyMark = () => timed('mark', () => {
+            if (!approvedMark || !markFile) throw new StageFailure('mark', 'missing-presentation-plan', { size: renderedSize.name });
+            return markFramedOutput(renderedSize, approvedMark, markFile, context);
+          });
+          let marked: Awaited<ReturnType<typeof markFramedOutput>> | null = null;
+          let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
+          if (relativePlan) {
+            const prepared = await prepareRelativeMark(row, relativePlan, box =>
+              baselineMarkBlocked || cropReportedMarkClearance
+                || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
+            marked = prepared.output;
+            markPolicy = prepared.evidence;
+          } else if (row.presentationSpec.mark && markFile && !markBlocked) {
+            marked = await applyMark();
           }
+          const encoded = await timed('format', async () => encodeOutput(
+            marked?.result.image.data ?? renderedSize.rgba,
+            renderedSize.width,
+            renderedSize.height,
+            row.presentationSpec.format,
+            row.presentationSpec.quality,
+          ));
+          const finalSha256 = hash(encoded.bytes);
 
           const path = join(candidateAttempt, item.filenames[index]!);
-          await candidate(root, path, finalBytes);
+          await candidate(root, path, Buffer.from(encoded.bytes.buffer, encoded.bytes.byteOffset, encoded.bytes.byteLength));
 
           const qualification = await timed('qualification', async () => {
             const diskBytes = new Uint8Array(await readFile(path));
             const decodedOut = redecode({ format: row.presentationSpec.format, bytes: diskBytes, encoder: { name: 'disk-reopen' } });
+            if (marked && (decodedOut.width !== renderedSize.width || decodedOut.height !== renderedSize.height)) {
+              throw new StageFailure('format', 'encoded-dimensions-mismatch', { size: renderedSize.name });
+            }
+            if (marked && encoded.format === 'png' && hash(decodedOut.rgba) !== marked.evidence.mark.alpha.pixelSha256) {
+              throw new StageFailure('qualification', 'native-png-roundtrip-mismatch', { size: renderedSize.name });
+            }
             return qualifyEncodedProductImage({
               encodedBytes: diskBytes,
               expectedFormat: row.presentationSpec.format,
@@ -434,7 +440,7 @@ async function processRow(
               ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
               canvasAlpha: renderedSize.canvasAlpha,
               shadowFootprint: renderedSize.shadowFootprint,
-              markReference: markRaster && presentationMarkReference(markRaster, row.presentationSpec.format, row.presentationSpec.quality),
+              markReference: marked ? presentationMarkReference(marked.result, row.presentationSpec.format, row.presentationSpec.quality) : undefined,
               expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
               segmentationStatus: rendered.segmentationStatus,
               segmentationReason: rendered.segmentationReason,
@@ -454,13 +460,24 @@ async function processRow(
             }
           }
 
+          let beforeDetailSha256: string | undefined;
+          // Triage shows the first retained output. Preserve its native close-up without another full-frame encode.
+          if (marked && row.outputs.length === 0) {
+            const detail = crop({ width: renderedSize.width, height: renderedSize.height, data: marked.result.unmarked },
+              marked.evidence.mark.inspectionBox);
+            const bytes = encodeRgba8Png(detail);
+            await batchWrite(root, join(row.evidenceDirectory, brandingDetailFile(renderedSize.name)), bytes);
+            beforeDetailSha256 = hash(bytes);
+          }
+
           row.outputs.push({
             size: renderedSize.name,
             path: relative(root, path),
             sha256: finalSha256,
-            encoder: encoderInfo,
+            encoder: encoded.encoder,
             evidence: {
-              ...(markEvidence ? { mark: markEvidence } : {}),
+              ...(marked ? { mark: { ...marked.evidence, ...(beforeDetailSha256 ? { beforeDetailSha256 } : {}) } } : {}),
+              ...(markPolicy ? { markPolicy } : {}),
               ...(baseline ? { baseline } : {}),
               ...(cropAnchor ? { cropAnchor } : {}),
               qualification,
@@ -472,7 +489,9 @@ async function processRow(
             row,
             error instanceof StageFailure ? error.stage : stage,
             error instanceof StageFailure ? error.reason : message(error),
-            error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: renderedSize.name },
+            relativePlan ? { size: renderedSize.name, markPolicy: relativePlan,
+              detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
+              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: renderedSize.name },
           );
         }
       }
@@ -485,23 +504,36 @@ async function processRow(
       const sized = await timed('graphics', () => sizeOutputs(separated.source, context));
       for (let index = 0; index < sized.length; index++) {
         const itemOutput = sized[index]!;
+        const relativePlan = markBinding?.relative ? relativeMarkPlan(markBinding, itemOutput.size) : null;
         if (!itemOutput.source) {
-          exception(row, 'graphics', 'size-withheld:' + itemOutput.size, itemOutput.evidence);
+          exception(row, 'graphics', 'size-withheld:' + itemOutput.size,
+            relativePlan ? { sizing: itemOutput.evidence, markPolicy: relativePlan } : itemOutput.evidence);
           continue;
         }
         try {
-          const marked = await timed('mark', () => markOutput(itemOutput, context));
+          const applyMark = () => timed('mark', () => markOutput(itemOutput, context));
+          const markMaster = context.packedMarkMaster;
+          const fit = itemOutput.fit;
+          const prepared = relativePlan ? await prepareRelativeMark(row, relativePlan, box => {
+            if (!markMaster || !fit) return 'mark-clearance-unverified';
+            return packedMarkOverlapsSubject(markMaster, fit.transform, box) ? 'mark-clearance' : null;
+          }, applyMark) : null;
+          const marked = prepared ? prepared.output ?? itemOutput : await applyMark();
           const final = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
           const path = join(candidateAttempt, item.filenames[index]!);
           await candidate(root, path, final.bytes);
-          row.outputs.push({ size: itemOutput.size, path: relative(root, path), sha256: final.sha256, encoder: final.encoder, evidence: marked.evidence });
+          row.outputs.push({ size: itemOutput.size, path: relative(root, path), sha256: final.sha256, encoder: final.encoder,
+            evidence: prepared ? { sizing: itemOutput.evidence, ...(prepared.output ? { mark: prepared.output.evidence } : {}),
+              markPolicy: prepared.evidence } : marked.evidence });
         } catch (error) {
           if (environmentError(error)) throw error;
           exception(
             row,
             error instanceof StageFailure ? error.stage : stage,
             error instanceof StageFailure ? error.reason : message(error),
-            error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size },
+            relativePlan ? { size: itemOutput.size, markPolicy: relativePlan,
+              detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
+              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size },
           );
         }
       }
@@ -553,12 +585,14 @@ export async function runCatalogue(
   }
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
   for (const item of planned) refuseHeldOutPath(item.image.path);
-  const views = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath,
-    planned.map(({ image }) => ({ path: image.path, productGroup: productToneGroup(image.path) }))) : null;
-  const sampleLabels = (path: string) => {
-    const productGroup = productToneGroup(path);
-    const comparableView = views?.get(path);
-    return comparableView === undefined ? { productGroup } : { productGroup: productGroup ?? 'photo:' + path, comparableView };
+  const views = options.comparableViewsPath ? await readComparableViewLabels(options.comparableViewsPath,
+    new Set(planned.map(({ image }) => image.path))) : null;
+  const annotatedListings = views && new Set(planned.filter(({ image }) => views.has(image.path)).map(({ listing }) => listing.id));
+  const sampleLabels = ({ image, listing }: PlannedImage) => {
+    if (annotatedListings?.has(listing.id)) {
+      return { productGroup: 'listing:' + listing.id, comparableView: views?.get(image.path) ?? null };
+    }
+    return { productGroup: productToneGroup(image.path) };
   };
   const assets = await batchInput(options.assets), root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
   const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
@@ -568,7 +602,32 @@ export async function runCatalogue(
   const ready = await preflight(spec, specFile, log, builtinStages, options.hardwareTone);
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
   const markBytes = ready.markFile ? await readFile(await batchInput(ready.markFile)) : null;
-  const specSha256 = hash(canonical({ spec, markSha256: markBytes ? hash(markBytes) : null }));
+  const markSha256 = markBytes ? hash(markBytes) : null;
+  if ((spec.stages.separation === 'editor' || spec.mark?.mode === 'relative') && markSha256 !== (ready.mark?.sha256 ?? null)) {
+    throw new CatalogueUsageError('The supplied mark changed during preflight. Check the mark and rerun.');
+  }
+  const markSize = ready.mark ? { width: ready.mark.raster.width, height: ready.mark.raster.height } : null;
+  const markBinding = spec.mark && markSha256 && markSize
+    ? bindPresentationMark(spec.mark, markSha256, markSize, spec.sizes) : null;
+  const specSha256 = hash(canonical({ spec, markSha256 }));
+  const listingRenderDigests = new Map(listings.map(listing => [listing.id, listingRenderDigest(listing)]));
+  const toneMode = spec.stages.tone !== 'match' ? 'none' : options.hardwareTone ? 'hardware' : options.toneScope ?? 'product-groups';
+  const legacyExact = RENDER_REVISION === 1 && toneMode === 'none';
+  const identify = (item: PlannedImage, loaded: Awaited<ReturnType<typeof sourceFor>>, toneAdjustment: ImageToneAdjustment | null) =>
+    identityFor(item, loaded, spec, specSha256, listingRenderDigests.get(item.listing.id)!, {
+      toneMode, toneLabels: toneMode === 'none' ? null : sampleLabels(item), markSize,
+    }, toneAdjustment);
+  const canReuse = async (item: PlannedImage, identity: CatalogueRenderIdentity, row: ImageRow | undefined): Promise<boolean> => {
+    if (!row || !shouldResume(options.resume, options.only, item.listing.id, identity, row, legacyExact)) return false;
+    if (!Array.isArray(row.outputs) || !row.outputs.length) return false;
+    if (row.status === 'prepared' && row.outputs.length !== spec.sizes.length) return false;
+    const names = new Map(spec.sizes.map((size, index) => [size.name, item.filenames[index]]));
+    for (const output of row.outputs) {
+      if (!output || typeof output.path !== 'string' || names.get(output.size) !== basename(output.path)) return false;
+      names.delete(output.size);
+    }
+    return verifyBatchArtifacts(root, row.outputs);
+  };
   log(`${listings.length} listings; ${planned.length} images; ${selected.length} selected; ${spec.sizes.length} sizes. Provider requests/spend: 0/0.`);
 
   let existing = false;
@@ -598,7 +657,7 @@ export async function runCatalogue(
   if (options.dryRun) {
     const saved = existing && await checkMarker() ? (await retainedRows(root, false)).rows : [];
     log('Dry run: no outputs written. Sources are hashed, not decoded; image quality and codec admission are unchecked.');
-    if (options.hardwareTone) log('Hardware anchor targets and reuse are determined after source analysis.');
+    if (toneMode !== 'none') log('Tone targets and reuse are determined after source analysis.');
     log('Presentation: ' + json({
       background: spec.background,
       ...(spec.shadow ? { shadow: spec.shadow } : {}),
@@ -609,14 +668,14 @@ export async function runCatalogue(
       stages: spec.stages,
     }).trim());
     for (const item of selected) {
-      const source = await sourceFor(assets, item, spec, specSha256), previous = saved.find(row => row.imageId === item.id);
-      const reuse = !options.hardwareTone && shouldResume(options.resume, options.only, item.listing.id, source.fingerprint, previous) && previous && await intact(root, previous);
+      const source = await sourceFor(assets, item), previous = saved.find(row => row.imageId === item.id);
+      const reuse = toneMode === 'none' && previous && await canReuse(item, identify(item, source, null), previous);
       log(JSON.stringify({
         listingId: item.listing.id,
         imageId: item.id,
         source: item.image.path,
         action: reuse ? 'reuse' : source.sourceError ? 'source-error' : previous ? 'retry' : 'prepare',
-        reason: source.sourceError ?? (reuse ? 'unchanged candidate and verified output hashes' : previous?.status === 'error' ? 'previous attempt failed' : 'new, changed, forced or damaged output'),
+        reason: source.sourceError ?? (reuse ? 'unchanged render inputs and verified output hashes' : previous?.status === 'error' ? 'previous attempt failed' : 'new, changed, forced or damaged output'),
         filenames: item.filenames,
         outputs: reuse ? previous.outputs.map(output => output.path) : [],
       }));
@@ -664,7 +723,7 @@ export async function runCatalogue(
       const samples: AnchorToneSample[] = [];
       for (const item of planned) {
         const start = performance.now();
-        const loaded = await sourceFor(assets, item, spec, specSha256);
+        const loaded = await sourceFor(assets, item);
         toneSourceHashes.set(item.id, loaded.sourceSha256);
         let evidence = NO_HARDWARE_EVIDENCE;
         let captureIdentity: string | undefined;
@@ -687,7 +746,7 @@ export async function runCatalogue(
             }
           }
         }
-        samples.push({ ...evidence, id: item.id, ...sampleLabels(item.image.path), ...(captureIdentity ? { captureIdentity } : {}) });
+        samples.push({ ...evidence, id: item.id, ...sampleLabels(item), ...(captureIdentity ? { captureIdentity } : {}) });
         tonePassMs.set(item.id, performance.now() - start);
       }
       const plan = planAnchorToneMatch(samples);
@@ -707,7 +766,7 @@ export async function runCatalogue(
       for (const item of planned) {
         const ext = extname(item.image.path).toLowerCase();
         if (!['.png', '.jpg', '.jpeg'].includes(ext)) continue;
-        const loaded = await sourceFor(assets, item, spec, specSha256);
+        const loaded = await sourceFor(assets, item);
         if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
         if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) continue;
         const tAnalyze0 = performance.now();
@@ -717,7 +776,7 @@ export async function runCatalogue(
             fileName: basename(item.image.path),
             cacheKey: loaded.sourceSha256,
           });
-          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item.image.path),
+          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item),
             captureIdentity: captureIdentityFor(loaded.source, loaded.sourceSha256) });
           toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
@@ -732,6 +791,8 @@ export async function runCatalogue(
       await atomic(root, 'tone-references.json', {
         ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - samples.length,
       });
+      const comparableViews = views && Object.fromEntries(planned.filter(({ listing }) => annotatedListings?.has(listing.id))
+        .map(({ image }) => [image.path, views.get(image.path) ?? null]));
       await atomic(root, 'tone-plan.json', {
         schema: 'catalogue-tone-plan-v1',
         scope: options.toneScope ?? 'product-groups',
@@ -742,14 +803,15 @@ export async function runCatalogue(
         backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
         groups: Object.fromEntries(plan.groups),
         productGroups: Object.fromEntries(samples.map(sample => [sample.id, sample.productGroup])),
-        ...(views ? { comparableViews: Object.fromEntries(views), eligibleComparablePairs: eligiblePairs } : {}),
+        ...(views ? { comparableViews, eligibleComparablePairs: eligiblePairs } : {}),
         adjustments: Object.fromEntries([...plan.adjustments.entries()]),
       });
     }
 
     const currentRows = (): ImageRow[] => planned.flatMap(item => rows.get(item.id) ?? []);
     const manifest = (): Manifest => {
-      const selectedRows = currentRows();
+      // The journal and stage receipts carry resume proof. Existing manifest consumers see the same rows on a fresh render.
+      const selectedRows = currentRows().map(({ renderFingerprint: _renderFingerprint, ...row }) => row);
       const listingSnapshots = Object.fromEntries([...new Set(selectedRows.map(row => row.listingSnapshotSha256))].map(key => [key, snapshots[key]!]));
       return {
         schema: 'catalogue-manifest-v1',
@@ -775,23 +837,33 @@ export async function runCatalogue(
     for (const item of selected) {
       const start = performance.now();
       const itemToneAdj = toneAdjustments.get(item.id) ?? null;
-      const { source, sourceError, sourceSha256, fingerprint } = await sourceFor(assets, item, spec, specSha256, itemToneAdj);
+      const loaded = await sourceFor(assets, item);
+      const { source, sourceError, sourceSha256 } = loaded;
+      const identity = identify(item, loaded, itemToneAdj);
       if (toneSourceHashes.has(item.id) && sourceSha256 !== toneSourceHashes.get(item.id)) {
         throw new CatalogueUsageError('Source changed during ' + (options.hardwareTone ? 'hardware tone' : 'tone')
           + ' planning: ' + item.image.path + '. Rerun with --resume.');
       }
       const previous = rows.get(item.id);
-      let row = await recoverAttempt(root, item.id, fingerprint, options.resume && !options.only.length);
-      if ((!row || row.evidenceDirectory === previous?.evidenceDirectory) && shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) {
-        skipped++;
-        continue;
+      let row = await recoverAttempt(root, item.id, async completed => completed.evidenceDirectory !== previous?.evidenceDirectory
+        && completed.fingerprint === identity.fingerprint && canReuse(item, identity, completed));
+      if (!row && previous && await canReuse(item, identity, previous)) {
+        if (previous.fingerprint === identity.fingerprint) {
+          skipped++;
+          continue;
+        }
+        row = {
+          ...previous, ...identity,
+          listingSnapshotSha256: hash(canonical(item.listing)),
+          renderOrigin: previous.renderOrigin ?? { fingerprint: previous.fingerprint, listingSnapshotSha256: previous.listingSnapshotSha256 },
+        };
       }
       if (row) skipped++;
       else {
-        row = rowFor(item, fingerprint, sourceSha256, spec);
+        row = rowFor(item, identity, sourceSha256, spec);
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
-        await processRow(item, row, source, sourceError, root, markBytes, ready.markSize, editorSession, itemToneAdj);
+        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
@@ -800,7 +872,7 @@ export async function runCatalogue(
         durableSnapshots.add(row.listingSnapshotSha256);
       }
       await journal.append({
-        key: row.imageId, inputSha256: sourceSha256, configSha256: fingerprint,
+        key: row.imageId, inputSha256: sourceSha256, configSha256: row.fingerprint,
         stage: row.exceptions[0]?.stage ?? 'prepare', durationMs: row.timingsMs.total ?? 0,
         status: row.status === 'error' ? 'failed' : row.status === 'held' ? 'abstained' : 'completed',
         reason: row.exceptions.map(item => item.reason).join('; ') || null, outputs: row.outputs, result: row,

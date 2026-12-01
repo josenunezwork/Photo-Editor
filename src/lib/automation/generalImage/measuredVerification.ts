@@ -2,9 +2,12 @@ import { isStructuralRemovalFill } from './layerProgramTypes';
 import type {
   Check,
   Doubt,
+  GroundedMarkTarget,
   Layer,
   LayerProgram,
+  MatteExpr,
   NormRect,
+  PartAtlas,
   PixelRect,
   Raster,
   ReframeSpec,
@@ -24,11 +27,13 @@ import {
   layerPhotoReframeUsesWorkingGrid,
   planGeneralImageExpansion,
   sameFrameSize,
+  type GeneralImageFrameTransform,
 } from './framing';
+import { projectFramePixelRect } from './framingRaster';
 import { planSelectiveCrop } from './selectiveCrop';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 import { deltaE2000Lab, srgb8ToLab, type CieLab } from '@/lib/automation/agent/agentColorDifference';
-import { backgroundReviewTarget, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
+import { latestBackgroundReviewEdit, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -808,6 +813,7 @@ export function measureFrameMarginsCheck(
 export interface ProgramMeasuredLayerInput {
   readonly layerId: string;
   readonly matte: ResolvedMatte;
+  readonly targetCoverage?: readonly GroundedMarkCoverage[];
   /** True when the layer's `where` explicitly targets a person region (exempts it from person-protection fail). */
   readonly targetsPerson?: boolean;
 }
@@ -820,6 +826,7 @@ export interface ProgramMeasuredVerificationInput {
   readonly preReframe?: Raster | null;
   /** Optional intermediate raster right after `program.reframe` and before `program.post` on the output grid. */
   readonly postReframe?: Raster | null;
+  readonly reframeTransform?: GeneralImageFrameTransform | null;
   /** Resolved mattes on the source grid for `pre` (or all layers when `program.reframe === null`). */
   readonly mattes?: readonly ProgramMeasuredLayerInput[];
   /** Resolved mattes on the output grid for `post` layers when `program.reframe !== null`. */
@@ -1035,6 +1042,22 @@ export function evaluateProgramMeasuredChecks(
       if (entry) {
         const effect = measureLayerEffectPresent(stageBefore, stageAfter, entry.matte);
         layerEffects[layer.id] = effect;
+        const unedited = entry.targetCoverage?.filter(target => target.changedPixels === 0);
+        if (unedited?.length && (effect.changedPixels > 0 || !isUnchangedOutput())) {
+          for (const target of unedited) {
+            markFail(checkId, {
+              layerId: layer.id,
+              groundedMarkTargetId: target.id,
+              primitive: 'edit-effect',
+              about: 'what',
+              box: pixelRectToNormRect(target.box, stageAfter.width, stageAfter.height),
+              from: 'measured',
+              gating: false,
+              note: COPY.groundedMarkUnedited,
+            });
+          }
+          continue;
+        }
         // A coarse matte cannot tell whether a small edit missed its target. A skipped layer
         // can still accompany a useful change elsewhere in the draft.
         const skipped = entry.matte.reliable
@@ -1099,7 +1122,7 @@ export function evaluateProgramMeasuredChecks(
       height: nativeSource.height + expansion.top + expansion.bottom,
     } : reframe.kind === 'upscale' ? expectedUpscaleSize(nativeSource, reframe, input.requestedOutputSize)
       : reframe.kind === 'crop' ? expectedCropSize(nativeSource, reframe, input.cropMarks)
-        : perspective ? input.requestedOutputSize : layerPhotoReframeSize(reframe, nativeSource);
+        : perspective ? (reframe.width > 0 ? reframe : input.requestedOutputSize) : layerPhotoReframeSize(reframe, nativeSource);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
@@ -1227,24 +1250,31 @@ export function evaluateProgramMeasuredChecks(
     return region ? measureProductReview(stageBefore, stageAfter, layer.id, region) : [];
   }) : [];
 
-  // Inspect the final grid and backdrop edit. A later layer or a crop can intentionally hide a region.
-  const finalLayer = (program.reframe ? program.post : allLayers).at(-1);
-  const backgroundBefore = program.reframe ? postBefore : before;
+  // A newer backdrop target replaces the old intent. Other layers leave that target in effect.
+  const backgroundEdit = latestBackgroundReviewEdit(allLayers);
+  const backgroundIsPost = program.reframe !== null && backgroundEdit !== null && postLayerIds.has(backgroundEdit.layer.id);
+  const backgroundBefore = backgroundIsPost ? postBefore : before;
+  const backgroundAfter = backgroundIsPost ? after : preAfter;
+  const backgroundNeedsProjection = program.reframe !== null && !backgroundIsPost;
   const backgroundPermission = input.userPermissionMask ?? input.postUserPermissionMask;
-  const backgroundTarget = finalLayer ? backgroundReviewTarget(finalLayer) : null;
   const backgroundChecks: BackgroundReviewKind[] = [];
   const failedBackgroundChecks: Check[] = [];
-  if (finalLayer && backgroundBefore && backgroundTarget && !backgroundPermission
-    && backgroundBefore.width === after.width && backgroundBefore.height === after.height) {
-    if (backgroundTarget === 'transparent') backgroundChecks.push('background-alpha', 'background-flat-fill');
+  if (backgroundEdit && !backgroundEdit.layer.protect && backgroundBefore && backgroundAfter && !backgroundPermission
+    && sameFrameSize(backgroundBefore, backgroundAfter)) {
+    const { layer, target } = backgroundEdit;
+    if (target === 'transparent') backgroundChecks.push('background-alpha', 'background-flat-fill');
     else backgroundChecks.push('background-residue');
-    for (const { kind, box } of measureBackgroundReview(backgroundBefore, after, backgroundTarget)) {
-      const id = `${finalLayer.id}:${kind}`;
+    for (const { kind, box } of measureBackgroundReview(backgroundBefore, backgroundAfter, target)) {
+      const visibleBox = backgroundNeedsProjection && input.reframeTransform
+        ? projectFramePixelRect(box, input.reframeTransform, backgroundAfter, after) : box;
+      if (!visibleBox) continue;
+      const id = `${layer.id}:${kind}`;
       const primitive = kind === 'background-alpha' ? 'seam' : 'surface';
       const description = BACKGROUND_REVIEW_NOTES[kind];
-      failedBackgroundChecks.push(Object.freeze({ id, layerId: finalLayer.id, primitive, kind, deterministic: true, description }));
+      failedBackgroundChecks.push(Object.freeze({ id, layerId: layer.id, primitive, kind, deterministic: true, description }));
       markFail(id, {
-        layerId: finalLayer.id, primitive, about: 'where', box: pixelRectToNormRect(box, after.width, after.height),
+        layerId: layer.id, primitive, about: 'where',
+        box: backgroundNeedsProjection && !input.reframeTransform ? null : pixelRectToNormRect(visibleBox, after.width, after.height),
         from: 'measured', gating: false, note: description,
       });
     }
@@ -1328,6 +1358,7 @@ export interface CandidateMeasuredScore {
   readonly ringMatch: RingContrastMatchMeasurement | null;
   readonly recolor: RecolorFidelityMeasurement | null;
   readonly composite: CompositeGroundingMeasurement | null;
+  readonly targetCoverage?: readonly GroundedMarkCoverage[];
   readonly summary: string;
 }
 
@@ -1336,11 +1367,88 @@ export interface ScoreLayerCandidateInput {
   readonly before: Raster;
   readonly after: Raster;
   readonly matte: ResolvedMatte;
+  readonly groundedMarkTargets?: readonly GroundedMarkTarget[];
+  readonly writeLimit?: Uint8Array;
   readonly targetRgb?: Rgb | null;
   readonly targetLab?: CieLab;
   readonly personMask?: Uint8Array | null;
   readonly targetsPerson?: boolean;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
+}
+
+export function resolveGroundedMarkTargets(where: MatteExpr, atlas: PartAtlas): readonly GroundedMarkTarget[] {
+  const getTargets = atlas.getGroundedMarkTargets;
+  if (!getTargets) return [];
+  const resolve = (expr: MatteExpr, includeSingle: boolean): readonly GroundedMarkTarget[] => {
+    if ('part' in expr || 'pick' in expr) return getTargets(expr, includeSingle);
+    if ('minus' in expr) return resolve(expr.minus[0], includeSingle);
+    if ('union' in expr) {
+      const operands = expr.union.map(child => resolve(child, true));
+      return operands.every(group => group.length) ? operands.flat() : [];
+    }
+    if ('intersect' in expr) {
+      const groups = expr.intersect.map(child => resolve(child, false)).filter(group => group.length > 1);
+      return groups.length === 1 ? groups[0]! : [];
+    }
+    return [];
+  };
+  const targets = resolve(where, false);
+  return new Set(targets.map(target => target.id)).size === targets.length ? targets : [];
+}
+
+export interface GroundedMarkCoverage {
+  readonly id: GroundedMarkTarget['id'];
+  readonly admittedPixels: number;
+  readonly changedPixels: number;
+  readonly box: PixelRect;
+}
+
+export function measureGroundedMarkCoverage(
+  targets: readonly GroundedMarkTarget[],
+  matte: ResolvedMatte,
+  before: Raster,
+  after: Raster,
+  writeLimit?: Uint8Array,
+): readonly GroundedMarkCoverage[] | undefined {
+  const { roi } = matte;
+  if (targets.length < 2 || !matte.reliable || before.width !== after.width || before.height !== after.height
+    || (writeLimit && writeLimit.length !== roi.width * roi.height)) return undefined;
+  const size = before;
+  const claimed = new Uint8Array(roi.width * roi.height);
+  const coverage: GroundedMarkCoverage[] = [];
+  for (const target of targets) {
+    const bounds = target.roi;
+    if (target.alpha.length !== bounds.width * bounds.height) return undefined;
+    let admittedPixels = 0;
+    let changedPixels = 0;
+    let left = size.width;
+    let top = size.height;
+    let right = 0;
+    let bottom = 0;
+    for (let y = Math.max(0, roi.y, bounds.y); y < Math.min(size.height, roi.y + roi.height, bounds.y + bounds.height); y++) {
+      for (let x = Math.max(0, roi.x, bounds.x); x < Math.min(size.width, roi.x + roi.width, bounds.x + bounds.width); x++) {
+        const i = (y - roi.y) * roi.width + x - roi.x;
+        if (target.alpha[(y - bounds.y) * bounds.width + x - bounds.x]! < 128
+          || sampleResolvedMatteBuffer(matte.alpha, roi, x, y, size.width, size.height) < 128
+          || (writeLimit && writeLimit[i]! < 128)) continue;
+        // Shared evidence cannot establish that either of two detector targets changed independently.
+        if (claimed[i]) return undefined;
+        claimed[i] = 1;
+        admittedPixels++;
+        const o = (y * size.width + x) * 4;
+        if (before.data[o] !== after.data[o] || before.data[o + 1] !== after.data[o + 1]
+          || before.data[o + 2] !== after.data[o + 2]) changedPixels++;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x + 1);
+        bottom = Math.max(bottom, y + 1);
+      }
+    }
+    if (admittedPixels > 0) {
+      coverage.push({ id: target.id, admittedPixels, changedPixels, box: { x: left, y: top, width: right - left, height: bottom - top } });
+    }
+  }
+  return coverage.length > 1 ? coverage : undefined;
 }
 
 function srgbByteToLinear(c: number): number {
@@ -1817,6 +1925,9 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
   }
 
   const compositeScore = Number((1 / (1 + Math.max(0, penalty))).toFixed(4));
+  const targetCoverage = input.kind === 'removal' && input.groundedMarkTargets
+    ? measureGroundedMarkCoverage(input.groundedMarkTargets, input.matte, input.before, input.after, input.writeLimit)
+    : undefined;
   return Object.freeze({
     passedHardChecks: true,
     compositeScore,
@@ -1829,6 +1940,7 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
     ringMatch,
     recolor,
     composite,
+    ...(targetCoverage ? { targetCoverage } : {}),
     summary,
   });
 }

@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
+import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { digestRoleProgram, generalizeLayerProgramToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { previewRoleSample } from '@/lib/automation/generalImage/projectRoleBatch';
 import { synthesizeProjectRoleMethod, type ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
@@ -19,7 +19,7 @@ async function dimensions(path: string) {
   try {
     const prefix = new Uint8Array(512 * 1024);
     const { bytesRead } = await file.read(prefix);
-    return parseImageDisplayDimensionsFromPrefix(prefix.subarray(0, bytesRead), (await file.stat()).size);
+    return parseImageMetadataDimensionsFromPrefix(prefix.subarray(0, bytesRead), (await file.stat()).size);
   } finally {
     await file.close();
   }

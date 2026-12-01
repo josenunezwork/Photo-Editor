@@ -4,7 +4,7 @@ import {
   isSizedProductFrameV1, PRODUCT_FRAME_MAX_ENLARGEMENT_V1, type SizedProductFrameV1,
 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { findSolidSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
-import { isContactShadowV1, type ContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
+import { DEFAULT_SHADOW_SOFTNESS_V1, isContactShadowV1, type ContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { planLayout } from '@/lib/marketplace/layout';
@@ -44,7 +44,7 @@ export function shopEditsInGraphV1(graph: CreativeAssignmentGraphV1): ProductEdi
   if (!isSizedProductFrameV1(frame) && !isContactShadowV1(shadow)) return null;
   const fill = findSolidSubjectBackdropV1(graph);
   const backdrop = fill ? [fill.redByte, fill.greenByte, fill.blueByte] as const : undefined;
-  return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? 1000 } : undefined, backdrop };
+  return { frame, shadow: shadow ? { ...shadow, softnessPermille: shadow.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1 } : undefined, backdrop };
 }
 
 function productRaster(document: Document): Layer | null {

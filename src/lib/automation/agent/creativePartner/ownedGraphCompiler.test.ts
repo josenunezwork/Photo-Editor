@@ -45,6 +45,33 @@ function compile(value: CreativeAssignmentCompileInputV1): CreativeAssignmentCom
 }
 
 describe('Creative Partner owned graph compiler', () => {
+  it('compiles and remaps a recolour only on an admitted private local region', () => {
+    const request = input(true);
+    const accepted = request.graph.regions[0]!;
+    const recolor = { kind: 'recolor' as const, redByte: 24, greenByte: 44, blueByte: 97,
+      referenceLumaPermille: 654, amountPermille: 1000 };
+    const capability = issueSubjectBackgroundCapabilityV1({
+      sessionId: 's', assignmentId: 'a', intentRevision: 1, workEpoch: 1,
+      attemptId: 'attempt', source: accepted.source, parentBranchId: null, origin: 'local',
+    }, [accepted])!;
+    const regional: CreativeAssignmentCompileInputV1 = { ...request, attemptOrigin: 'local',
+      graph: { ...request.graph, operations: [...globalOperations(), {
+        ...recolor, instanceId: 'area-warmth', scope: { kind: 'region', regionId: accepted.regionId },
+      }] } };
+    expect(compileCreativeAssignmentGraphV1(regional)).toEqual({ code: 'refused', reason: 'unsupported' });
+    const preview = compile({ ...regional, subjectBackgroundCapability: capability });
+    const keptIds = ids(true, 'kept');
+    const kept = compile({ ...regional, subjectBackgroundCapability: capability, ownedIds: keptIds });
+    expect(preview.document.layers[1]).toMatchObject({ hasMask: true, effects: [{ type: 'tritone' }] });
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, { from: regional.ownedIds, to: keptIds })).toBe(true);
+
+    const whole = input();
+    expect(compileCreativeAssignmentGraphV1({ ...whole, attemptOrigin: 'local',
+      graph: { ...whole.graph, operations: [{ ...recolor, instanceId: 'light', scope: { kind: 'whole-photo' } }] },
+      ownedIds: { ...whole.ownedIds, globalEffects: whole.ownedIds.globalEffects.slice(0, 1) },
+    })).toEqual({ code: 'refused', reason: 'unsupported' });
+  });
+
   it('keeps an ordered local region between two whole-photo steps through the publication remap', () => {
     const request = input(true);
     const [first, last, middle] = request.graph.operations;

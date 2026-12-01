@@ -101,6 +101,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   invert: [],
   'shadows-highlights': [pm('shadowsPermille'), pm('highlightsPermille')],
   'color-range': COLOR_FIELDS.map(pm),
+  recolor: [['redByte', 0, 255], ['greenByte', 0, 255], ['blueByte', 0, 255], ['referenceLumaPermille', 1, 1000], ['amountPermille', 0, 1000]],
   'split-tone': [pm('splitTonePermille')],
   crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535], ['outputSquarePixels', 0, MAX_PROJECT_DIMENSION]],
   straighten: [['angleMillidegrees', -45000, 45000]],
@@ -288,7 +289,7 @@ function input(value: unknown): boolean {
   }
 }
 
-const REFUSALS = 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|clause-budget|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
+const REFUSALS = 'invalid-input|unsupported|mark-removal-not-isolated|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|clause-budget|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
 export const CREATIVE_ASSIGNMENT_REFUSALS_V1: readonly CreativeAssignmentRefusalV1[] = Object.freeze(REFUSALS.split('|') as CreativeAssignmentRefusalV1[]);
 
 function evidence(value: unknown): boolean {

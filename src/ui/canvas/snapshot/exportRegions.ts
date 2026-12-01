@@ -10,7 +10,7 @@
 
 import type { Compositor, ReadbackPixels, ReadbackPixels16 } from '@/engine/Compositor';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import { documentToSourcePoint, layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { documentToSourcePoint, integerSourceToDocumentOffset, layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { getLayerAndDescendantIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
@@ -18,7 +18,7 @@ import type { RectShape, Selection } from '@/model/Selection';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { intersectRects, selectionValue } from '@/ui/canvas/pixelOps/coverage';
 
-export function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelBuffer, documentSelection: Selection | null): ExportPixelBuffer | null {
+export function selectedLayerClipboardRegion(layer: Layer, documentSelection: Selection | null): RectShape | null {
   if (documentSelection?.bounds === null) {
     return null;
   }
@@ -30,23 +30,55 @@ export function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: Expor
     w: Math.max(1, Math.ceil(displayedBounds.x + displayedBounds.w) - Math.floor(displayedBounds.x)),
     h: Math.max(1, Math.ceil(displayedBounds.y + displayedBounds.h) - Math.floor(displayedBounds.y)),
   };
-  const region = documentSelection?.bounds
+  return documentSelection?.bounds
     ? intersectRects(layerDocBounds, documentSelection.bounds)
     : layerDocBounds;
 
-  if (!region || region.w < 1 || region.h < 1) {
-    return null;
+}
+
+export function selectedLayerPixelsToClipboardBuffer(
+  layer: Layer,
+  source: ExportPixelBuffer,
+  documentSelection: Selection | null,
+  sourceOrigin = { x: 0, y: 0 },
+): ExportPixelBuffer | null {
+  const region = selectedLayerClipboardRegion(layer, documentSelection);
+  if (!region || region.w < 1 || region.h < 1) return null;
+
+  const offset = integerSourceToDocumentOffset(layer);
+  const x0 = region.x - (offset?.x ?? 0) - sourceOrigin.x;
+  const y0 = region.y - (offset?.y ?? 0) - sourceOrigin.y;
+  if (offset && !documentSelection && source.width === region.w && source.height === region.h
+    && x0 === 0 && y0 === 0) {
+    return source;
   }
 
   const data = new Uint8Array(region.w * region.h * 4);
+  if (offset && documentSelection && x0 >= 0 && y0 >= 0
+    && x0 + region.w <= source.width && y0 + region.h <= source.height) {
+    for (let y = 0; y < region.h; y += 1) {
+      const sourceOffset = ((y0 + y) * source.width + x0) * 4;
+      const rowOffset = y * region.w * 4;
+      const selectionOffset = (region.y + y) * documentSelection.width + region.x;
+      data.set(source.data.subarray(sourceOffset, sourceOffset + region.w * 4), rowOffset);
+      for (let x = 0; x < region.w; x += 1) {
+        const coverage = documentSelection.data[selectionOffset + x] ?? 0;
+        if (coverage >= 1) continue;
+        const targetOffset = rowOffset + x * 4;
+        if (coverage <= 0) data.fill(0, targetOffset, targetOffset + 4);
+        else data[targetOffset + 3] = Math.round(data[targetOffset + 3]! * coverage);
+      }
+    }
+    return { width: region.w, height: region.h, data };
+  }
 
   for (let y = 0; y < region.h; y += 1) {
     for (let x = 0; x < region.w; x += 1) {
       const docX = region.x + x;
       const docY = region.y + y;
       const localPoint = documentToSourcePoint(layer, { x: docX + 0.5, y: docY + 0.5 });
-      const localX = Math.floor(localPoint.x);
-      const localY = Math.floor(localPoint.y);
+      const localX = Math.floor(localPoint.x) - sourceOrigin.x;
+      const localY = Math.floor(localPoint.y) - sourceOrigin.y;
       const coverage = selectionValue(documentSelection, docX, docY);
 
       if (coverage <= 0 || localX < 0 || localY < 0 || localX >= source.width || localY >= source.height) {

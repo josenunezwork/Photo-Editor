@@ -20,7 +20,7 @@ import {
   localMethodWorkingSource,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
-import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import { loadLegacyLocalMethodCatalog, localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { compileMethodV6ToRoleProgram } from './roleProgram';
 import { buildMethodCapabilityBinding } from './methodRecipeProtocol';
 import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
@@ -446,6 +446,73 @@ function studioProductWithCornerMark(options: {
 }
 
 describe('product outline logo clearance', () => {
+  it('checks the outline when neither rectangular mark band preserves enough product scale', async () => {
+    const base = await whiteMethod();
+    const artwork = new Uint8Array(80 * 55 * 4);
+    for (let i = 0; i < artwork.length; i += 4) artwork.set([24, 48, 96, 255], i);
+    const mark = await encodeReplacementMarkPng({ width: 80, height: 55, rgba: artwork,
+      corner: 'bottom-right', size: 0.32, insetX: 0.07, insetY: 0.07 });
+    const method = { ...base, artifact: { ...base.artifact, logos: { policy: 'replace' as const, mark },
+      targetProfile: { ...base.artifact.targetProfile, width: 1001, height: 997 },
+      helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.08 } : h) } };
+    const checks = method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2];
+    const width = 1201, height = 1103;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 85; y < 1025; y++) for (let x = 130; x < 1070; x++) {
+      if (x < 310 || y < 265) rgba.set([80, 100, 120, 255], (y * width + x) * 4);
+    }
+    const wire = rgba.slice();
+    for (let y = 265; y < 1010; y++) wire.set([80, 100, 120, 255], (y * width + 906) * 4);
+    const sourceFor = async (pixels: Uint8Array, identity: string): Promise<LocalMethodSource> => ({
+      width, height, rgba: pixels, identity, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      markEvidence: { width, height, pixelDigest: await sha256Bytes(pixels), setLearnedLogos: true },
+    });
+    const source = await sourceFor(rgba, 'open-corner');
+    const occupied = await sourceFor(wire, 'occupied-corner');
+    const projected = vi.spyOn(framing, 'measureProjectedLogoClearance');
+    const rendered = vi.spyOn(framing, 'measureLocalMethodLogoClearance');
+    try {
+      const review = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+      expect.soft(review.status).toBe('review-draft');
+      expect.soft(review.receipt.derived?.logoClearance).toMatchObject({
+        native: { testedPixels: expect.any(Number), intersectingPixels: 0 },
+        review: { testedPixels: expect.any(Number), intersectingPixels: 0 },
+      });
+      expect.soft(projected.mock.results.map(result => result.value.intersectingPixels)).toEqual([0, 0]);
+      if (review.status === 'review-draft') {
+        expect(review.candidate.transform.placedBox.bottom).toBeCloseTo(997 * 0.92);
+        const kept = await finishLocalMethodReview(review.candidate, review.receipt, checks, {});
+        expect(kept.status).toBe('checks-passed');
+        expect(kept.receipt.planDigest).toBe(review.receipt.planDigest);
+        expect(rendered.mock.results.map(result => result.value.intersectingPixels)).toEqual([0]);
+        const full = await runLocalMethod(method, source);
+        expect(full.status).toBe('checks-passed');
+        expect(full.receipt.outputPixelDigest).toBe(kept.receipt.outputPixelDigest);
+      }
+
+      projected.mockClear();
+      const held = await runLocalMethod(method, occupied, {}, undefined, undefined, 'review');
+      expect(held).toMatchObject({ status: 'needs-check', receipt: { failures: ['mark-overlap'] } });
+      expect(held).not.toHaveProperty('candidate');
+      expect.soft(projected).toHaveBeenCalledTimes(1);
+      expect.soft(projected.mock.results[0]?.value.intersectingPixels).toBeGreaterThan(0);
+
+      const legacyCatalog = await loadLegacyLocalMethodCatalog();
+      const legacyMethod = { ...method, artifact: { ...method.artifact,
+        helpers: method.artifact.helpers.map(helper => ({ ...helper, digest: legacyCatalog.helpers.find(entry => entry.op === helper.op)!.digest })),
+        checks: method.artifact.checks.map(check => ({ ...check, digest: legacyCatalog.checks.find(entry => entry.metric === check.metric)!.digest })),
+      } };
+      projected.mockClear();
+      const legacy = await runLocalMethod(legacyMethod, source, {}, undefined, undefined, 'review');
+      expect(legacy).toMatchObject({ status: 'needs-check', receipt: { failures: ['mark-overlap'] } });
+      expect(legacy).not.toHaveProperty('candidate');
+      expect(projected).not.toHaveBeenCalled();
+    } finally {
+      projected.mockRestore();
+      rendered.mockRestore();
+    }
+  }, 30_000);
+
   it('dilates ink and its low-alpha edges without reserving transparent artwork padding', () => {
     const box = { x: 16, y: 18, width: 32, height: 32 };
     const rgba = new Uint8Array(box.width * box.height * 4);

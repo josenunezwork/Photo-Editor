@@ -21,7 +21,7 @@ interface GridPorts {
   busy: boolean;
   select: (id: string) => void;
   selectRange: (id: string, shown: readonly LibraryDocumentRef[]) => void;
-  open: (photo: LibraryDocumentRef) => void;
+  open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   rename: (photos: readonly LibraryDocumentRef[]) => void;
   rate: (photo: LibraryDocumentRef, value: number) => void;
   flag: (photo: LibraryDocumentRef, value: 'pick' | 'reject') => void;
@@ -455,7 +455,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
       setFocusedPhoto(photo.id, index);
       setQuickLookId(photo.id);
     }
-    else if (key === 'Enter') ports.open(photo);
+    else if (key === 'Enter') ports.open(photo, event.currentTarget);
     else if (key === 'F2') beginRename(photo, ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);
     else if (/^[1-5]$/u.test(key)) ports.rate(photo, Number(key));
     else ports.flag(photo, key.toLowerCase() === 'p' ? 'pick' : 'reject');

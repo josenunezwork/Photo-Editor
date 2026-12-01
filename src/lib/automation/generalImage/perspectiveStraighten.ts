@@ -209,14 +209,28 @@ export function measurePerspectiveCorrection(image: RgbaImage, native: Size): Pe
   };
 }
 
-export function planPerspectiveFrame(source: RgbaImage, native: Size, preview: boolean): GeneralImageRetainedFrame | null {
+export function planPerspectiveFrame(source: RgbaImage, native: Size, preview: boolean, crop?: Size): GeneralImageRetainedFrame | null {
   const correction = measurePerspectiveCorrection(source, native);
-  const output = correction && (preview ? generalImagePerspectivePreviewSize(source, correction.output) : correction.output);
-  if (!correction || !output) return null;
+  if (!correction) return null;
+  const requested = crop ?? correction.output;
+  const previewSize = generalImagePerspectivePreviewSize(source, requested);
+  if (!previewSize || requested.width > correction.output.width || requested.height > correction.output.height) return null;
+  const output = preview ? previewSize : requested;
+  let inverse = correction.inverse;
+  if (crop) {
+    // Crop inside the measured clean rectangle in its own coordinates, then sample the source once.
+    const aspectScale = (crop.width * native.height) / (crop.height * native.width);
+    const width = Math.min(1, aspectScale), height = Math.min(1, 1 / aspectScale);
+    const x = (1 - width) / 2, y = (1 - height) / 2;
+    const [a, b, c, d, e, f, g, h, i] = inverse;
+    inverse = [a * width, b * height, a * x + b * y + c,
+      d * width, e * height, d * x + e * y + f,
+      g * width, h * height, g * x + h * y + i];
+  }
   const transform = parseGeneralImageFrameTransform({
     source: { width: source.width, height: source.height },
     output, centerX: source.width / 2, centerY: source.height / 2, scale: 1, rotation: 0,
-    perspective: correction.inverse,
+    perspective: inverse,
   }, !preview, true);
-  return transform ? Object.freeze({ transform, requestedSize: Object.freeze(correction.output), subjectMask: null }) : null;
+  return transform ? Object.freeze({ transform, requestedSize: Object.freeze({ ...requested }), subjectMask: null }) : null;
 }

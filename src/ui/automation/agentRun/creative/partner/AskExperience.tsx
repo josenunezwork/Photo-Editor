@@ -20,12 +20,14 @@ import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposer
 import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
+  isAskMarkedArea,
   setAskAreaToolMode,
   useActiveAskArea,
 } from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
@@ -300,14 +302,18 @@ export function AskExperience(props: AskExperienceProps) {
     : subjectBackgroundFailure ?? followUpHint ?? (view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null);
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
-  const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
+  const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported || view.refusal === 'mark-removal-not-isolated';
   const noStraightenLineHint = view.reply?.kind === 'hint' && view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noStraightenLine;
   const specificLocalHint = view.reply?.kind === 'hint' && (view.reply.reason !== 'not-understood' || noStraightenLineHint);
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = !offTopic && !needsAnswer && !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported);
   const retouchFinished = latestMessage?.replyDrafted || latestMessage?.discarded;
-  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords);
+  const openDocument = useEditorStore(s => s.document);
+  const activeAskArea = useActiveAskArea(openDocument);
+  // A brushed or pointed Ask area names the mark, so “remove this” is a mark removal while one is marked.
+  const markedAskArea = isAskMarkedArea(activeAskArea);
+  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords, { markedArea: markedAskArea });
   const retouchTarget = retouchFinished ? null : readRetouchRemoveTarget(latestWords)
     ?? (markRemovalRequest ? { target: markRemovalRequest.target, toolsOnly: markRemovalRequest.cornerOnly } : null);
   const retouchRequest = retouchTarget !== null;
@@ -316,13 +322,15 @@ export function AskExperience(props: AskExperienceProps) {
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
   const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area'
     || view.decision?.kind === 'partial' && needsAreaClauses.some(clause => view.decision?.clauseIds.includes(clause.clauseId));
-  const regionDraftWords = needsAreaClauses.length > 0
+  const namedSubjectCorrection = needsAreaHint && readSubjectCorrectionV1(latestWords) !== null;
+  const regionDraftWords = namedSubjectCorrection ? [latestWords] : needsAreaClauses.length > 0
     ? needsAreaClauses.map(clause => clause.wording)
     : (latestWords.trim().length > 0 ? [latestWords] : []);
   const needsLetteringProtection = needsAreaHint && regionDraftWords.some(words =>
     readSubjectBackgroundRequest(words, 'local')?.some(request => request.protectMarkedLettering));
   const needsSubjectPointConfirm = !needsLetteringProtection && needsAreaHint && regionDraftWords.length > 0
-    && regionDraftWords.every(words => readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
+    && regionDraftWords.every(words => readSubjectCorrectionV1(words) !== null
+      || readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
   const needsLightingPoint = needsAreaHint && autoCorrectionKind(latestWords) === 'colour';
   const areaMode = needsLightingPoint || needsSubjectPointConfirm ? 'point' : 'brush';
   const lightingAreaPrompt = needsLightingPoint ? ASK_COPY.pointAtLightingAreaHint : null;
@@ -330,12 +338,14 @@ export function AskExperience(props: AskExperienceProps) {
     && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined))));
   const toolWords = view.brief?.clauses.filter(clause => (clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification'
-    || (clause.support === 'needs-target' && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)
+    || (clause.support === 'needs-target' && !readSubjectCorrectionV1(clause.wording) && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)
       && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true)))
     && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo'
     && (!readRetouchRemoveTarget(clause.wording) || latestWords.toLowerCase().includes(clause.wording.toLowerCase()))).map(clause => clause.wording) ?? [];
   if (toolWords.length === 0 && (nativeSpotRequest || onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
-  const wordsForTools = retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [latestWords] : toolWords;
+  // “Remove this” over a marked area names its target through the area, so Heal and Clone are offered for it too.
+  const retouchWords = retouchTarget && !readRetouchRemoveTarget(latestWords) ? `remove the ${retouchTarget.target}` : latestWords;
+  const wordsForTools = retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [retouchWords] : toolWords;
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
@@ -412,8 +422,6 @@ export function AskExperience(props: AskExperienceProps) {
     onOpenEngine?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, retouchRequest, engineReply, engineWords, onOpenEngine, sendCount]);
   const engineStarters = props.onOpenEngineStarter && props.engineConnected !== false ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : [];
-  const openDocument = useEditorStore(s => s.document);
-  const activeAskArea = useActiveAskArea(openDocument);
   const selectedAreaView = selectedArea?.getView();
   const areaStarters = view.scope.kind === 'region' || activeAskArea.hasArea || selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything');
@@ -640,8 +648,14 @@ export function AskExperience(props: AskExperienceProps) {
   // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
     : view.reply?.kind === 'hint' ? null : currentFailure);
-  const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalRequest) && !currentRequestDrafted && !markRemovalWorking
-    ? [markRemovalRequest ? ASK_COPY.markRemovalDeclined(markRemovalRequest.target) : null,
+  const markRemovalReply = markRemovalRequest && retouchTarget
+    ? view.refusal === 'mark-removal-not-isolated'
+      ? (markedAskArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(retouchTarget.target))
+      : refusedUnsupported ? (markRemovalRequest.supported ? ASK_COPY.markRemovalUnavailable : ASK_COPY.markRemovalScope)(retouchTarget.target)
+        : currentFailure
+    : null;
+  const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
+    ? [markRemovalReply,
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
         canOfferEngine && (enginePrompt.kind !== 'none' || engineReply || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
@@ -666,7 +680,7 @@ export function AskExperience(props: AskExperienceProps) {
         ? { question: ASK_COPY.brightnessQuestion, answers: [ASK_COPY.brighterAnswer, ASK_COPY.darkerAnswer] } : null;
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
-    : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords)) : null;
+    : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;
   const replyLine = setReviewOpen ? setReplyLine : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? substituteReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
@@ -879,7 +893,7 @@ export function AskExperience(props: AskExperienceProps) {
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
   const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
-  const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview
+  const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.fullSizeDraft || stageLine === ASK_COPY.draftPreview
     || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit;
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
@@ -938,6 +952,11 @@ export function AskExperience(props: AskExperienceProps) {
 
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
   const discardDraft = () => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); };
+  const returnFocusToCanvas = (event: KeyboardEvent<HTMLElement>) => {
+    const canvas = document.getElementById('canvas-workspace');
+    canvas?.focus({ preventScroll: true });
+    if (canvas && document.activeElement === canvas) event.preventDefault();
+  };
   // Ask's review keys (askKeys.ts). Each acts on what is in view at the press: the draft on the photo, the open More
   // Options, the starter looks. A key with nothing of Ask's to act on is not consumed, so it keeps its old meaning.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -945,16 +964,18 @@ export function AskExperience(props: AskExperienceProps) {
     const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
     if (action === 'leave-field') {
+      if (activeAskArea.toolMode !== 'idle') return;
       if (draftOnPhoto && draftBarRef.current) { event.preventDefault(); draftBarRef.current.focus({ preventScroll: true }); return; }
-      // With nothing on the photo to review, return the keyboard to the canvas so editor shortcuts work again.
-      const canvas = activeAskArea.toolMode === 'idle' ? document.getElementById('canvas-workspace') : null;
-      if (!canvas) return;
-      event.preventDefault(); canvas.focus({ preventScroll: true });
+      if (presentation === 'column') returnFocusToCanvas(event);
     } else if (action === 'discard') {
       const options = optionsRef.current;
       if (options?.open && event.target instanceof Node && options.contains(event.target)) { event.preventDefault(); closeOptions(); return; }
-      // An area being marked on the photo owns Esc: it cancels the marking, not the draft.
-      if (!draftOnPhoto || activeAskArea.toolMode !== 'idle') return;
+      // The canvas overlay cancels active marking before Escape can discard a draft.
+      if (activeAskArea.toolMode !== 'idle') return;
+      if (!draftOnPhoto) {
+        if (presentation === 'column') returnFocusToCanvas(event);
+        return;
+      }
       event.preventDefault();
       // The composer hands focus to the draft bar on Escape. Holding the key must end at that handoff.
       if (!event.repeat && !discardDisabled) discardDraft();
@@ -1066,7 +1087,7 @@ export function AskExperience(props: AskExperienceProps) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,
                 text: liveDraftActive && needsAreaClauses.length > 0 ? regionDraftWords.join(' and ') : latestWords,
-                prompt: lightingAreaPrompt ?? (liveDraftActive
+                prompt: lightingAreaPrompt ?? (liveDraftActive && !namedSubjectCorrection
                   ? needsSubjectPointConfirm ? ASK_COPY.pointSubjectPrompt : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea
                   : replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea),
                 mode: areaMode,

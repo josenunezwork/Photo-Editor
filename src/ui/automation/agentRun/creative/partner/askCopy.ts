@@ -90,6 +90,9 @@ export const ASK_COPY = Object.freeze({
     ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
+  markedAreaRemovalDeclined: 'I couldn’t safely remove a mark in this area. Try brushing just over the mark and leaving the product clear.',
+  markRemovalScope: (target: string) => `I can remove a ${target} on this device when it’s separate from the subject on a plain background.`,
+  markRemovalUnavailable: (target: string) => `I can’t prepare a removal for the ${target} in this photo on this device.`,
   matchNoPeers: (project: string | null) => project
     ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`
     : 'I couldn’t find comparable photos among the open photos. This photo stayed as it was.',
@@ -116,7 +119,8 @@ export const ASK_COPY = Object.freeze({
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
-  draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
+  draftPreview: 'Draft Preview',
+  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
   export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
@@ -133,7 +137,9 @@ export const ASK_COPY = Object.freeze({
   activityUnavailable: 'No activity yet.',
   seriesUnavailable: 'No series yet.',
   decisionUnavailable: 'Your request and draft are saved. This review is not ready.',
-  clarification: (words: string) => words ? `How would you like to revise “${words}”?` : 'What change would you like to make to this photo?',
+  clarification: (words: string, onDraft = false) => !words ? 'What change would you like to make to this photo?'
+    : onDraft ? `How would you like to revise “${words}”?`
+    : `What change did you have in mind for “${words}”?`,
   constraintQuestion: (words: readonly string[]) => words.length > 0
     ? `Which direction should this draft follow? ${words.map(text => `“${text}”`).join(' or ')}`
     : 'Which requirement should this draft follow?',
@@ -208,6 +214,7 @@ export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Rea
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'Review your request before sending it.',
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
+  'mark-removal-not-isolated': 'I couldn’t isolate the mark on a plain background.',
   'needs-source': ASK_COPY.noSource,
   'needs-target': 'Choose and review an area for this part of your request.',
   'needs-clarification': 'A detail in your request needs your answer.',
@@ -249,7 +256,7 @@ export const ASK_ASSESSMENT_COPY: Readonly<Record<CreativeAssignmentAssessmentV1
 };
 
 export const ASK_ANNOUNCEMENT_COPY: Readonly<Record<NonNullable<CreativeAssignmentViewV1['announcement']>['code'], string>> = {
-  idle: 'Ready for your request.', working: 'Working on your draft.', 'draft-ready': 'The checked draft is ready to review.',
+  idle: 'Ready for your request.', working: 'Working on your draft.', 'draft-ready': 'The full-size draft is ready to review.',
   'choice-required': 'Your choice is needed.', paused: 'Work paused.', stopped: 'Work stopped. Review any edit already kept.',
   committed: 'The edit was kept. You can undo it in History.', partial: 'A partial draft is ready. Some parts of your request remain unmet.',
   'clause-withdrawn': 'That part of your request was withdrawn. Everything else is unchanged.',
@@ -263,7 +270,7 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (!view.source) return ASK_COPY.noSource;
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
-    idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.checkedDraft : ASK_COPY.readyNext,
+    idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
     interpreting: 'Understanding Your Request…', proposing: 'Preparing a Direction…', rendering: 'Preparing Your Draft…',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
     paused: 'Work Paused', stopping: 'Stopping…', stopped: 'Work Stopped',
@@ -297,7 +304,8 @@ export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurr
   if (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification') {
     const followUpHint = askUnavailableFollowUpHint(view);
     if (followUpHint !== null && view.decision?.kind !== 'clarification') return followUpHint;
-    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '');
+    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '',
+      view.currentDraft !== null);
   }
   if (view.refusal) return ASK_REFUSAL_COPY[view.refusal];
   if (!view.source && canAdmitCurrentPhoto) return ASK_COPY.readyToAdmit;

@@ -7,6 +7,7 @@ import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImag
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { SourceUnavailableError } from './types';
+import { continueSeam } from './seamContinuation';
 import { backgroundLayerParameters } from './opSource';
 import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
 import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
@@ -190,7 +191,15 @@ export async function renderLayerSource(
     const rail = 'fill' in source && source.fill === 'extrude-rail';
     // An excluded part of the mark may still be dirty. Never learn its colour from a clipped selection.
     const excluded = rail ? structuralExclusion ?? matte.alpha : alpha;
-    patch = await runSource(source, crop, excluded, matte.band, stage);
+    if ('fill' in source && source.fill === 'continue-seam' && stage?.grid === 'native-roi') {
+      const { workingSize } = stage.atlas;
+      patch = continueSeam(crop, alpha, {
+        width: Math.max(1, stage.raster.width / workingSize.width),
+        height: Math.max(1, stage.raster.height / workingSize.height),
+      });
+    } else {
+      patch = await runSource(source, crop, excluded, matte.band, stage);
+    }
     if (structural && patch.seamContinuation) {
       nativeReplay = { kind: 'seam', continuation: patch.seamContinuation };
     }

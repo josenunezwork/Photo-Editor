@@ -15,7 +15,7 @@ import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerif
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModel, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
-import { proposeLayerCandidates, runLayerCompetition, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
+import { proposeLayerCandidates, runLayerCompetition, type LayerCompetitionResult, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { erode } from '@/lib/marketplace/morphology';
@@ -420,6 +420,7 @@ interface IdentityCapture {
   readonly sourcePath?: string;
   readonly competition?: CompetitionIdentityTrace;
   readonly onRouted?: (preview: Raster, keep: Raster, preserveCoverage?: true) => void;
+  readonly onCompetition?: (frame: RehearsalCompetitionFrame) => Promise<void>;
   result?: RemovalIdentity;
 }
 
@@ -429,6 +430,15 @@ export interface RehearsalObservation {
   readonly substitute?: (atlas: PartAtlas) => PartAtlas;
   readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
     scope: MatteWriteScope | undefined) => void;
+}
+
+export interface RehearsalCompetitionFrame {
+  readonly native: Raster;
+  readonly working: Raster;
+  readonly keepGrid: Raster;
+  readonly competition: LayerCompetitionResult | null;
+  readonly matte?: ResolvedMatte;
+  readonly draft: (candidate: RenderedLayerCandidate) => Raster;
 }
 
 // Bound working-grid solver work while keeping coverage of broad masks through the local fallback.
@@ -466,8 +476,9 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   }
   const keepGrid = landing && !landing.nativeKeep ? working : native;
   if (identity) identity.result = { inputRgbaSha256: rehearsalRasterDigest(native), sceneDigest: sceneDigest(scene), outcome: 'no-winner' };
-  const failed = (reason: string): Record<string, Attempt> => {
+  const failed = async (reason: string): Promise<Record<string, Attempt>> => {
     if (identity?.result) identity.result.outcome = reason;
+    await identity?.onCompetition?.({ native, working, keepGrid, competition: null, draft: () => keepGrid });
     return { routed: { delivered: false, wallSeconds: (performance.now() - start) / 1000, reason } };
   };
   if (grounded.status !== 'resolved' && !observation?.substitute) return failed(`${grounded.status}: ${grounded.reason}`);
@@ -533,6 +544,11 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   if (identity?.result) {
     const winner = competition.winner;
     const replay = keepGrid === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
+    await identity.onCompetition?.({
+      native, working, keepGrid, competition, matte,
+      draft: candidate => candidate === winner ? (replay?.result ?? winner.raster) : keepGrid === working
+        ? candidate.raster : replayRehearsalCandidate(candidate, matte, working, native, scope).result,
+    });
     identity.onRouted?.(winner.raster, replay?.result ?? winner.raster, winner.preserveCoverage);
     const alpha = workingLimit ? winner.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : winner.alpha;
     const writeDigest = rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, keepGrid));

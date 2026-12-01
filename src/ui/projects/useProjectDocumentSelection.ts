@@ -143,7 +143,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     return registerProjectDetailEscapeLayer(0, () => {
       if (!isProjectDetail(projectId)) return false;
       const origin = document.activeElement;
-      if (origin?.closest('[data-project-selection-sticky], [data-project-doc-tile] input[type="checkbox"]')) {
+      if (origin?.closest('[data-project-selection-bar], [data-project-doc-tile] input[type="checkbox"]')) {
         const pane = origin.closest('[data-project-detail]');
         const tile = origin.closest('[data-project-doc-tile]');
         const target = tile?.querySelector<HTMLElement>('[data-project-photo-target]')

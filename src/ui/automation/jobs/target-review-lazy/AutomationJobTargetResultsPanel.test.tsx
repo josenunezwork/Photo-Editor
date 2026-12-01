@@ -274,6 +274,11 @@ it('inspects recipe target results at 100% with synchronized pan and native snap
 
   await user.click(within(compareDialog).getByRole('button', { name: COPY.fit }));
   expect(compareDialog.querySelector('[data-batch-compare-zoom-readout]')?.textContent).toContain('Fit');
+
+  await user.click(within(compareDialog).getByRole('button', { name: COPY.actualSize }));
+  expect(fireEvent.wheel(afterStage, { ctrlKey: true, deltaY: -100 * Math.log(2) })).toBe(false);
+  expect(compareDialog.querySelector('[data-batch-compare-zoom-readout]')?.textContent).toBe('200%');
+  expect(afterLayer.style.width).toBe(beforeLayer.style.width);
 });
 
 it('opens skipped photos immediately and retains the selected filter when investigation expands', async () => {

@@ -1,8 +1,9 @@
-import { HOMOGRAPHY_MIN_W, invertHomography, type Homography } from '@/lib/homography';
+import { applyHomography, HOMOGRAPHY_MIN_W, invertHomography, type Homography } from '@/lib/homography';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, RgbaImage, Size } from '@/lib/marketplace/types';
 import { type ApprovedCropAnchor, type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
+import type { PixelRect } from './layerProgramTypes';
 import { decodeGeneralImageBytes } from './pixels';
 import { createCropBackdropSampler, type CropExteriorSampler } from './selectiveCropBackdrop';
 import { resampleRetainedMask } from './nativeMaskReplay';
@@ -458,6 +459,36 @@ export function unwarpRetainedFrameMask(mask: Uint8Array, frame: GeneralImageRet
   return frame.crop
     ? unwarpGeneralImageFrameMask(mask, frame.crop.transform, frame.transform.source, frame.transform.output)
     : unwarpGeneralImageFrameMask(mask, frame.transform);
+}
+
+/** Locates a source-grid finding in the visible draft without rendering a second frame. */
+export function projectFramePixelRect(
+  rect: PixelRect, transform: GeneralImageFrameTransform, source: Size, output: Size,
+): PixelRect | null {
+  const { centerX, centerY, scale, rotation, perspective } = transform;
+  const forward = perspective && invertHomography(perspective);
+  if (perspective && !forward) return null;
+  const { cos, sin } = rotationComponents(rotation);
+  const right = rect.x + rect.width, bottom = rect.y + rect.height;
+  const corners = [[rect.x, rect.y], [right, rect.y], [right, bottom], [rect.x, bottom]] as const;
+  const points = corners.map(([x, y]) => {
+    if (forward) {
+      const point = applyHomography(forward, { x: x / source.width, y: y / source.height });
+      return point && { x: point.x * output.width, y: point.y * output.height };
+    }
+    const dx = (x * transform.source.width / source.width - centerX) * scale;
+    const dy = (y * transform.source.height / source.height - centerY) * scale;
+    return {
+      x: (cos * dx - sin * dy) * output.width / transform.output.width + output.width / 2,
+      y: (sin * dx + cos * dy) * output.height / transform.output.height + output.height / 2,
+    };
+  }).filter(point => point !== null);
+  if (points.length !== corners.length) return null;
+  const x = Math.max(0, Math.floor(Math.min(...points.map(point => point.x))));
+  const y = Math.max(0, Math.floor(Math.min(...points.map(point => point.y))));
+  const x1 = Math.min(output.width, Math.ceil(Math.max(...points.map(point => point.x))));
+  const y1 = Math.min(output.height, Math.ceil(Math.max(...points.map(point => point.y))));
+  return x < x1 && y < y1 ? { x, y, width: x1 - x, height: y1 - y } : null;
 }
 
 export function measureGeneralImageFramingMargins(subject: Uint8Array, transform: GeneralImageFrameTransform): Record<string, number> {

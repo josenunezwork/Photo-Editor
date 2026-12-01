@@ -138,7 +138,7 @@ export type ReframeSpec =
       height: number;
       rotationDegrees: number | null;
     }>
-  | Readonly<{ kind: 'perspective'; width: 0; height: 0 }>
+  | Readonly<{ kind: 'perspective'; width: number; height: number }>
   | Readonly<{
       kind: 'upscale';
       scale: number;
@@ -216,6 +216,7 @@ export interface DoubtSuggestedFix {
 export interface Doubt {
   readonly findingId?: string;
   readonly layerId: string;
+  readonly groundedMarkTargetId?: PartId;
   readonly primitive: Primitive;
   readonly about: DoubtAbout;
   readonly box: NormRect | null;
@@ -312,6 +313,13 @@ export type MatteGrid = 'working' | 'native-roi';
 /** Maximum write coverage in a photo-grid crop. */
 export type MatteWriteScope = (grid: MatteGrid, roi: PixelRect, gridSize?: Size, softEdges?: boolean) => Uint8Array;
 
+/** One named, independently grounded mark's core in working-grid coordinates. */
+export interface GroundedMarkTarget {
+  readonly id: PartId;
+  readonly roi: PixelRect;
+  readonly alpha: Uint8Array;
+}
+
 /** Resolved effective matte `clamp01(where - max(protect))` and its boundary ring band. */
 export interface ResolvedMatte {
   readonly roi: PixelRect;
@@ -345,6 +353,7 @@ export interface PartAtlas {
   /** A reframed atlas carries hard authorizations from the source grid through geometry. */
   getExactMatteWriteScope?(where: MatteExpr, exclude: boolean): MatteWriteScope;
   getMarkCore?(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
+  getGroundedMarkTargets?(ref: PartRef, includeSingle?: boolean): readonly GroundedMarkTarget[];
   isReliable(ref: PartRef): boolean;
   listPicks(): readonly number[];
   listParts(): readonly PartId[];

@@ -1,0 +1,868 @@
+{
+  "verdict": "BLOCKED",
+  "cause": "Five production replay families increased mean native truth error.",
+  "preMortem": [
+    "A/B pairs hold the source, scene, matte, and native write footprint fixed. The full pool chose 16 alternate drafts and five families regressed.",
+    "The full replay called traceBoundaryFlux on 90 cases, including all 14 retained sources. Fast landing called it on four cases and is limited to identity.",
+    "Six witnesses enable the score. Full replay met that floor on 77 cases; every input in both arms produced a draft.",
+    "The competing preview and odd-grid native Keep regression test retains a touching same-colour neighbour and a protected pixel. It measured zero outside writes.",
+    "The comparison changes only the boundary-continuity term.",
+    "Current main on identical inputs defines the truth comparison.",
+    "The local selection and scorer are deterministic. The replay made no model calls.",
+    "A common network-disabled worker image and identical request replay keep worker outputs fixed. No live rubric was used.",
+    "A four-draft scoring probe measured 0.45 ms median at 48 x 48 and 9.73 ms at 512 x 512. Worker packing passed.",
+    "Both receipts are bound to Git and image revisions.",
+    "Prepared and retained paths came from the named development source registries.",
+    "The regression test reproduced the phase error before implementation and passed afterward. The diagonal unit test exposed an uncertainty issue that the subpixel probe fixed.",
+    "The lane built one mechanism and evaluated the fast guard and full candidate pool."
+  ],
+  "landing": {
+    "base": "ff38c6b6229a958f3be63faa7f44fb71206a93f1",
+    "candidate": "4a366da7963bb0331a8d06ed589f6bcad7cd5e49",
+    "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "mode": "landing",
+    "wallSeconds": 232.095682792,
+    "identitySha256": "44a98f2ba48000dc96a61f4131f74a591ccd649a6f603aba963f08e922eb6a06",
+    "caseCount": 94,
+    "trace": {
+      "retained": {
+        "cases": 14,
+        "traced": 1,
+        "active": 1
+      },
+      "v1": {
+        "cases": 52,
+        "traced": 0,
+        "active": 0
+      },
+      "v2": {
+        "cases": 28,
+        "traced": 3,
+        "active": 2
+      }
+    },
+    "families": {
+      "all": {
+        "cases": 85,
+        "main": 27.094187514739875,
+        "flux": 27.094187514739875,
+        "oracle": 27.08758267380305,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.00024377335298332632,
+        "fluxChoiceErrorShare": 0.00024377335298332632,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 84,
+        "fluxOracleWins": 84
+      },
+      "retained": {
+        "cases": 5,
+        "main": 30.897229095238906,
+        "flux": 30.897229095238906,
+        "oracle": 30.897229095238906,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 5,
+        "fluxOracleWins": 5
+      },
+      "planted": {
+        "cases": 80,
+        "main": 26.856497415958692,
+        "flux": 26.856497415958692,
+        "oracle": 26.849479772463315,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.0002613015162285171,
+        "fluxChoiceErrorShare": 0.0002613015162285171,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 79,
+        "fluxOracleWins": 79
+      },
+      "v1": {
+        "cases": 52,
+        "main": 25.85050432835606,
+        "flux": 25.85050432835606,
+        "oracle": 25.85050432835606,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 52,
+        "fluxOracleWins": 52
+      },
+      "v1/shadow": {
+        "cases": 8,
+        "main": 25.091658297237128,
+        "flux": 25.091658297237128,
+        "oracle": 25.091658297237128,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 8,
+        "fluxOracleWins": 8
+      },
+      "v1/uniform": {
+        "cases": 6,
+        "main": 7.349479166666666,
+        "flux": 7.349479166666666,
+        "oracle": 7.349479166666666,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v1/wide": {
+        "cases": 6,
+        "main": 35.214095628913924,
+        "flux": 35.214095628913924,
+        "oracle": 35.214095628913924,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v1/badge": {
+        "cases": 6,
+        "main": 33.91729141475212,
+        "flux": 33.91729141475212,
+        "oracle": 33.91729141475212,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v1/periodic": {
+        "cases": 6,
+        "main": 17.28894263065968,
+        "flux": 17.28894263065968,
+        "oracle": 17.28894263065968,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v1/tight-shadow-stack": {
+        "cases": 6,
+        "main": 27.680101070195562,
+        "flux": 27.680101070195562,
+        "oracle": 27.680101070195562,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v1/emboss-bevel": {
+        "cases": 6,
+        "main": 10.586945516626168,
+        "flux": 10.586945516626168,
+        "oracle": 10.586945516626168,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v1/diagonal-multi-surface": {
+        "cases": 4,
+        "main": 39.92311349923141,
+        "flux": 39.92311349923141,
+        "oracle": 39.92311349923141,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 4,
+        "fluxOracleWins": 4
+      },
+      "v1/native": {
+        "cases": 4,
+        "main": 47.89484303320191,
+        "flux": 47.89484303320191,
+        "oracle": 47.89484303320191,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 4,
+        "fluxOracleWins": 4
+      },
+      "v2": {
+        "cases": 28,
+        "main": 28.724770292935016,
+        "flux": 28.724770292935016,
+        "oracle": 28.70471988294821,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.0006980181140643042,
+        "fluxChoiceErrorShare": 0.0006980181140643042,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 27,
+        "fluxOracleWins": 27
+      },
+      "v2/shadow": {
+        "cases": 6,
+        "main": 21.84912847201735,
+        "flux": 21.84912847201735,
+        "oracle": 21.84912847201735,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v2/diagonal": {
+        "cases": 6,
+        "main": 41.1286994831214,
+        "flux": 41.1286994831214,
+        "oracle": 41.1286994831214,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 6,
+        "fluxOracleWins": 6
+      },
+      "v2/native": {
+        "cases": 4,
+        "main": 35.37153793812438,
+        "flux": 35.37153793812438,
+        "oracle": 35.37153793812438,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 4,
+        "fluxOracleWins": 4
+      },
+      "v2/opaque": {
+        "cases": 10,
+        "main": 25.823203976543233,
+        "flux": 25.823203976543233,
+        "oracle": 25.767062828580187,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.002174058184803205,
+        "fluxChoiceErrorShare": 0.002174058184803205,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 9,
+        "fluxOracleWins": 9
+      },
+      "v2/caption": {
+        "cases": 2,
+        "main": 13.354204476709015,
+        "flux": 13.354204476709015,
+        "oracle": 13.354204476709015,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": null,
+        "mainOracleWins": 2,
+        "fluxOracleWins": 2
+      }
+    },
+    "changed": [],
+    "pending": []
+  },
+  "full": {
+    "base": "ff38c6b6229a958f3be63faa7f44fb71206a93f1",
+    "candidate": "4a366da7963bb0331a8d06ed589f6bcad7cd5e49",
+    "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "mode": "full",
+    "wallSeconds": 2145.4858146250003,
+    "identitySha256": "095555dcb6df8fd16c17ddff02489ce537aa1e5750d64b62d6d0b922c811c7cc",
+    "caseCount": 94,
+    "trace": {
+      "retained": {
+        "cases": 14,
+        "traced": 14,
+        "active": 11
+      },
+      "v1": {
+        "cases": 52,
+        "traced": 50,
+        "active": 45
+      },
+      "v2": {
+        "cases": 28,
+        "traced": 26,
+        "active": 21
+      }
+    },
+    "families": {
+      "all": {
+        "cases": 85,
+        "main": 15.849238289831833,
+        "flux": 14.775430067611767,
+        "oracle": 10.697871954955481,
+        "improvement": 1.073808222220066,
+        "mainChoiceErrorShare": 0.32502295950596183,
+        "fluxChoiceErrorShare": 0.2759688275737184,
+        "recoveredChoiceGap": 0.20845114721312877,
+        "mainOracleWins": 43,
+        "fluxOracleWins": 47
+      },
+      "retained": {
+        "cases": 5,
+        "main": 22.64051622831543,
+        "flux": 22.64051622831543,
+        "oracle": 16.737365652382426,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.2607339212765039,
+        "fluxChoiceErrorShare": 0.2607339212765039,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 3,
+        "fluxOracleWins": 3
+      },
+      "planted": {
+        "cases": 80,
+        "main": 15.424783418676608,
+        "flux": 14.283862182567784,
+        "oracle": 10.3204035988663,
+        "improvement": 1.1409212361088237,
+        "mainChoiceErrorShare": 0.330920680132846,
+        "fluxChoiceErrorShare": 0.277478075120225,
+        "recoveredChoiceGap": 0.22351809159672276,
+        "mainOracleWins": 40,
+        "fluxOracleWins": 44
+      },
+      "v1": {
+        "cases": 52,
+        "main": 11.872922247922414,
+        "flux": 10.510188110491082,
+        "oracle": 8.56904426120116,
+        "improvement": 1.3627341374313318,
+        "mainChoiceErrorShare": 0.27826999265487345,
+        "fluxChoiceErrorShare": 0.18469163718890122,
+        "recoveredChoiceGap": 0.41246503136869767,
+        "mainOracleWins": 25,
+        "fluxOracleWins": 28
+      },
+      "v1/shadow": {
+        "cases": 8,
+        "main": 15.853983026808994,
+        "flux": 6.433788059239463,
+        "oracle": 6.412697385920364,
+        "improvement": 9.42019496756953,
+        "mainChoiceErrorShare": 0.595515059207738,
+        "fluxChoiceErrorShare": 0.0032781112969382333,
+        "recoveredChoiceGap": 0.9977661227378019,
+        "mainOracleWins": 5,
+        "fluxOracleWins": 7
+      },
+      "v1/uniform": {
+        "cases": 6,
+        "main": 2.1092013888888888,
+        "flux": 2.1092013888888888,
+        "oracle": 1.6422743055555555,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.22137624495843275,
+        "fluxChoiceErrorShare": 0.22137624495843275,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 2,
+        "fluxOracleWins": 2
+      },
+      "v1/wide": {
+        "cases": 6,
+        "main": 8.804911033959266,
+        "flux": 10.073262834047082,
+        "oracle": 5.2995916292432685,
+        "improvement": -1.2683518000878156,
+        "mainChoiceErrorShare": 0.3981095767119609,
+        "fluxChoiceErrorShare": 0.47389522972328924,
+        "recoveredChoiceGap": -0.3618362989636255,
+        "mainOracleWins": 2,
+        "fluxOracleWins": 1
+      },
+      "v1/badge": {
+        "cases": 6,
+        "main": 16.793362891307268,
+        "flux": 15.886618299072952,
+        "oracle": 13.679712481526265,
+        "improvement": 0.9067445922343165,
+        "mainChoiceErrorShare": 0.18540958293664453,
+        "fluxChoiceErrorShare": 0.13891602202562323,
+        "recoveredChoiceGap": 0.29121592757681863,
+        "mainOracleWins": 4,
+        "fluxOracleWins": 5
+      },
+      "v1/periodic": {
+        "cases": 6,
+        "main": 9.218527475480316,
+        "flux": 9.218527475480316,
+        "oracle": 8.655622732769045,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.061062327384552535,
+        "fluxChoiceErrorShare": 0.061062327384552535,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 4,
+        "fluxOracleWins": 4
+      },
+      "v1/tight-shadow-stack": {
+        "cases": 6,
+        "main": 20.20433659928244,
+        "flux": 18.586073177098612,
+        "oracle": 15.32028382160353,
+        "improvement": 1.6182634221838263,
+        "mainChoiceErrorShare": 0.24173289499900563,
+        "fluxChoiceErrorShare": 0.1757116376534621,
+        "recoveredChoiceGap": 0.33133618653336666,
+        "mainOracleWins": 3,
+        "fluxOracleWins": 4
+      },
+      "v1/emboss-bevel": {
+        "cases": 6,
+        "main": 8.405200521130647,
+        "flux": 10.515962517822164,
+        "oracle": 5.089199709078254,
+        "improvement": -2.110761996691517,
+        "mainChoiceErrorShare": 0.3945177516843266,
+        "fluxChoiceErrorShare": 0.5160500334179379,
+        "recoveredChoiceGap": -0.6365384438446774,
+        "mainOracleWins": 2,
+        "fluxOracleWins": 1
+      },
+      "v1/diagonal-multi-surface": {
+        "cases": 4,
+        "main": 6.935913638065408,
+        "flux": 6.779601113055404,
+        "oracle": 6.693047236953262,
+        "improvement": 0.15631252501000414,
+        "mainChoiceErrorShare": 0.035015776404604536,
+        "fluxChoiceErrorShare": 0.012766809530352093,
+        "recoveredChoiceGap": 0.6436152728175256,
+        "mainOracleWins": 2,
+        "fluxOracleWins": 3
+      },
+      "v1/native": {
+        "cases": 4,
+        "main": 17.40079966623476,
+        "flux": 17.40079966623476,
+        "oracle": 17.34910636715725,
+        "improvement": 0,
+        "mainChoiceErrorShare": 0.0029707427284400884,
+        "fluxChoiceErrorShare": 0.0029707427284400884,
+        "recoveredChoiceGap": 0,
+        "mainOracleWins": 1,
+        "fluxOracleWins": 1
+      },
+      "v2": {
+        "cases": 28,
+        "main": 22.02109702150583,
+        "flux": 21.29211403071023,
+        "oracle": 13.572928083101557,
+        "improvement": 0.7289829907956005,
+        "mainChoiceErrorShare": 0.3836397855272052,
+        "fluxChoiceErrorShare": 0.36253731952003776,
+        "recoveredChoiceGap": 0.08628887467930936,
+        "mainOracleWins": 15,
+        "fluxOracleWins": 16
+      },
+      "v2/shadow": {
+        "cases": 6,
+        "main": 31.992588589887514,
+        "flux": 35.140135239638774,
+        "oracle": 15.150998896772487,
+        "improvement": -3.147546649751259,
+        "mainChoiceErrorShare": 0.5264216006090379,
+        "fluxChoiceErrorShare": 0.5688406207474735,
+        "recoveredChoiceGap": -0.18689130344019728,
+        "mainOracleWins": 1,
+        "fluxOracleWins": 1
+      },
+      "v2/diagonal": {
+        "cases": 6,
+        "main": 13.039539535537743,
+        "flux": 9.301956752019878,
+        "oracle": 7.071265416350923,
+        "improvement": 3.7375827835178654,
+        "mainChoiceErrorShare": 0.45770589543603024,
+        "fluxChoiceErrorShare": 0.23980882680244353,
+        "recoveredChoiceGap": 0.626241809420629,
+        "mainOracleWins": 3,
+        "fluxOracleWins": 4
+      },
+      "v2/native": {
+        "cases": 4,
+        "main": 22.898228995097014,
+        "flux": 23.78274829726209,
+        "oracle": 22.882589058550693,
+        "improvement": -0.8845193021650744,
+        "mainChoiceErrorShare": 0.0006830194837194788,
+        "fluxChoiceErrorShare": 0.03784925221678538,
+        "recoveredChoiceGap": -56.5551720459575,
+        "mainOracleWins": 3,
+        "fluxOracleWins": 2
+      },
+      "v2/opaque": {
+        "cases": 10,
+        "main": 20.2320821342908,
+        "flux": 21.19540264262705,
+        "oracle": 13.273642291928454,
+        "improvement": -0.9633205083362526,
+        "mainChoiceErrorShare": 0.3439309803200471,
+        "fluxChoiceErrorShare": 0.37374899096121816,
+        "recoveredChoiceGap": -0.13843915161436698,
+        "mainOracleWins": 7,
+        "fluxOracleWins": 7
+      },
+      "v2/caption": {
+        "cases": 2,
+        "main": 26.242105263157896,
+        "flux": 11.220810647307925,
+        "oracle": 11.220810647307925,
+        "improvement": 15.021294615849971,
+        "mainChoiceErrorShare": 0.5724119488591044,
+        "fluxChoiceErrorShare": 0,
+        "recoveredChoiceGap": 1,
+        "mainOracleWins": 1,
+        "fluxOracleWins": 2
+      }
+    },
+    "changed": [
+      {
+        "id": "shadow-03",
+        "family": "v1/shadow",
+        "grid": "native",
+        "witnesses": 129,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:lama",
+        "fluxPick": "remove-planted-mark:donor",
+        "mainLoss": 14.704913053077025,
+        "fluxLoss": 6.79136552300563
+      },
+      {
+        "id": "shadow-05",
+        "family": "v1/shadow",
+        "grid": "native",
+        "witnesses": 91,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:donor",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 78.02980833155492,
+        "fluxLoss": 10.581796121070058
+      },
+      {
+        "id": "wide-17",
+        "family": "v1/wide",
+        "grid": "native",
+        "witnesses": 89,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:baseline",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 1.2522001075657634,
+        "fluxLoss": 8.862310908092656
+      },
+      {
+        "id": "badge-25",
+        "family": "v1/badge",
+        "grid": "native",
+        "witnesses": 53,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:donor",
+        "fluxPick": "remove-planted-mark:baseline",
+        "mainLoss": 15.758403869407497,
+        "fluxLoss": 10.317936316001612
+      },
+      {
+        "id": "tight-shadow-stack-38",
+        "family": "v1/tight-shadow-stack",
+        "grid": "native",
+        "witnesses": 39,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:lama",
+        "fluxPick": "remove-planted-mark:donor",
+        "mainLoss": 14.796081320777782,
+        "fluxLoss": 5.086500787674829
+      },
+      {
+        "id": "emboss-bevel-40",
+        "family": "v1/emboss-bevel",
+        "grid": "native",
+        "witnesses": 47,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:match-ring",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 6.43905460253309,
+        "fluxLoss": 18.83911559023476
+      },
+      {
+        "id": "emboss-bevel-44",
+        "family": "v1/emboss-bevel",
+        "grid": "native",
+        "witnesses": 96,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:donor",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 22.022403978965215,
+        "fluxLoss": 22.286914971412635
+      },
+      {
+        "id": "diagonal-multi-surface-48",
+        "family": "v1/diagonal-multi-surface",
+        "grid": "native",
+        "witnesses": 21,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:donor",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 4.514005602240896,
+        "fluxLoss": 3.88875550220088
+      },
+      {
+        "id": "v2-shadow-1-find",
+        "family": "v2/shadow",
+        "grid": "native",
+        "witnesses": 25,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:match-ring",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 27.592450675461652,
+        "fluxLoss": 64.90390097622748
+      },
+      {
+        "id": "v2-shadow-2-find",
+        "family": "v2/shadow",
+        "grid": "native",
+        "witnesses": 97,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:lama",
+        "fluxPick": "remove-planted-mark:donor",
+        "mainLoss": 45.70260023250596,
+        "fluxLoss": 13.46743585229165
+      },
+      {
+        "id": "v2-shadow-3-mark-stroke",
+        "family": "v2/shadow",
+        "grid": "native",
+        "witnesses": 51,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:donor",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 15.152271067358061,
+        "fluxLoss": 28.96126504531412
+      },
+      {
+        "id": "v2-diagonal-2-mark-stroke",
+        "family": "v2/diagonal",
+        "grid": "native",
+        "witnesses": 30,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:lama",
+        "fluxPick": "remove-planted-mark:baseline",
+        "mainLoss": 5.417665069222577,
+        "fluxLoss": 3.07388178913738
+      },
+      {
+        "id": "v2-diagonal-3-mark-stroke",
+        "family": "v2/diagonal",
+        "grid": "native",
+        "witnesses": 12,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:match-ring",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 36.57633958018081,
+        "fluxLoss": 16.49462615915881
+      },
+      {
+        "id": "v2-native-3",
+        "family": "v2/native",
+        "grid": "native",
+        "witnesses": 56,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:baseline",
+        "fluxPick": "remove-planted-mark:lama",
+        "mainLoss": 7.338574468889869,
+        "fluxLoss": 10.876651677550168
+      },
+      {
+        "id": "v2-r04-wood-door-seam-price-tag",
+        "family": "v2/opaque",
+        "grid": "native",
+        "witnesses": 7,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:match-ring",
+        "fluxPick": "remove-planted-mark:baseline",
+        "mainLoss": 41.975515914655475,
+        "fluxLoss": 51.60872099801796
+      },
+      {
+        "id": "v2-r11-see-through-shop-caption",
+        "family": "v2/caption",
+        "grid": "native",
+        "witnesses": 27,
+        "fields": [
+          "routedRgbaSha256",
+          "nativeKeepSha256",
+          "removalMethod"
+        ],
+        "mainPick": "remove-planted-mark:lama",
+        "fluxPick": "remove-planted-mark:donor",
+        "mainLoss": 34.890986085904416,
+        "fluxLoss": 4.848396854204477
+      }
+    ],
+    "pending": []
+  },
+  "regressedFamilies": [
+    "v1/wide",
+    "v1/emboss-bevel",
+    "v2/shadow",
+    "v2/native",
+    "v2/opaque"
+  ],
+  "allowedCaseChanges": [],
+  "mainOracleRegressions": [
+    "emboss-bevel-40",
+    "v2-native-3",
+    "v2-shadow-3-mark-stroke",
+    "wide-17"
+  ],
+  "retainedWitnessCounts": {
+    "L-mailbox-easy": 0,
+    "L-mailbox-hard": 123,
+    "L-mailbox-medium": 29,
+    "R01-grey-grille-price-tag": 142,
+    "R02-tan-grille-sticker": 23,
+    "R03-blue-door-joins-stock-label": 30,
+    "R04-wood-door-seam-price-tag": 8,
+    "R12-see-through-inventory-caption": 122,
+    "T3-mailbox-text-02": 126,
+    "T4-mailbox-text-04": 48,
+    "T5-mailbox-text-39": 123,
+    "T6-badge-55": 0,
+    "T7-badge-57": 4,
+    "T8-badge-65": 9
+  },
+  "historicalBudgetReference": {
+    "revision": "dc5f9b6a51d7b18691f72ebe04235c8c9c854eff",
+    "allSubstitutionsMean": 7.410075094094095,
+    "baselineShareOfGapAboveHistoricalFloor": 0.636876554091717,
+    "fluxShareOfGapAboveHistoricalFloor": 0.5766047933529409,
+    "scope": "Uses the archived all-substitutions mean as a fixed reference. Only route choice was rerun."
+  },
+  "nativeVisual": {
+    "id": "v2-native-3",
+    "dimensions": [
+      4000,
+      4000
+    ],
+    "witnesses": 56,
+    "mainError": 7.338574468889869,
+    "fluxError": 10.876651677550168,
+    "mainDigest": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788",
+    "fluxDigest": "c58aa8ac3f1c91b96dadd09a4c3189cd99dffb5295c89bb061499a0df04300c8",
+    "observation": "The flux pick reduces the visible lettering ghost but blurs the product engraving and texture across the repair.",
+    "detail": ".tmp/n6flux/browser/Native-full-detail.png",
+    "browser": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "port": 6321,
+      "status": "not executed",
+      "reason": "The first strict bind encountered another worktree. The private server later started and Chromium remained queued at the lane cutoff.",
+      "laneProcessesStopped": true
+    }
+  },
+  "verification": {
+    "appTypecheck": "passed",
+    "scriptsTypecheck": "The same three diagnostics reproduced on main and the lane.",
+    "focusedVitest": {
+      "competingAndFlux": "19/19",
+      "identityComparator": "8/8",
+      "packingGuard": "11/11"
+    },
+    "runtimeVitest": {
+      "passed": 606,
+      "total": 606
+    },
+    "workerVitest": {
+      "passed": 1939,
+      "total": 1939,
+      "initialPasses": 1936,
+      "isolatedMain": "3/3",
+      "isolatedFlux": "3/3"
+    },
+    "addedWorkerProgramCharacters": 0,
+    "minimumVerifiedHeadroomCharacters": 1500,
+    "paidCalls": 0,
+    "heldOutFileAccesses": 0,
+    "fullPolicyVitest": {
+      "files": 192,
+      "passed": 2545,
+      "total": 2545,
+      "wallSeconds": 88.63
+    },
+    "conflictMarkers": "none"
+  }
+}

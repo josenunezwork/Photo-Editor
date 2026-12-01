@@ -36,7 +36,7 @@ import {
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
-import { isEditableTarget } from '@/lib/shell/keymap';
+import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
@@ -193,7 +193,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -414,13 +414,14 @@ import {
   type TransformCorners,
 } from './geometry/rectTransform';
 import {
+  eraseCoverageForTarget,
   fillSelectionRegion,
+  selectionSourceRect,
   selectionValue,
   type RegionFillConfig,
   type RegionFillFn,
 } from './pixelOps/coverage';
 import {
-  coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
   imagePixelsRegion,
@@ -431,7 +432,8 @@ import {
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
-import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
+import { applySelectionEdit } from './pixelOps/selectionEdit';
+import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -445,7 +447,6 @@ import {
   CANVAS_GUIDE_DRAFT_ID,
   drawPenAnchors,
   drawVectorEditAnchors,
-  eraseCoverageForTarget,
   guideAccessibleLabel,
   guidePositionAnnouncement,
   guideStrokeStyle,
@@ -2887,7 +2888,7 @@ export function CanvasView() {
     }
 
     const cancelPlacement = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !editorSurfaceKeysSuspended()) {
         setAnnotationPlacementActive(false);
         setPixelProvenancePlacementActive(false);
       }
@@ -3081,11 +3082,17 @@ export function CanvasView() {
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
+          compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
         applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
+        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase) =>
+          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase),
+        beginSelectionEditDifference: (layerId, kind, backupId, rect) =>
+          compositor.beginSelectionEditDifference(layerId, kind, backupId, rect),
         stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
         // Offered only once the first-use GPU dab evaluator has loaded: a stroke picks
         // its GPU or CPU path at pointer-down by whether these exist.
@@ -6454,6 +6461,7 @@ export function CanvasView() {
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
+    flushPendingRasterCommit();
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
     const layer = activeRasterLayer(currentDocument);
@@ -6462,13 +6470,43 @@ export function CanvasView() {
       showToast('Select an unlocked raster layer to cut pixels.', 'error');
       return;
     }
+    const blocked = fullResolutionBlockReason(currentDocument.id);
+    if (blocked) {
+      showToast(blocked, 'info');
+      return;
+    }
 
     try {
-      const sourcePixels = compositor.readLayerPixelsSrgb(layer);
-      const clipboardPixels = sourcePixels
-        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, currentDocument.selection)
-        : null;
+      const sourceSize = layerSourceSize(layer);
+      const selection = currentDocument.selection;
+      const clipboardRegion = selectedLayerClipboardRegion(layer, selection);
+      if (!clipboardRegion) {
+        showToast('No selected pixels on the active layer.', 'info');
+        return;
+      }
+      const sourceRevision = compositor.getSourceRevision(layer.id);
+      const stillCurrent = () => compositorRef.current === compositor
+        && useEditorStore.getState().document === currentDocument
+        && compositor.getSourceRevision(layer.id) === sourceRevision
+        && !resourceBridge.isDocumentEditActive?.();
 
+      // Clipboard resampling floors source coordinates. Expand the inverse
+      // center-sampling bound by one source pixel before the readback.
+      const candidate = selection && selectionSourceRect(layer, sourceSize.w, sourceSize.h, clipboardRegion, 0.5);
+      const x = candidate ? Math.max(0, candidate.x - 1) : 0;
+      const y = candidate ? Math.max(0, candidate.y - 1) : 0;
+      const readRect = candidate ? {
+        x, y,
+        w: Math.min(sourceSize.w, candidate.x + candidate.w + 1) - x,
+        h: Math.min(sourceSize.h, candidate.y + candidate.h + 1) - y,
+      } : undefined;
+      const sourcePixels = await (readRect
+        ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
+        : compositor.readLayerPixelsSrgbAsync(layer));
+      if (!stillCurrent()) return;
+      const clipboardPixels = sourcePixels
+        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
+        : null;
       if (!clipboardPixels) {
         showToast('No selected pixels on the active layer.', 'info');
         return;
@@ -6479,50 +6517,36 @@ export function CanvasView() {
         clipboardPixels.height,
         requestedScale,
       );
-      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png', scale });
+      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png', scale }, true);
+      if (!stillCurrent()) return;
       await copyImageBlobToClipboard(blob);
+      if (!stillCurrent()) return;
 
-      const backupId = createId('cut-backup');
-      const sourceSize = layerSourceSize(layer);
-      const eraseCoverage = eraseCoverageForTarget({
-        layer,
-        kind: 'layer',
-        width: sourceSize.w,
-        height: sourceSize.h,
-        offset: layer.offset,
-      }, currentDocument.selection);
-      resourceBridge.copyLayer(layer.id, backupId);
-      resourceBridge.applyCoverage(layer.id, 'layer', sourceSize.w, sourceSize.h, eraseCoverage, [0, 0, 0, 0], 1, true);
-      dirtyRef.current = true;
-      // Erasing is a float coverage pass over the live RGBA16F layer, so texels
-      // outside the selection are untouched and the selection's tile pair fully
-      // describes the edit.
-      const erasedRect = coverageBytesDirtyRect(eraseCoverage, sourceSize.w, sourceSize.h);
-      const plan = planLayerTileHistory(layer.id, backupId, erasedRect, sourceSize.w, sourceSize.h);
-
-      let witness: DocumentCommitWitness | null;
-      if (plan.status === 'tiles') {
-        witness = commitLayerTileCommand('Cut pixels', layer.id, plan.diff);
-        resourceBridge.disposeBackup(backupId);
+      const target = { layer, kind: 'layer' as const, width: sourceSize.w, height: sourceSize.h, offset: layer.offset };
+      const coverage = eraseCoverageForTarget(target, selection);
+      const onSettled = (witness: DocumentCommitWitness | null) => {
+        const committed = useEditorStore.getState().document;
+        if (witness && committed) compositor.adoptCachedCompositeRevision(committed);
+        showDocumentEditSuccess(showToast, clipboardImageSuccessMessage('cut-pixels', scale), witness);
+      };
+      if (coverage) {
+        applySelectionEdit({
+          target,
+          coverage,
+          label: 'Cut pixels',
+          color: [0, 0, 0, 0],
+          erase: true,
+          keepUnchanged: true,
+          onApplied: () => { dirtyRef.current = true; },
+          onSettled,
+        });
       } else {
-        // A byte-identical erase keeps the existing full-layer command so the
-        // cut still publishes exactly one history state.
-        const finalId = createId('cut-final');
-        resourceBridge.copyLayer(layer.id, finalId);
-        witness = commitCompletedResourceCommand(
-          'Cut pixels',
-          () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-          () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-          [finalId, backupId],
-          fullLayerHistoryBytes(sourceSize.w, sourceSize.h),
-        );
+        onSettled(commitCompletedResourceCommand('Cut pixels', () => {}, () => {}));
       }
-
-      showDocumentEditSuccess(showToast, clipboardImageSuccessMessage('cut-pixels', scale), witness);
     } catch {
       showToast(EDITOR_ERROR.cut, 'error');
     }
-  }, [commitCompletedResourceCommand, commitLayerTileCommand, planLayerTileHistory, showToast]);
+  }, [commitCompletedResourceCommand, showToast]);
 
   // Heavy CPU ops (seam-carve, inpaint, dehaze, CLAHE, …) block the main thread,
   // so a spinner shown right before them would never paint. deferHeavyWork sets the
@@ -6633,7 +6657,8 @@ export function CanvasView() {
   useEffect(() => {
     const cancelOnUnhandledEscape = (event: KeyboardEvent) => {
       const controller = contentAwareScaleOperationRef.current;
-      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !controller || isEditableTarget(event.target)) return;
+      if (editorSurfaceKeysSuspended() || event.key !== 'Escape' || event.defaultPrevented
+        || event.repeat || !controller || isEditableTarget(event.target)) return;
       const target = event.target;
       if (target instanceof Element && target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
       // Recent notifications owns Escape with a window listener but is not a
@@ -9912,7 +9937,6 @@ export function CanvasView() {
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
-    onWheel,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
@@ -10364,7 +10388,6 @@ export function CanvasView() {
         else clearHealEdgeReadout();
       }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
-      onWheel={(event) => { if (isCanvasToolTarget(event)) onWheel(event); }}
       ref={containerRef}
     >
       {CreativePartnerRegionOverlay && creativePartnerRegionReview ? <div className="pointer-events-none absolute inset-0 z-[14]" data-creative-partner-region-overlay="true"><CreativePartnerRegionOverlay

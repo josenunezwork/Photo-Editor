@@ -129,7 +129,9 @@ import {
   evaluateProgramMeasuredChecks,
   measureMarkRemovalRegression,
   pixelRectToNormRect,
+  resolveGroundedMarkTargets,
   scoreLayerCandidate,
+  type GroundedMarkCoverage,
   type ProgramMeasuredLayerInput,
 } from '@/lib/automation/generalImage/measuredVerification';
 import {
@@ -446,6 +448,7 @@ function resolveVerificationMattes(
   userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
   writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'],
   recolorTargets?: LayerProgramRunnerDeps['recolorTargets'],
+  targetCoverage?: ReadonlyMap<string, readonly GroundedMarkCoverage[]>,
 ): readonly ProgramMeasuredLayerInput[] {
   const personPartIds = new Set<string>(
     scene.parts.filter(part => part.kind === 'person').map(part => part.id),
@@ -478,7 +481,8 @@ function resolveVerificationMattes(
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
     const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped, recolorTargets?.get(layer.id)) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
-    entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson }));
+    const coverage = targetCoverage?.get(layer.id);
+    entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson, ...(coverage ? { targetCoverage: coverage } : {}) }));
   }
   return Object.freeze(entries);
 }
@@ -501,7 +505,11 @@ export function measureLayerProgramExecution(input: Readonly<{
   const { program, execution, workingSource, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask } = input;
   const preLayers = program.reframe ? program.pre : [...program.pre, ...program.post];
   const recolorTargets = resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
-  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorTargets);
+  const targetCoverage = new Map<string, readonly GroundedMarkCoverage[]>();
+  for (const patch of execution.retainedPatches) {
+    if (patch.targetCoverage) targetCoverage.set(patch.layerId, patch.targetCoverage);
+  }
+  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorTargets, targetCoverage);
   const postFrame = execution.reframeFrame;
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
@@ -533,7 +541,7 @@ export function measureLayerProgramExecution(input: Readonly<{
   const postAtlas = postFrame && postSize && program.post.length > 0
     ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
   const postMattes = postAtlas
-    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission, recolorTargets)
+    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission, recolorTargets, targetCoverage)
     : Object.freeze([]);
   const personMask = resolveEffectivePersonMask(program, scene, atlas, input.personMask, input.resolvePersonMask);
   const measured = evaluateProgramMeasuredChecks({
@@ -542,6 +550,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     after: execution.raster,
     preReframe: execution.preReframeRaster ?? null,
     postReframe: postRaster,
+    reframeTransform: postFrame?.crop?.transform ?? frameTransform,
     mattes,
     postMattes,
     userPermissionMask,
@@ -1536,6 +1545,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     recolorTarget: recolorTargets.get(layer.id) ?? null,
                     baseRaster: runningBase,
                     matte: effectiveMatte,
+                    groundedMarkTargets: classifyCompetitionKind(layer.source) === 'removal'
+                      ? resolveGroundedMarkTargets(layer.where, sectionAtlas) : undefined,
                     structuralExclusion: rawMatte.alpha,
                     runSource,
                     stage: { ...stage, where: layer.where,
@@ -1630,9 +1641,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     });
                     // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
                     if (!recolorTargets.has(layer.id)) {
-                      const winningLimit = writeLimit(winningLayer.source);
-                      const winningMatte = ('fill' in winningLayer.source && isStructuralRemovalFill(winningLayer.source.fill)) && winningLimit
-                        ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte;
+                      const fitScope = competed.winner.seamFitScope;
+                      const winningLimit = fitScope ? fitScope.limit : writeLimit(winningLayer.source);
+                      const winningMatte = fitScope?.matte ?? (
+                        'fill' in winningLayer.source && winningLayer.source.fill === 'extrude-rail' && winningLimit
+                          ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte);
                       const matteDigest = await computeMatteDigest(winningMatte, winningLimit);
                       const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
                       cache.set(runningDigest, winningLayerHash, {
@@ -1650,15 +1663,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     if (canRetainLocalVariants && (terminal && input.onLocalVariants || canDefer)) {
                       const distinct = [competed.winner.raster.data];
                       for (const runner of terminal ? passingRunners : rankedRunners) {
-                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal } = runner;
+                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal, seamFitScope } = runner;
                         if (canDefer && (nativeReplay?.kind === 'recolor' || recolorTargets.has(layer.id))) continue;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
                         // Named paint must use the runner's stricter write scope before it can be kept.
-                        const runnerLimit = writeLimit(proposal.source);
-                        const runnerMatte = canDefer && nativeReplay?.kind === 'seam' && runnerLimit
-                          ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, runnerLimit) } : effectiveMatte;
+                        const runnerLimit = seamFitScope ? seamFitScope.limit : writeLimit(proposal.source);
+                        const runnerMatte = seamFitScope?.matte ?? effectiveMatte;
                         const cached = nativeReplay?.kind === 'recolor' ? null : {
                           parentDigest: runningDigest,
                           layerHash: computeLayerHash(runnerLayer,

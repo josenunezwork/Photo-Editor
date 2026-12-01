@@ -3,14 +3,19 @@ import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundCo
 import { COLOR_NEUTRAL, COLOR_RANGES } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
+import { srgbLuma709 } from '@/lib/marketplace/color';
+import { SUBJECT_NOUN_RE, SUBJECT_POSITION_RE } from './subjectNouns';
 
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
-export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'color-range' }>;
+type Rgb = readonly [red: number, green: number, blue: number];
+export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'color-range' | 'recolor' }>;
 
 export interface SubjectRecolorRequest {
   readonly source: Hsl | null;
   readonly destination: Hsl;
+  readonly destinationRgb: Rgb;
   readonly destinationText: string;
+  readonly treatment?: SubjectRecolorOperation['kind'];
   readonly preserve: Hsl | null;
   /** The words name one part of the product (its cap, lid, door, label…), which the whole-subject matte cannot isolate. */
   readonly namesPart: boolean;
@@ -30,56 +35,128 @@ function saturationOf(max: number, min: number): number {
   return max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255));
 }
 
-function colorHsl(words: string): Hsl | null {
+function colorRgb(words: string): Rgb | null {
   const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/u.exec(words);
   const rgb = hex ? [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)] as const
     : words === 'forest green' ? [45, 81, 53] as const
     : resolveBackgroundColourName(words)?.rgb;
-  if (!rgb || /^(?:transparent|clear|alpha|png|plain|studio|clean studio)$/u.test(words)) return null;
+  return !rgb || /^(?:transparent|clear|alpha|png|plain|studio|clean studio)$/u.test(words) ? null : rgb;
+}
+
+function colorHsl(rgb: Rgb): Hsl {
   const [r, g, b] = rgb;
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
   return [hueOf(r, g, b, max, max - min), saturationOf(max, min), lightnessOf(max, min)];
 }
 
+function hslRgb([hue, saturation, lightness]: Hsl): Rgb {
+  const chroma = saturation * Math.min(lightness, 1 - lightness);
+  const channel = (offset: number) => {
+    const k = (offset + hue / 30) % 12;
+    return Math.round(255 * (lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [channel(0), channel(8), channel(4)];
+}
+
 /** Parts the on-device subject matte cannot separate from the rest of the product; recolouring one needs a marked area. */
 const PART_NOUN = /^(?:caps?|lids?|tops?|roofs?|domes?|handles?|doors?|drawers?|labels?|logos?|lettering|text|stickers?|straps?|soles?|laces?|bases?|pedestals?|stands?|legs?|feet|foot|frames?|trims?|edges?|knobs?|latch(?:es)?|locks?|hinges?|panels?|shelf|shelves|buttons?|zippers?|collars?|sleeves?|cuffs?|heels?|toes?|tongues?|buckles?|wheels?|screens?|cords?|cables?|plates?|numbers?|posts?|stripes?|pockets?|hoods?|seats?|arms?|backs?|cushions?|spouts?|nozzles?|rims?|bands?|faces?|dials?)$/u;
 
-const RECOLOR = /^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?$/u;
+const EXCLUSION = '(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?';
+/** A recolour verb says the words are a colour change, so its surface may be any word the subject carries. */
+const RECOLOR = new RegExp(`^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)${EXCLUSION}$`, 'u');
+/** Everyday verbs ("make", "turn", "change") also set a tone or a scene, so their surface must name the subject or a part of it. */
+const EVERYDAY_RECOLOR = new RegExp(`^(?:make|turn|change|switch|paint|colou?r) (?:the |this |that |my |our |its |their )?(?<surface>.+?)${EXCLUSION}$`, 'u');
 const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|unchanged|only|and|then|with|into|on|in|of|keep|keeping)\b/u;
 
-function readSurfaceAndColor(text: string) {
+/** "change the colour of the mailbox to navy" names the mailbox; "change the colour to navy" names the subject itself. */
+function everydayRecolorWords(text: string): string {
+  return text
+    .replace(/^(change|switch|make|turn) (?:the |its |their )?colou?rs? of /u, '$1 ')
+    .replace(/^(?:change|switch|make|turn) (?:the |its |their )?colou?rs? (?:(?:to|into) )?/u, 'make the subject ');
+}
+
+function readSurfaceAndColor(text: string, everyday = false) {
   const words = text.split(' ');
   for (let length = Math.min(words.length - 1, 3); length > 0; length--) {
     const colorText = words.slice(-length).join(' ');
-    const color = colorHsl(colorText);
-    if (!color) continue;
+    const rgb = colorRgb(colorText);
+    if (!rgb) continue;
     const surface = words.slice(0, -length);
-    if (surface.at(-1) === 'to') surface.pop();
+    if (surface.at(-1) === 'to' || everyday && surface.at(-1) === 'into') surface.pop();
+    if (everyday && surface.length > 1 && /^colou?rs?$/u.test(surface.at(-1)!)) surface.pop();
     if (!surface.length || NON_SURFACE_WORDS.test(surface.join(' '))
       || !surface.every(word => /^[\p{L}'’-]+$/u.test(word))) return null;
-    return { surface, color, colorText };
+    return { surface, rgb, colorText };
   }
   return null;
 }
 
-/** A named color constrains a surface match inside a single admitted subject. */
+/** Comparative words that move a named colour, in the order a person stacks them: "a deeper, more saturated navy". */
+const COLOR_ADJUSTMENT = /^(?:(?<amount>a bit|a little|slightly|much|even) )?(?<change>deeper|darker|richer|bolder|stronger|lighter|paler|brighter|softer|more saturated|more vivid|more intense|less saturated|more muted)(?:,? and |, | |$)/u;
+
+function adjustColor([hue, saturation, lightness]: Hsl, change: string, amount: string | undefined): Hsl {
+  const step = amount === 'much' ? 1.6 : amount === undefined || amount === 'even' ? 1 : 0.5;
+  if (change === 'deeper' || change === 'darker') return [hue, saturation, lightness * (1 - 0.3 * step)];
+  if (change === 'lighter' || change === 'brighter') return [hue, saturation, lightness + (1 - lightness) * 0.25 * step];
+  if (change === 'paler') return [hue, saturation * (1 - 0.2 * step), lightness + (1 - lightness) * 0.25 * step];
+  if (change === 'softer' || change === 'less saturated' || change === 'more muted') return [hue, saturation * (1 - 0.3 * step), lightness];
+  return [hue, saturation + (1 - saturation) * 0.5 * step, lightness];
+}
+
+/**
+ * A palette revision supplies a new destination. The caller must bind it to the active recolour's region.
+ */
+export function readSubjectRecolorFollowUp(words: string): Pick<SubjectRecolorRequest, 'destination' | 'destinationRgb' | 'destinationText'> | null {
+  const text = stripConversationalEdgesV1(words);
+  if (text.length > 2000) return null;
+  const instead = / instead$/u.test(text);
+  const wanted = text.replace(/ instead$/u, '').replace(/^(?:make it|go|try|use) /u, '');
+  let rest = wanted.replace(/^an? (?!bit |little )/u, '');
+  const changes: Array<readonly [string, string | undefined]> = [];
+  for (let match = COLOR_ADJUSTMENT.exec(rest); match?.groups && changes.length < 4; match = COLOR_ADJUSTMENT.exec(rest)) {
+    changes.push([match.groups.change!, match.groups.amount]);
+    rest = rest.slice(match[0].length);
+  }
+  // "make it blue instead" may mean a cooler photo; only a colour moved by a comparative, or a bare "navy instead", is a recolour.
+  if (changes.length === 0 && (!instead || wanted !== text.replace(/ instead$/u, ''))) return null;
+  const rgb = colorRgb(rest);
+  if (!rgb) return null;
+  let destination = colorHsl(rgb);
+  for (const [change, amount] of changes) destination = adjustColor(destination, change, amount);
+  return { destination, destinationRgb: changes.length > 0 ? hslRgb(destination) : rgb,
+    destinationText: changes.length > 0 ? wanted : rest };
+}
+
+/** A recolour verb, or an everyday verb whose surface names the subject or one of its parts. */
 export function readSubjectRecolor(words: string): SubjectRecolorRequest | null {
-  const match = RECOLOR.exec(stripConversationalEdgesV1(words))?.groups;
+  const text = stripConversationalEdgesV1(words);
+  const named = RECOLOR.exec(text)?.groups;
+  const everyday = named ? undefined : EVERYDAY_RECOLOR.exec(everydayRecolorWords(text))?.groups;
+  const match = named ?? everyday;
   if (!match?.surface) return null;
-  const edit = readSurfaceAndColor(match.surface);
+  const edit = readSurfaceAndColor(match.surface, everyday !== undefined);
   const exclusion = match.exclusion ? readSurfaceAndColor(match.exclusion) : null;
   if (!edit || match.exclusion && !exclusion) return null;
   const { surface } = edit;
-  const source = (surface.length > 2 ? colorHsl(surface.slice(0, 2).join(' ')) : null)
-    ?? (surface.length > 1 ? colorHsl(surface[0]!) : null);
-  return { source, destination: edit.color, destinationText: edit.colorText, preserve: exclusion?.color ?? null,
-    namesPart: PART_NOUN.test(surface.at(-1)!) };
+  const head = surface.at(-1)!;
+  const partHead = PART_NOUN.test(head);
+  // "the portrait" is the photo itself; a colour for it is a tone, not a recolour.
+  if (everyday && !partHead && (!SUBJECT_NOUN_RE.test(head) || head === 'portrait')) return null;
+  const source = (surface.length > 2 ? colorRgb(surface.slice(0, 2).join(' ')) : null)
+    ?? (surface.length > 1 ? colorRgb(surface[0]!) : null);
+  // "the left locker" is one of several; the subject matte would recolour all of them.
+  const qualifiers = surface.slice(0, -1).join(' ');
+  const namesPart = partHead || surface.some(word => SUBJECT_POSITION_RE.test(word))
+    || Boolean(everyday && qualifiers && !source && !/^(?:whole|entire)$/u.test(qualifiers));
+  return { source: source && colorHsl(source), destination: colorHsl(edit.rgb), destinationRgb: edit.rgb,
+    destinationText: edit.colorText, preserve: exclusion ? colorHsl(exclusion.rgb) : null, namesPart };
 }
 
 const hueDifference = (to: number, from: number): number => (to - from + 540) % 360 - 180;
 const COLOR_MATCH_WIDTH = 45;
 const COLOR_MATCH_INNER_WIDTH = 32;
-const chromaCoverage = (chroma: number): number => Math.max(0, Math.min(1, (chroma - 16) / 20));
+const NEUTRAL_CHROMA = 16;
+const chromaCoverage = (chroma: number): number => Math.max(0, Math.min(1, (chroma - NEUTRAL_CHROMA) / 20));
 const hslChroma = ([, saturation, lightness]: Hsl): number => saturation * (1 - Math.abs(2 * lightness - 1)) * 255;
 
 /** Studio cutouts can include labels printed alongside the product. Keep their color out of the subject match. */
@@ -102,7 +179,27 @@ function mainSubjectCoverage(subject: Uint8Array, width: number, height: number)
   return (pixel: number) => nearby[rowAt[Math.floor(pixel / width)]! + colAt[pixel % width]!] !== 0;
 }
 
-/** Measures the finish under the subject matte and produces a mask and an editable Hue–Saturation treatment. */
+/**
+ * A narrow, nearly neutral detail can inherit the finish on both sides. The opposing samples keep
+ * open edges of a separate piece of hardware from being coloured by paint on just one side.
+ */
+function enclosedByFinish(mask: Uint8Array, width: number, height: number, pixel: number, radius: number): boolean {
+  const x = pixel % width, y = Math.floor(pixel / width);
+  if (x < radius || x + radius >= width || y < radius || y + radius >= height) return false;
+  const stride = radius * width;
+  const across = mask[pixel - radius]! >= 128 && mask[pixel + radius]! >= 128;
+  const down = mask[pixel - stride]! >= 128 && mask[pixel + stride]! >= 128;
+  const diagonal = mask[pixel - stride - radius]! >= 128 && mask[pixel + stride + radius]! >= 128
+    || mask[pixel - stride + radius]! >= 128 && mask[pixel + stride - radius]! >= 128;
+  if (!across && !down && !diagonal) return false;
+  let coverage = 0;
+  for (let row = y - radius; row <= y + radius; row++) {
+    for (let col = x - radius; col <= x + radius; col++) coverage += mask[row * width + col]!;
+  }
+  return coverage >= 128 * (2 * radius + 1) ** 2;
+}
+
+/** Measures the admitted finish and chooses an editable treatment for that finish. */
 export function prepareSubjectRecolor(
   request: SubjectRecolorRequest,
   sample: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>,
@@ -112,7 +209,7 @@ export function prepareSubjectRecolor(
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null {
   const { width, height, data: rgba } = sample;
   if (subject.length !== width * height || rgba.length !== subject.length * 4
-    || signal.aborted || request.source && hslChroma(request.source) <= 16) return null;
+    || signal.aborted || request.source && hslChroma(request.source) <= NEUTRAL_CHROMA) return null;
   // Without a marked area a named part would take every surface of its colour, including the rest of the product.
   if (request.namesPart && !marked) return null;
   const inMainSubject = marked ? null : mainSubjectCoverage(subject, width, height);
@@ -125,7 +222,7 @@ export function prepareSubjectRecolor(
       if (subject[i]! < 128 || inMainSubject && !inMainSubject(i)) continue;
       const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
       const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
-      if (chroma <= 16) continue;
+      if (chroma <= NEUTRAL_CHROMA) continue;
       const bin = Math.round(hueOf(r, g, b, max, chroma) / 30) % hueBins.length;
       const weight = chromaCoverage(chroma);
       hueBins[bin] = hueBins[bin]! + weight;
@@ -137,28 +234,38 @@ export function prepareSubjectRecolor(
     if (peak < 4 || peak < total * 0.65) return null;
     sourceHue = (peaks.indexOf(peak) * 30 + 15) % 360;
   }
-  const preserveHue = request.preserve && hslChroma(request.preserve) > 16 ? request.preserve[0] : null;
+  const preserveNeutral = request.preserve !== null && hslChroma(request.preserve) <= NEUTRAL_CHROMA;
+  const preserveHue = request.preserve && !preserveNeutral ? request.preserve[0] : null;
   if (preserveHue !== null && Math.abs(hueDifference(preserveHue, sourceHue)) <= COLOR_MATCH_WIDTH) return null;
+  const inScope = (i: number) => subject[i] !== 0 && rgba[i * 4 + 3] !== 0 && (!inMainSubject || inMainSubject(i));
+  const finishCoverage = (hue: number) => {
+    const offset = Math.abs(hueDifference(hue, sourceHue));
+    if (offset >= COLOR_MATCH_WIDTH || preserveHue !== null && Math.abs(hueDifference(hue, preserveHue)) < 30) return 0;
+    return Math.min(1, (COLOR_MATCH_WIDTH - offset) / (COLOR_MATCH_WIDTH - COLOR_MATCH_INNER_WIDTH));
+  };
   const alpha8 = new Uint8Array(subject.length);
   const editedRanges = new Set<number>();
-  let sumWeight = 0, sumHue = 0, sumSat = 0, sumLight = 0;
+  let sumWeight = 0, sumHue = 0, sumSat = 0, sumLight = 0, sumChroma = 0;
+  let finishWeight = 0, finishLuma = 0;
   for (let i = 0; i < subject.length; i++) {
-    if (!subject[i] || inMainSubject && !inMainSubject(i)) continue;
+    if (!inScope(i)) continue;
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
     const max = Math.max(r, g, b), min = Math.min(r, g, b), chroma = max - min;
-    if (chroma <= 16 || !rgba[i * 4 + 3]) continue;
+    if (chroma <= NEUTRAL_CHROMA) continue;
     const hue = hueOf(r, g, b, max, chroma);
-    const offset = hueDifference(hue, sourceHue);
-    if (Math.abs(offset) >= COLOR_MATCH_WIDTH || preserveHue !== null && Math.abs(hueDifference(hue, preserveHue)) < 30) continue;
-    const hueCoverage = Math.min(1, (COLOR_MATCH_WIDTH - Math.abs(offset)) / (COLOR_MATCH_WIDTH - COLOR_MATCH_INNER_WIDTH));
+    const hueCoverage = finishCoverage(hue);
+    const membership = subject[i]! * hueCoverage;
+    finishWeight += membership;
+    finishLuma += membership * srgbLuma709(r, g, b);
     const weight = Math.round(subject[i]! * chromaCoverage(chroma) * hueCoverage);
     if (!weight) continue;
     alpha8[i] = weight;
     editedRanges.add(Math.round(hue / 60) % COLOR_RANGES.length);
     sumWeight += weight;
-    sumHue += weight * offset;
+    sumHue += weight * hueDifference(hue, sourceHue);
     sumSat += weight * saturationOf(max, min);
     sumLight += weight * lightnessOf(max, min);
+    sumChroma += weight * chroma;
   }
   if (sumWeight < 4 * 255 || signal.aborted) return null;
   const [targetHue, targetSat, targetLight] = request.destination;
@@ -166,6 +273,39 @@ export function prepareSubjectRecolor(
   const hue = targetSat === 0 ? 0 : hueDifference(targetHue, (sourceHue + sumHue / sumWeight + 360) % 360) / 180;
   const saturation = targetSat / sourceSat - 1;
   const lightness = (targetLight - sourceLight) / (targetLight < sourceLight ? sourceLight : 1 - sourceLight);
+  // A clipped saturation request, steep lightness reduction, or appreciable loss of paint coverage
+  // from chroma calls for mapping the finish by its luma. Keep hue matching and the subject boundary.
+  const treatment = request.treatment ?? (saturation > 1 || lightness < -0.5 || sumWeight < finishWeight * 0.95
+    ? 'recolor' : 'color-range');
+  if (treatment === 'recolor') {
+    // The feathered edge of a pale finish carries less chroma than its body. An explicit exclusion
+    // preserves ambiguous pixels, which can include highlights on the named hardware.
+    const protectAmbiguous = request.preserve !== null;
+    const readableChroma = protectAmbiguous ? NEUTRAL_CHROMA
+      : Math.max(8, Math.min(NEUTRAL_CHROMA, Math.floor(sumChroma / sumWeight / 3)));
+    for (let i = 0; i < subject.length; i++) {
+      if (!inScope(i)) continue;
+      const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+      const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+      if (chroma > readableChroma) alpha8[i] = Math.round(subject[i]! * finishCoverage(hueOf(r, g, b, max, chroma)));
+    }
+    const mask = protectAmbiguous ? alpha8 : alpha8.slice();
+    if (!protectAmbiguous) {
+      const radius = Math.max(2, Math.min(4, Math.round(Math.max(width, height) / 750)));
+      for (let i = 0; i < subject.length; i++) {
+        if (alpha8[i] || !inScope(i)) continue;
+        const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+        const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+        if (chroma <= NEUTRAL_CHROMA && enclosedByFinish(alpha8, width, height, i, radius)) mask[i] = subject[i]!;
+      }
+    }
+    const [redByte, greenByte, blueByte] = request.destinationRgb;
+    return { alpha8: mask, operation: {
+      kind: 'recolor', redByte, greenByte, blueByte,
+      referenceLumaPermille: Math.max(1, Math.round(finishLuma / finishWeight / 255 * 1000)),
+      amountPermille: 1000,
+    } };
+  }
   const operation = { ...COLOR_NEUTRAL, kind: 'color-range' as const };
   for (const index of editedRanges) {
     const range = COLOR_RANGES[index]!;

@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
   pickObjectAtPoint,
   rasterizeRoughBrushStroke,
   type AskAreaPoint,
-  type CutoutResult,
+  type PickObjectAtPointOptions,
 } from './askAreaSegmentation';
 import {
   cancelAskAreaPendingRequest,
@@ -66,10 +67,8 @@ export interface AskAreaCanvasOverlayProps {
   readonly suppressed?: boolean;
   readonly sampleMergedPixels?: ((maxEdge?: number) => PixelBuffer | null) | undefined;
   readonly composerRef?: RefObject<HTMLTextAreaElement | null>;
-  readonly computeCutout?: (
-    source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
-    signal: AbortSignal,
-  ) => Promise<CutoutResult | null>;
+  readonly returnManualMarkingFocusToCanvas?: boolean;
+  readonly computeCutout?: PickObjectAtPointOptions['computeCutout'];
 }
 
 /**
@@ -81,6 +80,7 @@ export function AskAreaCanvasOverlay({
   suppressed = false,
   sampleMergedPixels,
   composerRef,
+  returnManualMarkingFocusToCanvas = false,
   computeCutout,
 }: AskAreaCanvasOverlayProps) {
   const openDocument = useEditorStore((s) => s.document);
@@ -127,17 +127,20 @@ export function AskAreaCanvasOverlay({
       return undefined;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        strokeRef.current = null;
-        setLiveBrushMask(null);
-        cancelAskAreaPendingRequest();
-        composerRef?.current?.focus({ preventScroll: true });
-      }
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || event.metaKey || event.ctrlKey || event.altKey) return;
+      const focusCanvas = returnManualMarkingFocusToCanvas && getAskAreaRawState().pendingRequest === null;
+      event.preventDefault();
+      strokeRef.current = null;
+      setLiveBrushMask(null);
+      cancelAskAreaPendingRequest();
+      // A pending request returns to the composer so its words can be revised.
+      const focusTarget = focusCanvas ? host : composerRef?.current;
+      focusTarget?.focus({ preventScroll: true });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [area.toolMode, composerRef]);
+  }, [area.toolMode, composerRef, host, returnManualMarkingFocusToCanvas]);
 
   const interactive = area.toolMode !== 'idle';
   const showsArea = active && !suppressed && host !== null && openDocument !== null && (!draftPresent || interactive);
@@ -246,7 +249,9 @@ export function AskAreaCanvasOverlay({
       }
       const sample = sampleMergedPixels?.(1024) ?? null;
       // A one-click subject confirmation (subject or background replacement) never applies the rough disc.
-      const confirmingSubject = getAskAreaRawState().pendingRequest?.mode === 'point';
+      const pendingConfirm = getAskAreaRawState().pendingRequest;
+      const confirmingSubject = pendingConfirm?.mode === 'point';
+      const excludePeople = confirmingSubject && readSubjectCorrectionV1(pendingConfirm.text)?.excludesPerson === true;
       if (!sample && confirmingSubject) {
         refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
         return;
@@ -282,9 +287,10 @@ export function AskAreaCanvasOverlay({
         signal: abort.signal,
         ...(computeCutout ? { computeCutout } : {}),
         ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : {}),
+        ...(excludePeople ? { excludePeople } : {}),
       })
         .then((mask) => {
-          if (abort.signal.aborted) return;
+          if (abort.signal.aborted || getAskAreaRawState().pendingRequest !== pendingConfirm) return;
           const liveDoc = useEditorStore.getState().document;
           if (
             mask
