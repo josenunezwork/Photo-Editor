@@ -3,6 +3,7 @@ import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './encode';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
 import type { ExportBackground } from './summary';
+import { clampExportScale } from './workspace';
 
 export type QuickExportSize =
   | { kind: 'full' }
@@ -87,15 +88,24 @@ function read(key: string): unknown {
 function write(key: string, value: unknown): boolean {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
 }
+
+function parseQuickPreset(value: unknown): QuickExportPreset | null {
+  const preset = parsePreset(value);
+  if (preset?.background === 'transparent' && (preset.format === 'jpeg' || preset.format === 'bmp')) {
+    preset.background = 'white';
+  }
+  return preset;
+}
+
 export function loadQuickExportPresets(): QuickExportPreset[] {
   const stored = read(PRESETS_KEY);
-  const overrides = Array.isArray(stored) ? stored.map(parsePreset).filter((value): value is QuickExportPreset => value !== null) : [];
+  const overrides = Array.isArray(stored) ? stored.map(parseQuickPreset).filter((value): value is QuickExportPreset => value !== null) : [];
   return QUICK_EXPORT_PRESETS.map(preset => overrides.find(value => value.id === preset.id) ?? { ...preset, size: { ...preset.size } });
 }
 export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
-  const settings = parsePreset(preset);
-  if (!settings || !QUICK_EXPORT_PRESETS.some(value => value.id === settings.id)) return false;
-  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === settings.id ? settings : value));
+  const parsed = parseQuickPreset(preset);
+  if (!parsed || !QUICK_EXPORT_PRESETS.some(value => value.id === parsed.id)) return false;
+  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value));
 }
 export function loadLastExportPreset(): QuickExportPreset | null { return parsePreset(read(LAST_KEY)); }
 export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetadata | undefined {
@@ -131,4 +141,16 @@ export function quickExportSizeForTarget({ scale, squareSize, repeatLongEdge }: 
   if (squareSize !== undefined) return { kind: 'square', pixels: squareSize };
   if (repeatLongEdge !== undefined) return { kind: 'long-edge', pixels: repeatLongEdge };
   return scale === 1 ? { kind: 'full' } : { kind: 'scale', value: scale };
+}
+
+export function quickExportSizeMatches(size: QuickExportSize, output: {
+  scale: number;
+  squareSize?: number;
+  repeatLongEdge?: number;
+}): boolean {
+  if (size.kind === 'square') return output.squareSize === size.pixels;
+  if (output.squareSize !== undefined) return false;
+  if (size.kind === 'long-edge') return output.repeatLongEdge === size.pixels;
+  if (output.repeatLongEdge !== undefined) return false;
+  return output.scale === (size.kind === 'scale' ? clampExportScale(size.value) : 1);
 }

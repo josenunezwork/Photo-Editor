@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0065e05705d0687e47972646005849a601d65f8f",
-  "editorRevision": "0065e05705d0687e47972646005849a601d65f8f",
+  "qualifiedBase": "141b9ee717fb25894f9b9e580ed3d63f7a071552",
+  "editorRevision": "141b9ee717fb25894f9b9e580ed3d63f7a071552",
   "files": [
     {
       "path": "index.html",
@@ -2951,13 +2951,13 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "52a6a3eff87adc22ca24166eee7dd5d95c9bad049e2a43b5b55faa53c741b36c",
-      "bytes": 290636
+      "sha256": "27138d8b90fcfa9c058ebbb92d4594c9ff0f10b1a491bf809f747d0f74296dba",
+      "bytes": 291139
     },
     {
       "path": "src/engine/CompositorReadback.ts",
-      "sha256": "72a3d689a68abefd3a9c8b52f7b7237061e25555396e6bc9ddf5b7a1d4625107",
-      "bytes": 42298
+      "sha256": "58966ca64c9f0288caf8ba3cabd3295242117fc7c6c660619ffb975b609041f2",
+      "bytes": 43676
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
@@ -2996,8 +2996,8 @@
     },
     {
       "path": "src/engine/asyncTextureReadback.ts",
-      "sha256": "0b716a1daf3424591240b8ef4385413e7924d49c055ae8b0db99867e785deddd",
-      "bytes": 14686
+      "sha256": "eb4004b0dc433cfc25d356d1af2fcb68d9fb6544548934d78412b1a4a952cd98",
+      "bytes": 16207
     },
     {
       "path": "src/engine/blendModes.ts",
@@ -8031,8 +8031,8 @@
     },
     {
       "path": "src/lib/export/quickPresets.ts",
-      "sha256": "0b8afff3fe711297ee13670a4a7d25415d4b483bc53e0cca50fc562ced92a70c",
-      "bytes": 7588
+      "sha256": "5dcd66993698ab28be46edae6e1a76964ca98d86e3dd0a39b2d5a9282b26bdb8",
+      "bytes": 8407
     },
     {
       "path": "src/lib/export/resize.ts",
@@ -9401,8 +9401,8 @@
     },
     {
       "path": "src/lib/selection/maskSelection.ts",
-      "sha256": "51636174e793448967ffeb6c5e3d47723e5cfcf6995ebb73bf67b0782d256e6d",
-      "bytes": 1618
+      "sha256": "aae7f60a812c6c7e754ca8cc77d4d0bb74c6538a6c035050a3b31b7a5e387bb6",
+      "bytes": 2897
     },
     {
       "path": "src/lib/selection/maskSelection.worker.ts",
@@ -10141,8 +10141,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "56448955f730a430ac47f3185bab810424be0d6c143ed4548419bae9383f2474",
-      "bytes": 374329
+      "sha256": "411f676665899f017fa4157adeb151e37ba672fb767cb58eb9db6afe35d48d58",
+      "bytes": 373131
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -10261,8 +10261,8 @@
     },
     {
       "path": "src/state/slices/selectionSlices.ts",
-      "sha256": "c8c158564c3c03ad0d14b683615cf42c2e2e4f8ae8445181432a45b41dc3e49f",
-      "bytes": 16836
+      "sha256": "b7f2ea99019f5db8bbc59885949ab7d351fe67ebf679249b4bc755d4edbb1d2c",
+      "bytes": 11159
     },
     {
       "path": "src/state/slices/viewportSlice.ts",
@@ -12431,8 +12431,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "dcd1f31aa9b79b7139bb6c3382c673e804678dcb64ca6e4a02ae6a4f03d9d290",
-      "bytes": 548294
+      "sha256": "b42314ca568ef35a449d7e527ff87252c042220ce791f3010e5d7a527a951785",
+      "bytes": 548470
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13666,8 +13666,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "081ffafd11862de4d9f1365ee92dd396bf2e5609000fcff6e084ac622654c71b",
-      "bytes": 128397
+      "sha256": "7e85738e75fc5754e845538f93d8886fb116335884d106f0f52f4033b4e90067",
+      "bytes": 129495
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -13946,8 +13946,8 @@
     },
     {
       "path": "src/ui/dialogs/exportFlowCopy.ts",
-      "sha256": "097f1f1366a70133af10475296cc2a53677c3398c15618c05351360a375fada3",
-      "bytes": 1044
+      "sha256": "3a4ed2322d1c2be40a5969dafc3416bf069d7a9591c033e741b883f82e0da3f0",
+      "bytes": 2396
     },
     {
       "path": "src/ui/dialogs/exportFormatSetCopy.ts",
@@ -14431,8 +14431,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "9939ef846b0a71b7eb07972c36b343dd77831ef524885757d59c2f4d23717db1",
-      "bytes": 241803
+      "sha256": "84968506eeda783a013de491f4a9cee210daf81afce4d2b2aaa3350c65df4284",
+      "bytes": 241881
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",

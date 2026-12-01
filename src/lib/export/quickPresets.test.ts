@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale, saveLastExportPreset, saveQuickExportPreset } from './quickPresets';
+import {
+  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale,
+  saveLastExportPreset, saveQuickExportPreset,
+} from './quickPresets';
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); vi.restoreAllMocks(); });
 describe('quick export presets', () => {
@@ -23,6 +26,16 @@ describe('quick export presets', () => {
     saveLastExportPreset(edited);
     expect(loadLastExportPreset()).toEqual(edited);
   });
+  it('loads a legacy override without its authored metadata and uses the effective opaque matte', () => {
+    const original = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!;
+    localStorage.setItem('gimpshop:export-quick-presets:v1', JSON.stringify([{
+      ...original, format: 'jpeg', metadata: { author: 'Earlier photo author' },
+    }]));
+
+    const loaded = loadQuickExportPresets().find((preset) => preset.id === original.id);
+    expect(loaded).toEqual({ ...original, format: 'jpeg', background: 'white' });
+  });
+
   it.each([.5, 1.25])('round-trips a deliberate %s scale without rebasing it to pixels', (value) => {
     const preset = { ...QUICK_EXPORT_PRESETS[0]!, size: { kind: 'scale', value } as const };
     expect(saveQuickExportPreset(preset)).toBe(true);
