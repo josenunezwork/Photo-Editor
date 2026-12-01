@@ -1013,7 +1013,7 @@ it.each([
   expect(screen.getByRole('heading', { name: COPY.checksSection(1) })).toBeTruthy();
 });
 
-it('exports kept results from the review footer with the look name', async () => {
+it('passes only kept results to export even when a saved edit needs a retry', async () => {
   const version = await sampleTestVersion();
   const namedVersion: GeneralImageMethodVersion = {
     ...version,
@@ -1023,9 +1023,11 @@ it('exports kept results from the review footer with the look name', async () =>
   items.value = [
     item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } }),
     item(1, 'succeeded', { methodResult: {} }),
+    item(2, 'succeeded', { methodResult: { sourceHead: { headTileDocumentId: 't-c-before-edit', revisionAtAdd: null, versionCount: 0 } } }),
   ];
   const onExportKept = vi.fn();
-  renderReview({ onExportKept });
+  renderReview({ onExportKept, onRetryChangedPhoto: vi.fn() });
+  await screen.findByRole('button', { name: COPY.applyAgain });
   const exportButton = await screen.findByRole('button', { name: COPY.exportKept });
   fireEvent.click(exportButton);
   expect(onExportKept).toHaveBeenCalledWith(['a'], 'White Catalogue', false);
@@ -1150,7 +1152,7 @@ it('says once at the top when a remove or replace run learned no shared logo, an
   expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
 });
 
-it('derives staged results as stale when their recorded head no longer matches or the photo is gone, hiding Keep and excluding them from counts and Keep All', async () => {
+it('offers a single-photo rerun for a saved edit while keeping obsolete drafts out of Keep', async () => {
   const version = await sampleTestVersion();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
   // Photo a matches its recorded head; Photo b has a newer tileDocumentId; Photo c was removed from the project.
@@ -1181,7 +1183,8 @@ it('derives staged results as stale when their recorded head no longer matches o
     },
   } as unknown as AutomationJobRecord;
   useAutomationJobsStore.setState({ jobs: [job] });
-  const footer = renderReview({ project: liveProject });
+  const onRetryChangedPhoto = vi.fn();
+  const footer = renderReview({ project: liveProject, onRetryChangedPhoto });
 
   // Only Photo a is Ready (1 of 3); Keep All Ready says 1; kept count says 0 of 1.
   expect(await screen.findByText(COPY.readySection(1))).toBeTruthy();
@@ -1189,13 +1192,17 @@ it('derives staged results as stale when their recorded head no longer matches o
   expect(keepAll).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 1))).toBeTruthy();
 
-  // Photo b (edited) and Photo c (removed) both show "This photo changed. Run the look again." and have NO Keep button.
-  const staleMessages = await screen.findAllByText('This photo changed. Run the look again.');
+  const staleMessages = await screen.findAllByText(COPY.stalePhoto);
   expect(staleMessages).toHaveLength(2);
   const cardB = within(screen.getByRole('heading', { name: 'Photo b' }).closest('li')!);
+  fireEvent.click(await cardB.findByRole('button', { name: COPY.applyAgain }));
+  expect(onRetryChangedPhoto).toHaveBeenCalledExactlyOnceWith('b');
   expect(cardB.queryByRole('button', { name: COPY.keep })).toBeNull();
   const cardC = within(screen.getByRole('heading', { name: 'c' }).closest('li')!);
   expect(cardC.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(cardC.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
+  fireEvent.click(keepAll);
+  await waitFor(() => expect(keep.mock.calls[0]?.[1]).toEqual([0]));
 
   // Waiting line also counts only the 1 fresh Ready photo.
   const waiting = projectMethodWaiting(job, items.value as AutomationJobItem[], undefined, liveProject);
