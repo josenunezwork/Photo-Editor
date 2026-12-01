@@ -85,7 +85,7 @@ describe('explicit spot heal admission and detached execution', () => {
     const exclude = [{ x: first.x + 1, y: first.y - 1, w: 1, h: 3 }];
     const input = makeSpotFixture(points);
     const neighbour = (first.y * input.width + first.x - first.radius) * 4;
-    input.data.set(SPOT_FIXTURE_INK, neighbour);
+    for (let i = 0; i < first.radius - 1; i += 1) input.data.set(SPOT_FIXTURE_INK, neighbour + i * 4);
     const request = { source: cliSource(input), spotHeal: { kind: 'heal-spots' as const, points, exclude } };
     const [preview, native] = await Promise.all([
       runAutomationLayerProgram({ ...request, target: 'preview' }),
@@ -112,6 +112,19 @@ describe('explicit spot heal admission and detached execution', () => {
     expect(result.verdict.state).toBe('partial');
     expect(result.components.map(row => row.status)).toEqual(['changed', 'refused']);
     expect(result.components[1]?.reason).toBe('edge');
+  });
+
+  it('refuses a partly transparent repair and one wholly outside write permission', async () => {
+    const points = SPOT_FIXTURE_POINTS.slice(0, 2);
+    const input = makeSpotFixture(points);
+    const [first, second] = points;
+    input.data[(first!.y * input.width + first!.x) * 4 + 3] = 128;
+    const result = await runAutomationLayerProgram({
+      source: cliSource(input),
+      spotHeal: { kind: 'heal-spots', points, exclude: [{ x: second!.x - 5, y: second!.y - 5, w: 11, h: 11 }] },
+    });
+    expect(result.components.map(row => row.reason)).toEqual(['transparency', 'outside-permission']);
+    expect(result.output).toBeNull();
   });
 
   it('refuses oversized, malformed and ambiguous operations at the closed boundary', () => {
