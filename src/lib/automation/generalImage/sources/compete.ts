@@ -29,7 +29,8 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
-import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { fillAgreedSurround } from './fillSource';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 export interface CompetitionKindCalibrationEntry {
@@ -116,6 +117,7 @@ export interface RenderedLayerCandidate {
   readonly crop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: CompositedLayerSource['nativeReplay'];
+  readonly preserveCoverage?: true;
   readonly score: CandidateMeasuredScore;
 }
 
@@ -192,6 +194,10 @@ function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
     }
     return out;
   };
+  if ('op' in source && source.op === 'ground-composite') {
+    const { harmonize: _harmonize, contact, ...params } = readParams(source.params);
+    return JSON.stringify({ source: normalize({ ...source, params: { ...params, contact: contact ?? 0.5 } }), detail });
+  }
   return JSON.stringify({ source: normalize(source), detail });
 }
 
@@ -326,25 +332,16 @@ export function proposeLayerCandidates(
         op: 'ground-composite' as const,
         params: Object.freeze({ ...p, harmonize: 0, contact: 0.65 }),
       }),
-      'Contact shadow only (harmonize=0) to prevent mid-frame tonal seams.',
-      'none',
-    );
-    pushCandidate(
-      'gentle-ground',
-      Object.freeze({
-        op: 'ground-composite' as const,
-        params: Object.freeze({ ...p, harmonize: 0.25, contact: 0.65 }),
-      }),
-      'Gentle lighting match (harmonize=0.25) with crisp base contact shadow.',
+      'Stronger floor contact shadow.',
       'none',
     );
     pushCandidate(
       'soft-contact',
       Object.freeze({
         op: 'ground-composite' as const,
-        params: Object.freeze({ ...p, harmonize: 0.4, contact: 0.35 }),
+        params: Object.freeze({ ...p, harmonize: 0, contact: 0.35 }),
       }),
-      'Moderate tone match with softer base shadow.',
+      'Softer floor contact shadow.',
       'none',
     );
   } else if (kind === 'cutout' && 'op' in layer.source && (layer.source.op === 'cutout-background' || layer.source.op === 'replace-background')) {
@@ -481,6 +478,9 @@ export async function runLayerCompetition(
   const refused: RefusedLayerCandidate[] = [];
   const results = await renderCompetingSources(input);
   if (input.signal?.aborted) return null;
+  const phaseConflict = kind === 'removal' && results.some(result =>
+    'refused' in result && result.refused.sourceKind === 'inpaint:donor'
+    && result.refused.reason === GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
   for (const result of results) {
     if (input.signal?.aborted) return null;
     if ('error' in result) throw result.error;
@@ -488,10 +488,23 @@ export async function runLayerCompetition(
       refused.push(result.refused);
       continue;
     }
-    const { proposal, composited } = result;
-
+    let { proposal, composited } = result;
     const limit = input.writeLimit?.(proposal.source);
-    const raster = limit
+    const boundedFill = phaseConflict && proposal.sourceKind === 'fill:match-ring';
+    if (boundedFill) {
+      const crop = sliceCrop(input.baseRaster, input.matte.roi);
+      const fill = fillAgreedSurround(crop, input.matte.alpha, limit);
+      if (!fill) {
+        refused.push(Object.freeze({ proposal, sourceKind: proposal.sourceKind, reason: 'No flat surround agrees across the mark.' }));
+        continue;
+      }
+      // Keep the sparse coverage for native replay. A fitted edge would extend the fill past those witnesses.
+      proposal = Object.freeze({ ...proposal, detail: 'none' });
+      const matte = { ...input.matte, alpha: fill.alpha, edge: undefined };
+      composited = await renderLayerSource(proposal.source, crop, matte, undefined, () => fill.crop, input.baseRaster, 'none');
+      if (input.signal?.aborted) return null;
+    }
+    const raster = limit && !boundedFill
       ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit)
       : composited.raster;
     const score = scoreLayerCandidate({
@@ -510,6 +523,7 @@ export async function runLayerCompetition(
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,
+      ...(boundedFill ? { preserveCoverage: true as const } : {}),
       score,
     }));
   }

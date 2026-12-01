@@ -188,6 +188,15 @@ function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): stri
     const label = GENERAL_IMAGE_PYTHON_HELPER_NAMES.find(other => HELPER_SOURCES[other] === file)!;
     files.push([file, label]);
   }
+  return compressedPythonPrelude(files);
+}
+
+// The donor entrypoint shares the packer without adding a planner-callable helper.
+export function packedDonorInpaintSource(): string {
+  return compressedPythonPrelude([['donorInpaint.py', 'donorInpaint.py']]);
+}
+
+function compressedPythonPrelude(files: readonly (readonly [ShippedPythonFile, string])[]): string {
   const cacheKey = files.map(([file]) => file).join('|');
   let prelude = jointPreludes.get(cacheKey);
   if (prelude === undefined) {

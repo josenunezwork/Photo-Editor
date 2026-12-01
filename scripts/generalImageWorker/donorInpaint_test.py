@@ -195,7 +195,11 @@ class DonorInpaintTest(unittest.TestCase):
         res = donor_inpaint(marked, mask)
         out = res["pixels"]
         self.assertEqual(res["measurements"]["donorApplied"], 1)
+        self.assertEqual(res["measurements"]["donorPeriodic"], 1)
+        self.assertEqual(res["measurements"]["donorVerified"], 1)
+        self.assertEqual(res["measurements"]["donorPhaseChecked"], 1)
         np.testing.assert_array_equal(out[~mask], marked[~mask])
+        np.testing.assert_array_equal(out[..., 3], marked[..., 3])
         mae = float(np.abs(out[mask, :3].astype(np.float32) - truth[mask, :3].astype(np.float32)).mean())
         self.assertLess(mae, 2.5, f"Expected clean causal periodic propagation, got MAE={mae:.3f}")
 
@@ -210,6 +214,79 @@ class DonorInpaintTest(unittest.TestCase):
         self.assertEqual(clean["measurements"]["donorApplied"], 1)
         self.assertEqual(np.count_nonzero(clean["pixels"][mask, 2] > 220), 0)
         np.testing.assert_array_equal(clean["pixels"][~mask], marked[~mask])
+
+    def test_refuses_wide_random_scene_even_when_propagation_can_fill_it(self):
+        rng = np.random.default_rng(42)
+        source = rng.integers(10, 245, size=(96, 160, 4), dtype=np.uint8)
+        source[..., 3] = 255
+        mask = np.zeros(source.shape[:2], dtype=bool)
+        mask[16:80, 24:136] = True
+        source[mask, :3] = (20, 180, 90)
+
+        result = donor_inpaint(source, mask)
+        self.assertEqual(result["measurements"]["donorApplied"], 0, result["measurements"])
+        self.assertEqual(result["measurements"]["donorPeriodic"], 1)
+        self.assertEqual(result["measurements"]["donorPhaseChecked"], 0)
+        self.assertEqual(result["measurements"]["donorVerified"], 0)
+        np.testing.assert_array_equal(result["pixels"], source)
+        unchecked = donor_inpaint(source, mask, require_verified=False)
+        self.assertEqual(unchecked["measurements"]["donorApplied"], 1)
+        self.assertEqual(unchecked["measurements"]["donorVerified"], 0)
+        np.testing.assert_array_equal(unchecked["pixels"][~mask], source[~mask])
+
+    def test_refuses_wide_periodic_scene_when_hardware_breaks_one_side(self):
+        y, x = np.mgrid[:111, :161]
+        vent = np.take([156, 149, 138, 67, 63, 69, 138, 150, 153, 155], y % 10)
+        # A horizontally unique profile keeps alternate translations from using a plain strip.
+        column = np.rint(np.interp(x, np.arange(0, 161, 5), np.random.default_rng(5).integers(-35, 36, 33)))
+        source = np.full((111, 161, 4), 255, dtype=np.uint8)
+        source[..., :3] = (vent + column)[..., None]
+        mask = np.zeros(source.shape[:2], dtype=bool)
+        mask[22:89, 24:137] = True
+        truth = source.copy()
+        source[mask, :3] = (20, 180, 90)
+        source[40:44, 137:139, :3] = (20, 180, 90)
+        source[54:58, 137:139, 3] = 128
+
+        control = donor_inpaint(source, mask)
+        self.assertEqual(control["measurements"]["donorVerified"], 1, control["measurements"])
+        edited = mask & (source[..., 3] >= 240)
+        np.testing.assert_array_equal(control["pixels"][~edited], source[~edited])
+        np.testing.assert_array_equal(control["pixels"][..., 3], source[..., 3])
+        self.assertLess(np.abs(control["pixels"][edited, :3].astype(np.float32) - truth[edited, :3]).mean(), 2.5)
+
+        # This fastener crosses the boundary in the same phase as a dark vent on the other side.
+        source[16:22, 74:79, :3] = (235, 212, 54)
+        result = donor_inpaint(source, mask)
+        self.assertEqual(result["measurements"]["donorApplied"], 0, result["measurements"])
+        self.assertEqual(result["measurements"]["donorPeriodic"], 1)
+        self.assertEqual(result["measurements"]["donorPhaseChecked"], 1)
+        self.assertEqual(result["measurements"]["donorVerified"], 0)
+        np.testing.assert_array_equal(result["pixels"], source)
+
+    def test_distinguishes_a_slanted_repeat_from_drifting_periods(self):
+        h, w = 121, 151
+        y, x = np.mgrid[:h, :w]
+        mask = np.zeros((h, w), dtype=bool)
+        mask[24:97, 30:121] = True
+        for drift in (0, 35):
+            with self.subTest(drift=drift):
+                phase = 2 * np.pi * x / 10 + 8 * (y / h) ** 2 + drift * (x / w) ** 2
+                tone = 140 + 52 * np.sin(phase) + 12 * np.cos(y / 6)
+                truth = np.full((h, w, 4), 255, dtype=np.uint8)
+                truth[..., :3] = np.rint(tone[..., None])
+                source = truth.copy()
+                source[mask, :3] = (20, 180, 90)
+
+                result = donor_inpaint(source, mask)
+                self.assertEqual(result["measurements"]["donorPeriodic"], 1)
+                self.assertEqual(result["measurements"]["donorPhaseChecked"], 1)
+                self.assertEqual(result["measurements"]["donorVerified"], int(drift == 0), result["measurements"])
+                if drift:
+                    np.testing.assert_array_equal(result["pixels"], source)
+                else:
+                    np.testing.assert_array_equal(result["pixels"][~mask], source[~mask])
+                    self.assertLess(np.abs(result["pixels"][mask, :3].astype(np.float32) - truth[mask, :3]).mean(), 2.5)
 
     def test_non_periodic_unique_scene_fails_closed_without_modifying_pixels(self):
         rng = np.random.default_rng(42)

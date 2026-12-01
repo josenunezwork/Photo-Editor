@@ -1,3 +1,4 @@
+import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { completePaidMarkFootprint, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
@@ -224,7 +225,7 @@ export interface LayerProgramFlowInput {
   readonly initialGenerativeAdmission?: 'dispatch' | 'scope-check';
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
   readonly readToneReference?: LayerProgramRunnerDeps['readToneReference'];
   readonly upscaleReframe?: LayerProgramRunnerDeps['upscaleReframe'];
@@ -990,8 +991,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? Promise.resolve(nativeSource ?? workingSource) : input.readNativeSource?.().catch(() => null);
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
-    const render = (draft: LayerProgramExecutionResult) =>
-      renderNativeLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? [], signal);
+    const render = (draft: LayerProgramExecutionResult) => {
+      const operation = buildLayerProgramOperationRaster(draft);
+      return renderNativeLayerProgramPublication(source, operation.programSteps ?? [], signal, undefined, operation.productInterior);
+    };
     try {
       const oldRaster = (await render(before)).after;
       const newRaster = (await render(after)).after;
@@ -1425,7 +1428,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
-          const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
+          const grounding = activeProgram.pre.find(isGroundCompositeLayer) ?? activeProgram.post.find(isGroundCompositeLayer);
+          const product = grounding && !activeProgram.reframe
+            ? resolveCompositeProduct(sectionAtlas, grounding, [...activeProgram.pre, ...activeProgram.post], input.writePermissionMask) : null;
+          const sourcePermission = conservativeWritePermission(product?.interior.size ?? atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
           const writePermissionMask = frame
             ? reframeLayerProgramPermission(sourcePermission, frame, initialBase, true) : sourcePermission;
           let runningBase: Raster = initialBase;
@@ -1459,17 +1465,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 if (matteMatchesBase) {
                   const effectiveMatte = clampResolvedMatteToUserMask(rawMatte, { width: runningBase.width, height: runningBase.height }, sectionPermissionMask);
                   const limits = new Map<boolean, Uint8Array>();
+                  const productLimit = product?.writeLimit(effectiveMatte.roi, runningBase);
                   const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
                     const markTarget = localRemovalTarget(activeProgram, { ...layer, source }, sectionAtlas, input.goal);
                     const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask, markTarget);
-                    if (!scope) return undefined;
+                    if (!scope) return productLimit;
                     let limit = markTarget ? undefined : limits.get(softEdges);
                     if (!limit) {
                       limit = scope(stage.grid, effectiveMatte.roi, undefined, softEdges);
                       if (!markTarget) limits.set(softEdges, limit);
                     }
-                    return limit;
+                    return productLimit ? limitWriteAlpha(limit, productLimit) : limit;
                   };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
                   const competed = await runLayerCompetition({
@@ -1480,7 +1487,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
-                    stage: { ...stage, where: layer.where },
+                    stage: { ...stage, where: layer.where,
+                      ...(product && isGroundCompositeLayer(layer) ? { compositeSubject: product.subjectRef } : {}) },
                     proposals,
                     sandboxConcurrency: input.layerSourceConcurrency,
                     sharePreviews,
@@ -1570,7 +1578,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     });
                     const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
                     const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
-                    cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
+                    cache.set(runningDigest, winningLayerHash, {
+                      raster: competed.winner.raster, patch: competed.winner.crop,
+                      patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay,
+                      preserveCoverage: competed.winner.preserveCoverage,
+                    });
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     // A runner-up is a whole draft only at the end of the program. Earlier choices would require
@@ -1579,7 +1591,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       && (section === 'post' || (!activeProgram.reframe && activeProgram.post.length === 0))) {
                       const distinct = [competed.winner.raster.data];
                       for (const runner of passingRunners) {
-                        const { raster, crop, alpha, nativeReplay, proposal } = runner;
+                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal } = runner;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
@@ -1589,7 +1601,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                           option: proposal.id.slice(layer.id.length + 1),
                           parentDigest: runningDigest,
                           layerHash: computeLayerHash(runnerLayer, runnerMatteDigest, 'preview', runSource.cacheKey?.(proposal.source)),
-                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay },
+                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
                         });
                       }
                     }
@@ -1626,7 +1638,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   ),
                   readToneReference: input.readToneReference,
                   userPermissionMask: sectionPermissionMask,
-                  writePermissionMask,
+                  writePermissionMask: frame ? writePermissionMask : input.writePermissionMask ?? writePermissionMask,
                   signal,
                   isSteerEpochCurrent,
                 });

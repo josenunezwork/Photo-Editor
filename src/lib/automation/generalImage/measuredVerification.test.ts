@@ -488,6 +488,35 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     ]);
   });
 
+  it('scopes backdrop findings to the final unprotected background edit', () => {
+    const before = solidRaster(32, 32, [245, 245, 245]);
+    const after = solidRaster(32, 32, [190, 181, 179]);
+    for (let y = 12; y < 20; y++) {
+      for (let x = 12; x < 20; x++) after.data.set([245, 245, 245, 255], (y * 32 + x) * 4);
+    }
+    const layer = {
+      id: 'bg', kind: 'patch', where: { part: 'backdrop' }, detail: 'none',
+      source: { fill: [190, 181, 179] },
+    } as const;
+    const program = makeProgram({ pre: [layer] });
+    const measured = evaluateProgramMeasuredChecks({ before, after, program });
+    expect(measured.measurements.backgroundChecks).toEqual(['background-residue']);
+    expect(measured.failedCheckIds).toContain('bg:background-residue');
+    expect(measured.fastFailed).toBe(false);
+
+    const limited = evaluateProgramMeasuredChecks({
+      before, after, program, userPermissionMask: { alpha: new Uint8Array(32 * 32).fill(255), size: before },
+    });
+    expect(limited.measurements.backgroundChecks).toEqual([]);
+    for (const pre of [
+      [{ ...layer, protect: { part: 'product' } }],
+      [layer, { ...layer, id: 'logo', where: { part: 'logo' } }],
+    ]) {
+      const deferred = evaluateProgramMeasuredChecks({ before, after, program: makeProgram({ pre }) });
+      expect(deferred.measurements.backgroundChecks).toEqual([]);
+    }
+  });
+
   it('scores layer competition candidates on seam discontinuity, added speckles, recolor fidelity, and composite grounding', () => {
     const before = solidRaster(64, 64, [180, 160, 130]);
     const matte = rectMatte(64, 64, 16, 16, 32, 32);

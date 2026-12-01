@@ -1,0 +1,1490 @@
+{
+  "mergedMain": "7b87da9b4a393073c8b3a995e807b3a314300a75",
+  "checkedMain": "60e72296fe709d487f6a0390d8837f85fa8fd9b9",
+  "laterMainMergeCheck": {
+    "revision": "cd6a3231a778650b78e6c9c5bc1386201bfa419c",
+    "conflicts": [
+      "scripts/generalImageWorker/layerSourceExecutor.ts",
+      "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
+      "src/automationRuntime/generalImage/layerProgramFlow.ts",
+      "src/lib/automation/generalImage/layerProgramRunner.ts",
+      "src/lib/automation/generalImage/layerProgramTypes.ts",
+      "src/ui/canvas/agent/generalImage/generalImageCanvasHost.layerProgram.test.ts",
+      "src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts"
+    ]
+  },
+  "sourceTrees": {
+    "src": "2912aaaaa6a8395eb383156644166c2e5efd9c85",
+    "scripts": "f4db4bdc042a58527bbcb3e9b7a80d3baec462df"
+  },
+  "verification": {
+    "focusedRegressionCases": {
+      "ordinaryWordingPairs": 8,
+      "groundedRoomWorkerCalls": 9,
+      "thinHandleScales": 4,
+      "firstFloorRingScales": 3,
+      "matteRecoveryAndApertureCases": 12,
+      "followupKeeps": 3
+    },
+    "localReplay": {
+      "inputs": "Five named development composite photos, independent full subject mattes through the canonical product part, and four saved control programs per photo.",
+      "nativePreviewExact": 20,
+      "nativeKeepExact": 20,
+      "nativeScopedKeepExact": 20,
+      "zeroScopedExteriorWrites": 20,
+      "floorEdited": 20,
+      "packedGroundSourceCalls": 20,
+      "scopedSourceCalls": 20,
+      "scope": "Diagonal native approval clipped at a nonzero crop origin. The hostile scoped patch exercises publication independent of the worker’s shadow fit.",
+      "maxPackingProbeCharacters": 17316,
+      "maximumProgramCharacters": 32768,
+      "pythonSeconds": [
+        2.349440041987691,
+        8.66258466601721
+      ],
+      "rows": [
+        {
+          "name": "C1-studio",
+          "repeat": 1,
+          "preview": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 438574,
+            "changed": 237266,
+            "max": 112,
+            "mean": 10.348587125547798
+          },
+          "scopedProduct": {
+            "count": 971938,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 374645,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 627324,
+            "changed": 627324,
+            "max": 71,
+            "mean": 22.56822072804484
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17300,
+          "seconds": 2.8380177909857593,
+          "groundApplied": 1,
+          "shadowPixels": 50249,
+          "elapsedSeconds": 47.465765417,
+          "protected": true
+        },
+        {
+          "name": "C1-studio",
+          "repeat": 2,
+          "preview": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 584524,
+            "changed": 282417,
+            "max": 144,
+            "mean": 12.580005696943154
+          },
+          "scopedProduct": {
+            "count": 971938,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 374645,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 627324,
+            "changed": 627324,
+            "max": 71,
+            "mean": 22.56822072804484
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 2.466479791008169,
+          "groundApplied": 1,
+          "shadowPixels": 59300,
+          "elapsedSeconds": 30.29456754199999,
+          "protected": true
+        },
+        {
+          "name": "C1-studio",
+          "repeat": 3,
+          "preview": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 391121,
+            "changed": 243224,
+            "max": 133,
+            "mean": 13.012956348546869
+          },
+          "scopedProduct": {
+            "count": 971938,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 374645,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 627324,
+            "changed": 627324,
+            "max": 71,
+            "mean": 22.56822072804484
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17300,
+          "seconds": 2.974005958007183,
+          "groundApplied": 1,
+          "shadowPixels": 52426,
+          "elapsedSeconds": 43.894421917,
+          "protected": true
+        },
+        {
+          "name": "C1-studio",
+          "repeat": 4,
+          "preview": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1559276,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 298174,
+            "changed": 205396,
+            "max": 88,
+            "mean": 9.897147303252464
+          },
+          "scopedProduct": {
+            "count": 971938,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 374645,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 627324,
+            "changed": 627324,
+            "max": 71,
+            "mean": 22.56822072804484
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 2.349440041987691,
+          "groundApplied": 1,
+          "shadowPixels": 43783,
+          "elapsedSeconds": 31.554486999999995,
+          "protected": true
+        },
+        {
+          "name": "C2-dim",
+          "repeat": 1,
+          "preview": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1795386,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 824091,
+            "changed": 31951,
+            "max": 36,
+            "mean": 0.360503573027736
+          },
+          "scopedProduct": {
+            "count": 197359,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 76232,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 105861,
+            "changed": 105861,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 4.59300429202267,
+          "groundApplied": 1,
+          "shadowPixels": 33161,
+          "elapsedSeconds": 23.14716499999998,
+          "protected": true
+        },
+        {
+          "name": "C2-dim",
+          "repeat": 2,
+          "preview": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1795386,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 824091,
+            "changed": 31951,
+            "max": 36,
+            "mean": 0.360503573027736
+          },
+          "scopedProduct": {
+            "count": 197359,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 76232,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 105861,
+            "changed": 105861,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 5.5590894170163665,
+          "groundApplied": 1,
+          "shadowPixels": 33161,
+          "elapsedSeconds": 24.832883166000013,
+          "protected": true
+        },
+        {
+          "name": "C2-dim",
+          "repeat": 3,
+          "preview": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1795386,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 824091,
+            "changed": 31951,
+            "max": 36,
+            "mean": 0.360503573027736
+          },
+          "scopedProduct": {
+            "count": 197359,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 76232,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 105861,
+            "changed": 105861,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 5.061269124998944,
+          "groundApplied": 1,
+          "shadowPixels": 33161,
+          "elapsedSeconds": 22.337157999999995,
+          "protected": true
+        },
+        {
+          "name": "C2-dim",
+          "repeat": 4,
+          "preview": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 304537,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1795386,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 824091,
+            "changed": 31951,
+            "max": 36,
+            "mean": 0.360503573027736
+          },
+          "scopedProduct": {
+            "count": 197359,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 76232,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 105861,
+            "changed": 105861,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 6.10700875002658,
+          "groundApplied": 1,
+          "shadowPixels": 33161,
+          "elapsedSeconds": 33.745501958000006,
+          "protected": true
+        },
+        {
+          "name": "C3-directional",
+          "repeat": 1,
+          "preview": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 2053657,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 131644,
+            "changed": 42322,
+            "max": 35,
+            "mean": 3.7965934641913037
+          },
+          "scopedProduct": {
+            "count": 155964,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 68242,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 112187,
+            "changed": 112187,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 4.969036333990516,
+          "groundApplied": 1,
+          "shadowPixels": 43073,
+          "elapsedSeconds": 31.81089270800003,
+          "protected": true
+        },
+        {
+          "name": "C3-directional",
+          "repeat": 2,
+          "preview": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 2053657,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 152116,
+            "changed": 43704,
+            "max": 53,
+            "mean": 4.911587209760972
+          },
+          "scopedProduct": {
+            "count": 155964,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 68242,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 112187,
+            "changed": 112187,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17300,
+          "seconds": 4.235553915990749,
+          "groundApplied": 1,
+          "shadowPixels": 46191,
+          "elapsedSeconds": 34.643763708000016,
+          "protected": true
+        },
+        {
+          "name": "C3-directional",
+          "repeat": 3,
+          "preview": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 2053657,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 113068,
+            "changed": 44814,
+            "max": 75,
+            "mean": 9.03599161566491
+          },
+          "scopedProduct": {
+            "count": 155964,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 68242,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 112187,
+            "changed": 112187,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 3.4694584170065355,
+          "groundApplied": 1,
+          "shadowPixels": 45615,
+          "elapsedSeconds": 32.951271000000006,
+          "protected": true
+        },
+        {
+          "name": "C3-directional",
+          "repeat": 4,
+          "preview": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 249720,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 2053657,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 87580,
+            "changed": 44814,
+            "max": 75,
+            "mean": 11.665694222425211
+          },
+          "scopedProduct": {
+            "count": 155964,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 68242,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 112187,
+            "changed": 112187,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 3.38001583298319,
+          "groundApplied": 1,
+          "shadowPixels": 45615,
+          "elapsedSeconds": 28.538733374999953,
+          "protected": true
+        },
+        {
+          "name": "C4-patterned",
+          "repeat": 1,
+          "preview": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1807140,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 868332,
+            "changed": 18375,
+            "max": 27,
+            "mean": 0.14452363842401295
+          },
+          "scopedProduct": {
+            "count": 144239,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 71217,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 134339,
+            "changed": 134339,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 5.688273042003857,
+          "groundApplied": 1,
+          "shadowPixels": 18375,
+          "elapsedSeconds": 30.56693216700008,
+          "protected": true
+        },
+        {
+          "name": "C4-patterned",
+          "repeat": 2,
+          "preview": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1807140,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 868332,
+            "changed": 18375,
+            "max": 27,
+            "mean": 0.14452363842401295
+          },
+          "scopedProduct": {
+            "count": 144239,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 71217,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 134339,
+            "changed": 134339,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 5.240751415985869,
+          "groundApplied": 1,
+          "shadowPixels": 18375,
+          "elapsedSeconds": 26.458775792,
+          "protected": true
+        },
+        {
+          "name": "C4-patterned",
+          "repeat": 3,
+          "preview": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1807140,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 868332,
+            "changed": 18375,
+            "max": 27,
+            "mean": 0.14452363842401295
+          },
+          "scopedProduct": {
+            "count": 144239,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 71217,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 134339,
+            "changed": 134339,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 4.557290249998914,
+          "groundApplied": 1,
+          "shadowPixels": 18375,
+          "elapsedSeconds": 24.401930500000017,
+          "protected": true
+        },
+        {
+          "name": "C4-patterned",
+          "repeat": 4,
+          "preview": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 215979,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 1807140,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "floor": {
+            "count": 868332,
+            "changed": 18375,
+            "max": 27,
+            "mean": 0.14452363842401295
+          },
+          "scopedProduct": {
+            "count": 144239,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 71217,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 134339,
+            "changed": 134339,
+            "max": 30,
+            "mean": 22.5
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 4.085963999998057,
+          "groundApplied": 1,
+          "shadowPixels": 18375,
+          "elapsedSeconds": 23.620707958000015,
+          "protected": true
+        },
+        {
+          "name": "C5-concrete",
+          "repeat": 1,
+          "preview": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 5765273,
+            "changed": 704354,
+            "max": 58,
+            "mean": 0.3495032672346999
+          },
+          "scopedProduct": {
+            "count": 692248,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 255400,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 358434,
+            "changed": 358433,
+            "max": 48,
+            "mean": 22.43416430918942
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17300,
+          "seconds": 7.753762917011045,
+          "groundApplied": 1,
+          "shadowPixels": 30615,
+          "elapsedSeconds": 54.188154249999904,
+          "protected": true
+        },
+        {
+          "name": "C5-concrete",
+          "repeat": 2,
+          "preview": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 5765273,
+            "changed": 704354,
+            "max": 58,
+            "mean": 0.3495032672346999
+          },
+          "scopedProduct": {
+            "count": 692248,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 255400,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 358434,
+            "changed": 358433,
+            "max": 48,
+            "mean": 22.43416430918942
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17300,
+          "seconds": 8.66258466601721,
+          "groundApplied": 1,
+          "shadowPixels": 30615,
+          "elapsedSeconds": 58.83047025000001,
+          "protected": true
+        },
+        {
+          "name": "C5-concrete",
+          "repeat": 3,
+          "preview": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 5765273,
+            "changed": 704354,
+            "max": 58,
+            "mean": 0.3495032672346999
+          },
+          "scopedProduct": {
+            "count": 692248,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 255400,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 358434,
+            "changed": 358433,
+            "max": 48,
+            "mean": 22.43416430918942
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17300,
+          "seconds": 7.59797716702451,
+          "groundApplied": 1,
+          "shadowPixels": 30615,
+          "elapsedSeconds": 58.3282342089999,
+          "protected": true
+        },
+        {
+          "name": "C5-concrete",
+          "repeat": 4,
+          "preview": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keep": {
+            "count": 1070519,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "keepExterior": {
+            "count": 0,
+            "changed": 0,
+            "max": 0,
+            "mean": null
+          },
+          "floor": {
+            "count": 5765273,
+            "changed": 697583,
+            "max": 43,
+            "mean": 0.2622830263198291
+          },
+          "scopedProduct": {
+            "count": 692248,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedOutside": {
+            "count": 255400,
+            "changed": 0,
+            "max": 0,
+            "mean": 0
+          },
+          "scopedFloor": {
+            "count": 358434,
+            "changed": 358433,
+            "max": 48,
+            "mean": 22.43416430918942
+          },
+          "scopedSourceCalls": 1,
+          "calls": 1,
+          "characters": 17301,
+          "seconds": 5.556453333992977,
+          "groundApplied": 1,
+          "shadowPixels": 28961,
+          "elapsedSeconds": 37.225661790999936,
+          "protected": true
+        }
+      ]
+    },
+    "checks": {
+      "runtime": [
+        "Test Files  38 passed (38)",
+        "Tests  531 passed (531)",
+        "Duration  40.37s (transform 28.20s, setup 3.39s, collect 133.76s, tests 100.99s, environment 3ms, prepare 3.88s)"
+      ],
+      "runtime-final": [
+        "Test Files  1 failed | 37 passed (38)",
+        "Tests  4 failed | 528 passed (532)",
+        "Duration  89.63s (transform 93.45s, setup 14.13s, collect 485.90s, tests 239.71s, environment 15ms, prepare 18.53s)"
+      ],
+      "runtime-label-final": [
+        "Test Files  38 passed (38)",
+        "Tests  532 passed (532)",
+        "Duration  25.77s (transform 7.55s, setup 808ms, collect 36.35s, tests 54.32s, environment 3ms, prepare 2.40s)"
+      ],
+      "collection-isolated": [
+        "Test Files  1 passed (1)",
+        "Tests  35 passed (35)",
+        "Duration  29.27s (transform 12.64s, setup 213ms, collect 18.29s, tests 7.18s, environment 0ms, prepare 254ms)"
+      ],
+      "worker": [
+        "Test Files  6 failed | 140 passed (146)",
+        "Tests  17 failed | 1857 passed (1874)",
+        "Errors  1 error",
+        "Duration  307.81s (transform 51.84s, setup 14.74s, collect 447.39s, tests 1389.02s, environment 41ms, prepare 26.35s)"
+      ],
+      "worker-final": [
+        "Test Files  3 failed | 143 passed (146)",
+        "Tests  5 failed | 1869 passed (1874)",
+        "Duration  263.33s (transform 8.44s, setup 1.26s, collect 79.52s, tests 682.11s, environment 14ms, prepare 5.81s)"
+      ],
+      "worker-isolated": [
+        "Test Files  5 failed (5)",
+        "Tests  24 failed | 76 passed (100)",
+        "Errors  2 errors",
+        "Duration  794.13s (transform 51.32s, setup 672ms, collect 90.75s, tests 692.60s, environment 1ms, prepare 1.59s)"
+      ],
+      "worker-policy-candidate": [
+        "Test Files  1 passed (1)",
+        "Tests  7 passed | 29 skipped (36)",
+        "Duration  58.32s (transform 31.14s, setup 426ms, collect 49.21s, tests 7.10s, environment 0ms, prepare 199ms)"
+      ],
+      "worker-policy-main": [
+        "Test Files  1 passed (1)",
+        "Tests  7 passed | 29 skipped (36)",
+        "Duration  75.83s (transform 39.88s, setup 280ms, collect 62.71s, tests 9.32s, environment 0ms, prepare 738ms)"
+      ],
+      "worker-sse-candidate": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 2 skipped (3)",
+        "Duration  10.55s (transform 4.59s, setup 29ms, collect 7.25s, tests 2.50s, environment 0ms, prepare 67ms)"
+      ],
+      "worker-sse-main": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 2 skipped (3)",
+        "Duration  11.61s (transform 5.33s, setup 19ms, collect 8.58s, tests 2.65s, environment 0ms, prepare 41ms)"
+      ],
+      "library": [
+        "Test Files  8 failed | 165 passed (173)",
+        "Tests  36 failed | 1568 passed | 1 todo (1605)",
+        "Errors  1 error",
+        "Duration  2437.16s (transform 75.05s, setup 24.26s, collect 627.53s, tests 5409.11s, environment 3.56s, prepare 55.45s)"
+      ],
+      "library-isolated": [
+        "Test Files  2 passed (2)",
+        "Tests  8 passed | 60 skipped (68)",
+        "Duration  419.42s (transform 17.18s, setup 305ms, collect 30.76s, tests 382.34s, environment 2ms, prepare 560ms)"
+      ],
+      "ui-direct": [
+        "Test Files  1 failed | 105 passed (106)",
+        "Tests  1 failed | 968 passed (969)",
+        "Duration  219.58s (transform 17.87s, setup 7.47s, collect 90.97s, tests 263.44s, environment 42.04s, prepare 9.48s)"
+      ],
+      "ui-isolated": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 8 skipped (9)",
+        "Duration  29.72s (transform 4.46s, setup 88ms, collect 6.95s, tests 22.22s, environment 0ms, prepare 67ms)"
+      ],
+      "focused-final": [
+        "Test Files  3 passed (3)",
+        "Tests  52 passed (52)",
+        "Duration  39.15s (transform 4.51s, setup 32ms, collect 8.48s, tests 29.66s, environment 0ms, prepare 137ms)"
+      ],
+      "packing": [
+        "Test Files  1 failed | 1 passed (2)",
+        "Tests  1 failed | 10 passed | 10 skipped (21)",
+        "Duration  62.55s (transform 37.52s, setup 514ms, collect 80.79s, tests 2.95s, environment 2ms, prepare 964ms)"
+      ],
+      "catalogue": [
+        "Test Files  1 failed (1)",
+        "Tests  2 failed | 2 passed (4)",
+        "Duration  1213.16s (transform 35.06s, setup 350ms, collect 53.61s, tests 1157.20s, environment 0ms, prepare 559ms)"
+      ],
+      "catalogue-extended": [
+        "Test Files  2 passed (2)",
+        "Tests  2 passed | 6 skipped (8)",
+        "Duration  478.63s (transform 9.15s, setup 336ms, collect 27.56s, tests 779.97s, environment 0ms, prepare 330ms)"
+      ],
+      "main-baseline": [
+        "Test Files  3 failed (3)",
+        "Tests  3 failed | 5 passed (8)",
+        "Duration  30.65s (transform 14.69s, setup 429ms, collect 22.31s, tests 788ms, environment 0ms, prepare 1.41s)"
+      ],
+      "worker-keep-candidate": [
+        "Test Files  1 passed (1)",
+        "Tests  8 passed | 28 skipped (36)",
+        "Duration  112.60s (transform 4.19s, setup 69ms, collect 6.14s, tests 105.59s, environment 0ms, prepare 58ms)"
+      ],
+      "worker-keep-main": [
+        "Test Files  1 passed (1)",
+        "Tests  8 passed | 28 skipped (36)",
+        "Duration  133.88s (transform 5.16s, setup 24ms, collect 7.97s, tests 125.10s, environment 0ms, prepare 68ms)"
+      ],
+      "worker-framed-candidate": [
+        "Test Files  1 passed (1)",
+        "Tests  4 passed | 32 skipped (36)",
+        "Duration  101.53s (transform 5.13s, setup 29ms, collect 7.65s, tests 93.30s, environment 0ms, prepare 108ms)"
+      ],
+      "worker-critic-isolated": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 25 skipped (26)",
+        "Duration  8.25s (transform 116ms, setup 26ms, collect 162ms, tests 7.39s, environment 0ms, prepare 50ms)"
+      ],
+      "worker-critic-main": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 25 skipped (26)",
+        "Duration  6.72s (transform 111ms, setup 24ms, collect 162ms, tests 5.69s, environment 0ms, prepare 151ms)"
+      ],
+      "worker-critic-recheck": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 25 skipped (26)",
+        "Duration  9.22s (transform 181ms, setup 68ms, collect 393ms, tests 8.10s, environment 0ms, prepare 227ms)"
+      ],
+      "library-semantics-candidate": [
+        "Test Files  1 passed (1)",
+        "Tests  3 passed | 46 skipped (49)",
+        "Duration  5.73s (transform 2.15s, setup 115ms, collect 3.07s, tests 2.10s, environment 0ms, prepare 161ms)"
+      ],
+      "library-semantics-main": [
+        "Test Files  1 passed (1)",
+        "Tests  3 passed | 46 skipped (49)",
+        "Duration  7.18s (transform 2.26s, setup 28ms, collect 3.77s, tests 2.33s, environment 0ms, prepare 122ms)"
+      ],
+      "subject-label-red": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 21 skipped (22)",
+        "Duration  2.42s (transform 1.30s, setup 28ms, collect 1.85s, tests 156ms, environment 0ms, prepare 97ms)"
+      ],
+      "focused-label-final": [
+        "Test Files  3 passed (3)",
+        "Tests  53 passed (53)",
+        "Duration  21.94s (transform 6.50s, setup 123ms, collect 14.76s, tests 21.45s, environment 0ms, prepare 415ms)"
+      ]
+    },
+    "catalogue": {
+      "roleProgramParity": 30,
+      "savedLookParity": 30,
+      "tokensPerPhoto": 0,
+      "testTimeoutMs": 1500000,
+      "replayWorkerTimeoutMs": 300000,
+      "defaultTimeoutsQualified": false
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "node": "24.20.0",
+      "exit": 0
+    },
+    "unreliableMatteBaseline": {
+      "baselineProtectedLowerProduct": 0,
+      "currentProtectedLowerProduct": 2800,
+      "trueLowerProduct": 2800
+    },
+    "removalIdentity": {
+      "prepared": 52,
+      "candidate": 13,
+      "main": 15,
+      "matched": 13,
+      "differences": [],
+      "allowChanged": [],
+      "allowListReason": "The prepared bank only dispatches remove-mark and its local removal alternatives. The product silhouette requires a ground-composite layer, so no removal case receives an exception.",
+      "comparison": "The sandbox replays grounding, removal competition and native publication. The focused wording regressions separately exercise the host LayerProgram dispatch.",
+      "identicalCases": {
+        "shadow-01": {
+          "inputRgbaSha256": "ad9da7e3b919cfc0b9697f43d38882047e9fd900e9327a965491cebfd0493b5d",
+          "sceneDigest": "3abd081299abec958c16d6fb7047773cee2793ec726d34169b2a729cd88136a7",
+          "outcome": "delivered",
+          "matteAlphaSha256": "d04d94f36fcea64ada926636691906bda71756414d4c974b09270a9c5f8828bb",
+          "routedRgbaSha256": "da14df062f02f83f6a2db11589c7af15bac0f42027b0e3bf4fec8554df12da75",
+          "nativeKeepSha256": "da14df062f02f83f6a2db11589c7af15bac0f42027b0e3bf4fec8554df12da75",
+          "nativeWriteAlphaSha256": "be8e5cd34d01d1eba179bc196eaacff35140b3ac8f9cca07851c855eed88e169",
+          "removalMethod": "inpaint:lama"
+        },
+        "shadow-02": {
+          "inputRgbaSha256": "5085fda9edff022dc60bbb355e54eba37ab7963316c107e0495f1800dec33705",
+          "sceneDigest": "8e07619adb8269f0816415293266b946007a6e4dd13b32c3fb4203c3e35c4d58",
+          "outcome": "delivered",
+          "matteAlphaSha256": "e29e37f6d813463a1223da916b00ef40cf208424611c148a280b4fd6d71b9c56",
+          "routedRgbaSha256": "334e72af8737c663cef8c5d22022f81d58a8b59b69420c3ea6ba874a93ae8f18",
+          "nativeKeepSha256": "334e72af8737c663cef8c5d22022f81d58a8b59b69420c3ea6ba874a93ae8f18",
+          "nativeWriteAlphaSha256": "96e3d24799c545f352d8e8330284eb6a9215f9ed4eb2fc4ea2a8947cbe18e45d",
+          "removalMethod": "inpaint:donor"
+        },
+        "shadow-03": {
+          "inputRgbaSha256": "87270886a104f5d0104a92863bc4b6dfbd06bec5f44ca5eadb090eaa96e1a441",
+          "sceneDigest": "62b106aaf7362c4b40453355fdff03c52b85f04525e2a0923b0cdc05e8a95d01",
+          "outcome": "delivered",
+          "matteAlphaSha256": "03439bd3fe3e1d1911396291f2cba234f1524056aa5ef65dd6a1b7a573c01749",
+          "routedRgbaSha256": "2be1291dc3cc705e52d74a2981a0908203fa5424066210eaa91047a088cfb194",
+          "nativeKeepSha256": "2be1291dc3cc705e52d74a2981a0908203fa5424066210eaa91047a088cfb194",
+          "nativeWriteAlphaSha256": "ce7db71a5270edb1b97e7f3c916da01ab983ca76090dca2003fd3bced4b0983e",
+          "removalMethod": "inpaint:lama"
+        },
+        "shadow-04": {
+          "inputRgbaSha256": "0bdbf282f4d7d7b95f797d5e8e49ef49a8d08ba49c45e9e33fcb998aef7ff75c",
+          "sceneDigest": "e3a378d93473b3c094ea0119bef15b3591b864d63bd8cf16c6bce2a24bb76747",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6e496ee46fc13d6cb802d5c25cae9f5ead240ad73759885dfba6526aaf9fdeff",
+          "routedRgbaSha256": "68ce0dad4abad4e8e41f123e1a3ffaf9099a5e614e3cd80c8001e445599ddae1",
+          "nativeKeepSha256": "68ce0dad4abad4e8e41f123e1a3ffaf9099a5e614e3cd80c8001e445599ddae1",
+          "nativeWriteAlphaSha256": "bf6729a65400c1dac78e58b7dfff0cfd3e8b9ebd8ea90382528fbcdef4727a55",
+          "removalMethod": "inpaint:lama"
+        },
+        "shadow-05": {
+          "inputRgbaSha256": "f2fb6e0b8a85c2841ca660199f6924a1ee1b3a86af4b835874d6fb3bc89d51dd",
+          "sceneDigest": "caa8fbadacce208117fa1145e67c8cbe0b028e55b0e5ce407e37f2e405223c86",
+          "outcome": "delivered",
+          "matteAlphaSha256": "9b76b137136b0f6c2e9a3c8474b2f167cfe755b9f3dd412091362d16b1f9eb5f",
+          "routedRgbaSha256": "3d258abd79d1fbcacd66a22b5d26214c28b1d36682d4f692179051832743e174",
+          "nativeKeepSha256": "3d258abd79d1fbcacd66a22b5d26214c28b1d36682d4f692179051832743e174",
+          "nativeWriteAlphaSha256": "7e5b8f6f9f0164d6ee0ebc4604183219123537575c6b41c1d29fdfaf8303b6a9",
+          "removalMethod": "inpaint:donor"
+        },
+        "shadow-06": {
+          "inputRgbaSha256": "2377cd2d895595198417ca3701ffed1714d0b8cae31b59cc4e798020cff01e96",
+          "sceneDigest": "cd40a5aaced2964fbe198ade6e643e5ce1c6a6e3910c6759f1268b1662de29dd",
+          "outcome": "delivered",
+          "matteAlphaSha256": "608f929e9659649eb07770fc7e4a38fc9d232aa428de9da17acb9b1936985fbc",
+          "routedRgbaSha256": "c6f7a3f4addbf18057213e7f6e4aa716e259243776a50b228de594c3cad76689",
+          "nativeKeepSha256": "c6f7a3f4addbf18057213e7f6e4aa716e259243776a50b228de594c3cad76689",
+          "nativeWriteAlphaSha256": "0bd6222baeac76f272ec3c9fcdc73ad9035ac7bd8d54e0b2e329a47ce2bf578f",
+          "removalMethod": "inpaint:donor"
+        },
+        "shadow-07": {
+          "inputRgbaSha256": "6af070337d3230bad41d59d2c6d3d1c3b99eea0fc79aad6530b8b34ee2164383",
+          "sceneDigest": "92b317021de305aca4067bf4f8a4225104a1a1ddacc16708f69bc6520426fb82",
+          "outcome": "delivered",
+          "matteAlphaSha256": "c6e85ef4b2548bc3553006064e336cfd86e2a75a867c38258e717a3a04cb43a2",
+          "routedRgbaSha256": "14288d6fb6bb83ac345c5595cf7d13d8e58eb4f525c36ddede1ff197c2a153ba",
+          "nativeKeepSha256": "14288d6fb6bb83ac345c5595cf7d13d8e58eb4f525c36ddede1ff197c2a153ba",
+          "nativeWriteAlphaSha256": "dd49795829c25915b4bb72c3e691d595773f98cc3f7593dd9255c4e2dd0d5588",
+          "removalMethod": "inpaint:donor"
+        },
+        "shadow-08": {
+          "inputRgbaSha256": "2d17691be8360f5e5438ab746fbdca0875f8d3b75d14a5551fb16d29b832baa6",
+          "sceneDigest": "7c975e2472263ea21c894aff7a80f7346ed036cd04d33fe1baee0414bf1b7687",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6744baa89fe85b9c5baaf783faa96634d089c799bb2eb2bbfaee46a9fe4a7bcb",
+          "routedRgbaSha256": "cd7d41ac7f3ac6595148639f856d6f8843dd82ad7c7a911cf4d5add17b6aadbd",
+          "nativeKeepSha256": "cd7d41ac7f3ac6595148639f856d6f8843dd82ad7c7a911cf4d5add17b6aadbd",
+          "nativeWriteAlphaSha256": "c436043498aa24aa8a360e4a37cdf7293cb437cc6b52da8aa4c5c37694ffc6ef",
+          "removalMethod": "inpaint:donor"
+        },
+        "uniform-09": {
+          "inputRgbaSha256": "9d4430ed2c7cdc0465f9ec1dfa465735157e4bb863c07319aa5b802744c2fa8b",
+          "sceneDigest": "347fe697b2e3dd45e3b49edcde1023548c580d5fbeed0f6c8db90bcb64797695",
+          "outcome": "delivered",
+          "matteAlphaSha256": "b7ba1e5212cbcae96139bad6382caa44cb79ea2ae441f868f466adfb9296600b",
+          "routedRgbaSha256": "f72ca9d9cb2aabf20451698ff0cfeb17da3bf304bc9f6fecb22e21a1d6792a1d",
+          "nativeKeepSha256": "f72ca9d9cb2aabf20451698ff0cfeb17da3bf304bc9f6fecb22e21a1d6792a1d",
+          "nativeWriteAlphaSha256": "eefccffd36e2d3320b9117ecad7d327671b86a1ef64b94c23246e2fe30f14327",
+          "removalMethod": "inpaint:lama"
+        },
+        "uniform-10": {
+          "inputRgbaSha256": "9fe9182768516e82524beeccc0e8962dd40ca3b6daa1b36cca4c88cf9f04c1be",
+          "sceneDigest": "a884ffbf92cd5589b8da09fdb449eef57d6bf180bed242ebe57b69051be54c6b",
+          "outcome": "delivered",
+          "matteAlphaSha256": "08c96b97368f650250e2b9364c841d0d22f7374c97c64c8ab69074eaf04bab65",
+          "routedRgbaSha256": "00f085624b3ce64e7107ae7d6bd34e1cb2fd0da96fb3235958873e6e3b6ad05a",
+          "nativeKeepSha256": "00f085624b3ce64e7107ae7d6bd34e1cb2fd0da96fb3235958873e6e3b6ad05a",
+          "nativeWriteAlphaSha256": "8735c11c5e2b2396f2fb678fb0d30b8943efed028120163ae0812579c22fc3c0",
+          "removalMethod": "inpaint:donor"
+        },
+        "uniform-11": {
+          "inputRgbaSha256": "4f449c0c6ebf0ce877bde70279ac110116646fae383d69e88c4b19d74aeeaa13",
+          "sceneDigest": "dccdbf716441fb4188ef16fb06763e3ff02187b04df4437e7e0883c9105e5308",
+          "outcome": "delivered",
+          "matteAlphaSha256": "d67bea1c6269067ba2ab1ca1ee633ef30987bc2842a6d9ffc376658ac674ff85",
+          "routedRgbaSha256": "4291561f3666ab3ff401f37cec6d31c51d345a444cfa728d834e4778b2aa871f",
+          "nativeKeepSha256": "4291561f3666ab3ff401f37cec6d31c51d345a444cfa728d834e4778b2aa871f",
+          "nativeWriteAlphaSha256": "8bfe3334b0e480bf557ef1114cc3a46c43fa78addd04897f7e5557c4b42df74b",
+          "removalMethod": "inpaint:lama"
+        },
+        "uniform-12": {
+          "inputRgbaSha256": "85f4f8ef973c4e926b47c07c69fd2f3a0e039a260dbfa85f74ccc7385d1b6288",
+          "sceneDigest": "0d0b101db9facf151d3aafe97f7270abe44d18db6efbdfae565275c3fd6f2f46",
+          "outcome": "delivered",
+          "matteAlphaSha256": "2e2a81b2dde12b50b671026c79f8d5c278c1039740fc8fd7dc6c49ae2a98b4dc",
+          "routedRgbaSha256": "995ed0621340e7fe83956620bcdbf25357db94a2b181bff7669d7d2d21e20a9b",
+          "nativeKeepSha256": "995ed0621340e7fe83956620bcdbf25357db94a2b181bff7669d7d2d21e20a9b",
+          "nativeWriteAlphaSha256": "7729541640808c16590a5e8f0ff8c8dbe31f3fa2a54e9231b443b5b20c437f35",
+          "removalMethod": "inpaint:donor"
+        },
+        "uniform-13": {
+          "inputRgbaSha256": "71fff51be9e0e3a69aded03416a5df1dd5b82472c1281aa85cf9ec4a011dd21a",
+          "sceneDigest": "e706bb7102fc34638e0b34e081b01663677e858803bd60d7187d9cb17525ed5a",
+          "outcome": "delivered",
+          "matteAlphaSha256": "1202fc955572397a1329915142d45b48a864df5b25467bd87397b6761072f7b8",
+          "routedRgbaSha256": "6daa51699eb3b1d11cbdb5cc761ac64a29d81015cd2427c5683b2329b9fc4c84",
+          "nativeKeepSha256": "6daa51699eb3b1d11cbdb5cc761ac64a29d81015cd2427c5683b2329b9fc4c84",
+          "nativeWriteAlphaSha256": "53604433046b1eb448c56800e049f969247ef8098daef749521014f389b12f1a",
+          "removalMethod": "inpaint:lama"
+        }
+      },
+      "candidateReceiptSha256": "6f52baf6e340edd79ca5cb87c7765c1da9380745fe49ff12b05a5b1005bcf031",
+      "mainReceiptSha256": "b9576d108fbd7c167853ab00c164ffa0e788f5d80a9b2c318e59c59d2b6711ca"
+    },
+    "browser": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "binding": "IPv6 loopback on port 6321",
+      "source": "Saved draft mounted into the production canvas result, using the real canvas host, click Keep and keyboard Undo.",
+      "rows": [
+        {
+          "name": "C1-studio",
+          "width": 4000,
+          "height": 3000,
+          "zoom": 0.19933333333333333,
+          "beforeHistory": 0,
+          "subjectPixels": 1559276,
+          "workingWrites": 51317,
+          "keep": "published",
+          "afterHistory": 1,
+          "exactSample": true,
+          "undoHistory": 0,
+          "undoExactSample": true
+        },
+        {
+          "name": "C4-patterned",
+          "width": 1600,
+          "height": 1200,
+          "zoom": 0.49833333333333335,
+          "beforeHistory": 0,
+          "subjectPixels": 215979,
+          "workingWrites": 9841,
+          "keep": "published",
+          "afterHistory": 1,
+          "exactSample": true,
+          "undoHistory": 0,
+          "undoExactSample": true
+        }
+      ]
+    }
+  },
+  "confirmedMainFailures": [
+    "layerProgramTypes runtime exports",
+    "methodLocalCatalog stale source digest",
+    "remove-mark packing headroom 1479 versus required 1500"
+  ],
+  "spendMicros": 0
+}

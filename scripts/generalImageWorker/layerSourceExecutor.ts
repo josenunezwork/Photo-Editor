@@ -1,4 +1,5 @@
 import {
+  GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
   GENERAL_IMAGE_WORKER_LAYER_SOURCES,
   type GeneralImageLayerSourceRequest,
   type GeneralImageLayerSourceResult,
@@ -7,11 +8,11 @@ import {
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { measuredMarkRemovalProgram, packedWorkerPythonSource } from './pythonPreludes';
+import { measuredMarkRemovalProgram, packedDonorInpaintSource } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
 
-const DONOR_INPAINT_PY = packedWorkerPythonSource('donorInpaint.py');
+const DONOR_INPAINT_PY = packedDonorInpaintSource();
 
 /** Single source of truth for which LayerProgram worker Sources the runner can execute. */
 export function availableWorkerLayerSources(
@@ -397,6 +398,9 @@ export async function executeWorkerLayerSource(
   }
   if (request.kind === 'donor') {
     if (measurements.donorApplied !== 1 || (request.requireVerified !== false && measurements.donorVerified === 0)) {
+      if (measurements.donorPhaseChecked === 1 && measurements.donorVerified === 0) {
+        return refused(request.kind, GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+      }
       return refused(request.kind, summary);
     }
     const sliced = slicePixelsRoi(outcome.pixels, request.roi);
