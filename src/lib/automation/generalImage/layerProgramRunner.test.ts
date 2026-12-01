@@ -12,6 +12,7 @@ import {
   createLayerRenderCache,
   emitFencedPartialPreview,
   executeLayerProgram,
+  independentLayerProgramSuffix,
   planLayerFrameExpansion,
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
@@ -66,6 +67,43 @@ function rectMask(width: number, height: number, rect: PixelRect): Uint8Array {
   }
   return mask;
 }
+
+it('replays a chosen global adjustment after a cached patch and refuses a cache miss before it', async () => {
+  const source = makePhoto(32, 24);
+  const atlas = makeTestAtlas(source, {
+    mark: { x: 3, y: 5, width: 9, height: 6 },
+    'whole-photo': { x: 0, y: 0, width: source.width, height: source.height },
+  });
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [50, 70, 90] }, detail: 'none' } as const;
+  const tone = { id: 'tone', kind: 'adjust', where: { part: 'whole-photo' },
+    node: { type: 'exposure', params: { exposure: 0.5, blackLevel: 0 } } } as const;
+  const prefix: LayerProgram = {
+    programId: 'mark', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    pre: [patch], post: [], reframe: null, intent: [], queries: [], attempts: [],
+  };
+  const program = { ...prefix, post: [tone] };
+  const sourceCall = vi.fn(runSource);
+  const input = { workingSource: source, atlas, resolveMatte: adaptResolveMatteForRunner(), runSource: sourceCall, target: 'preview' as const };
+  const cache = createLayerRenderCache();
+  const beforeTone = await executeLayerProgram({ ...input, cache, program: prefix });
+  const replay = { cacheOnly: true, replaySuffixAfter: patch.id };
+  const result = await executeLayerProgram({ ...input, cache, program, ...replay });
+  expect(result.traces.map(trace => [trace.layerId, trace.fromCache])).toEqual([['mark', true], ['tone', false]]);
+  expect(result.raster.data).not.toEqual(beforeTone.raster.data);
+  expect(result.retainedAdjustments).toHaveLength(1);
+  await expect(executeLayerProgram({ ...input, program, cache: createLayerRenderCache(), ...replay })).rejects.toThrow('no longer cached');
+  for (const dependent of [
+    { ...program, post: [{ ...tone, where: { part: 'mark' } }] },
+    { ...program, post: [{ ...patch, id: 'another-patch' }] },
+    { ...program, reframe: { kind: 'perspective', width: 0, height: 0 } as const },
+    { ...program, reframe: { kind: 'frame', width: 48, height: 28, square: false,
+      margin: null, marginPixels: null, padding: [200, 200, 200], subject: { part: 'mark' } } as const },
+  ]) {
+    expect(independentLayerProgramSuffix(dependent, patch.id)).toBeNull();
+    await expect(executeLayerProgram({ ...input, program: dependent, cache, ...replay })).rejects.toThrow('cannot be replayed independently');
+  }
+  expect(sourceCall).toHaveBeenCalledOnce();
+});
 
 describe('measured collar publication limits', () => {
   const size = { width: 16, height: 16 };

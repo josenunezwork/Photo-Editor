@@ -596,6 +596,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       return completion;
     }, correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
     hold: () => active.hold(), resume: () => active.resume(), setPace: pace => { currentPace = pace; active.setPace(pace); }, selectCandidate: id => active.selectCandidate(id),
+    openLocalAlternatives: async id => {
+      if (!disposed && !pending && !publishing && chosen()?.owner === active && snapshot().selectedCandidateId === id) {
+        await active.openLocalAlternatives?.(id);
+      }
+    },
     proceed: () => active.proceed(),
     async continueAssignment(text) {
       if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing) return;
