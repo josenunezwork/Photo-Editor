@@ -24,11 +24,13 @@ import {
   layerPhotoReframeUsesWorkingGrid,
   planGeneralImageExpansion,
   sameFrameSize,
+  type GeneralImageFrameTransform,
 } from './framing';
+import { projectFramePixelRect } from './framingRaster';
 import { planSelectiveCrop } from './selectiveCrop';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 import { deltaE2000Lab, srgb8ToLab, type CieLab } from '@/lib/automation/agent/agentColorDifference';
-import { backgroundReviewTarget, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
+import { latestBackgroundReviewEdit, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -820,6 +822,7 @@ export interface ProgramMeasuredVerificationInput {
   readonly preReframe?: Raster | null;
   /** Optional intermediate raster right after `program.reframe` and before `program.post` on the output grid. */
   readonly postReframe?: Raster | null;
+  readonly reframeTransform?: GeneralImageFrameTransform | null;
   /** Resolved mattes on the source grid for `pre` (or all layers when `program.reframe === null`). */
   readonly mattes?: readonly ProgramMeasuredLayerInput[];
   /** Resolved mattes on the output grid for `post` layers when `program.reframe !== null`. */
@@ -1227,24 +1230,31 @@ export function evaluateProgramMeasuredChecks(
     return region ? measureProductReview(stageBefore, stageAfter, layer.id, region) : [];
   }) : [];
 
-  // Inspect the final grid and backdrop edit. A later layer or a crop can intentionally hide a region.
-  const finalLayer = (program.reframe ? program.post : allLayers).at(-1);
-  const backgroundBefore = program.reframe ? postBefore : before;
+  // A newer backdrop target replaces the old intent. Other layers leave that target in effect.
+  const backgroundEdit = latestBackgroundReviewEdit(allLayers);
+  const backgroundIsPost = program.reframe !== null && backgroundEdit !== null && postLayerIds.has(backgroundEdit.layer.id);
+  const backgroundBefore = backgroundIsPost ? postBefore : before;
+  const backgroundAfter = backgroundIsPost ? after : preAfter;
+  const backgroundNeedsProjection = program.reframe !== null && !backgroundIsPost;
   const backgroundPermission = input.userPermissionMask ?? input.postUserPermissionMask;
-  const backgroundTarget = finalLayer ? backgroundReviewTarget(finalLayer) : null;
   const backgroundChecks: BackgroundReviewKind[] = [];
   const failedBackgroundChecks: Check[] = [];
-  if (finalLayer && backgroundBefore && backgroundTarget && !backgroundPermission
-    && backgroundBefore.width === after.width && backgroundBefore.height === after.height) {
-    if (backgroundTarget === 'transparent') backgroundChecks.push('background-alpha', 'background-flat-fill');
+  if (backgroundEdit && !backgroundEdit.layer.protect && backgroundBefore && backgroundAfter && !backgroundPermission
+    && sameFrameSize(backgroundBefore, backgroundAfter)) {
+    const { layer, target } = backgroundEdit;
+    if (target === 'transparent') backgroundChecks.push('background-alpha', 'background-flat-fill');
     else backgroundChecks.push('background-residue');
-    for (const { kind, box } of measureBackgroundReview(backgroundBefore, after, backgroundTarget)) {
-      const id = `${finalLayer.id}:${kind}`;
+    for (const { kind, box } of measureBackgroundReview(backgroundBefore, backgroundAfter, target)) {
+      const visibleBox = backgroundNeedsProjection && input.reframeTransform
+        ? projectFramePixelRect(box, input.reframeTransform, backgroundAfter, after) : box;
+      if (!visibleBox) continue;
+      const id = `${layer.id}:${kind}`;
       const primitive = kind === 'background-alpha' ? 'seam' : 'surface';
       const description = BACKGROUND_REVIEW_NOTES[kind];
-      failedBackgroundChecks.push(Object.freeze({ id, layerId: finalLayer.id, primitive, kind, deterministic: true, description }));
+      failedBackgroundChecks.push(Object.freeze({ id, layerId: layer.id, primitive, kind, deterministic: true, description }));
       markFail(id, {
-        layerId: finalLayer.id, primitive, about: 'where', box: pixelRectToNormRect(box, after.width, after.height),
+        layerId: layer.id, primitive, about: 'where',
+        box: backgroundNeedsProjection && !input.reframeTransform ? null : pixelRectToNormRect(visibleBox, after.width, after.height),
         from: 'measured', gating: false, note: description,
       });
     }
