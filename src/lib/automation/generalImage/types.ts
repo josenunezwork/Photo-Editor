@@ -533,6 +533,7 @@ export type GeneralImagePublication = Readonly<{ status: 'published'; historyEnt
 export type GeneralImageProjectKeepMutation = Pick<import('@/state/editorStore').DocumentMutationOptions, 'isolationToken' | 'deferHistoryCleanup'>;
 export interface GeneralImageCanvasPort {
   capture(signal: AbortSignal, options?: GeneralImageCaptureOptions): Promise<GeneralImageCapture | null>;
+  /** Reads local native pixels in the bound source grid, relative to the crop for an area capture. */
   readOperationCrop?(binding: GeneralImageSourceBinding, crop: import('./areaEdit').AreaEditRect, signal: AbortSignal): Promise<Uint8Array | null>;
   readAreaWriteScope?(binding: GeneralImageSourceBinding, signal: AbortSignal): Promise<Readonly<{ alpha: Uint8Array; size: { width: number; height: number }; nativeRect?: import('./areaEdit').AreaEditRect }> | null>;
   publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; frameKeep?: import('./framing').GeneralImageFrameKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; onUndo?: () => void; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;

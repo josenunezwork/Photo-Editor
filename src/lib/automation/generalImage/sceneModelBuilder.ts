@@ -2,7 +2,6 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, measureGroundingColour, parseExtraMarkAttributes, parseGroundingAttributes } from './groundingConfirmation';
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
@@ -29,11 +28,13 @@ import { framingProductMatte, separateFramingCastShadow } from './localFrameSubj
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import { computeHolesOf, computeRing, matteWriteScope, projectWriteScope } from './matteExpr';
 import { deriveClassicalSubject, estimateStudioSweepField, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
+import { detectCornerBrandMark, prepareBrandMarkPixels } from './logoPlacement';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
+import { groundNativeChromaticMark, nativeMarkMaskInRoi } from './nativeMarkGrounding';
 import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
+import { decodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
   SCENE_MODEL_GRID,
   SCENE_MODEL_LIMITS,
@@ -187,33 +188,12 @@ export function createScenePartMaskHandle(options: {
     },
     resolveNativeMask(sourceNative?: RgbaImage): Uint8Array {
       if (sameFrameSize(working, native)) return workingAlpha;
-      if (nativeRoi && nativeRoi.box.x === 0 && nativeRoi.box.y === 0
-        && nativeRoi.box.width === native.width && nativeRoi.box.height === native.height) {
-        return nativeRoi.alpha;
-      }
       const fullRoi: ScenePixelBox = { x: 0, y: 0, width: native.width, height: native.height };
-      const out = refineMaskToNativeRoi(workingAlpha, working, native, fullRoi, sourceNative);
-      if (nativeRoi) {
-        const { box, alpha } = nativeRoi;
-        for (let y = 0; y < box.height; y++) {
-          const ny = box.y + y;
-          if (ny < 0 || ny >= native.height) continue;
-          const dstRow = ny * native.width;
-          const srcRow = y * box.width;
-          for (let x = 0; x < box.width; x++) {
-            const nx = box.x + x;
-            if (nx < 0 || nx >= native.width) continue;
-            out[dstRow + nx] = alpha[srcRow + x]!;
-          }
-        }
-      }
-      return out;
+      return nativeRoi ? nativeMarkMaskInRoi(nativeRoi, fullRoi)
+        : refineMaskToNativeRoi(workingAlpha, working, native, fullRoi, sourceNative);
     },
     resolveNativeRoiMask(roi: ScenePixelBox, sourceNativeCrop?: RgbaImage): Uint8Array {
-      if (nativeRoi && nativeRoi.box.x === roi.x && nativeRoi.box.y === roi.y
-        && nativeRoi.box.width === roi.width && nativeRoi.box.height === roi.height) {
-        return nativeRoi.alpha;
-      }
+      if (nativeRoi) return nativeMarkMaskInRoi(nativeRoi, roi);
       return refineMaskToNativeRoi(workingAlpha, working, native, roi, sourceNativeCrop);
     },
   });
@@ -398,22 +378,6 @@ function proposeDetachedCornerSpecks(
   const vert = evalRect(safeXStart, 0, safeXEnd, wh);
   const picked = horiz && vert ? (horiz.peak >= vert.peak ? horiz : vert) : (horiz ?? vert);
   return picked ? { box: picked.box, backgroundRgb: bg } : null;
-}
-
-function transparentLogo(pixels: GeneralImagePixels | undefined): GeneralImagePixels | null {
-  if (!pixels) return null;
-  const rgba = decodeGeneralImagePixels(pixels);
-  if (!rgba) return null;
-  const alpha = Uint8Array.from({ length: pixels.width * pixels.height }, (_, index) => rgba[index * 4 + 3]!);
-  if (!alpha.some(value => value === 0)) return null;
-  const box = alphaBoundingBox(alpha, pixels);
-  if (!box) return null;
-  const data = new Uint8Array(box.width * box.height * 4);
-  for (let y = 0; y < box.height; y++) {
-    const offset = ((box.y + y) * pixels.width + box.x) * 4;
-    data.set(rgba.subarray(offset, offset + box.width * 4), y * box.width * 4);
-  }
-  return encodeGeneralImagePixels(box.width, box.height, data);
 }
 
 function boxToWorkingMask(box: ScenePixelBox, working: Size): Uint8Array {
@@ -1229,6 +1193,7 @@ class SceneModelImpl implements SceneModel {
       coverage: part.coverage,
       dominantRgb: part.surface.dominantRgb,
       reliable: !part.unreliable,
+      ...(part.metadata?.nativeMarkColour ? { nativeMarkGrounded: true as const } : {}),
       grid: part.grid,
     };
   }
@@ -1565,7 +1530,8 @@ class SceneModelImpl implements SceneModel {
           const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
           if (evidence) return evidence;
         }
-        const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes, writeScope);
+        const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes,
+          writeScope, context);
         if (ordinary.status !== 'missing' || !this.tools.segmentText || context?.hasExternalWriteScope) return ordinary;
         const prompts = markDetectorPrompts(query.noun, Boolean(nearBox || withinPart)).filter(prompt => prompt !== query.noun);
         if (!prompts.length) return ordinary;
@@ -1747,6 +1713,7 @@ class SceneModelImpl implements SceneModel {
   }
 
   private measurePartColour(part: ScenePart, colour: GroundingColourName, brightness?: GroundingBrightnessModifier) {
+    if (part.metadata?.nativeMarkColour === colour && !brightness) return 'matches';
     return measureGroundingColour(this.source, part.mask.resolveWorkingMask(), part.bounds.working, colour, brightness,
       part.surface.dominantRgb,
       /\b(?:logo|badge|sticker|mark|text|label)\b/i.test(part.label) || /^(?:logo|mark|label|text)$/.test(part.kind));
@@ -1761,6 +1728,7 @@ class SceneModelImpl implements SceneModel {
     activeSignal: AbortSignal,
     attributes: ReturnType<typeof parseGroundingAttributes>,
     writeScope?: MatteWriteScope,
+    context?: PartGroundingContext,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => this.makePartFromWorkingAlpha({
@@ -2089,6 +2057,41 @@ class SceneModelImpl implements SceneModel {
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
         if (part) return bind([part]);
+      } else if (context?.nativeMarkRead && !withinPart?.unreliable
+        && (inferRequestedTextBadgeColour([context.goal], { isText: true, isBadge: true }) === overlayColour
+          || context.nativeMarkRead.selectionBounds)) {
+        const port = context.nativeMarkRead;
+        const nativeMark = await groundNativeChromaticMark({
+          port, near: query.near, colour: overlayColour, working: this.workingSize,
+          workingPermission: this.overlayWritePermission(), writeScope, signal: activeSignal,
+        });
+        activeSignal.throwIfAborted();
+        if (nativeMark) {
+          // Snapshot the measured pixels now. Re-reading a later part or projecting the preview
+          // matte during Keep could authorize pixels the native detector never saw.
+          const exact: MatteWriteScope = (grid, roi, gridSize) => {
+            if (grid === 'working') return projectWriteScope(nativeMark.alpha, this.workingSize, gridSize ?? this.workingSize, roi);
+            return sameFrameSize(gridSize ?? this.nativeSize, port.size)
+              ? nativeMarkMaskInRoi(nativeMark.native, roi) : new Uint8Array(roi.width * roi.height);
+          };
+          const part = makePart({
+            name: id,
+            kind: 'text',
+            label: query.noun,
+            tier: 1,
+            alpha: nativeMark.alpha,
+            markCore: nativeMark.alpha,
+            ...(sameFrameSize(this.nativeSize, port.size) ? { nativeRoi: nativeMark.native } : {}),
+            writeScope: exact,
+            metadata: { nativeMarkColour: overlayColour },
+            confidence: 0.9,
+            scoreKind: 'classical',
+            provenance: 'tier1-mark-stroke',
+            alreadyGrown: true,
+            ...(withinPart ? { parentName: withinPart.name } : {}),
+          });
+          if (part) return bind([part]);
+        }
       }
     }
 
@@ -2244,7 +2247,8 @@ class SceneModelImpl implements SceneModel {
         if (!grounded) return null;
         const size = grid === 'working' ? workingSize : nativeSize;
         const crop = roi ?? { x: 0, y: 0, ...size };
-        const core = projectWriteScope(grounded, workingSize, size, crop);
+        const core = grid === 'native-roi' && part.mask.nativeRoi
+          ? nativeMarkMaskInRoi(part.mask.nativeRoi, crop) : projectWriteScope(grounded, workingSize, size, crop);
         return part.writeScope ? limitWriteAlpha(core, part.writeScope(grid, crop)) : core;
       },
       isReliable: (ref: PartRef): boolean => {
@@ -2529,18 +2533,21 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
   const source: RgbaImage = { width: working.width, height: working.height, data };
   const sourceSha256 = input.sourceSha256 ?? fastFingerprintHex(data);
 
+  const replacementLogo = prepareBrandMarkPixels(input.logo);
   const cornerRepairs = new Map<OperationCorner, GeneralImageCornerRepair>();
   const parts: ScenePart[] = [];
   let cleaned = source;
 
   // 1. Detached corner marks / logos and faint corner specks.
-  const registerCorner = (corner: OperationCorner, box: ScenePixelBox, backgroundRgb: readonly [number, number, number], label: string) => {
+  const registerCorner = (corner: OperationCorner, box: ScenePixelBox, backgroundRgb: readonly [number, number, number], kind: 'mark' | 'specks') => {
     const expanded = expandCornerBox(cleaned, box, backgroundRgb, corner);
-    const repair: GeneralImageCornerRepair = { grid: working, box: expanded, background: backgroundRgb, replacement: null };
+    const mark = kind === 'mark' && replacementLogo && detectCornerBrandMark(cleaned, expanded, box, backgroundRgb);
+    const repair: GeneralImageCornerRepair = { grid: working, box: expanded, background: backgroundRgb, replacement: null,
+      ...(mark ? { mark } : {}) };
     const repaired = repairGeneralImageCorner(cleaned, repair);
-    if (!repaired) return;
+    if (!repaired && !mark) return;
     cornerRepairs.set(corner, repair);
-    cleaned = repaired;
+    if (repaired) cleaned = repaired;
 
     const alpha = boxToWorkingMask(expanded, working);
     const markCore = new Uint8Array(alpha.length);
@@ -2556,7 +2563,7 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
     parts.push(Object.freeze({
       name: `corner-mark:${corner}`,
       kind: 'logo',
-      label,
+      label: `${corner} detached corner ${kind}`,
       tier: 0,
       bounds,
       coverage: maskCoverage(alpha),
@@ -2570,12 +2577,12 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
     }));
   };
   for (const { corner, box, backgroundRgb } of proposeDetachedCornerMarks({ width: working.width, height: working.height, rgba: data })) {
-    registerCorner(corner, box, backgroundRgb, `${corner} detached corner mark`);
+    registerCorner(corner, box, backgroundRgb, 'mark');
   }
   for (const corner of ['bottom-right', 'bottom-left', 'top-right', 'top-left'] as const) {
     if (cornerRepairs.has(corner)) continue;
     const speck = proposeDetachedCornerSpecks(cleaned, corner);
-    if (speck) registerCorner(corner, speck.box, speck.backgroundRgb, `${corner} detached corner specks`);
+    if (speck) registerCorner(corner, speck.box, speck.backgroundRgb, 'specks');
   }
 
   // 2. Classical subject matte, backdrop, and cast/contact shadows.
@@ -2819,7 +2826,6 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
   for (const part of parts) partBounds[part.name] = part.bounds;
   const geometry = measureSceneGeometry(cleaned, native, backdropKind, backdropRgb, partBounds, floorBox);
   const relations = deriveSceneRelations(parts, working, native);
-  const replacementLogo = transparentLogo(input.logo);
   const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
   return new SceneModelImpl({

@@ -1,22 +1,18 @@
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { brandMarkAnchorBox, compositeBrandMarkChannel } from '@/lib/automation/generalImage/logoPlacement';
 import { AssetHold, markOptions, raster, VISIBILITY_RULE, type Box, type MarkOptions, type Raster } from './contract';
 
 export type MarkResult = { image: Raster; placement: Box; visibleChangedPixels: number };
 
-const linearBytes = Float64Array.from({ length: 256 }, (_, byte) => srgbToLinearChannel(byte / 255));
-
-export function compositeByte(before: number, mark: number, alpha: number): number {
-  const linear = linearBytes[mark]! * alpha + linearBytes[before]! * (1 - alpha);
-  return Math.round(255 * linearToSrgbChannel(linear));
-}
+export const compositeByte = compositeBrandMarkChannel;
 
 export function markPlacement(source: Raster, mark: Raster, options: MarkOptions): Box {
-  const x = options.anchor.endsWith('left') ? options.inset : source.width - mark.width - options.inset;
-  const y = options.anchor.startsWith('top') ? options.inset : source.height - mark.height - options.inset;
-  if (x < 0 || y < 0 || x + mark.width > source.width || y + mark.height > source.height) {
-    throw new AssetHold('placement-out-of-bounds');
-  }
-  return { x, y, width: mark.width, height: mark.height };
+  const edge = Math.min(source.width, source.height);
+  const box = brandMarkAnchorBox(source, mark, {
+    kind: 'canvas-anchor', corner: options.anchor, size: mark.width / edge,
+    insetX: options.inset / edge, insetY: options.inset / edge,
+  });
+  if (!box) throw new AssetHold('placement-out-of-bounds');
+  return box;
 }
 
 /** Native source-over on opaque photos; zero-alpha logo pixels never enter color math. */
