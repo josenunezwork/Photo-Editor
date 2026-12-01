@@ -200,6 +200,21 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     expect(cleanControl.operation).not.toHaveProperty('sourceFinishRgb24');
     if (prepared.operation.kind !== 'recolor') throw new Error('Expected measured recolour');
     expect(prepared.operation.sourceFinishRgb24).toBeGreaterThan(0);
+    const nativeWidth = 3525, nativeHeight = 3525, nativeLeft = 723, nativeTop = 961;
+    const nativePixels = new Uint8Array(nativeWidth * nativeHeight * 4);
+    const nativeScope = new Uint8Array(nativeWidth * nativeHeight);
+    for (let y = 0; y < size; y++) {
+      const start = (nativeTop + y) * nativeWidth + nativeLeft;
+      nativePixels.set(blocked.sample.data.subarray(y * size * 4, (y + 1) * size * 4), start * 4);
+      nativeScope.set(alpha.subarray(y * size, (y + 1) * size), start);
+    }
+    const native = prepareSubjectRecolor(request, { width: nativeWidth, height: nativeHeight, data: nativePixels }, nativeScope, signal, true)!;
+    expect(native.operation).toEqual(prepared.operation);
+    expect(native.alpha8.some((value, i) => value > nativeScope[i]!)).toBe(false);
+    for (let y = 0; y < size; y++) {
+      const start = (nativeTop + y) * nativeWidth + nativeLeft;
+      expect(native.alpha8.slice(start, start + size)).toEqual(prepared.alpha8.slice(y * size, (y + 1) * size));
+    }
     const { sourceFinishRgb24: _ratio, ...legacy } = prepared.operation;
     const currentNode = mapCreativeAssignmentTreatmentV1(prepared.operation, 'recolour')!;
     expect(parseEffects(JSON.parse(JSON.stringify([currentNode])))).toEqual([currentNode]);
@@ -246,7 +261,7 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     expect(pixel(after, 36 * size + size / 2 - 1)).toEqual(request.destinationRgb);
     expect(detail / sourceDetail).toBeGreaterThanOrEqual(0.92);
     expect(detail / sourceDetail).toBeLessThanOrEqual(1.08);
-    console.info(`recolour: reached=2 triggered=1 adversarialRejected=3 deltaE00=${(deltaBefore / measured).toFixed(4)}→${(deltaAfter / measured).toFixed(4)} blockGradient=${(blockBefore / blockCount).toExponential(3)}→${(blockAfter / blockCount).toExponential(3)} stitchRatio=${(detail / sourceDetail).toFixed(4)} outsideWrites=${outsideWrites} alphaWrites=${alphaWrites}`);
+    console.info(`recolour: reached=3 triggered=2 adversarialRejected=3 deltaE00=${(deltaBefore / measured).toFixed(4)}→${(deltaAfter / measured).toFixed(4)} blockGradient=${(blockBefore / blockCount).toExponential(3)}→${(blockAfter / blockCount).toExponential(3)} stitchRatio=${(detail / sourceDetail).toFixed(4)} outsideWrites=${outsideWrites} alphaWrites=${alphaWrites}`);
     expect(deltaAfter).toBeLessThan(deltaBefore * 0.65);
     expect(blockAfter).toBeLessThan(blockBefore * 0.2);
   });

@@ -161,23 +161,25 @@ const chromaCoverage = (chroma: number): number => Math.max(0, Math.min(1, (chro
 const hslChroma = ([, saturation, lightness]: Hsl): number => saturation * (1 - Math.abs(2 * lightness - 1)) * 255;
 
 type FinishSample = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
+type FinishBounds = Readonly<{ left: number; top: number; right: number; bottom: number }>;
 const byte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
 const lumaAt = (data: FinishSample['data'], p: number) => srgbLuma709(data[p]!, data[p + 1]!, data[p + 2]!);
 const linearRgb = ([r, g, b]: Rgb): Rgb => [SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!];
 
 /** JPEG chroma drift repeats on an 8 px grid without a matching luminance edge. */
-function hasBlockedFinish({ width, height, data }: FinishSample, mask: Uint8Array): boolean {
-  if (width < 24 || height < 24) return false;
+function hasBlockedFinish({ width, data }: FinishSample, mask: Uint8Array, bounds: FinishBounds): boolean {
+  if (bounds.right - bounds.left < 24 || bounds.bottom - bounds.top < 24) return false;
   for (const transpose of [false, true]) {
-    const across = transpose ? height : width, along = transpose ? width : height;
+    const acrossStart = transpose ? bounds.top : bounds.left, acrossEnd = transpose ? bounds.bottom : bounds.right;
+    const alongStart = transpose ? bounds.left : bounds.top, alongEnd = transpose ? bounds.right : bounds.bottom;
     const stride = transpose ? width : 1;
     const hit = new Uint32Array(8), seen = new Uint32Array(8);
-    const rows = Math.max(1, Math.ceil(along / 96));
-    const blocks = 8 * Math.max(1, Math.ceil(across / 256));
-    for (let y = 0; y < along; y += rows) {
+    const rows = Math.max(1, Math.ceil((alongEnd - alongStart) / 96));
+    const blocks = 8 * Math.max(1, Math.ceil((acrossEnd - acrossStart) / 256));
+    for (let y = alongStart; y < alongEnd; y += rows) {
       const base = transpose ? y : y * width;
-      for (let x = 1; x < across; x += blocks) {
-        for (let phase = 0; phase < 8 && x + phase < across; phase++) {
+      for (let x = acrossStart + 1; x < acrossEnd; x += blocks) {
+        for (let phase = 0; phase < 8 && x + phase < acrossEnd; phase++) {
           const i = base + (x + phase) * stride, j = i - stride;
           if (mask[i]! < 64 || mask[j]! < 64) continue;
           const a = i * 4, b = j * 4;
@@ -197,11 +199,11 @@ function hasBlockedFinish({ width, height, data }: FinishSample, mask: Uint8Arra
   return true;
 }
 
-function diffuseFinishReference({ width, height, data }: FinishSample, mask: Uint8Array, reference: number): Rgb | null {
-  const step = Math.max(1, Math.floor(Math.sqrt(width * height / 4096)));
+function diffuseFinishReference({ width, height, data }: FinishSample, mask: Uint8Array, bounds: FinishBounds, reference: number): Rgb | null {
+  const step = Math.max(1, Math.floor(Math.sqrt((bounds.right - bounds.left) * (bounds.bottom - bounds.top) / 4096)));
   let reds = 0, blues = 0, total = 0;
-  for (let y = 4; y + 3 < height; y += step) {
-    for (let x = 4; x + 3 < width; x += step) {
+  for (let y = Math.max(4, bounds.top); y < Math.min(height - 3, bounds.bottom); y += step) {
+    for (let x = Math.max(4, bounds.left); x < Math.min(width - 3, bounds.right); x += step) {
       const i = y * width + x;
       if (mask[i]! < 240 || Math.abs(lumaAt(data, i * 4) - reference) > 12) continue;
       for (let dy = -4; dy < 4; dy++) {
@@ -223,12 +225,12 @@ function diffuseFinishReference({ width, height, data }: FinishSample, mask: Uin
   return [byte(reference + red), byte(reference - (0.2126 * red + 0.0722 * blue) / 0.7152), byte(reference + blue)];
 }
 
-function restoreBlockedCoverage(sample: FinishSample, mask: Uint8Array, subject: Uint8Array, reference: Rgb, marked: boolean): void {
+function restoreBlockedCoverage(sample: FinishSample, mask: Uint8Array, subject: Uint8Array, bounds: FinishBounds, reference: Rgb, marked: boolean): void {
   const { width, height, data } = sample;
   const pivot = srgbLuma709(...reference);
   const uncertain = (i: number) => mask[i]! < 64 && (!marked || subject[i] !== 0);
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
+  for (let y = Math.max(1, bounds.top); y < Math.min(height - 1, bounds.bottom); y++) {
+    for (let x = Math.max(1, bounds.left); x < Math.min(width - 1, bounds.right); x++) {
       const i = y * width + x;
       if (subject[i] !== 255 || mask[i]! < 64 || mask[i] === 255) continue;
       // A weak interior mask weight can be a codec artifact. Zero support or any uncertain
@@ -388,11 +390,16 @@ export function prepareSubjectRecolor(
     const protectAmbiguous = request.preserve !== null;
     const readableChroma = protectAmbiguous ? NEUTRAL_CHROMA
       : Math.max(8, Math.min(NEUTRAL_CHROMA, Math.floor(sumChroma / sumWeight / 3)));
+    let left = width, top = height, right = 0, bottom = 0;
     for (let i = 0; i < subject.length; i++) {
       if (!inScope(i)) continue;
       const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
       const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
       if (chroma > readableChroma) alpha8[i] = Math.round(subject[i]! * finishCoverage(hueOf(r, g, b, max, chroma)));
+      if (alpha8[i]! < 64) continue;
+      const x = i % width, y = Math.floor(i / width);
+      left = Math.min(left, x); right = Math.max(right, x + 1);
+      top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
     }
     const mask = protectAmbiguous ? alpha8 : alpha8.slice();
     if (!protectAmbiguous) {
@@ -406,13 +413,14 @@ export function prepareSubjectRecolor(
     }
     const finishReference = finishLuma / finishWeight;
     const target = request.destinationRgb;
-    const reference = hasBlockedFinish(sample, mask)
-      ? diffuseFinishReference(sample, mask, finishReference) : null;
+    const bounds = { left, top, right, bottom };
+    const reference = hasBlockedFinish(sample, mask, bounds)
+      ? diffuseFinishReference(sample, mask, bounds, finishReference) : null;
     const linearReference = reference === null ? 0 : linearLuma709(...linearRgb(reference));
     const targetLuma = srgbLuma709(...target);
     const useRatio = reference !== null && targetLuma >= 23 && targetLuma < finishReference
       && linearReference < 0.95 && linearReference > Math.max(...linearRgb(target));
-    if (reference && !protectAmbiguous) restoreBlockedCoverage(sample, mask, subject, reference, marked);
+    if (reference && !protectAmbiguous) restoreBlockedCoverage(sample, mask, subject, bounds, reference, marked);
     const [redByte, greenByte, blueByte] = useRatio ? bracketSwatch(target, reference, finishReference) : target;
     return { alpha8: mask, operation: {
       kind: 'recolor', redByte, greenByte, blueByte,
