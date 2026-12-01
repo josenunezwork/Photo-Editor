@@ -101,7 +101,7 @@ interface ResultMessage {
   undoneOperationId?: string;
 }
 
-interface BulkKeepSummary {
+interface KeepSummary {
   readonly requested: number;
   readonly kept: number;
   readonly notKept: readonly { ordinal: number; outcome: Exclude<ProjectMethodKeepOutcome, 'kept' | 'already-kept'> }[];
@@ -190,7 +190,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const reviewMutationInProgress = useRef(false);
   const reviewRasters = useRef<ProjectMethodReviewRasters | null>(null);
   const stopUndoAll = useRef(false);
-  const [keepSummary, setKeepSummary] = useState<BulkKeepSummary | null>(null);
+  const [keepSummary, setKeepSummary] = useState<KeepSummary | null>(null);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
   const undoAllSummaryFocus = useRef<HTMLParagraphElement>(null);
@@ -533,7 +533,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     // A Keep changes what the last Undo All summary counted.
     setUndoAllSummary(null);
     setShowOnly(current => mode === 'card' && current?.kind === 'smaller-results' ? current : null);
-    let summary: BulkKeepSummary | null = null;
+    let summary: KeepSummary | null = null;
     try {
       const onProgress = (done: number) => setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
       const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome) => {
@@ -550,7 +550,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
           ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
         : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress);
-      if (ordinals.length > 1) {
+      const singleFullSizeFailure = ordinals.length === 1 && outcomes[0] === 'full-size-check-failed';
+      if (ordinals.length > 1 || singleFullSizeFailure) {
         summary = {
           requested: ordinals.length,
           kept: outcomes.filter(outcome => outcome === 'kept' || outcome === 'already-kept').length,
@@ -582,6 +583,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       await refresh(true);
       reviewMutationInProgress.current = false;
       focusKeepStop.current = false;
+      // The smaller-results filter hides Need a check, where a rejected draft can land.
+      if (summary?.requested === 1) setShowOnly(null);
       setKeepSummary(summary);
       setActivity(null);
       keepAbort.current = null;
@@ -910,6 +913,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const checkOrdinals = keepSummary ? new Set(checks.filter(row => row.state === 'needs-check').map(row => row.ordinal)) : null;
   const movedToChecks = keepSummary?.notKept.filter(({ ordinal, outcome }) =>
     outcome === 'full-size-check-failed' && checkOrdinals?.has(ordinal)).length ?? 0;
+  const singleKeepFailure = keepSummary?.requested === 1;
+  const rejectedRow = singleKeepFailure ? rows.find(row => row.ordinal === keepSummary.notKept[0]?.ordinal) : undefined;
   const shownRefs = keepSummary ? new Map([...shownPrepared, ...(activeShowOnly ? [] : checks)].map(row => [row.ordinal, row.documentRefId])) : null;
   const firstNotKeptRef = keepSummary?.notKept.map(({ ordinal }) => shownRefs?.get(ordinal)).find(Boolean);
   const showKeepResult = () => {
@@ -922,6 +927,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const total = job?.plan.projectMethod?.targets.length || rows.length;
   const stopped = !blockedByStaleLook && job && projectMethodReviewStopped(job, done, total);
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
+  const keepStatus = singleKeepFailure
+    ? rejectedRow ? COPY.singleKeepCheckFailed(refs.get(rejectedRow.documentRefId)?.title ?? rejectedRow.documentRefId,
+      rejectedRow.state === 'needs-check' ? rejectedRow.reason : null) : COPY.keepOutcome['full-size-check-failed']
+    : keepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks)
+      : COPY.keptCount(kept, preparedCount);
   const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
   const openEditor = (row: ProjectMethodResultRow) => <button className={BUTTON}
     disabled={busy || !onOpenInEditor || !refs.has(row.documentRefId) || refs.get(row.documentRefId)?.source.kind === 'placeholder'}
@@ -1252,10 +1262,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           type="button">{COPY.stopRun}</button> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="focus-ring rounded pr-1 text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
-          {keepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks) : COPY.keptCount(kept, preparedCount)}
+          {keepStatus}
         </p> : null}
         {terminal && firstNotKeptRef ? <button aria-describedby="method-review-keep-status" className={BUTTON} disabled={busy}
-          onClick={showKeepResult} type="button">{COPY.showBulkKeepResult}</button> : null}
+          onClick={showKeepResult} type="button">{singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult}</button> : null}
         {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
           onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}

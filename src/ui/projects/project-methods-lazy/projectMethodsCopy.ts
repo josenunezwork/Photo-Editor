@@ -459,6 +459,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     requested > kept + notKept && `${requested - kept - notKept} skipped`,
   ].filter(Boolean).join(' · '),
   showBulkKeepResult: 'Show',
+  singleKeepCheckFailed: (title: string, detail: string | null) =>
+    `“${title}” wasn’t kept. ${PROJECT_METHOD_COPY.fullSizeCheckFailed}${detail && detail !== PROJECT_METHOD_COPY.fullSizeCheckFailed ? ` ${detail}` : ''}`,
+  showSingleKeepResult: 'Show Photo',
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
   cardMaskTouchedProduct: 'Mask touched the product, so nothing was erased.',
