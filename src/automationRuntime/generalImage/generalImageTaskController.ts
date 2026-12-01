@@ -156,6 +156,14 @@ export function createGeneralImageTaskController(
   let deadline = 0;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
   let candidateSequence = 0;
+  type LocalAlternativeTicket = {
+    readonly winner: GeneralImageCandidate;
+    readonly epoch: number;
+    readonly taskId: string | null;
+    readonly load: (current: () => boolean) => Promise<void>;
+    loading: boolean;
+  };
+  let localAlternative: LocalAlternativeTicket | null = null;
   const candidatePrograms = new Map<string, string | null>();
   const candidateOrigins = new Map<string, Readonly<{ taskId: string; intentRevision: number }>>();
   const candidateEffectiveMasks = new Map<string, GeneralImageAsset | null>();
@@ -302,6 +310,13 @@ export function createGeneralImageTaskController(
       pausedProposalImages: null,
     });
 
+  const localAlternativeIsCurrent = (ticket: LocalAlternativeTicket): boolean =>
+    !disposed && ticket.epoch === lifecycle.epoch && ticket.taskId === view.taskId
+    && !lifecycle.running && !lifecycle.keeping && !view.transitionPending
+    && (view.phase === 'ready' || view.phase === 'partial')
+    && view.intentRevision === ticket.winner.reviewRevision && view.selectedCandidateId === ticket.winner.id
+    && view.candidates.some(candidate => candidate.id === ticket.winner.id && candidate.pixels === ticket.winner.pixels);
+
   const set = (next: Partial<GeneralImageTaskView>) => {
     if (next.phase !== undefined && ['planning', 'experimenting', 'reviewing'].includes(next.phase)) {
       next = { ...next, terminalReason: null, modelRefusalCause: null };
@@ -319,8 +334,11 @@ export function createGeneralImageTaskController(
       next = { ...next, notice: retiredTaskNotice(), question: null };
     }
     view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null } : {}) };
+    if (localAlternative && !localAlternativeIsCurrent(localAlternative)) localAlternative = null;
     view = {
       ...view,
+      ...(localAlternative ? { localAlternatives: { winnerId: localAlternative.winner.id, loading: localAlternative.loading } }
+        : view.localAlternatives ? { localAlternatives: undefined } : {}),
       canContinue: continuationAvailable(),
       pendingPaidTurn: view.taskId !== null && !isLocalFrameTask() ? currentPendingPaidTurn() : null,
     };
@@ -997,6 +1015,12 @@ export function createGeneralImageTaskController(
     view: () => view,
     session: () => layerProgramSession,
     saveSession: session => { layerProgramSession = session; },
+    offerLocalAlternative: (winner, load) => {
+      const ticket = { winner, epoch: lifecycle.epoch, taskId: view.taskId, load, loading: false };
+      if (!localAlternativeIsCurrent(ticket)) return;
+      localAlternative = ticket;
+      set({});
+    },
     now,
     remainingTaskMs: () => Math.max(0, deadline - now()),
     disposed: () => disposed,
@@ -1564,6 +1588,20 @@ export function createGeneralImageTaskController(
     async proceed() {
       return;
     },
+    async openLocalAlternatives(winnerId) {
+      const ticket = localAlternative;
+      if (!ticket || ticket.winner.id !== winnerId || ticket.loading || !localAlternativeIsCurrent(ticket)) return;
+      ticket.loading = true;
+      set({});
+      try {
+        await ticket.load(() => localAlternative === ticket && localAlternativeIsCurrent(ticket));
+      } finally {
+        if (localAlternative === ticket) {
+          localAlternative = null;
+          set({});
+        }
+      }
+    },
     selectCandidate(id) {
       if (lifecycle.running || lifecycle.keeping || view.transitionPending) return;
       const candidate = view.candidates.find(entry => entry.id === id);
@@ -1669,6 +1707,7 @@ export function createGeneralImageTaskController(
     },
     dispose() {
       if (disposed) return;
+      localAlternative = null;
       spend.dispose();
       clickScope.clear();
       releaseGeneralImagePixelStringCache();

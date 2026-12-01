@@ -57,7 +57,7 @@ import {
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
-import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow, type LayerProgramLocalVariant } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow, type LayerProgramLocalVariant, type ReplayLayerProgramLocalVariant } from './layerProgramFlow';
 import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
@@ -271,6 +271,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly holdUncheckedPeople: (candidate: GeneralImageCandidate, options: { endDeadlineTimer: boolean; current: () => boolean }) => void;
   readonly nextCandidateNumber: () => number;
   readonly retainDeadlineDelivery: (taskId: string, candidateId: string) => void;
+  readonly offerLocalAlternative: (winner: GeneralImageCandidate, load: (current: () => boolean) => Promise<void>) => void;
 }
 
 function measureMaskMeanLinearLuminance(
@@ -1373,7 +1374,18 @@ export function createGeneralImageProgramTask<RequestToken>(
     let checkedProgram: LayerProgram | null = null;
     const stagedCandidates = new WeakMap<LayerProgramExecutionResult, GeneralImageCandidate>();
     const localVariants = new WeakMap<LayerProgramExecutionResult, readonly LayerProgramLocalVariant[]>();
+    const deferredVariants = new WeakMap<LayerProgramExecutionResult, ReplayLayerProgramLocalVariant>();
     const stageLocalVariants = async (execution: LayerProgramExecutionResult, winner: GeneralImageCandidate) => {
+      const replay = deferredVariants.get(execution);
+      if (replay && current()) {
+        ports.offerLocalAlternative(winner, async active => {
+          const stageCurrent = () => active() && current();
+          const variant = await replay(stageCurrent);
+          if (!variant || !stageCurrent()) return;
+          await stageLayerProgramDraft(variant.execution, variant.program, true, stageCurrent, variant.verdict, undefined, undefined,
+            Object.freeze({ winnerId: winner.id, option: variant.option }));
+        });
+      }
       for (const variant of localVariants.get(execution) ?? []) {
         if (!current()) return;
         await stageLayerProgramDraft(variant.execution, variant.program, true, current, variant.verdict, undefined, undefined,
@@ -1561,8 +1573,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         recolorGoals: retainedRecolorGoals });
       const previous = ports.view().candidates;
       if (localVariant) {
-        if (!previous.some(entry => entry.id === localVariant.winnerId)) return null;
-        ports.set({ candidates: Object.freeze([...previous.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1)), candidate]) });
+        const winner = previous.find(entry => entry.id === localVariant.winnerId);
+        if (!winner) return null;
+        const others = previous.filter(entry => entry !== winner);
+        const newest = new Set([winner, ...others.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 2))]);
+        ports.set({ candidates: Object.freeze([...previous.filter(entry => newest.has(entry)), candidate]) });
         return candidate;
       }
       const newest = previous.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1));
@@ -2099,6 +2114,9 @@ export function createGeneralImageProgramTask<RequestToken>(
         onLocalVariants: options.includeLocalVariants ? (winner, variants) => {
           const candidate = stagedCandidates.get(winner);
           if (candidate && current()) localVariants.set(winner, variants);
+        } : undefined,
+        onDeferredLocalVariant: options.includeLocalVariants ? (winner, replay) => {
+          if (stagedCandidates.has(winner) && current()) deferredVariants.set(winner, replay);
         } : undefined,
         onVerdict: (verdict, execution) => {
           if (!current()) return;
