@@ -124,7 +124,8 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
   for (let y = Math.max(0, roi.y); y < bottom; y += stride) {
     for (let x = Math.max(0, roi.x); x < right; x += stride) {
       if (!interior(x, y)) continue;
-      for (const [face, [dx, dy]] of INWARD_AXES.entries()) {
+      for (let face = 0; face < INWARD_AXES.length; face++) {
+        const [dx, dy] = INWARD_AXES[face]!;
         for (let offset = 0; offset < stride; offset++) {
           const bx = x - dx * offset, by = y - dy * offset;
           if (!interior(bx, by)) break;
@@ -173,7 +174,9 @@ export function corroboratesBoundaryFlux(
   witnesses: readonly FluxWitness[], baseline: FluxMeasurement, challenger: FluxMeasurement,
 ): boolean {
   if (witnesses.length < MIN_WITNESSES || challenger.meanError >= baseline.meanError) return false;
-  const faces = INWARD_AXES.map(() => ({ count: 0, support: 0, opposition: 0, weight: 0, recovery: 0, signal: 0 }));
+  const faces = INWARD_AXES.map(() => ({
+    count: 0, support: 0, opposition: 0, weight: 0, recovery: 0, residual: 0, signal: 0,
+  }));
   for (const [i, witness] of witnesses.entries()) {
     const [left, right] = witness.exterior;
     const contrast = left.reduce((sum, channel, c) => sum + Math.abs(channel - right[c]!), 0) / 3;
@@ -183,6 +186,7 @@ export function corroboratesBoundaryFlux(
     face.weight += witness.weight;
     const reduction = baseline.errors[i]! - challenger.errors[i]!;
     face.recovery += witness.weight * reduction;
+    face.residual += witness.weight * challenger.errors[i]!;
     face.signal += witness.weight * contrast;
     // A small difference at a strong edge is compatible with uncertainty in its projected position.
     if (reduction >= contrast * MIN_EDGE_RECOVERY && reduction >= baseline.errors[i]! / 4) {
@@ -192,10 +196,10 @@ export function corroboratesBoundaryFlux(
       face.opposition += witness.weight;
     }
   }
-  // Count the net signal as well as votes. Several small improvements can otherwise hide a larger break.
-  const supportsRepair = ({ count, support, opposition, weight, recovery, signal }: (typeof faces)[number]) =>
+  // The residual also has to fit the exterior step. A draft that shrinks a large break can still leave it visible.
+  const supportsRepair = ({ count, support, opposition, weight, recovery, residual, signal }: (typeof faces)[number]) =>
     count >= MIN_FACE_WITNESSES && support >= weight / 3 && support >= 2 * opposition
-    && recovery >= signal * MIN_EDGE_RECOVERY;
+    && recovery >= signal * MIN_EDGE_RECOVERY && 3 * residual <= signal;
   return OPPOSITE_FACES.some(([a, b]) => supportsRepair(faces[a]!) && supportsRepair(faces[b]!));
 }
 

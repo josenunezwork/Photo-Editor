@@ -75,6 +75,16 @@ describe('boundary flux', () => {
     expect(corroboratesBoundaryFlux(witnesses, baseline, { ...challenger, errors: challenger.errors.map(() => 0) })).toBe(true);
   });
 
+  it('keeps the baseline when a bilateral improvement still leaves a large discontinuity', () => {
+    const stripe = (_x: number, y: number) => y % 14 < 7 ? 90 : 132;
+    const witnesses = traceBoundaryFlux(raster(stripe, true), matte);
+    const measurement = (error: number) => ({
+      errors: witnesses.map(() => error), meanError: error, penalty: 0.55 * error / 22,
+    });
+    expect(corroboratesBoundaryFlux(witnesses, measurement(38), measurement(22))).toBe(false);
+    expect(corroboratesBoundaryFlux(witnesses, measurement(38), measurement(8))).toBe(true);
+  });
+
   it('keeps the baseline when both sides agree only on weak contrast', () => {
     const stripe = (_x: number, y: number) => y % 14 < 7 ? 105 : 123;
     const witnesses = traceBoundaryFlux(raster(stripe, true), matte);
