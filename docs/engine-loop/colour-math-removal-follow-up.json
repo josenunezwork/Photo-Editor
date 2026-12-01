@@ -1,0 +1,239 @@
+{
+  "historicalBase": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "originalCandidate": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+  "mergedCandidate": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+  "currentMainAtMerge": "60e72296fe709d487f6a0390d8837f85fa8fd9b9",
+  "allowChanged": [],
+  "archivedRecovery": {
+    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "inheritedMatches": 74,
+    "recoveredMatches": 7,
+    "originalCandidateMatches": 81,
+    "caseBankTotal": 94,
+    "sources": {
+      "cx-g2math/docs/engine-loop/colour-math-removal-proof.json": "23238b4de6fc907efe4fea62f06f1ebddbd3442528d59b36e7c3f5fd86e721d9",
+      "cx-g1fast/.tmp/g1fast/main-identity-v2-final.json": "5cb9cfec4db731dffeead174381a034c4ad71e42468d1f74f48a64b8801a2a24",
+      "cx-g2math/.tmp/g2math/physics-retained-candidate.json": "e01dfed39cfe4efa3ff0b3324022785db3aef76f5fc73d7554d153b45522723a",
+      "cx-g2math/.tmp/g2math/identity-physics.log": "bc029bf60cc24cb4f68d8ead3bdd6b8cf477d1d8678e9db36bd6f30341136c37"
+    },
+    "cases": [
+      {
+        "bank": "physics-v2",
+        "id": "v2-r06-wood-panel-inventory-label",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 7740,
+          "encodeLinear": 7740
+        },
+        "base": {
+          "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+          "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+          "outcome": "delivered",
+          "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+          "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+          "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+          "outcome": "delivered",
+          "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+          "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r07-mailbox-vents-sale-mark",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 4384,
+          "encodeLinear": 4428
+        },
+        "base": {
+          "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+          "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+          "outcome": "delivered",
+          "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+          "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+          "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+          "outcome": "delivered",
+          "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+          "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r08-brushed-lock-parts-label",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 5521,
+          "encodeLinear": 5541
+        },
+        "base": {
+          "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+          "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+          "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+          "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+          "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r09-ribbed-metal-price-tag",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 6892,
+          "encodeLinear": 6900
+        },
+        "base": {
+          "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+          "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+          "outcome": "delivered",
+          "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+          "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+          "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+          "outcome": "delivered",
+          "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+          "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r10-white-margin-sticker",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 2129,
+          "encodeLinear": 2508
+        },
+        "base": {
+          "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+          "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+          "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+          "removalMethod": "inpaint:donor"
+        },
+        "candidate": {
+          "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+          "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+          "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+          "removalMethod": "inpaint:donor"
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r11-see-through-shop-caption",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 8872,
+          "encodeLinear": 8916
+        },
+        "base": {
+          "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+          "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+          "outcome": "delivered",
+          "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+          "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+          "removalMethod": "inpaint:lama"
+        },
+        "candidate": {
+          "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+          "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+          "outcome": "delivered",
+          "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+          "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+          "removalMethod": "inpaint:lama"
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r12-see-through-inventory-caption",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 7904,
+          "encodeLinear": 7908
+        },
+        "base": {
+          "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+          "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 2
+        },
+        "candidate": {
+          "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+          "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 2
+        }
+      }
+    ]
+  },
+  "mergedReplay": {
+    "status": "pending",
+    "cases": []
+  }
+}
