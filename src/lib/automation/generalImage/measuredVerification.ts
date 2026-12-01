@@ -25,6 +25,8 @@ import {
   sameFrameSize,
 } from './framing';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
+import { backgroundReviewTarget, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -50,6 +52,11 @@ const EFFECT_PIXEL_DELTA_MIN = 3;
 const EFFECT_MIN_CHANGED_FRACTION = 0.005;
 const MARGIN_FRACTION_TOLERANCE = 0.035;
 const MARGIN_PIXEL_TOLERANCE_MIN = 4;
+const BACKGROUND_REVIEW_NOTES: Readonly<Record<BackgroundReviewKind, string>> = {
+  'background-alpha': COPY.backgroundAlpha,
+  'background-flat-fill': COPY.backgroundFlatFill,
+  'background-residue': COPY.backgroundResidue,
+};
 
 /** Converts a `0..10000` `NormRect` to a clamped integer `PixelRect` within `(width, height)`. */
 export function normRectToPixelRect(rect: NormRect, width: number, height: number): PixelRect {
@@ -844,6 +851,7 @@ export interface ProgramMeasuredVerificationResult {
     outputSizeMatch: boolean | null;
     margins: FrameMarginsMeasurement | null;
     layerEffects: Readonly<Record<string, LayerEffectMeasurement>>;
+    backgroundChecks: readonly BackgroundReviewKind[];
   }>;
 }
 
@@ -1206,13 +1214,37 @@ export function evaluateProgramMeasuredChecks(
     return region ? measureProductReview(stageBefore, stageAfter, layer.id, region) : [];
   }) : [];
 
+  // Inspect the final grid and backdrop edit. A later layer or a crop can intentionally hide a region.
+  const finalLayer = (program.reframe ? program.post : allLayers).at(-1);
+  const backgroundBefore = program.reframe ? postBefore : before;
+  const backgroundPermission = input.userPermissionMask ?? input.postUserPermissionMask;
+  const backgroundTarget = finalLayer ? backgroundReviewTarget(finalLayer) : null;
+  const backgroundChecks: BackgroundReviewKind[] = [];
+  const failedBackgroundChecks: Check[] = [];
+  if (finalLayer && backgroundBefore && backgroundTarget && !backgroundPermission
+    && backgroundBefore.width === after.width && backgroundBefore.height === after.height) {
+    if (backgroundTarget === 'transparent') backgroundChecks.push('background-alpha', 'background-flat-fill');
+    else backgroundChecks.push('background-residue');
+    for (const { kind, box } of measureBackgroundReview(backgroundBefore, after, backgroundTarget)) {
+      const id = `${finalLayer.id}:${kind}`;
+      const primitive = kind === 'background-alpha' ? 'seam' : 'surface';
+      const description = BACKGROUND_REVIEW_NOTES[kind];
+      failedBackgroundChecks.push(Object.freeze({ id, layerId: finalLayer.id, primitive, kind, deterministic: true, description }));
+      markFail(id, {
+        layerId: finalLayer.id, primitive, about: 'where', box: pixelRectToNormRect(box, after.width, after.height),
+        from: 'measured', gating: false, note: description,
+      });
+    }
+  }
+
   const decidedSet = new Set([...passed, ...failed]);
   const openChecks = checks.filter(check => !decidedSet.has(check.id));
 
   return Object.freeze({
     fastFailed: doubts.some(doubt => doubt.gating),
     productFacts: Object.freeze(productFacts),
-    checks,
+    // These checks report positive findings only. Uncertain pixels add no replay obligations or model questions.
+    checks: failedBackgroundChecks.length ? Object.freeze([...checks, ...failedBackgroundChecks]) : checks,
     doubts: Object.freeze(doubts),
     decidedCheckIds: Object.freeze([...decidedSet]),
     passedCheckIds: Object.freeze([...passed]),
@@ -1225,6 +1257,7 @@ export function evaluateProgramMeasuredChecks(
       outputSizeMatch,
       margins,
       layerEffects: Object.freeze(layerEffects),
+      backgroundChecks: Object.freeze(backgroundChecks),
     }),
   });
 }
