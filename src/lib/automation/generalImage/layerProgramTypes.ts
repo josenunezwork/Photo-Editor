@@ -1,6 +1,6 @@
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import type { GeneralImageOperationKind } from './operationRegistry';
+import type { GENERAL_IMAGE_LAYER_OPERATIONS } from './operationRegistry';
 
 /** Stable identifier for a named scene part or resolved query result. */
 export type PartId = string;
@@ -58,7 +58,7 @@ export type MatteExpr =
   | Readonly<{ not: MatteExpr }>;
 
 /** Alias of the registered typed operation kinds wrapped by `{ op }` Sources. */
-export type OperationKind = GeneralImageOperationKind;
+export type OperationKind = keyof typeof GENERAL_IMAGE_LAYER_OPERATIONS;
 
 /** Non-destructive adjustment payload committed directly as an editor adjustment node on Keep. */
 export interface AdjustmentNodeValue {
@@ -409,6 +409,9 @@ export interface Check {
     | 'tilt'
     | 'person-protected'
     | 'effect-present'
+    | 'background-alpha'
+    | 'background-flat-fill'
+    | 'background-residue'
     | 'seam-clean'
     | 'protected-detail-intact'
     | 'surface-faithful'
@@ -546,6 +549,7 @@ export type RunSourceFn = (
     frame: import('./framing').GeneralImageRetainedFrame | null;
     where?: MatteExpr;
   }>,
+  signal?: AbortSignal,
 ) => RgbCrop | Promise<RgbCrop>;
 
 export type RenderProgramFn = (
@@ -617,6 +621,7 @@ export interface CandidateRankInput {
   readonly layerId: string;
   readonly intent: string;
   readonly contactSheet: Raster;
+  readonly amplifiedDifference?: Raster;
   readonly cropNormRect: NormRect;
   readonly candidates: readonly CandidateRankSummary[];
 }

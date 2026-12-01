@@ -1,3 +1,5 @@
+import { timeImageWorkerPhase } from './phaseTiming';
+
 type Release = () => void;
 type SchedulerResource = 'task' | 'model' | 'image' | 'native' | 'sandbox' | 'compute' | 'sam';
 
@@ -9,6 +11,7 @@ export class GeneralImageSchedulerBusyError extends Error {
 }
 
 interface Waiter {
+  readonly background: boolean;
   readonly signal: AbortSignal;
   readonly resolve: (release: Release) => void;
   readonly reject: (error: Error) => void;
@@ -36,12 +39,13 @@ class Pool {
     this.drain();
   }
 
-  async acquire(signal: AbortSignal): Promise<Release> {
+  async acquire(signal: AbortSignal, background = false): Promise<Release> {
     if (signal.aborted) throw aborted();
     if (this.active < this.limit && this.waiters.length === 0) return this.enter();
     if (this.waiters.length >= this.maxQueued) throw new GeneralImageSchedulerBusyError(this.resource);
     return await new Promise<Release>((resolve, reject) => {
       const waiter: Waiter = {
+        background,
         signal, resolve, reject,
         abort: () => {
           const index = this.waiters.indexOf(waiter);
@@ -52,7 +56,9 @@ class Pool {
           this.notifyIdle();
         },
       };
-      this.waiters.push(waiter);
+      const nextBackground = background ? -1 : this.waiters.findIndex(entry => entry.background);
+      if (nextBackground < 0) this.waiters.push(waiter);
+      else this.waiters.splice(nextBackground, 0, waiter);
       signal.addEventListener('abort', waiter.abort, { once: true });
       if (signal.aborted) waiter.abort();
       else this.drain();
@@ -116,11 +122,11 @@ export class GeneralImageServiceScheduler {
   }
 
   setModelLimit(limit: number): void { this.model.setLimit(limit); }
-  acquireModel(signal: AbortSignal): Promise<Release> { return this.model.acquire(signal); }
-  acquireSandbox(signal: AbortSignal): Promise<Release> { return this.sandbox.acquire(signal); }
-  acquireNative(signal: AbortSignal): Promise<Release> { return this.native.acquire(signal); }
-  acquireSam(signal: AbortSignal): Promise<Release> { return this.sam.acquire(signal); }
-  acquireImage(signal: AbortSignal): Promise<Release> { return this.image.acquire(signal); }
+  acquireModel(signal: AbortSignal): Promise<Release> { return timeImageWorkerPhase('queue-model', () => this.model.acquire(signal)); }
+  acquireSandbox(signal: AbortSignal): Promise<Release> { return timeImageWorkerPhase('queue-sandbox', () => this.sandbox.acquire(signal)); }
+  acquireNative(signal: AbortSignal, background = false): Promise<Release> { return timeImageWorkerPhase('queue-native', () => this.native.acquire(signal, background)); }
+  acquireSam(signal: AbortSignal): Promise<Release> { return timeImageWorkerPhase('queue-sam', () => this.sam.acquire(signal)); }
+  acquireImage(signal: AbortSignal): Promise<Release> { return timeImageWorkerPhase('queue-image', () => this.image.acquire(signal)); }
 
   /** Idle describes scheduler ownership only; grant retirement remains service-owned. */
   isTaskIdle(taskId: string): boolean { return !this.tasks.has(taskId); }
@@ -135,6 +141,6 @@ export class GeneralImageServiceScheduler {
       pool = created;
       this.tasks.set(taskId, pool);
     }
-    return await pool.acquire(signal);
+    return await timeImageWorkerPhase('queue-task', () => pool.acquire(signal));
   }
 }

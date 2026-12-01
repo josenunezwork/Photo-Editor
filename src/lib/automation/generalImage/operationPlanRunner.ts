@@ -47,6 +47,7 @@ export interface GeneralImageRetainedMaskedAdjustment {
   readonly id: string;
   readonly name: string;
   readonly node: AdjustmentNodeValue;
+  readonly curveSampling?: 'editor';
   readonly mask: Uint8Array | null;
   readonly maskSize: Size;
   readonly roi?: PixelRect;
@@ -316,7 +317,7 @@ export function applyNativeRetainedAdjustment(
 ): RgbaImage {
   const { width, height } = current;
   const roi = step.roi;
-  if (!roi) return applyAdjustmentNodeToRaster(current, { x: 0, y: 0, width, height }, mask, step.node);
+  if (!roi) return applyAdjustmentNodeToRaster(current, { x: 0, y: 0, width, height }, mask, step.node, undefined, step.curveSampling);
   if (roi.width === 0 || roi.height === 0) return current;
   const x = Math.floor(roi.x * width / step.maskSize.width);
   const y = Math.floor(roi.y * height / step.maskSize.height);
@@ -327,7 +328,7 @@ export function applyNativeRetainedAdjustment(
     const offset = (y + row) * width + x;
     alpha.set(mask.subarray(offset, offset + w), row * w);
   }
-  return applyAdjustmentNodeToRaster(current, { x, y, width: w, height: h }, alpha, step.node);
+  return applyAdjustmentNodeToRaster(current, { x, y, width: w, height: h }, alpha, step.node, undefined, step.curveSampling);
 }
 
 /** Keep replays host-issued raster steps at native size. Its editable tone nodes are applied by the canvas. */

@@ -1,5 +1,12 @@
 import { isRecord } from '@/lib/guards';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import {
+  parseMarkedSpotHealOperation,
+  SPOT_HEAL_MAX_POINTS,
+  type MarkedSpotHealOperation,
+} from '@/lib/automation/generalImage/operationRegistry';
+import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 
 export interface AutomationLayerProgramSource {
   readonly width: number;
@@ -21,9 +28,18 @@ export interface AutomationCompileLayerProgramRequest {
   readonly source: AutomationLayerProgramSource;
 }
 
-export interface AutomationRunLayerProgramRequest extends AutomationCompileLayerProgramRequest {
+export interface AutomationRunRoleProgramRequest extends AutomationCompileLayerProgramRequest {
+  readonly spotHeal?: never;
   readonly target?: 'preview' | 'native-keep';
 }
+
+export interface AutomationRunSpotHealRequest {
+  readonly spotHeal: MarkedSpotHealOperation;
+  readonly source: AutomationLayerProgramSource;
+  readonly target?: AutomationRunRoleProgramRequest['target'];
+}
+
+export type AutomationRunLayerProgramRequest = AutomationRunRoleProgramRequest | AutomationRunSpotHealRequest;
 
 const LAYER_PROGRAM_SOURCE_SCHEMA = {
   type: 'object',
@@ -64,6 +80,37 @@ export const RUN_LAYER_PROGRAM_COMMAND_SCHEMA = {
     parameters: { type: 'object', maxProperties: 32, additionalProperties: { type: ['number', 'boolean', 'string'] } },
     tier: { enum: ['browser-only', 'paired-worker'] },
     target: { enum: ['preview', 'native-keep'] },
+    spotHeal: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'points'],
+      properties: {
+        kind: { const: 'heal-spots' },
+        points: {
+          type: 'array', minItems: 1, maxItems: SPOT_HEAL_MAX_POINTS,
+          items: {
+            type: 'object', additionalProperties: false, required: ['x', 'y', 'radius'],
+            properties: {
+              x: { type: 'integer', minimum: 0, maximum: 16383 },
+              y: { type: 'integer', minimum: 0, maximum: 16383 },
+              radius: { type: 'integer', minimum: 1, maximum: SPOT_HEAL_AUTOMATIC_MAX_RADIUS },
+            },
+          },
+        },
+        exclude: {
+          type: 'array', maxItems: SPOT_HEAL_MAX_POINTS,
+          items: {
+            type: 'object', additionalProperties: false, required: ['x', 'y', 'w', 'h'],
+            properties: {
+              x: { type: 'integer', minimum: 0, maximum: 16383 },
+              y: { type: 'integer', minimum: 0, maximum: 16383 },
+              w: { type: 'integer', minimum: 1, maximum: 16384 },
+              h: { type: 'integer', minimum: 1, maximum: 16384 },
+            },
+          },
+        },
+      },
+    },
     source: LAYER_PROGRAM_SOURCE_SCHEMA,
   },
 } as const;
@@ -71,14 +118,15 @@ export const RUN_LAYER_PROGRAM_COMMAND_SCHEMA = {
 const SOURCE_KEYS = new Set(['width', 'height', 'rgbaBase64', 'identity', 'revision', 'decoder', 'orientation', 'profile']);
 const COMPILE_KEYS = new Set(['roleProgramJson', 'methodJson', 'parameters', 'tier', 'source']);
 const RUN_KEYS = new Set(['roleProgramJson', 'methodJson', 'parameters', 'tier', 'target', 'source']);
+const SPOT_RUN_KEYS = new Set(['spotHeal', 'target', 'source']);
 
-function validateBaseLayerProgramRequest(raw: unknown, allowedKeys: ReadonlySet<string>): void {
+function validateBaseLayerProgramRequest(raw: unknown, allowedKeys: ReadonlySet<string>, detachedSpotHeal = false): void {
   if (!isRecord(raw) || Object.keys(raw).some(key => !allowedKeys.has(key)) || !isRecord(raw.source)) {
     throw new Error('invalid-layer-program-request');
   }
   const hasRole = raw.roleProgramJson !== undefined;
   const hasMethod = raw.methodJson !== undefined;
-  if (hasRole === hasMethod) throw new Error('invalid-layer-program-request');
+  if (!detachedSpotHeal && hasRole === hasMethod) throw new Error('invalid-layer-program-request');
   if (hasRole && (typeof raw.roleProgramJson !== 'string' || !raw.roleProgramJson.length || raw.roleProgramJson.length > 200000)) {
     throw new Error('invalid-layer-program-request');
   }
@@ -121,10 +169,20 @@ export function parseCompileLayerProgramRequest(raw: unknown): AutomationCompile
 }
 
 export function parseRunLayerProgramRequest(raw: unknown): AutomationRunLayerProgramRequest {
-  validateBaseLayerProgramRequest(raw, RUN_KEYS);
-  const target = (raw as { target?: unknown }).target;
+  const detachedSpotHeal = isRecord(raw) && Object.hasOwn(raw, 'spotHeal');
+  const request = detachedSpotHeal
+    ? readExactDataRecord(raw, { required: ['source', 'spotHeal'], optional: ['target'] })
+    : raw;
+  validateBaseLayerProgramRequest(request, detachedSpotHeal ? SPOT_RUN_KEYS : RUN_KEYS, detachedSpotHeal);
+  const { target } = request as { target?: unknown };
   if (target !== undefined && target !== 'preview' && target !== 'native-keep') {
     throw new Error('invalid-layer-program-request');
   }
-  return structuredClone(raw) as unknown as AutomationRunLayerProgramRequest;
+  if (detachedSpotHeal) {
+    const { source, spotHeal: rawSpotHeal } = request as AutomationRunSpotHealRequest;
+    const spotHeal = parseMarkedSpotHealOperation(rawSpotHeal, source);
+    if (!spotHeal) throw new Error('invalid-spot-heal-operation');
+    return { source: structuredClone(source), target, spotHeal };
+  }
+  return structuredClone(request) as AutomationRunRoleProgramRequest;
 }

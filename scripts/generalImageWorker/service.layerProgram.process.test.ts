@@ -513,7 +513,7 @@ describe('worker HTTP LayerProgram contract', () => {
       : createController();
     try {
       await controller.start({
-        goal: 'Retouch this photo with the specified changes in order.',
+        goal: generative ? 'Use the image model for the retouch after the whole-photo adjustment.' : 'Retouch this photo with the specified changes in order.',
         assets: [capture.asset, ...(capture.selectionMask ? [capture.selectionMask] : [])],
         binding: capture.binding, sourceKey: capture.sourceKey,
         ...(shape === 'patch-only' ? {} : { nativeSourceSize: { width, height } }),
@@ -669,7 +669,7 @@ describe('worker HTTP LayerProgram contract', () => {
     });
     try {
       await controller.start({
-        goal: 'Repair the paint and replace the backdrop.',
+        goal: 'Use the image model to repair the paint and replace the backdrop.',
         assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
         nativeSourceSize: size, sharePreviews: true, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,
       });
