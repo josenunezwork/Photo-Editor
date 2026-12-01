@@ -447,7 +447,7 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
   if (replay.kind === 'surface-asset') {
     return { ...replay, asset: { ...replay.asset, data: replay.asset.data.slice() } };
   }
-  if (replay.kind === 'match-ring') return { ...replay };
+  if (replay.kind === 'match-ring' || replay.kind === 'device-donor') return { ...replay };
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },

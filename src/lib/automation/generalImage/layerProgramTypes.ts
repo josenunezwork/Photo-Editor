@@ -374,6 +374,7 @@ export interface RgbCrop extends RgbaImage {
   readonly railExtrusion?: import('./sources/railExtrusion').RailExtrusion;
   readonly surfaceAsset?: SurfaceAssetReplay;
   readonly matchRingReplay?: true;
+  readonly deviceDonorReplay?: true;
 }
 
 /** Full-frame straight-RGBA raster produced by `render`. */
@@ -408,6 +409,11 @@ export type StandardLayerEdgeReplay =
     }>
   | Readonly<{
       kind: 'match-ring';
+      limitAlphaByWriteLimit?: boolean;
+      resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
+    }>
+  | Readonly<{
+      kind: 'device-donor';
       limitAlphaByWriteLimit?: boolean;
       resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
     }>;

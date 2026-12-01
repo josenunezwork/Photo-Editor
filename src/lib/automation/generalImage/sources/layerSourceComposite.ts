@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/gener
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { clampCropToMatte, SourceUnavailableError } from './types';
 import { fillMatchRing } from './fillSource';
+import { runDeviceDonorInpaint } from './inpaintSource';
 import { fillNativeRailExtrusion } from './railExtrusion';
 import { continueSeam } from './seamContinuation';
 import { backgroundLayerParameters } from './opSource';
@@ -112,6 +113,7 @@ export async function renderLayerSource(
   }
   let nativeReplay: StandardLayerEdgeReplay | undefined;
   const matchRing = 'fill' in source && source.fill === 'match-ring';
+  const deviceDonor = 'inpaint' in source && source.inpaint === 'donor';
   if (treatment && matte.edge && !nativeRepair) {
     const open = matte.edge === 'open';
     const { band } = matte;
@@ -122,7 +124,9 @@ export async function renderLayerSource(
       patch = await runSource(source, crop, alpha, matte.band, stage);
       nativeReplay = matchRing && patch.matchRingReplay
         ? { kind: 'match-ring' }
-        : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
+        : deviceDonor && patch.deviceDonorReplay
+          ? { kind: 'device-donor' }
+          : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
     } else {
       const solverAlpha = new Uint8Array(alpha.length);
       const outer = repairing && open ? new Uint8Array(alpha.length) : null;
@@ -167,8 +171,10 @@ export async function renderLayerSource(
       }
       nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
         ? { kind: 'match-ring' }
-        : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
-            ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
+        : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
+          ? { kind: 'device-donor' }
+          : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
+              ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
       const output = fallback.data.slice();
       const previewAlpha = alpha.slice();
       for (let i = 0; i < alpha.length; i++) {
@@ -223,6 +229,9 @@ export async function renderLayerSource(
     if ('fill' in source && source.fill === 'match-ring' && patch.matchRingReplay) {
       nativeReplay = { kind: 'match-ring' };
     }
+    if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
+      nativeReplay = { kind: 'device-donor' };
+    }
   }
 
   const composited = compositeDetailTransferPatch({
@@ -260,16 +269,21 @@ export async function renderLayerSource(
       fallback: { patch, alpha, replay: nativeReplay } } };
 }
 
-/** Replays `fill: 'match-ring'` synchronously on a native crop with the same edge fit as `renderLayerSource`. */
+/** Replays on-device `fill: 'match-ring'` or `inpaint: 'donor'` natively with the same edge fit as `renderLayerSource`. */
 export function renderNativeMatchRing(
   crop: RgbCrop,
   matte: Pick<ResolvedMatte, 'roi' | 'alpha' | 'band' | 'edge'>,
   destination: Raster,
   detail: DetailTransferMode,
+  kind: 'match-ring' | 'device-donor' = 'match-ring',
 ): Raster {
   const { width, height } = crop;
-  const runFill = (fillAlpha: Uint8Array, ring: Uint8Array) =>
-    clampCropToMatte(crop, fillMatchRing(crop, fillAlpha, ring), fillAlpha, { preserveAlpha: true, linearBlend: true });
+  const runFill = (fillAlpha: Uint8Array, ring: Uint8Array) => {
+    const produced = kind === 'device-donor'
+      ? runDeviceDonorInpaint(crop, fillAlpha, ring, destination)
+      : fillMatchRing(crop, fillAlpha, ring);
+    return clampCropToMatte(crop, produced, fillAlpha, { preserveAlpha: true, linearBlend: true });
+  };
   let patch: RgbCrop;
   let alpha = matte.alpha;
   if (matte.edge) {

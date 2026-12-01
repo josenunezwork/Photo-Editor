@@ -164,18 +164,28 @@ it('matches cold native execution byte for byte on retained native Keep for surf
     },
   };
   const art = graphic();
-  const run = (src: Parameters<typeof runSource>[0], crop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
-    'asset' in src ? runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => art }) : runSource(src, crop, alpha, ring);
+  const run = (
+    src: Parameters<typeof runSource>[0],
+    crop: RgbCrop,
+    alpha: Uint8Array,
+    ring: Uint8Array,
+    stage?: Parameters<Parameters<typeof executeLayerProgram>[0]['runSource']>[4],
+  ) =>
+    'asset' in src
+      ? runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => art })
+      : runSourceWithContext(src, crop, alpha, ring, { fullPhoto: stage?.raster });
 
-  for (const replace of [false, true]) {
+  for (const mode of ['add', 'replace-match-ring', 'replace-donor'] as const) {
+    const replace = mode !== 'add';
     const workingSource = replace ? workingMarked.raster : working.raster;
     const nativeSource = replace ? nativeMarked.raster : native.raster;
+    const removeSource = mode === 'replace-donor' ? ({ inpaint: 'donor' } as const) : ({ fill: 'match-ring' } as const);
     const program: LayerProgram = {
-      programId: replace ? 'surface-replace' : 'surface-add',
+      programId: `surface-${mode}`,
       sourceSha256: 'e'.repeat(64), steerEpoch: 0,
       intent: [], queries: [], attempts: [], post: [], reframe: null,
       pre: [
-        ...(replace ? [{ id: 'remove-old', kind: 'patch', where: { part: 'old-mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const] : []),
+        ...(replace ? [{ id: 'remove-old', kind: 'patch', where: { part: 'old-mark' }, source: removeSource, detail: 'none' } as const] : []),
         { id: 'insert', kind: 'patch', where: { part: 'panel' }, source: operation, detail: 'none' },
       ],
     };
@@ -202,7 +212,7 @@ it('matches cold native execution byte for byte on retained native Keep for surf
         maxDelta = Math.max(maxDelta, delta);
       }
     }
-    expect({ replace, mismatched, maxDelta, first }).toEqual({ replace, mismatched: 0, maxDelta: 0, first: -1 });
+    expect({ mode, mismatched, maxDelta, first }).toEqual({ mode, mismatched: 0, maxDelta: 0, first: -1 });
     expect(publication.after.data).toEqual(cold.raster.data);
   }
 });

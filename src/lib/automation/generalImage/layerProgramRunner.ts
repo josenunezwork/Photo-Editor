@@ -1431,7 +1431,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         const patchWriteLimit = scopedNativeLimit(retainedAlpha);
         nativeReplay = composited.nativeReplay;
-        if (nativeReplay?.kind === 'surface-asset' || nativeReplay?.kind === 'match-ring') {
+        if (nativeReplay?.kind === 'surface-asset' || nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor') {
           // Resolve the layer matte directly on the native grid during Keep so
           // panel perspective and surrounding ring samples match cold native execution.
           const resolveNativeMatte = (output: Size): ResolvedMatte | null => {

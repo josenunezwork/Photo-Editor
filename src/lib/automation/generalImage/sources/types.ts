@@ -175,5 +175,6 @@ export function clampCropToMatte(
     ...(produced.seamContinuation ? { seamContinuation: produced.seamContinuation } : {}),
     ...(produced.railExtrusion ? { railExtrusion: produced.railExtrusion } : {}),
     ...(produced.surfaceAsset ? { surfaceAsset: produced.surfaceAsset } : {}),
-    ...(produced.matchRingReplay ? { matchRingReplay: produced.matchRingReplay } : {}) };
+    ...(produced.matchRingReplay ? { matchRingReplay: produced.matchRingReplay } : {}),
+    ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}) };
 }

@@ -438,7 +438,7 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
     reframe: null, post: [],
     pre: [
       ...(old ? [{ id: 'remove-old', kind: 'patch', where: { part: 'old-mark' },
-        source: { fill: 'match-ring' }, detail: 'none' } as const] : []),
+        source: { inpaint: 'donor' }, detail: 'none' } as const] : []),
       { id: 'insert', kind: 'patch', where: { part: 'panel' },
         source: { asset: assetId, fit: 'contain' }, detail: 'none' },
     ],
@@ -449,10 +449,10 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
   const execute = (target: 'preview' | 'native-keep') => {
     const preview = target === 'preview';
     const key = preview ? 'preview' : 'coldNative';
-    const run: RunSourceFn = async (op, crop, alpha, ring) => {
+    const run: RunSourceFn = async (op, crop, alpha, ring, stage) => {
       if (!('asset' in op)) {
         perspectiveCalls[preview ? 'removeOldPreview' : 'removeOldNative']++;
-        return runSource(op, crop, alpha, ring);
+        return runSourceWithContext(op, crop, alpha, ring, { fullPhoto: stage?.raster });
       }
       perspectiveCalls[key]++;
       const result = await runSourceWithContext(op, crop, alpha, ring, { resolveAsset: id => id === assetId ? asset : null });
