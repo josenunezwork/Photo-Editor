@@ -1496,7 +1496,11 @@ function isReferenceLookLayer(layer: Layer): boolean {
   return layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look';
 }
 
-function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec | null): boolean {
+function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec | null, onRejection?: (reason: string) => void): boolean {
+  if (reframe && post.some(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow')) {
+    onRejection?.('studio-shadow requires the source grid before reframe. Place the shadow in pre');
+    return false;
+  }
   if (reframe && post.some(isReferenceLookLayer)) return false;
   return !(reframe?.kind === 'frame' && reframe.expand && reframe.padding === 'transparent'
     && post.some(layer => layer.kind === 'patch' && 'generative' in layer.source));
@@ -1614,6 +1618,7 @@ export function generalImageLayerProgramReplyAllowed(
   proposal: { readonly kind: string },
   context: GeneralImageLayerProgramContext | undefined,
   imageServicesAllowed: boolean,
+  onRejection?: (reason: string) => void,
 ): boolean {
   const isLayerProgramReply = proposal.kind.startsWith('layer-program-');
   if (!context) return !isLayerProgramReply;
@@ -1640,7 +1645,7 @@ export function generalImageLayerProgramReplyAllowed(
       const repair: GeneralImageLayerProgramRepairReply = {
         kind: 'layer-program-repair', targetLayerId: finding.targetLayerId, ...decision.operation, summary: reply.summary,
       };
-      return generalImageLayerProgramReplyAllowed(repair, layerProgramFindingRepairContext(context, program, finding), imageServicesAllowed);
+      return generalImageLayerProgramReplyAllowed(repair, layerProgramFindingRepairContext(context, program, finding), imageServicesAllowed, onRejection);
     });
   }
 
@@ -1713,7 +1718,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (context.mode !== 'plan') return false;
     if (reply.reframe?.kind === 'perspective' && (reply.pre.length || reply.post.length || reply.queries.length)) return false;
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
-    if (!validateQueries(reply.queries) || !postFrameSourcesAdmitted(reply.post, reply.reframe)) return false;
+    if (!validateQueries(reply.queries) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
@@ -1758,7 +1763,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (effectiveFrame && repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]).some(isReferenceLookLayer)) return false;
     const post = reframeTarget ? [...repairProgram.post, ...reply.replacementLayers]
       : repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
-    if (post.length > LIMIT.maxPostLayers || !postFrameSourcesAdmitted(post, effectiveFrame)) return false;
+    if (post.length > LIMIT.maxPostLayers || !postFrameSourcesAdmitted(post, effectiveFrame, onRejection)) return false;
     const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
@@ -1785,7 +1790,7 @@ export function generalImageLayerProgramReplyAllowed(
       || reply.upsertPre.some(isReferenceLookLayer))) return false;
     const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
     if (effectiveReframe?.kind === 'perspective' && (allPreIds.size || effectivePost.length || reply.queries.length || baseProgram.queries.length)) return false;
-    if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe)) return false;
+    if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed)) return false;
