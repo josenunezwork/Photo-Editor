@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import type { Raster } from '../layerProgramTypes';
 import { scoreLayerCandidate } from '../measuredVerification';
+import * as measuredVerification from '../measuredVerification';
+import * as hallucination from '../generativeHallucination';
 import { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour, paidPatchWins } from './paidPatchCompetition';
 
 const width = 64, height = 64;
@@ -37,4 +39,48 @@ it('does not escalate clean truth next to a real seam even when the donor refuse
   const score = scoreLayerCandidate({ kind: 'removal', before, after: clean, matte: { roi, alpha: core, band, reliable: true } });
   expect(score.ringMatch!.gradientRatioError).toBeGreaterThan(0.45);
   expect(measuredRemovalNeedsPaidPatch(score, measureRetainedMarkContour(before, clean, core), true)).toBe(false);
+});
+
+
+it('rejects a paid patch that erases detail visible through a mark', async () => {
+  const mark = new Uint8Array(width * height);
+  for (let y = 29; y < 35; y++) mark.fill(255, y * width + 29, y * width + 35);
+  const before = raster((x, y, i) => {
+    const tone = x >= 31 && x < 33 && y >= 31 && y < 33 ? 160 : mark[i] ? 220 : 100;
+    return [tone, tone, tone];
+  });
+  const paid = raster((_, __, i) => mark[i] ? [220, 220, 220] : [100, 100, 100]);
+  const incumbent = raster(() => [100, 100, 100]);
+  const matte = { roi, alpha, band, reliable: true };
+  const landmark = { x: 28, y: 28, width: 8, height: 8 };
+  expect(measureRetainedMarkContour(before, paid, mark)).toBeNull();
+  expect(hallucination.measureGenerativeHallucination(before, paid, alpha, [landmark]))
+    .toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 0 });
+  expect(hallucination.measureGenerativeHallucination(before, paid, alpha, [landmark], mark))
+    .toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 1 });
+
+  // Isolate the landmark veto from independent removal-quality gates.
+  const score = scoreLayerCandidate({ kind: 'removal', before, after: paid, matte });
+  if (!score.ringMatch) throw new Error('Expected removal ring measurements.');
+  const scoreSpy = vi.spyOn(measuredVerification, 'scoreLayerCandidate').mockReturnValue({
+    ...score, passedHardChecks: true, compositeScore: 1,
+    ringMatch: { ...score.ringMatch, ringPixels: 100, chromaResidual: 0, gradientRatioError: 0 },
+  });
+  const regressionSpy = vi.spyOn(measuredVerification, 'measureMarkRemovalRegression').mockReturnValue(null);
+  const guardSpy = vi.spyOn(hallucination, 'measureGenerativeHallucination');
+  const rank = vi.fn()
+    .mockResolvedValueOnce({ winner: 'B', ranking: ['B', 'A'], reason: 'Clear.', defectBox: null })
+    .mockResolvedValueOnce({ winner: 'A', ranking: ['A', 'B'], reason: 'Clear.', defectBox: null });
+  try {
+    await expect(paidPatchWins({ before, incumbent, paid, matte, core: mark, layerId: 'mark',
+      intent: 'Remove the mark.', landmarks: [landmark], rank, signal: new AbortController().signal }))
+      .resolves.toEqual({ winner: 'local', rankCalls: 0 });
+    expect(guardSpy).toHaveBeenCalledTimes(1);
+    expect(guardSpy.mock.results[0]?.value).toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 1 });
+    expect(rank).not.toHaveBeenCalled();
+  } finally {
+    scoreSpy.mockRestore();
+    regressionSpy.mockRestore();
+    guardSpy.mockRestore();
+  }
 });

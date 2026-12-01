@@ -114,3 +114,25 @@ it('checks the visible detail of a label under a translucent mark', () => {
   expect(measureGenerativeHallucination({ width, height, data: marked }, { width, height, data: erased }, mask, [box], core))
     .toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 1 });
 });
+
+it('rejects erased label detail even when the retained translucent mark edge dominates the landmark', () => {
+  const box = rect(30, 20, 60, 40);
+  const mark = rect(37, 25, 46, 30);
+  const core = new Uint8Array(width * height);
+  const marked = new Uint8Array(width * height * 4);
+  paint(marked, rect(0, 0, width, height), 100);
+  paint(marked, mark, 220);
+  paint(marked, rect(55, 36, 9, 7), 190);
+  for (let y = mark.y; y < mark.y + mark.height; y++) {
+    core.fill(255, y * width + mark.x, y * width + mark.x + mark.width);
+  }
+  const erased = marked.slice();
+  paint(erased, rect(55, 36, 9, 7), 220);
+  const before = { width, height, data: marked };
+  const after = { width, height, data: erased };
+  // The mark edge masks the loss unless the core boundary is excluded from the landmark measurement.
+  expect(measureGenerativeHallucination(before, after, mask, [box]))
+    .toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 0 });
+  expect(measureGenerativeHallucination(before, after, mask, [box], core))
+    .toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 1 });
+});
