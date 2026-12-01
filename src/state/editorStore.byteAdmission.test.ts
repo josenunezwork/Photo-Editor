@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { admitPredictedDocumentByteGrowth, DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { autoEnhanceHistogramRefusalMessage } from '@/lib/shell/autoEnhanceCopy';
-import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
+import { estimateDocumentRetainedBytes, estimateDocumentSessionBytes, historyBilledLiveSelectionBytes } from '@/lib/document/documentTabs';
 import { createDocument, type Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
+import { createHistoryState } from './history';
 
 function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}): LayerResourceBridge {
   return {
@@ -348,4 +349,41 @@ describe('editorStore auto-enhance histogram refusals', () => {
       expect(currentWarning()).toBeNull();
     },
   );
+});
+
+describe('the live selection mask is charged once beside history', () => {
+  /** 24 MP product photo: 6000×4000. */
+  const W = 6000;
+  const H = 4000;
+  const MASK = W * H * 4;
+
+  it('admits Duplicate Layer after a typical 24 MP session of selections and adjustments', () => {
+    const duplicateLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ duplicateLayer }));
+    const layer = createRasterLayer({ name: 'Photo', width: W, height: H });
+    installDocument(createDocument({ name: 'Product 24 MP', width: W, height: H, layers: [layer] }));
+    useEditorStore.setState({ history: createHistoryState(2000, 1024 ** 3) });
+    const store = () => useEditorStore.getState();
+
+    store().selectAll();
+    store().invertSelection();
+    store().invertSelection();
+    store().invertSelection();
+    store().addEffectToActiveLayer('levels');
+    store().addEffectToActiveLayer('curves');
+
+    const { document, history } = store();
+    if (!document) throw new Error('document missing');
+    // History holds four distinct masks, one of which is the live selection.
+    expect(history.estimatedMemoryBytes).toBe(4 * MASK);
+    expect(historyBilledLiveSelectionBytes(history, document)).toBe(MASK);
+    const session = { ...store(), document, history } as unknown as Parameters<typeof estimateDocumentSessionBytes>[0];
+    // Before the fix this summed to history + document, charging the live mask twice.
+    expect(estimateDocumentSessionBytes(session)).toBe(history.estimatedMemoryBytes + estimateDocumentRetainedBytes(document) - MASK);
+
+    store().duplicateActiveLayer();
+
+    expect(currentWarning()).toBeNull();
+    expect(duplicateLayer).toHaveBeenCalledTimes(1);
+  });
 });

@@ -4,7 +4,14 @@ import {
   MAX_DOCUMENT_TABS_SESSION_BYTES,
   estimateDocumentRetainedBytes,
   formatBytes,
+  historyBilledLiveSelectionBytes,
 } from './documentTabs';
+
+/** The Undo/Redo stacks behind `historyBytes`, used to charge the live selection mask once. */
+export interface AdmissionHistoryStacks {
+  readonly undoStack: Parameters<typeof historyBilledLiveSelectionBytes>[0]['undoStack'];
+  readonly redoStack: Parameters<typeof historyBilledLiveSelectionBytes>[0]['redoStack'];
+}
 
 /**
  * Byte admission for geometry and layer-growth gestures before durable GPU allocation.
@@ -37,6 +44,8 @@ export interface DocumentByteGrowthInput {
   afterDocument: Document;
   /** The live `history.estimatedMemoryBytes` at the gesture (0 when the gesture resets history). */
   historyBytes: number;
+  /** The stacks behind `historyBytes`; when given, the live selection mask both bill is charged once. */
+  history?: AdmissionHistoryStacks;
 }
 
 export interface PredictedDocumentByteGrowthInput {
@@ -46,6 +55,15 @@ export interface PredictedDocumentByteGrowthInput {
   historyBytes: number;
   /** New command-owned snapshots, excluding buffers already billed in the document. */
   additionalCommandHistoryBytes: number;
+  /** The stacks behind `historyBytes`; when given, the live selection mask both bill is charged once. */
+  history?: AdmissionHistoryStacks;
+  /**
+   * True when the after-document still holds the before-document's selection
+   * backing. Only then does the after-state's document estimate re-bill the
+   * mask history already holds; when the gesture drops the selection, its
+   * command retains the mask in history and no credit is taken.
+   */
+  afterKeepsLiveSelection?: boolean;
 }
 
 /**
@@ -79,12 +97,15 @@ function refuse(code: DocumentByteAdmissionRefusalCode, predictedBytes: number):
  * a safe non-negative integer refuses rather than admitting unbounded growth.
  */
 export function admitDocumentByteGrowth(input: DocumentByteGrowthInput): DocumentByteAdmissionVerdict {
-  const { beforeDocument, afterDocument, historyBytes } = input;
+  const { beforeDocument, afterDocument, historyBytes, history } = input;
+  const beforeBuffer = beforeDocument?.selection?.data.buffer;
   return admitPredictedDocumentByteGrowth({
     beforeDocument,
     predictedAfterRetainedBytes: estimateDocumentRetainedBytes(afterDocument),
     historyBytes,
     additionalCommandHistoryBytes: 0,
+    history,
+    afterKeepsLiveSelection: beforeBuffer !== undefined && afterDocument.selection?.data.buffer === beforeBuffer,
   });
 }
 
@@ -104,8 +125,13 @@ export function admitPredictedDocumentByteGrowth(input: PredictedDocumentByteGro
     return refuse('document-bytes-not-estimable', 0);
   }
 
-  const beforeBytes = historyBytes + beforeRetained;
-  const afterBytes = historyBytes + afterRetained + additionalCommandHistoryBytes;
+  // History's Redo endpoint and the live document share one selection mask.
+  const sharedSelectionBytes = input.history && beforeDocument
+    ? Math.min(historyBytes, historyBilledLiveSelectionBytes(input.history, beforeDocument))
+    : 0;
+  const beforeBytes = historyBytes + beforeRetained - sharedSelectionBytes;
+  const afterBytes = historyBytes + afterRetained + additionalCommandHistoryBytes
+    - (input.afterKeepsLiveSelection ? sharedSelectionBytes : 0);
 
   if (!Number.isSafeInteger(beforeBytes) || !Number.isSafeInteger(afterBytes)) {
     return refuse('document-bytes-not-estimable', 0);

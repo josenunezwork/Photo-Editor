@@ -200,6 +200,7 @@ import {
   detachHistory,
   disposeHistoryCommands,
   estimateRetainedMemory,
+  historyRetainedBufferBytes,
   initiateHistorySpills,
   planPushCommand,
   redoCommand,
@@ -2420,6 +2421,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       beforeDocument,
       afterDocument,
       historyBytes: get().history.estimatedMemoryBytes,
+      history: get().history,
     });
 
     if (verdict.admitted) {
@@ -2475,7 +2477,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const verdict = admitPredictedDocumentByteGrowth({
       beforeDocument: state.document,
       predictedAfterRetainedBytes: [...documents.values()].reduce((sum, bytes) => sum + bytes, workingBytes),
-      historyBytes: existingHistoryBytes + untrackedBytes,
+      // Source replacement keeps the selection, so the live mask history and the
+      // document both reach is credited once on both sides of the comparison.
+      historyBytes: existingHistoryBytes + untrackedBytes - (state.document.selection
+        ? Math.min(existingHistoryBytes, state.document.selection.data.byteLength,
+          historyRetainedBufferBytes([...commands], [], state.document.selection.data.buffer))
+        : 0),
       additionalCommandHistoryBytes: expectedHistoryBytes - existingHistoryBytes,
     });
     if (verdict.admitted) return true;
