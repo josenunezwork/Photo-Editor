@@ -2384,6 +2384,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
       {selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+          exportProjectName={batchExport.view?.projectName}
+          exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
           busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
           onRetry={() => {
             const operation = selection.result?.operation;

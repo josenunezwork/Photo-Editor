@@ -66,6 +66,85 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog', () => {
+  it('defaults a mixed project to its 13 edited or kept photos and confirms only those photos', async () => {
+    const photos = Array.from({ length: 30 }, (_, index) => ({ ...docs[0]!, id: String(index) }));
+    const kept = photos.slice(0, 13);
+    const onConfirm = vi.fn();
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={photos}
+        scope={PROJECT_COPY.photoScopes.all}
+        lookStates={new Map(photos.map((photo, index) => [photo.id, index < 13 ? 'kept' : 'needs-check']))}
+        onCancel={vi.fn()}
+        onConfirm={onConfirm}
+        open
+        projectName="Catalogue"
+        scopeOptions={[{ id: 'all', documents: photos }, { id: 'edited-kept', documents: kept }]}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+
+    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent)
+      .toContain(COPY.scopeOption(PROJECT_COPY.photoScopes['edited-kept'], 13));
+    const confirm = screen.getByRole('button', { name: COPY.zip(13) });
+    expect(confirm.classList.contains('whitespace-nowrap')).toBe(true);
+    await userEvent.setup().click(confirm);
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      documents: kept,
+      destination: { kind: 'zip' },
+    }));
+  });
+
+  it.each([false, true])('updates the suggested scope after late look states unless All was chosen (%s)', async (choseAll) => {
+    const user = userEvent.setup();
+    const scopeSelect = () => screen.getByRole('combobox', { name: COPY.scopeLabel });
+    const scopes = PROJECT_COPY.photoScopes;
+    const settings = {
+      ...reviewScope,
+      documents: docs,
+      onCancel: vi.fn(),
+      onConfirm: vi.fn(),
+      open: true,
+      projectName: 'Catalogue',
+      scopeOptions: [{ id: 'all', documents: docs }, { id: 'edited-kept', documents: [docs[0]!] }] as const,
+    };
+    const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
+    expect(scopeSelect().textContent).toContain(COPY.scopeOption(scopes.all, 2));
+    expect(screen.getByText(COPY.scopeAppearance(0, 0))).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
+    if (choseAll) {
+      await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes['edited-kept'], 1));
+      await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes.all, 2));
+    }
+
+    rerender(<ProjectBatchExportReviewDialog {...settings}
+      lookStates={new Map([['a', 'kept'], ['b', 'ready']])} />);
+
+    expect(scopeSelect().textContent).toContain(choseAll
+      ? COPY.scopeOption(scopes.all, 2)
+      : COPY.scopeOption(scopes['edited-kept'], 1));
+    expect(screen.getByText(choseAll ? COPY.unchangedPhotos(1) : COPY.scopeAppearance(1, 0))).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(COPY.suffixLabel).value).toBe('listing');
+  });
+
+  it('keeps the shown scope first for a filtered project', () => {
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={docs} scope={PROJECT_COPY.photoScopes.all}
+        lookStates={new Map([['a', 'kept'], ['b', 'ready']])}
+        onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+        scopeOptions={[
+          { id: 'shown', documents: [docs[1]!] },
+          { id: 'all', documents: docs },
+          { id: 'edited-kept', documents: [docs[0]!] },
+        ]}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent)
+      .toContain(COPY.scopeOption(PROJECT_COPY.photoScopes.shown, 1));
+  });
+
   it('offers exact white PNG for a lossy white matte and keeps the choice through confirmation', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
@@ -276,6 +355,32 @@ describe('ProjectBatchExportReviewDialog', () => {
     ));
   });
 
+  it('keeps the folder export scope aligned with the click while the look state resolves', async () => {
+    const photos = [...docs, { ...docs[0]!, id: 'c' }];
+    const directory = { name: 'Destination' };
+    let finishPicking: (value: typeof directory) => void;
+    vi.stubGlobal('showDirectoryPicker', () => new Promise(resolve => { finishPicking = resolve; }));
+    const onConfirm = vi.fn();
+    const settings = {
+      ...reviewScope,
+      documents: photos,
+      onCancel: vi.fn(),
+      onConfirm,
+      open: true,
+      projectName: 'Catalogue',
+      scopeOptions: [{ id: 'all', documents: photos }, { id: 'edited-kept', documents: [docs[0]!] }] as const,
+    };
+    const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
+    await userEvent.setup().click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
+    rerender(<ProjectBatchExportReviewDialog {...settings} lookStates={new Map([['a', 'kept'], ['b', 'ready']])} />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) }).disabled).toBe(true);
+    finishPicking!(directory);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents: photos,
+      destination: { kind: 'folder', directory },
+    })));
+  });
+
   it.each(['folder', 'zip'] as const)('keeps the original sequence for the last photo and offers %s again', async destination => {
     const user = userEvent.setup();
     const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' as const };
@@ -423,11 +528,17 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     expect(screen.getByRole('dialog', { name: COPY.projectTitle })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent).toContain(COPY.scopeOption(scopeNames.all, 3));
+    const scopeSelect = screen.getByRole('combobox', { name: COPY.scopeLabel });
+    expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames['edited-kept'], 1));
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.all, 3));
     expect(screen.getByRole('button', { name: COPY.zip(3) })).toBeTruthy();
-
-    expect(screen.getByText(COPY.scopeAppearance(1, 1))).toBeTruthy();
-    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames['edited-kept'], 1));
+    expect(screen.getByText(COPY.unchangedPhotos(2))).toBeTruthy();
+    const keptOnly = screen.getByRole('button', { name: COPY.exportOnlyKept(1) });
+    await user.tab();
+    expect(document.activeElement).toBe(keptOnly);
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(scopeSelect);
+    expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.confirm(1) })).toBeTruthy();
 
