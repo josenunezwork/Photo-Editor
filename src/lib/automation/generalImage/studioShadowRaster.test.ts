@@ -169,7 +169,7 @@ describe('studio shadow planner program', () => {
     expect(red(left.raster, 64, 71)).toBeLessThan(235);
     expect(red(right.raster, 64, 71)).toBeLessThan(235);
     const falloff = Array.from({ length: 16 }, (_, i) => red(front.raster, 64, 74 + i));
-    expect(falloff).toEqual(falloff.toSorted((a, b) => a - b));
+    expect(falloff).toEqual([...falloff].sort((a, b) => a - b));
     expect(falloff[0]).toBeLessThan(250);
     expect(falloff.at(-1)).toBe(250);
   });
