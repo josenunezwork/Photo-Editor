@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f87ec866398f58b7f69f699d8ad66261c920795b",
-  "editorRevision": "f87ec866398f58b7f69f699d8ad66261c920795b",
+  "qualifiedBase": "1d1add7e2b80a96301b049ab7eda470b395d968d",
+  "editorRevision": "1d1add7e2b80a96301b049ab7eda470b395d968d",
   "files": [
     {
       "path": "index.html",
@@ -1441,8 +1441,8 @@
     },
     {
       "path": "scripts/generalImageWorker/contactShadow.py",
-      "sha256": "f99abfaceb1dea1db51af2e10a0949c8aaa86ed7526c449d70aa26c0ca2ee254",
-      "bytes": 41397
+      "sha256": "27044130af56bafac4a493cd93538e3865b82c1719cf11ab0cea91e774ba4be1",
+      "bytes": 47711
     },
     {
       "path": "scripts/generalImageWorker/contactShadow_test.py",
@@ -1456,8 +1456,8 @@
     },
     {
       "path": "scripts/generalImageWorker/defringeSubjectEdges.py",
-      "sha256": "f800d88be44287c03b25ab0f20867333a95aa03246b845a655dfced6009bd28d",
-      "bytes": 38873
+      "sha256": "24fd89c35e5fcfa6af199e62397cef1ee383f26c2a2e6c3c34379ac0134a2a81",
+      "bytes": 53753
     },
     {
       "path": "scripts/generalImageWorker/defringeSubjectEdges_test.py",
@@ -1551,8 +1551,8 @@
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
-      "sha256": "6b9476a3aa88f446995d1af951808518df0b91a89eb4357cd6bfc933857d9dca",
-      "bytes": 23259
+      "sha256": "63950c90febfaeee448f1d5150d8f542082a161b7f4e6665b310c66eacfa6fec",
+      "bytes": 37077
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject_test.py",
@@ -5601,8 +5601,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "6bcc1a180b91ed43f1f550f5ac17cd780959606974c91f37e67539d032e4b9c4",
-      "bytes": 26955
+      "sha256": "1e01989bbec1abe96164442280186c691744f8f1e0b5c25ce1a20ae934f7d573",
+      "bytes": 49037
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -6236,8 +6236,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
-      "sha256": "896d919f9dac0caa862b16a558630179cbc5c3ae9fcaa7e743b651fb1ae01cba",
-      "bytes": 14952
+      "sha256": "3c16aa8209e8f33c4844d35852348bc29c8b7501d5a0e547a2787ddf898b3a8a",
+      "bytes": 16551
+    },
+    {
+      "path": "src/lib/automation/generalImage/seamContourColour.ts",
+      "sha256": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019",
+      "bytes": 6914
     },
     {
       "path": "src/lib/automation/generalImage/selectiveCrop.ts",
@@ -6341,8 +6346,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/studioShadowRaster.ts",
-      "sha256": "2a046d338b64b1c3d3bae2bd10bb8c84fd31cfe7a59d951860696fe109667088",
-      "bytes": 11108
+      "sha256": "b47db84db90133c90adace7b0e5255bcd4c3cef8c5859b9656236fc6a48ea5a8",
+      "bytes": 14942
     },
     {
       "path": "src/lib/automation/generalImage/targetColorResolver.ts",
