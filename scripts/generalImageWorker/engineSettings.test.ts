@@ -27,12 +27,34 @@ const ports = (overrides: Partial<EngineDoctorPorts> = {}): EngineDoctorPorts =>
 
 describe('engine settings', () => {
   it('defaults the normal engine to a bounded image service while preserving explicit settings', () => {
-    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService([]))).toMatchObject({ imageProvider: 'openai', imageCost: 500_000 });
-    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--planner-provider', 'gemini']))).toMatchObject({ imageProvider: 'gemini', imageCost: 1_500_000 });
-    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini']))).toMatchObject({ imageProvider: 'gemini', imageCost: 1_500_000 });
-    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--image-providers', 'openai,gemini']))).toMatchObject({ imageProviders: ['openai', 'gemini'], imageCost: 1_500_000 });
-    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--image-provider', 'none']))).toMatchObject({ imageCost: null });
-    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--image-provider', 'openai', '--image-cost-micros', '250000']))).toMatchObject({ imageCost: 250_000 });
+    const configure = (args: string[]) => generalImageLauncherBackendConfiguration(defaultEngineImageService(args, { hasGeminiKey: true, hasOpenAIKey: true }));
+    expect(configure([])).toMatchObject({ imageProviders: ['gemini', 'openai'], imageCost: 500_000 });
+    expect(configure(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toMatchObject({ imageProvider: 'gemini', imageCost: 1_500_000 });
+    expect(configure(['--image-providers', 'openai,gemini'])).toMatchObject({ imageProviders: ['openai', 'gemini'], imageCost: 1_500_000 });
+    expect(configure(['--image-provider', 'none'])).toMatchObject({ imageCost: null });
+    expect(configure(['--image-provider', 'openai', '--image-cost-micros', '250000'])).toMatchObject({ imageCost: 250_000 });
+  });
+
+  const credentialCases: [Record<string, string>, string[]][] = [
+    [{ gemini: 'gemini-fixture', openai: 'openai-fixture' }, ['--image-providers', 'gemini,openai', '--image-cost-micros', '500000']],
+    [{ gemini: 'gemini-fixture' }, ['--image-provider', 'gemini', '--image-cost-micros', '500000']],
+    [{ openai: 'openai-fixture' }, ['--image-provider', 'openai', '--image-cost-micros', '500000']],
+    [{}, ['--image-provider', 'none']],
+  ];
+  it.each(credentialCases)('selects only available image providers from either selected credential source (%#)', async (available, expected) => {
+    const args = ['--planner-provider', 'codex-cli'];
+    const sessionArgs = [...args, '--credential-source', 'photo-editor-session'];
+    const [environment, session] = await Promise.all([
+      prepareEngineLaunch(args, ports({ environment: { GOOGLE_API_KEY: available.gemini, OPENAI_API_KEY: available.openai } })),
+      prepareEngineLaunch(sessionArgs, ports({
+        environment: { GEMINI_API_KEY: 'ignored-env-gemini', OPENAI_API_KEY: 'ignored-env-openai' },
+        loadSessionClient: readySessionClient(available),
+      })),
+    ]);
+    expect(environment.args).toEqual([...args, ...expected]);
+    expect(session.args).toEqual([...sessionArgs, ...expected]);
+    expect(environment.checks.find(check => check.name === 'Image service')?.ok).toBe(true);
+    expect(session.checks.find(check => check.name === 'Image service')?.ok).toBe(true);
   });
 
   it('uses the prepared service for doctor and falls back when only its credential is missing', async () => {
@@ -366,7 +388,7 @@ describe('image service line', () => {
     expect(gemini).toEqual({
       name: 'Image service',
       ok: true,
-      detail: 'On: gemini, up to $2.00 per image request. Gemini reserves at least $1.50 per image request; actual charges are typically lower and are taken from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
+      detail: 'On: gemini, up to $2.00 per image request. Gemini needs $1.50 available for full-photo or reference requests. Regional edits can use a smaller allowance. Actual charges are taken from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
     });
     expect(gemini?.detail).not.toMatch(/cents|\$0\./i);
 
@@ -380,7 +402,7 @@ describe('image service line', () => {
     expect(geminiWithReceipts).toEqual({
       name: 'Image service',
       ok: true,
-      detail: 'On: gemini, up to $1.50 per image request. Gemini reserves at least $1.50 per image request; typical recorded charge is $0.047684 and is taken from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
+      detail: 'On: gemini, up to $1.50 per image request. Gemini needs $1.50 available for full-photo or reference requests. Regional edits can use a smaller allowance. Typical recorded charge is $0.047684 from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
     });
 
     const openai = await imageService(['--image-cost-micros', '250000'], { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } });
