@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { CatalogueUsageError, type PresentationSpec } from './spec';
@@ -23,6 +24,60 @@ export interface Listing extends Record<string, unknown> { id: string; title: st
 export interface ListingImage extends Record<string, unknown> { path: string; id?: string }
 export interface PlannedImage { id: string; listing: Listing; image: ListingImage; index: number; originalFilename: string; filenames: string[] }
 export interface CatalogueRenderIdentity { fingerprint: string; renderFingerprint: string }
+
+// Bump for changes to the checkpoint payload or to its deterministic decode, matte or evidence dependencies.
+const CPU_SEPARATION_CHECKPOINT_REVISION = 1;
+
+export async function cpuSeparationImplementation(): Promise<string | undefined> {
+  const sources = [
+    '../../package-lock.json',
+    '../marketplaceBatch/decode.ts',
+    '../marketplaceBatch/iccConvert.ts',
+    '../marketplaceBatch/pipeline.ts',
+    '../marketplaceBatch/segmentation.ts',
+    '../../src/lib/marketplace/productSeparation.ts',
+    '../../src/lib/marketplace/plainBackgroundCutout.ts',
+    '../../src/lib/marketplace/color.ts',
+    '../../src/lib/marketplace/cutoutDetails.ts',
+    '../../src/lib/marketplace/layout.ts',
+    '../../src/lib/marketplace/subject.ts',
+    '../../src/lib/marketplace/maskSanity.ts',
+    '../../src/lib/marketplace/morphology.ts',
+    '../../src/lib/marketplace/types.ts',
+    '../../src/lib/automation/agent/agentColorDifference.ts',
+    '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
+    '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
+    '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
+    '../../src/lib/bytes.ts',
+    '../../src/lib/color/color.ts',
+    '../../src/lib/image/colorProfile.ts',
+    '../../src/lib/image/documentColorSettings.ts',
+    '../../src/lib/library/captureMetadata.ts',
+    '../../src/lib/mathUtils.ts',
+    '../../src/lib/retainedBufferBytes.ts',
+    '../../src/model/Selection.ts',
+    '../../src/model/selectionBlockSummary.ts',
+    '../../src/tools/select/fuzzy.ts',
+  ];
+  try {
+    const revisions = await Promise.all(sources.map(async path => hash(await readFile(new URL(path, import.meta.url)))));
+    return hash(canonical([CPU_SEPARATION_CHECKPOINT_REVISION, process.versions.node, process.arch, revisions]));
+  } catch {
+    // If the running implementation cannot be identified, only final-output resume is available.
+  }
+}
+
+export function cpuSeparationKey(input: {
+  implementation: string;
+  sourceSha256: string;
+  tonedSourceSha256: string;
+  toneStage: string;
+  toneAdjustment: unknown;
+  settings: { subjectPolicy: string; holePolicy: string };
+}): string {
+  // The encoded digests bind EXIF orientation, ICC and any original alpha before decoding.
+  return hash(canonical(input));
+}
 
 export function listingRenderDigest(listing: Listing): string {
   // Only listing price is known to be unused by rendering, naming and QC. Keep unknown fields bound.

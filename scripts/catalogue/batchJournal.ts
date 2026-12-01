@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { canonical, hash } from './identity';
 import { directory, environmentError, inside, json, message, outputPath } from './storage';
 
@@ -30,12 +32,23 @@ export async function batchInput(path: string): Promise<string> {
   return refuseHeldOutPath(await realpath(refuseHeldOutPath(path)));
 }
 
-export async function batchRead(path: string): Promise<Buffer> {
+export async function batchRead(path: string, maxBytes?: number): Promise<Buffer> {
   await batchInput(path);
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await handle.stat()).isFile()) throw new Error('Expected a regular file: ' + path);
-    return await handle.readFile();
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error('Expected a regular file: ' + path);
+    if (maxBytes === undefined) return await handle.readFile();
+    if (info.size > maxBytes) throw new Error('Batch file exceeds its size limit: ' + path);
+    const bytes = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset !== info.size) throw new Error('Batch file changed during the read: ' + path);
+    return bytes.subarray(0, offset);
   } finally {
     await handle.close();
   }
@@ -98,6 +111,67 @@ export async function clearPendingBatchWrites(root: string): Promise<void> {
   await directory(staging);
   for (const entry of await readdir(staging, { withFileTypes: true })) {
     if (entry.isFile() && /^[\da-f-]{36}$/u.test(entry.name)) await unlink(join(staging, entry.name));
+  }
+}
+
+const CHECKPOINT_DIRECTORY = '.separation-checkpoints';
+const CHECKPOINT_NAME = /^[a-f0-9]{64}\.bin$/u;
+const MAX_CHECKPOINT_BYTES = 64 * 1024 ** 2;
+const MAX_CHECKPOINT_PAYLOAD = 192 * 1024 ** 2;
+const CAMPAIGN_CHECKPOINT_BYTES = 256 * 1024 ** 2;
+const DIGEST_BYTES = 32;
+
+/** Owned by the output-root lock. Cache loss is recoverable, so an unavailable entry is a miss. */
+export class SeparationCheckpoints {
+  private usedBytes: number | undefined;
+
+  constructor(private readonly root: string) {}
+
+  async read(key: string): Promise<unknown> {
+    const name = key + '.bin';
+    if (!CHECKPOINT_NAME.test(name)) return;
+    const path = join(this.root, CHECKPOINT_DIRECTORY, name);
+    try {
+      if (await batchInput(path) !== path) return;
+      const bytes = await batchRead(path, MAX_CHECKPOINT_BYTES);
+      if (bytes.length <= DIGEST_BYTES) return;
+      const payload = bytes.subarray(DIGEST_BYTES);
+      if (hash(payload) !== bytes.subarray(0, DIGEST_BYTES).toString('hex')) return;
+      const envelope = deserialize(inflateRawSync(payload, { maxOutputLength: MAX_CHECKPOINT_PAYLOAD })) as
+        { key?: unknown; value?: unknown } | null;
+      if (envelope?.key === key) return envelope.value;
+    } catch {
+      // A cache miss still runs the authoritative separation and qualification.
+    }
+  }
+
+  async write(key: string, value: unknown): Promise<void> {
+    const name = key + '.bin';
+    if (!CHECKPOINT_NAME.test(name)) return;
+    const cache = join(this.root, CHECKPOINT_DIRECTORY);
+    try {
+      await directory(cache);
+      if (this.usedBytes === undefined) {
+        let used = 0;
+        for (const entry of await readdir(cache, { withFileTypes: true })) {
+          if (entry.isFile() && CHECKPOINT_NAME.test(entry.name)) used += (await lstat(join(cache, entry.name))).size;
+        }
+        this.usedBytes = used;
+      }
+      if (this.usedBytes >= CAMPAIGN_CHECKPOINT_BYTES) return;
+      const raw = serialize({ key, value });
+      if (raw.length > MAX_CHECKPOINT_PAYLOAD) return;
+      const payload = deflateRawSync(raw, { level: 1 });
+      const size = DIGEST_BYTES + payload.length;
+      // Reserve the whole pending write, including when replacing a damaged entry.
+      if (size > MAX_CHECKPOINT_BYTES || this.usedBytes + size > CAMPAIGN_CHECKPOINT_BYTES) return;
+      const previous = await lstat(join(cache, name)).catch(error => { if (!missing(error)) throw error; });
+      if (previous && !previous.isFile()) return;
+      await batchWrite(this.root, join(CHECKPOINT_DIRECTORY, name), Buffer.concat([Buffer.from(hash(payload), 'hex'), payload], size));
+      this.usedBytes += size - (previous?.size ?? 0);
+    } catch {
+      // Failure to save optional scratch data cannot withhold a candidate.
+    }
   }
 }
 
