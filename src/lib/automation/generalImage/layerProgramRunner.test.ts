@@ -17,7 +17,6 @@ import {
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { evaluateProgramMeasuredChecks, measureFrameMarginsCheck, REFRAME_LAYER_ID } from './measuredVerification';
-import { generalImageFramePreviewSize } from './framing';
 import {
   createSteerEpochFence,
   diffLayerPrograms,
