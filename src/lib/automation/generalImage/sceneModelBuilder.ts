@@ -2176,7 +2176,7 @@ class SceneModelImpl implements SceneModel {
 
   // ── Executor & PartAtlas API ──────────────────────────────────────────────
 
-  toPartAtlas(sourceNative?: RgbaImage): PartAtlas {
+  toPartAtlas(sourceNative?: RgbaImage, nativeSilhouetteSize = this.nativeSize): PartAtlas {
     const workingSize = this.workingSize;
     const nativeSize = this.nativeSize;
     return Object.freeze({
@@ -2210,6 +2210,31 @@ class SceneModelImpl implements SceneModel {
         }
         const mask = part.mask.resolveNativeMask(sourceNative);
         return part.writeScope ? limitWriteAlpha(mask, part.writeScope(grid, { x: 0, y: 0, ...nativeSize }, nativeSize, true)) : mask;
+      },
+      nativeSilhouetteSize,
+      getNativeSilhouette: (ref: PartRef, roi = { x: 0, y: 0, ...nativeSilhouetteSize }): Uint8Array | null => {
+        const part = this.resolvePartByRef(ref);
+        if (!part) return null;
+        const working = part.mask.resolveWorkingMask();
+        const native = sameFrameSize(nativeSilhouetteSize, nativeSize) ? part.mask.nativeRoi : null;
+        const alpha = new Uint8Array(roi.width * roi.height);
+        // Pixel centres retain the working contour without turning the interpolation fringe into subject pixels.
+        for (let y = 0; y < roi.height; y++) {
+          const ny = roi.y + y;
+          if (ny < 0 || ny >= nativeSilhouetteSize.height) continue;
+          const wy = Math.floor((ny + 0.5) * workingSize.height / nativeSilhouetteSize.height);
+          for (let x = 0; x < roi.width; x++) {
+            const nx = roi.x + x;
+            if (nx < 0 || nx >= nativeSilhouetteSize.width) continue;
+            const wx = Math.floor((nx + 0.5) * workingSize.width / nativeSilhouetteSize.width);
+            const value = native && nx >= native.box.x && nx < native.box.x + native.box.width
+              && ny >= native.box.y && ny < native.box.y + native.box.height
+              ? native.alpha[(ny - native.box.y) * native.box.width + nx - native.box.x]
+              : working[wy * workingSize.width + wx];
+            if (value) alpha[y * roi.width + x] = 255;
+          }
+        }
+        return part.writeScope ? limitWriteAlpha(alpha, part.writeScope('native-roi', roi, nativeSilhouetteSize, true)) : alpha;
       },
       getWriteScope: (ref: PartRef) => this.resolvePartByRef(ref)?.writeScope,
       getMarkCore: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
