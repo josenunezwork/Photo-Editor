@@ -160,7 +160,7 @@ export function GeneralImageLayerProgramPanel({
           className="grid gap-1.5 border-t border-border pt-2"
         >
           <p className="text-[11px] font-medium text-secondary">{COPY.doubtsHeading}</p>
-          {verdict?.state === 'look' ? (
+          {verdict?.state === 'look' && doubts.some(doubt => doubt.groundedMarkTargetId === undefined) ? (
             <p data-general-image-look-explanation="true" className="text-[11px] leading-4 text-secondary">
               {COPY.lookExplanation}
             </p>

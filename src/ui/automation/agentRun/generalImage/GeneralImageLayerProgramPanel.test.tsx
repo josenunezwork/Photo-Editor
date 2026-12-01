@@ -90,6 +90,7 @@ describe('GeneralImageLayerProgramPanel', () => {
     const onFocus = vi.fn();
     render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts: [doubt] }}
       onFocusDoubtBox={onFocus} onRepairDoubt={vi.fn()} />);
+    expect(screen.queryByText(COPY.lookExplanation)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: `${COPY.doubtLocationCue(1)}: ${doubt.note}` }));
     expect(onFocus).toHaveBeenCalledWith(doubt.box, doubt);
     expect(screen.queryByRole('button', { name: `${COPY.repairDoubtAction}: ${doubt.note}` })).toBeNull();
