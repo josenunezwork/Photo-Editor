@@ -92,8 +92,9 @@ describe('Ask spot healing handoff', () => {
     expect(update).toHaveBeenCalledTimes(14);
     const kept = handoff.keep();
     expect(kept).not.toBeNull();
+    expect(kept?.components.filter(component => component.status === 'changed')).toHaveLength(12);
     expect(store().activeTool).toBe('move');
-    expect(store().history.undoStack).toEqual([...history.undoStack, kept]);
+    expect(store().history.undoStack).toEqual([...history.undoStack, kept?.command]);
     expect(Buffer.from(draw(store().document!))).toEqual(Buffer.from(visible));
     store().undo();
     expect(store().history.undoStack).toEqual(history.undoStack);

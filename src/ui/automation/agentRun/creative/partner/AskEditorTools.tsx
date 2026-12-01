@@ -88,7 +88,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
             setFailed(!kept);
             if (!kept) return;
             handledSpotRef.current = spotRequestKey ?? null;
-            setSpotReceipt({ command: kept, count: spotDraft.changed });
+            setSpotReceipt({ command: kept.command, count: kept.components.filter(component => component.status === 'changed').length });
             setSpotDraft(null);
             spotCompleteRef.current?.();
             composerRef.current?.focus({ preventScroll: true });

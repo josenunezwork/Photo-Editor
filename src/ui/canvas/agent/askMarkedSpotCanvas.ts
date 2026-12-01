@@ -1,5 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
-import { solveMarkedSpotHeal, type SpotHealPatch } from '@/lib/automation/generalImage/markedSpotHeal';
+import { solveMarkedSpotHeal, type SpotHealComponentReceipt, type SpotHealPatch } from '@/lib/automation/generalImage/markedSpotHeal';
 import type { MarkedHealPoint, SpotHealRect } from '@/lib/automation/generalImage/operationRegistry';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
@@ -45,7 +45,7 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
       && !live.studioPublicationTransitionQuarantine && isCompositeChannelView(live.channelView) && !port.renderer.isContextLost();
   };
 
-  function prepare(patches: readonly SpotHealPatch[]) {
+  function prepare(patches: readonly SpotHealPatch[], components: readonly SpotHealComponentReceipt[]) {
     const group = createGroupLayer({ name: copy.repairName, width: document!.width, height: document!.height, collapsed: true });
     const entries = patches.map((patch, i) => ({
       patch,
@@ -72,7 +72,7 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
         throw error;
       }
     };
-    return { after, install, dispose, bytes: patches.reduce((total, patch) => total + patch.rgba.byteLength, 0) };
+    return { after, install, dispose, components, bytes: patches.reduce((total, patch) => total + patch.rgba.byteLength, 0) };
   }
 
   const clear = () => {
@@ -117,7 +117,7 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
       for (const [key, value] of reads) if (!usedReads.includes(value)) reads.delete(key);
       if (!draft.patches?.length || !current()) return { components: draft.components, visible: false };
 
-      const next = prepare(draft.patches);
+      const next = prepare(draft.patches, draft.components);
       const fail = { components: draft.components, visible: false };
       if (!admitPredictedDocumentByteGrowth({
         beforeDocument: document,
@@ -164,7 +164,8 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
       }
     },
     keep() {
-      if (!staged || !lease || !displayed || !current()) return null;
+      if (!staged || !lease || !displayed || !current()
+        || staged.components.some(component => component.status === 'refused')) return null;
       const step = staged;
       const expectedReads = shownReads;
       clear();
@@ -183,7 +184,7 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
             copy.repairName, document, step.after, step.install, step.dispose, undefined, step.bytes,
           );
           const command = commandPublishedForWitness(witness);
-          if (command) return command;
+          if (command) return { command, components: step.components };
         }
       } catch {
         // A thrown observer may follow publication. Leave referenced resources

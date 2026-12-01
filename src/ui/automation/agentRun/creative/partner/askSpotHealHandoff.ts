@@ -3,7 +3,6 @@ import { SPOT_HEAL_MAX_POINTS, type MarkedHealPoint } from '@/lib/automation/gen
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { useEditorStore } from '@/state/editorStore';
-import type { Command } from '@/state/history';
 import { openAskMarkedSpotCanvas, type AskSpotCanvasPort } from '@/ui/canvas/agent/askMarkedSpotCanvas';
 import { bindAskSpotPoint } from '@/ui/canvas/agent/askSpotPointPort';
 import { ASK_COPY } from './askCopy';
@@ -18,7 +17,7 @@ export interface AskSpotDraftStatus {
 
 interface AskSpotHandoff {
   removeLast(): void;
-  keep(): Command | null;
+  keep(): ReturnType<NonNullable<ReturnType<typeof openAskMarkedSpotCanvas>>['keep']>;
   dismiss(): void;
   release(): void;
 }
