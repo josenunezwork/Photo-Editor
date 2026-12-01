@@ -17,6 +17,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { PREFERENCES_COLORS_STORAGE_NOTE } from './preferencesCopy';
 
 /** Why Reset Workspace is off, shown beside it rather than left to a hover. */
 const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
@@ -196,11 +197,14 @@ export function PreferencesDialog({
             )}
           </div>
         </section>
-        <section aria-labelledby="preferences-colors-heading" className="space-y-2 border-t border-border pt-3">
+        <section aria-describedby="preferences-colors-storage" aria-labelledby="preferences-colors-heading" className="space-y-2 border-t border-border pt-3">
           {/* Reset Colors is the section's own action, on its heading row, so the
               footer has one obvious button and the dialog does not grow. */}
           <div className="flex items-center justify-between gap-2">
-            <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-colors-heading">Colors</div>
+            <div>
+              <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-colors-heading">Colors</div>
+              <p className="text-[11px] text-muted" id="preferences-colors-storage">{PREFERENCES_COLORS_STORAGE_NOTE}</p>
+            </div>
             <button
               className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
               onClick={onResetColors}

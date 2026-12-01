@@ -33,11 +33,10 @@ Marching ants around a selection stop crawling when reduced motion is requested.
 
 ### Theme
 
-After you open or continue a document, **Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**,
-**light**, and **system**. While the Project Hub is open, the menu bar shows only **File** and
-**Help**, so Preferences is unavailable there. `system` follows `prefers-color-scheme`, and it
-re-resolves live when the OS preference changes — you do not have to reload. The choice is applied
-to the document root before React renders, so there is no flash of the wrong palette on boot, and it
+From Start or the editor, **Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**,
+**light**, and **system**. You can also find Preferences in **Search Commands** before opening
+a document. `system` follows `prefers-color-scheme` live when the OS preference changes. The choice
+is applied to the document root before React renders, so there is no flash of the wrong palette on boot, and it
 also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
 chrome colour.
 

@@ -5,7 +5,7 @@ import {
   HUB_VIEW_MENU_COMMAND_TITLES,
   HUB_WINDOW_MENU_COMMAND_TITLES,
   hubPaletteCommandAvailability,
-  isHubFileMenuCommandTitle,
+  isHubMenuCommandTitle,
   menuItemRequiresInput,
   stripMenuCommandTitle,
 } from './menuCommands';
@@ -29,10 +29,10 @@ describe('stripMenuCommandTitle', () => {
   });
 });
 
-describe('isHubFileMenuCommandTitle', () => {
-  it('keeps only the four library-relevant File commands', () => {
+describe('isHubMenuCommandTitle', () => {
+  it('keeps the library-relevant File commands', () => {
     for (const title of HUB_FILE_MENU_COMMAND_TITLES) {
-      expect(isHubFileMenuCommandTitle(title)).toBe(true);
+      expect(isHubMenuCommandTitle('File', title)).toBe(true);
     }
     expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New', 'Open', 'Open Recent', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
   });
@@ -48,12 +48,20 @@ describe('isHubFileMenuCommandTitle', () => {
       'Export for Web',
       'Copy to Clipboard',
     ]) {
-      expect(isHubFileMenuCommandTitle(title)).toBe(false);
+      expect(isHubMenuCommandTitle('File', title)).toBe(false);
     }
   });
 });
 
 describe('hubPaletteCommandAvailability', () => {
+  it.each([false, true])('allows Edit → Preferences on the Hub with hasDocument=%s', (hasDocument) => {
+    expect(hubPaletteCommandAvailability({
+      enabled: true,
+      group: 'Edit',
+      title: stripMenuCommandTitle('Preferences…'),
+    }, true, hasDocument)).toEqual({ enabled: true });
+  });
+
   it('keeps visible Hub actions and the idempotent Hub route available', () => {
     expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Open' }, true)).toEqual({ enabled: true });
     expect(hubPaletteCommandAvailability({ enabled: true, group: 'Help', title: 'Keyboard Shortcuts' }, true)).toEqual({ enabled: true });
@@ -77,6 +85,8 @@ describe('hubPaletteCommandAvailability', () => {
   it('holds otherwise runnable editor commands with context-aware guidance', () => {
     for (const command of [
       { enabled: true, group: 'Edit', title: 'Undo' },
+      { enabled: true, group: 'Edit', title: 'Paste / Place Image' },
+      { enabled: true, group: 'Tools', title: 'Preferences' },
       { enabled: true, group: 'Window', title: 'Focus Layers Panel' },
       { enabled: true, group: 'Tools', title: 'Brush' },
       { enabled: true, group: 'Tool Options', title: 'Color Picker: Point Sample' },

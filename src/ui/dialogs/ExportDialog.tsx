@@ -373,6 +373,16 @@ export function ExportDialog({
     setBitDepth(preset.bitDepth ?? 8);
     setQuickPresetId(preset.id);
     setPresetSaveNotice('');
+
+    if (preset.id === 'last-used') {
+      const { maxBytes } = preset;
+      setByteLimitDraft(maxBytes === undefined ? INITIAL_EXPORT_BYTE_LIMIT_DRAFT : {
+        ...INITIAL_EXPORT_BYTE_LIMIT_DRAFT,
+        enabled: true,
+        value: maxBytes.toString(),
+        unit: 'bytes',
+      });
+    }
   };
   const chooseFormat = (format: ExportFormat) => {
     rememberFormatDraft();
