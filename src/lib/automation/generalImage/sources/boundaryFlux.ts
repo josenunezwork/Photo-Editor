@@ -21,9 +21,12 @@ const FLANK_OFFSET = 1.5;
 const TRACE_DEPTH = 3.5;
 const GRADIENT_RADIUS = 2;
 const MIN_EDGE = 12;
+const MIN_WITNESS_CONTRAST = 2 * MIN_EDGE;
 const MIN_ENTRY_ALIGNMENT = 0.35;
+const MIN_EDGE_RECOVERY = 1 / 8;
 const TRANSVERSE_SAMPLE_OFFSETS = [0, -0.75, 0.75];
 const INWARD_AXES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const OPPOSITE_FACES = [[0, 1], [2, 3]] as const;
 
 function sampleRgb(raster: Raster, { x, y }: Point, admits?: (x: number, y: number) => boolean): Rgb | null {
   const { data, width, height } = raster;
@@ -170,26 +173,30 @@ export function corroboratesBoundaryFlux(
   witnesses: readonly FluxWitness[], baseline: FluxMeasurement, challenger: FluxMeasurement,
 ): boolean {
   if (witnesses.length < MIN_WITNESSES || challenger.meanError >= baseline.meanError) return false;
-  const faces = INWARD_AXES.map(() => ({ count: 0, support: 0, opposition: 0, weight: 0 }));
+  const faces = INWARD_AXES.map(() => ({ count: 0, support: 0, opposition: 0, weight: 0, recovery: 0, signal: 0 }));
   for (const [i, witness] of witnesses.entries()) {
     const [left, right] = witness.exterior;
     const contrast = left.reduce((sum, channel, c) => sum + Math.abs(channel - right[c]!), 0) / 3;
-    if (contrast < MIN_EDGE) continue;
+    // The gradient detector also responds to shallow shading. A visible flank step is stronger evidence.
+    if (contrast < MIN_WITNESS_CONTRAST) continue;
     const face = faces[witness.face]!;
     face.weight += witness.weight;
     const reduction = baseline.errors[i]! - challenger.errors[i]!;
+    face.recovery += witness.weight * reduction;
+    face.signal += witness.weight * contrast;
     // A small difference at a strong edge is compatible with uncertainty in its projected position.
-    if (reduction >= contrast / 8 && reduction >= baseline.errors[i]! / 4) {
+    if (reduction >= contrast * MIN_EDGE_RECOVERY && reduction >= baseline.errors[i]! / 4) {
       face.count++;
       face.support += witness.weight;
-    } else if (-reduction >= contrast / 8 && -reduction >= challenger.errors[i]! / 4) {
+    } else if (-reduction >= contrast * MIN_EDGE_RECOVERY && -reduction >= challenger.errors[i]! / 4) {
       face.opposition += witness.weight;
     }
   }
-  const supportsRepair = ({ count, support, opposition, weight }: (typeof faces)[number]) =>
-    count >= MIN_FACE_WITNESSES && support >= weight / 3 && support >= 2 * opposition;
-  return (supportsRepair(faces[0]!) && supportsRepair(faces[1]!))
-    || (supportsRepair(faces[2]!) && supportsRepair(faces[3]!));
+  // Count the net signal as well as votes. Several small improvements can otherwise hide a larger break.
+  const supportsRepair = ({ count, support, opposition, weight, recovery, signal }: (typeof faces)[number]) =>
+    count >= MIN_FACE_WITNESSES && support >= weight / 3 && support >= 2 * opposition
+    && recovery >= signal * MIN_EDGE_RECOVERY;
+  return OPPOSITE_FACES.some(([a, b]) => supportsRepair(faces[a]!) && supportsRepair(faces[b]!));
 }
 
 interface FluxCandidate {

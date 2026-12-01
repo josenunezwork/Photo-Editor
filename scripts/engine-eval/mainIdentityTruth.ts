@@ -1,9 +1,38 @@
 import { join } from 'node:path';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
+import { rastersIdenticalInRoi, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { readImageRgba } from './imageIo';
 import { developmentPath } from './removalPhysicsBank';
 import type { RehearsalCase, RehearsalCompetitionFrame } from './rehearseStructuredRemoval';
+
+type FluxTools = typeof import('@/lib/automation/generalImage/sources/boundaryFlux');
+const fluxTools = Object.values(import.meta.glob<FluxTools>(
+  '/src/lib/automation/generalImage/sources/boundaryFlux.ts', { eager: true },
+))[0];
+
+function traceCompetition(frame: RehearsalCompetitionFrame) {
+  const { competition, matte, working } = frame;
+  if (!fluxTools?.measureBoundaryFlux || !matte || competition?.boundaryFluxWitnesses === undefined) return;
+  const witnesses = fluxTools.traceBoundaryFlux(working, matte);
+  const distinct: RenderedLayerCandidate[] = [];
+  for (const candidate of competition.candidates) {
+    if (!candidate.score.passedHardChecks || candidate.proposal.sourceKind === 'fill:continue-seam'
+      || distinct.some(previous => rastersIdenticalInRoi(previous.raster, candidate.raster, matte.roi))) continue;
+    distinct.push(candidate);
+  }
+  return {
+    roi: matte.roi,
+    witnesses: witnesses.map(({ face, weight, exterior: [a, b] }) => ({
+      face, weight, contrast: a.reduce((sum, channel, i) => sum + Math.abs(channel - b[i]!), 0) / 3,
+    })),
+    candidates: distinct.map(candidate => ({
+      id: candidate.proposal.id,
+      score: candidate.score.compositeScore,
+      ...fluxTools.measureBoundaryFlux(candidate.raster, witnesses),
+    })),
+  };
+}
 
 export interface RemovalTruthObservation {
   readonly family: string;
@@ -14,6 +43,8 @@ export interface RemovalTruthObservation {
   readonly loss?: number;
   readonly oracle?: number;
   readonly oracleWinner?: string;
+  readonly flux?: ReturnType<typeof traceCompetition>;
+  readonly candidateLosses?: Readonly<Record<string, number>>;
 }
 
 interface TruthFiles {
@@ -90,6 +121,7 @@ export async function observeRemovalTruth(
     winner: competition?.winner.proposal.id ?? 'no-draft',
     drafts: competition?.candidates.length ?? 0,
     witnesses: competition?.boundaryFluxWitnesses,
+    flux: traceCompetition(frame),
   };
   // Only the planted retained examples have a matching clean reference.
   const files = retained ? (/^R(0[1-4]|12)-/.test(item.id) ? {
@@ -108,5 +140,6 @@ export async function observeRemovalTruth(
   })).sort((a, b) => a.loss - b.loss);
   const picked = ranked.find(candidate => candidate.id === observation.winner);
   if (!picked || !ranked[0]) throw new Error('The routed draft is absent from its competition.');
-  return { ...observation, loss: picked.loss, oracle: ranked[0].loss, oracleWinner: ranked[0].id };
+  return { ...observation, loss: picked.loss, oracle: ranked[0].loss, oracleWinner: ranked[0].id,
+    candidateLosses: Object.fromEntries(ranked.map(candidate => [candidate.id, candidate.loss])) };
 }

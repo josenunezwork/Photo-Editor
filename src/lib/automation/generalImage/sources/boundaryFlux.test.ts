@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
-import { boundaryFluxPenalty, pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
+import { boundaryFluxPenalty, corroboratesBoundaryFlux, pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
 
 const width = 64, height = 64;
 const roi = { x: 16, y: 16, width: 32, height: 32 };
@@ -58,5 +58,32 @@ describe('boundary flux', () => {
     expect(penalty(leftOnly)).toBeLessThan(penalty(baseline));
     expect(pickBoundaryFluxDraft(baseline, [baseline, leftOnly], witnesses)).toBe(baseline);
     expect(pickBoundaryFluxDraft(baseline, [baseline, continued], witnesses)).toBe(continued);
+  });
+
+  it('keeps the baseline when stronger breaks outweigh smaller improvements on a side', () => {
+    const stripe = (_x: number, y: number) => y % 14 < 7 ? 90 : 132;
+    const traces = traceBoundaryFlux(raster(stripe, true), matte);
+    const witnesses = [0, 1].flatMap(face => traces.filter(witness => witness.face === face).slice(0, 4));
+    expect(witnesses).toHaveLength(8);
+    const baseline = { errors: witnesses.map(() => 24), meanError: 24, penalty: 0.6 };
+    const challenger = {
+      errors: [0, 0, 0, 0, 17, 17, 17, 43],
+      meanError: 94 / 8,
+      penalty: 0.3,
+    };
+    expect(corroboratesBoundaryFlux(witnesses, baseline, challenger)).toBe(false);
+    expect(corroboratesBoundaryFlux(witnesses, baseline, { ...challenger, errors: challenger.errors.map(() => 0) })).toBe(true);
+  });
+
+  it('keeps the baseline when both sides agree only on weak contrast', () => {
+    const stripe = (_x: number, y: number) => y % 14 < 7 ? 105 : 123;
+    const witnesses = traceBoundaryFlux(raster(stripe, true), matte);
+    expect(witnesses.length).toBeGreaterThanOrEqual(6);
+    const baseline = { raster: raster(() => 114), score: { compositeScore: 0.9 } };
+    const continued = { raster: raster(stripe), score: { compositeScore: 0.88 } };
+    const penalty = (candidate: typeof baseline) =>
+      1 / candidate.score.compositeScore + boundaryFluxPenalty(candidate.raster, witnesses);
+    expect(penalty(continued)).toBeLessThan(penalty(baseline));
+    expect(pickBoundaryFluxDraft(baseline, [baseline, continued], witnesses)).toBe(baseline);
   });
 });

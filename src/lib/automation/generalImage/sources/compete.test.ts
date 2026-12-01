@@ -54,7 +54,10 @@ function makePeriodicStripedRaster(width: number, height: number): {
 }
 
 describe('per-layer on-device candidate competition (sources/compete)', () => {
-  it('prefers a draft that carries exterior stripes through the mark over an interior phase break', async () => {
+  it.each([
+    { mode: 'local ranking', sharedReview: false },
+    { mode: 'a shared comparison without a reviewer decision', sharedReview: true },
+  ])('preserves the phase evidence and write scope under $mode', async ({ sharedReview }) => {
     const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
     const broken = truth.data.slice();
     const continued = truth.data.slice();
@@ -75,15 +78,22 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
     const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false })
       .filter(proposal => proposal.sourceKind !== 'fill:match-ring');
+    const rankCandidates = vi.fn(async () => null);
     const result = await runLayerCompetition({
-      layer, intent: 'Remove the mark.', baseRaster: marked, matte, proposals, sharePreviews: false,
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, proposals, sharePreviews: sharedReview, rankCandidates,
       writeLimit: () => permit,
       runSource: (source, crop) => ({ ...crop, data: source === proposals[0]!.source ? broken : continued }),
     });
     expect(result?.candidates).toHaveLength(2);
     expect(result!.candidates[0]!.score.compositeScore).toBeGreaterThan(result!.candidates[1]!.score.compositeScore);
-    expect(result?.winner.proposal.id).toBe(proposals[1]!.id);
-    expect(result?.boundaryFluxWitnesses).toBeGreaterThanOrEqual(6);
+    expect(result?.winner.proposal.id).toBe(proposals[sharedReview ? 0 : 1]!.id);
+    if (sharedReview) {
+      expect(rankCandidates).toHaveBeenCalledOnce();
+      expect(result?.boundaryFluxWitnesses).toBeUndefined();
+    } else {
+      expect(rankCandidates).not.toHaveBeenCalled();
+      expect(result?.boundaryFluxWitnesses).toBeGreaterThanOrEqual(6);
+    }
     const winner = result!.winner;
     const native = resampleRgbaCatmullRom(marked, 241, 193);
     const nativePermit = resampleRetainedMask(permit, marked.width, marked.height, native.width, native.height);

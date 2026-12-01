@@ -419,6 +419,7 @@ export interface RehearsalCompetitionFrame {
   readonly working: Raster;
   readonly keepGrid: Raster;
   readonly competition: LayerCompetitionResult | null;
+  readonly matte?: ResolvedMatte;
   readonly draft: (candidate: RenderedLayerCandidate) => Raster;
 }
 
@@ -516,7 +517,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     const winner = competition.winner;
     const replay = keepGrid === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
     await identity.onCompetition?.({
-      native, working, keepGrid, competition,
+      native, working, keepGrid, competition, matte,
       draft: candidate => candidate === winner ? (replay?.result ?? winner.raster) : keepGrid === working
         ? candidate.raster : replayRehearsalCandidate(candidate, matte, working, native, scope).result,
     });
