@@ -207,24 +207,24 @@ other operating systems and runtime configurations need their own qualification.
    preserves the original pixels in an admitted rectangle up to 512 × 512 px. Optional image-service
    sharing is a separate switch and sends the approved source, mask and edit prompt to that service.
 5. In the full setup, choose **Start**. The planner can ask for clarification, inspect admitted image regions,
-   run a bounded Python experiment that produces findings or a candidate, or use an enabled image
-   service. Safe program diagnostics can guide repair. The browser measures candidates independently;
-   when visual evidence is shared, a separate critic can inspect and review them. **Stop**
+   run a bounded Python experiment that produces findings or a result, or use an enabled image
+   service. Safe program diagnostics can guide repair. The browser measures results independently;
+   when visual evidence is shared, a separate reviewing model can inspect and review them. **Stop**
    revokes the task and asks the worker to cancel its active container.
-6. Compare the source and selected candidate, read **Local Findings**, browser checks and review
-   basis, and send a correction in ordinary language if needed. A critic-accepted candidate enables
-   **Keep This Result**. Without visual evidence, the candidate is explicitly unreviewed.
-   **Keep — I’ve Checked It** lets you choose a candidate when the critic is unavailable or disagrees,
+6. Compare the source and selected result, read **Local Findings**, browser checks and review
+   basis, and send a correction in ordinary language if needed. A result the model review accepted enables
+   **Keep This Result**. Without visual evidence, the result is explicitly unreviewed.
+   **Keep — I’ve Checked It** lets you choose a result when the model review is unavailable or disagrees,
    provided browser checks pass. It cannot override protected-pixel, stale-source or stopped-task checks.
-7. Review the visible requirement ledger alongside the candidate. The planner can split a request
-   into up to six requirements; the independent critic checks the complete request and every
+7. Review the visible requirement ledger alongside the result. The planner can split a request
+   into up to six requirements; the independent model review checks the complete request and every
    requirement. Model and human attribution are shown separately. A kept result is historical
    evidence; later edits can reopen requirements that are no longer satisfied.
 8. **Keep** installs one new raster layer in one Undoable transaction. When every changed pixel
    is opaque, the layer contains just those changes and preserves all existing layer visibility.
    Changes to transparency use a full replacement layer and hide the existing roots in the same
    transaction. Undo restores the preceding image and visibility; Redo reapplies that step.
-   An unchanged candidate creates no layer. A stale source, failed resource installation, Stop,
+   An unchanged result creates no layer. A stale source, failed resource installation, Stop,
    or uncertain publication never silently retries.
 9. After Keep, Stop, or expiry, choose **Continue Request** with a follow-up direction, or
    **Continue With Remaining Requirements**. This explicitly captures the current photo and starts
@@ -245,22 +245,22 @@ Setup collapses after Start; **Show Setup** reveals the fixed assets, provider a
 The photo stays visible while the first plan is prepared. The task status is in the header;
 activity beside the photo shows an actual request in flight and its elapsed time, plus the
 remaining task time. **Usage and pace** reveals request, experiment, inspection and
-candidate counts. Finished or stopped tasks retain this record without a running countdown.
+result counts. Finished or stopped tasks retain this record without a running countdown.
 The selected result’s verdict and summary sit directly below the comparison. Earlier-direction
 and unreviewed results keep their explicit review labels. **Review basis**, after progress and
-before candidate selection, opens browser checks, measurements and **Inspect Full Resolution**.
+before result selection, opens browser checks, measurements and **Inspect Full Resolution**.
 The selector changes which result is reviewed and kept. Image-service figures show reserved allowance, not an invoice or text-model cost;
 the cost field has a separate description identifying the total allowance and per-call reserve.
 
 - **Pause** lets the current operation settle, then holds before the next planner
-  request, candidate model review, or image-service reservation. **Cancel Pause** withdraws a
+  request, model review of a result, or image-service reservation. **Cancel Pause** withdraws a
   pending hold. **Resume** continues the same task. The twenty-minute task limit keeps running
   while held; holding never renews time, requests or spending.
-- **First accepted candidate** ends the run at the first current model acceptance.
+- **First accepted result** ends the run at the first current model acceptance.
   **All requirements** keeps working on remaining requirements inside the same task and
-  limits, retaining an accepted candidate as a working reference. **Keep Going** requests
+  limits, retaining an accepted result as a working reference. **Keep Going** requests
   that continuation explicitly when work and time remain. Neither choice keeps a layer
-  automatically. Every newer candidate must independently support its own requirement claims.
+  automatically. Every newer result must independently support its own requirement claims.
 - Attempts remain inspectable locally. Their bounded feedback includes historical verdicts and
   attempted requirements, and reaches the planner only when visual-evidence sharing is enabled.
   These are records of work tried, not proof that the current requirements are satisfied. The
@@ -270,10 +270,10 @@ the cost field has a separate description identifying the total allowance and pe
 - A clarification question appears before image comparison. Choose an offered answer or enter
   your own in **Answer**. Keyboard focus moves to a new question when you are not typing or
   working in another dialog. Answering continues the same task within its existing limits.
-- Open **Details**, then **Usage and pace**, to adjust pace or inspect usage and attempts. During an active task, remaining time and any current request stay visible. The caption above the image names the candidate that Keep will use. Candidate cards identify the accepted working result separately from your selected alternative.
-- **Each candidate** holds before model review so you can inspect the candidate first.
+- Open **Details**, then **Usage and pace**, to adjust pace or inspect usage and attempts. During an active task, remaining time and any current request stay visible. The caption above the image names the result that Keep will use. Result cards identify the accepted working result separately from your selected alternative.
+- **Each result** holds before model review so you can inspect the result first.
   It has not yet been reviewed by the model. Resume requests review; **Keep — I’ve Checked It**
-  may publish a candidate that passes the browser's checks under your explicit review.
+  may publish a result that passes the browser's checks under your explicit review.
 - **Send** queues ordinary-language steering while work runs. When a direction is still
   queued, **Replace Queued Direction** submits its replacement, and **Withdraw** removes an undelivered direction. A queued
   direction must be resolved before Keep. New intent invalidates older model acceptance;
@@ -284,7 +284,7 @@ the cost field has a separate description identifying the total allowance and pe
   and its announcement names that reason. After expiry, **Continue Request** explicitly starts a
   new bounded task with that draft and clears the refusal.
 - **Side by Side**, **Swipe**, **Toggle** and **Changes** compare the source with the selected
-  candidate. **Protected Area** shows the admitted mask's protected pixels. These overlays
+  result. **Protected Area** shows the admitted mask's protected pixels. These overlays
   show locations, not a judgment of image quality. **Inspect Full Resolution** supports Fit
   and 1:1 review of exact local pixels.
 - Requirement states describe current evidence. Kept-step previews and the timestamped activity
@@ -298,10 +298,10 @@ comparison images, step previews, hold state and activity timestamps are not add
 
 Each source, reference, or mask asset is limited to 4,194,304 pixels; a task admits at most seven
 input assets. One source-sized intermediate is reserved within the eight-asset, 8,388,608-pixel
-execution limit. Later local methods can use that previous candidate at full resolution, including
+execution limit. Later local methods can use that previous result at full resolution, including
 an image-service result, while preservation checks still compare against the original source.
 An assignment admits at most eight tasks, each with at most eight experiments, 24 text-model calls,
-six retained candidates, four inspection requests with up to two close-ups each, a 30-second experiment deadline, and a 20-minute overall deadline.
+six retained results, four inspection requests with up to two close-ups each, a 30-second experiment deadline, and a 20-minute overall deadline.
 The assignment therefore permits at most 192 text-model requests, subject to its
 separate model allowance. Each request reserves its disclosed route ceiling; a validated
 completed receipt can reduce that reservation to its conservative token-preflight bound.
@@ -310,8 +310,8 @@ route and reported usage estimate. Continue preserves assignment spend, and chan
 the disclosed routing policy require a new Start. These charges remain separate from
 the image-service allowance. Image-service requests reserve their maximum cost before
 dispatch. Failed, aborted or unknown outcomes retain that reservation, and Continue receives only
-the original allowance remaining. Review time for an unpublished candidate still counts toward
-its task deadline. Answering a question or correcting a candidate does not reset that deadline.
+the original allowance remaining. Review time for an unkept result still counts toward
+its task deadline. Answering a question or correcting a result does not reset that deadline.
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
@@ -333,7 +333,7 @@ Live mode additionally requires `--allow-live`, an environment key, `--max-calls
 calls retain their reservation. The receipt distinguishes measured token-cost estimates from an invoice.
 Image-service calls are disabled in this first live qualification arm.
 
-The task loop provides one-image investigation, candidate repair, review, reusable
+The task loop provides one-image investigation, result repair, review, reusable
 project methods and reversible native publication. **Edit a Collection** applies a saved method to
 selected photos; arbitrary native-tool execution remains outside this loop. ADR 0096 adds
 closed masked-adjustment, cutout, text-behind-subject and layer-transform compositions.
@@ -346,7 +346,7 @@ actual provider cost, or success on every visual task.
 ### Methods Created by the Agent
 
 For project methods, the first plan separates visible image requirements from
-local method-test and reuse obligations. The critic judges the image against
+local method-test and reuse obligations. The model review judges the image against
 the full request and visible criteria; it does not receive method code or
 execution history. The editor derives method proof from actual checked trials.
 A method for one part of the task can be saved while other requirements remain
@@ -373,7 +373,7 @@ service context needs a fresh qualification. Explicit human visual acceptance is
 recorded as a distinct basis, not as an expert verdict.
 
 A qualified method may use **Luna — latest** for a fresh compatible reuse in the
-same scope and context; each candidate still receives its own review. An accepted
+same scope and context; each result still receives its own review. An accepted
 example is evidence about that example, not a general guarantee. Stronger review
 uses the existing task and aggregate allowances and call caps; it adds no spend
 authority. Stop, protection and native Keep still apply.

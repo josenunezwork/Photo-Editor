@@ -379,7 +379,7 @@ or composition before capturing the style.
 Both families keep the captured definition while you name it. Changed settings require **Refresh
 Capture**, which keeps the name; leaving the source retires the review. A refused or unconfirmed
 save remains visible. **Retry Save** uses the same reserved identity, name and definition. Refresh
-starts a new candidate and warns when the earlier save may already exist. **Done** closes a saved
+starts a new save and warns when the earlier save may already exist. **Done** closes a saved
 result without applying it.
 
 ### Naming rules

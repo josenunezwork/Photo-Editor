@@ -3,7 +3,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { createRef, useState, type ReactElement } from 'react';
 import { cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskComposer, type AskComposerProps } from './AskComposer';
+import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_COPY, askComposerLabel } from './askCopy';
 
 function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
@@ -103,6 +103,35 @@ describe('AskComposer input and composition', () => {
     mounted.rerender(<AskComposer {...input} canSubmit />);
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(input.onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('sends words pressed while the photo is re-read after Undo once sending is available again', () => {
+    const input = props({ text: 'Recolor the blue locker forest green', canSubmit: false, disabledReason: ASK_COPY.sourceChanged, holdSendWhileReloading: true });
+    const mounted = render(<AskComposer {...input} />);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    mounted.rerender(<AskComposer {...input} canSubmit disabledReason={null} holdSendWhileReloading={false} />);
+    expect(input.onSubmit).toHaveBeenCalledOnce();
+    mounted.rerender(<AskComposer {...input} canSubmit={false} />);
+    mounted.rerender(<AskComposer {...input} canSubmit disabledReason={null} />);
+    expect(input.onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('drops a held send when the words change or the wait runs long', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const input = props({ text: 'warmer', canSubmit: false, holdSendWhileReloading: true });
+      const mounted = render(<AskComposer {...input} />);
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+      mounted.rerender(<AskComposer {...input} text="warmer still" />);
+      mounted.rerender(<AskComposer {...input} text="warmer still" canSubmit />);
+      expect(input.onSubmit).not.toHaveBeenCalled();
+      mounted.rerender(<AskComposer {...input} />);
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+      now.mockReturnValue(1000 + ASK_HELD_SEND_MS + 1);
+      mounted.rerender(<AskComposer {...input} canSubmit />);
+      expect(input.onSubmit).not.toHaveBeenCalled();
+    } finally { now.mockRestore(); }
   });
 
   it('recalls only from an empty box, returns with Down, and clears before Escape bubbles', () => {

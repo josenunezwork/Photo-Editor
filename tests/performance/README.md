@@ -29,3 +29,20 @@ must use matching settings.
 - `PERF3_MODE=small`, `png` or `sample` restricts IO investigation; `all` is the default. Do not use reduced workloads when comparing a full-action claim.
 
 First action and warmed repetitions remain separate in the JSON. Normal recovery/autosave work is included. Long-task totals and **total blocking time** differ: TBT sums `max(0, duration - 50 ms)`. Sampled Chrome process-tree RSS is observational, not an exact allocation or GPU-memory peak. `%CPU` is the operating system process sample, not isolated per-action CPU time. Upload timings measure submission; visible canvas capture plus final GPU synchronization supplies completion evidence. Stage wrappers perturb timings, so uninstrumented kernel and complete-action receipts remain distinct.
+
+## Edit round (open, adjust, Keep, Undo at photo size)
+
+`editRound/run.mjs` times opening a real photo, a live exposure and curves adjustment, Keep of an
+engine-style LayerProgram result through the production canvas host, and Undo/Redo of that Keep,
+in headless Chromium at 1440×900. Each run is a fresh page (the cold sample); later cycles on the
+same page are warm. Steps end with two animation frames and a one-pixel `readPixels`, so GPU work
+is inside the time. It prints median, 90th percentile and peak browser RSS per operation, and a
+refused Keep is listed under `refusals` instead of stopping the run.
+
+```sh
+EDR_PHOTOS=/abs/13mp.jpg,/abs/24mp.jpg,/abs/50mp.jpg EDR_RUNS=5 EDR_CYCLES=3 \
+  node tests/performance/editRound/run.mjs
+```
+
+`EDR_PROFILE=<dir>` writes one CPU profile per operation; `EDR_MARKS=1` prints any temporary
+`globalThis.__edrMark?.('name')` stage marks placed in source while investigating.

@@ -436,3 +436,10 @@ it('labels subject confirmation as needs a check when automatic subject targetin
   expect(reply).toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject });
   expect(reply.text).toMatch(/needs a check/i);
 });
+
+it('asks for the named part to be marked when a recolour names one part of the product', () => {
+  expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'Recolor the cap dark green' }]))
+    .toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markPartToRecolor });
+  expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'Recolor the mailbox dark green' }]).text)
+    .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject);
+});

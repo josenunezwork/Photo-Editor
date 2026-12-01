@@ -18,11 +18,13 @@ export function partialStreamFixture(log: (stage: string) => void, maskAssetId: 
   const provider = createGeneralImageProviderBackend({
     workerId: 'partial-stream-fixture',
     environment: { OPENAI_API_KEY: 'fixture' },
-    imageService: { maxCostMicrosPerCall: imageService.maxCostMicrosPerCall },
+    imageService: { model: imageService.model, maxCostMicrosPerCall: imageService.maxCostMicrosPerCall },
     fetcher: async (url, init) => {
-      const form = init?.body;
-      if (String(url) !== 'https://api.openai.com/v1/images/edits' || !(form instanceof FormData)
-        || form.get('stream') !== 'true' || form.get('partial_images') !== '2') {
+      if (String(url) !== 'https://api.openai.com/v1/images/edits') {
+        throw new Error('The fixture sends no external requests.');
+      }
+      const form = await new Request(url, init).formData();
+      if (form.get('stream') !== 'true' || form.get('partial_images') !== '2') {
         throw new Error('Expected a streaming edit. The fixture sends no external requests.');
       }
       [width, height] = String(form.get('size')).split('x').map(Number) as [number, number];

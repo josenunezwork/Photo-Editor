@@ -52,7 +52,8 @@ let state: InternalAskAreaState = {
 
 const listeners = new Set<() => void>();
 const pendingCompleteListeners = new Set<(completed: AskPendingAreaRequest) => void>();
-const featheredSelectionCache = new WeakMap<Selection, Float32Array | null>();
+const featheredSelectionCache = new WeakMap<Selection, Float32Array>();
+const partialSelectionCache = new WeakMap<Selection, boolean>();
 let engineOverlayHolders = 0;
 
 function emit(): void {
@@ -257,38 +258,112 @@ export function resetAskAreaState(): void {
   emit();
 }
 
-function featheredFromEditorSelection(
-  selection: Selection,
-  width: number,
-  height: number,
-): Float32Array | null {
+/**
+ * Whether an editor selection marks part of the photo (some pixel editable, some protected). Releasing a marquee
+ * or lasso re-renders every Ask surface, so this answers with two short scans instead of feathering the mask: the
+ * editable search starts at the selection's bounds and wraps, and the protected search usually stops at pixel 0.
+ */
+function selectionMarksPartOfPhoto(selection: Selection, width: number, height: number): boolean {
   if (
     selection.width !== width
     || selection.height !== height
     || selection.data.length !== width * height
   ) {
-    return null;
+    return false;
   }
-  if (featheredSelectionCache.has(selection)) {
-    return featheredSelectionCache.get(selection) ?? null;
+  const cached = partialSelectionCache.get(selection);
+  if (cached !== undefined) return cached;
+  const data = selection.data;
+  const length = data.length;
+  let hasProtected = false;
+  for (let i = 0; i < length; i += 1) {
+    if (data[i]! < 0.999) { hasProtected = true; break; }
   }
   let hasEditable = false;
-  let hasProtected = false;
-  for (let i = 0; i < selection.data.length; i += 1) {
-    const v = selection.data[i]!;
-    if (v > 0.001) hasEditable = true;
-    if (v < 0.999) hasProtected = true;
-    if (hasEditable && hasProtected) break;
+  if (hasProtected) {
+    const bounds = selection.bounds;
+    const start = bounds ? Math.min(length, Math.max(0, bounds.y * width + bounds.x)) : 0;
+    for (let i = start; i < length; i += 1) {
+      if (data[i]! > 0.001) { hasEditable = true; break; }
+    }
+    for (let i = 0; i < start && !hasEditable; i += 1) {
+      if (data[i]! > 0.001) hasEditable = true;
+    }
   }
-  if (!hasEditable || !hasProtected) {
-    featheredSelectionCache.set(selection, null);
-    return null;
-  }
+  const partial = hasEditable && hasProtected;
+  partialSelectionCache.set(selection, partial);
+  return partial;
+}
+
+/** The full-size feathered weights for a partial selection: computed on first read, then cached per selection. */
+function featheredFromEditorSelection(selection: Selection, width: number, height: number): Float32Array | null {
+  if (!selectionMarksPartOfPhoto(selection, width, height)) return null;
+  const cached = featheredSelectionCache.get(selection);
+  if (cached) return cached;
   const feathered = ensureFeatheredAreaMask(selection.data, width, height, {
     alreadyFeathered: (selection.feather ?? 0) > 0,
   });
   featheredSelectionCache.set(selection, feathered);
   return feathered;
+}
+
+/**
+ * An area taken from the editor selection whose `featheredMask` is feathered only when something reads it: a
+ * request's capture, the engine card or a brush stroke. Ask's panels read `hasArea` on every selection change and
+ * never pay the full-size blur for it.
+ */
+function selectionArea(selection: Selection, width: number, height: number): ActiveAskArea {
+  return Object.defineProperty(
+    { hasArea: true, source: 'selection' as const, ignoredDocumentSelection: false },
+    'featheredMask',
+    { enumerable: true, get: () => featheredFromEditorSelection(selection, width, height) },
+  ) as ActiveAskArea;
+}
+
+/** A mask at its own size, for display: a wash never needs every photo pixel. */
+export interface AskAreaWashMask {
+  readonly data: Float32Array;
+  readonly width: number;
+  readonly height: number;
+}
+
+const selectionWashCache = new WeakMap<Selection, Map<number, AskAreaWashMask | null>>();
+
+/**
+ * The Ask wash for an editor selection, feathered at display size (longest edge `maxEdge`) instead of photo size.
+ * Feathering a 24 MP selection takes hundreds of milliseconds; the downsampled wash takes a few, and looks the
+ * same at canvas scale. Requests still read the full-size `featheredMask`.
+ */
+export function selectionWashMask(
+  selection: Selection,
+  width: number,
+  height: number,
+  maxEdge: number,
+): AskAreaWashMask | null {
+  if (!selectionMarksPartOfPhoto(selection, width, height)) return null;
+  let byEdge = selectionWashCache.get(selection);
+  if (!byEdge) { byEdge = new Map(); selectionWashCache.set(selection, byEdge); }
+  const cached = byEdge.get(maxEdge);
+  if (cached !== undefined) return cached;
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  const washW = Math.max(1, Math.round(width * scale));
+  const washH = Math.max(1, Math.round(height * scale));
+  const small = new Float32Array(washW * washH);
+  const data = selection.data;
+  for (let y = 0; y < washH; y += 1) {
+    const srcRow = Math.min(height - 1, Math.floor(((y + 0.5) * height) / washH)) * width;
+    const dstRow = y * washW;
+    for (let x = 0; x < washW; x += 1) {
+      small[dstRow + x] = data[srcRow + Math.min(width - 1, Math.floor(((x + 0.5) * width) / washW))]!;
+    }
+  }
+  const wash = Object.freeze({
+    data: ensureFeatheredAreaMask(small, washW, washH, { alreadyFeathered: (selection.feather ?? 0) > 0 }),
+    width: washW,
+    height: washH,
+  });
+  byEdge.set(maxEdge, wash);
+  return wash;
 }
 
 /**
@@ -332,14 +407,8 @@ export function resolveActiveAskArea(
         ignoredDocumentSelection: true,
       };
     }
-    const feathered = featheredFromEditorSelection(selection, document.width, document.height);
-    if (feathered) {
-      return {
-        hasArea: true,
-        source: 'selection',
-        featheredMask: feathered,
-        ignoredDocumentSelection: false,
-      };
+    if (selectionMarksPartOfPhoto(selection, document.width, document.height)) {
+      return selectionArea(selection, document.width, document.height);
     }
   }
   return {
@@ -355,10 +424,9 @@ export function useActiveAskArea(
 ): AskAreaSnapshot {
   const raw = useSyncExternalStore(subscribeAskAreaState, getAskAreaRawState, getAskAreaRawState);
   const resolved = resolveActiveAskArea(document, raw);
-  return {
-    ...resolved,
-    toolMode: raw.toolMode,
-    finding: raw.finding,
-    pendingRequest: raw.pendingRequest,
-  };
+  // Copies descriptors rather than spreading, so a selection's lazy `featheredMask` stays unread.
+  return Object.defineProperties(
+    { toolMode: raw.toolMode, finding: raw.finding, pendingRequest: raw.pendingRequest },
+    Object.getOwnPropertyDescriptors(resolved),
+  ) as AskAreaSnapshot;
 }

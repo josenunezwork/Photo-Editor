@@ -1,4 +1,5 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
+import type { LayerProgram } from './layerProgramTypes';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 
 export const UPSCALE_MAX_SOURCE_PIXELS = 1_048_576;
@@ -73,6 +74,33 @@ export function generalImageUpscaleDimensions(source: Dimensions, request: Gener
   return 'scale' in request
     ? { width: Math.round(source.width * request.scale), height: Math.round(source.height * request.scale) }
     : request;
+}
+
+export function generalImageUpscaleParameterRequest(params: unknown): GeneralImageUpscaleRequest | null {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return null;
+  const { width, height, scale } = params as Readonly<Record<string, unknown>>;
+  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 1 || scale > UPSCALE_MODEL_SCALE) return null;
+  if (width === 0 && height === 0 && scale > 1) return { scale };
+  return scale === 1 && typeof width === 'number' && width > 0 && Number.isSafeInteger(width)
+    && typeof height === 'number' && height > 0 && Number.isSafeInteger(height) ? { width, height } : null;
+}
+
+/** Older planners can spell a standalone enlargement as a whole-photo operation. */
+export function normalizeLayerProgramUpscale(program: LayerProgram): LayerProgram {
+  const layer = program.pre[0];
+  if (program.reframe || program.pre.length !== 1 || program.post.length || layer?.kind !== 'patch'
+    || layer.protect || layer.over || !('op' in layer.source) || layer.source.op !== 'upscale'
+    || !('part' in layer.where) || !['whole-photo', 'full-frame'].includes(layer.where.part)) return program;
+  const request = generalImageUpscaleParameterRequest(layer.source.params);
+  if (!request) return program;
+  const reframe = 'scale' in request ? { scale: request.scale, width: 0, height: 0 } : { ...request, scale: 1 };
+  return Object.freeze({
+    ...program,
+    pre: Object.freeze([]),
+    reframe: Object.freeze({ kind: 'upscale' as const, ...reframe }),
+    intent: Object.freeze(program.intent.map(intent => intent.layerId === layer.id
+      ? Object.freeze({ ...intent, layerId: 'reframe' }) : intent)),
+  });
 }
 
 /** Relative strength changes the enlargement above the source size, preserving its aspect ratio. */

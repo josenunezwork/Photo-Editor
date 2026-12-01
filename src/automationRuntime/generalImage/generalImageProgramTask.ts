@@ -129,7 +129,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import type { GeneralImageTaskLifecycle, ProgramMemoryDraft, ReplayedProgram } from './generalImageTaskKeep';
 import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
-import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
+import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
 
@@ -999,6 +999,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
     };
 
+    const upscaleReframe = resolveProgramUpscaler(options.upscale);
     const runSourceFn = options.layerProgramHooks?.runSource ?? createGeneralImageProgramWorkerSources(worker, {
       source,
       workingBytes,
@@ -1008,7 +1009,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       sceneModel: activeSession.sceneModel,
       taskId: ports.view().taskId!,
       signal,
-      upscale: options.upscale,
+      upscale: upscaleReframe,
       dispatchGenerativeSource,
     });
 
@@ -1582,6 +1583,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
+        upscaleReframe,
         signal: steerAbort.signal,
         isSteerEpochCurrent: ep => !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart && activeSession.steerEpoch === ep,
       });
@@ -1774,6 +1776,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
+        upscaleReframe,
         checkGenerativeScope: (prog, groundedAtlas, resolve, requireProtection) => {
           if (!inferGenerativeRegion || !canUseImageService() || ports.clickScope.currentWholePhotoScope()) return;
           const region = resolveGenerativeProgramRegion(prog, workingRaster, groundedAtlas, resolve, retainedReframe,

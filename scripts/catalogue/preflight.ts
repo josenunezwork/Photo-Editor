@@ -1,8 +1,9 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { decodeSource } from '../graphicsPack/decode';
 import { CutoutChild } from '../marketplaceBatch/pythonChild';
 import { verifyHeadlessEditorAvailable } from './editorSession';
+import { batchInput } from './batchJournal';
 import { CatalogueUsageError, type PresentationSpec } from './spec';
 import { builtinStages, type StageRegistry } from './stages';
 
@@ -100,7 +101,7 @@ export async function preflight(
   let markSize: { width: number; height: number } | null = null;
   if (spec.mark) {
     try {
-      markFile = await realpath(resolve(specFile, '..', spec.mark.file));
+      markFile = await batchInput(resolve(specFile, '..', spec.mark.file));
       if ((await stat(markFile)).size > 32 * 1024 ** 2) throw new Error('mark exceeds 32 MiB');
       const image = await decodeSource(await readFile(markFile));
       let visible = false, transparent = false;

@@ -2680,6 +2680,46 @@ export class Compositor {
     this.invalidate();
   }
 
+  /**
+   * Exact check that a layer's resident RGBA8 mask holds `(v, v, v, 255)` for every top-down
+   * `alpha8` byte. The GPU compares every texel and reads back at most 16 KB, where a tile
+   * capture read the whole mask back to the CPU (~250 ms on 24 MP).
+   */
+  layerMaskMatchesAlpha8(layerId: string, width: number, height: number, alpha8: Uint8Array): boolean {
+    const gl = this.gl;
+    const installed = this.resources.getMask(layerId);
+    if (this.disposed || gl.isContextLost() || !installed || installed.width !== width || installed.height !== height
+      || installed.internalFormat !== gl.RGBA8 || installed.type !== gl.UNSIGNED_BYTE
+      || !Number.isSafeInteger(width * height) || alpha8.length !== width * height) return false;
+    const upload = new Texture(gl, {
+      width,
+      height,
+      internalFormat: gl.R8,
+      format: gl.RED,
+      type: gl.UNSIGNED_BYTE,
+      filter: gl.NEAREST,
+      wrap: gl.CLAMP_TO_EDGE,
+    });
+    try {
+      this.withGlState(() => {
+        const prevAlign = gl.getParameter(gl.UNPACK_ALIGNMENT) as number | null;
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        try {
+          upload.uploadPixels(alpha8, gl.RED, gl.UNSIGNED_BYTE);
+        } finally {
+          if (typeof prevAlign === 'number') gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign);
+        }
+      });
+      if (gl.getError() !== gl.NO_ERROR) return false;
+      return this.readback.verifyInstalledMatchesUploadRgba8Sync(installed, upload, width, height, true)
+        && this.resources.getMask(layerId) === installed;
+    } catch {
+      return false;
+    } finally {
+      upload.destroy();
+    }
+  }
+
   captureDrawableTiles(
     layerId: string,
     kind: DrawableKind,
@@ -2880,14 +2920,17 @@ export class Compositor {
         } finally {
           target.destroy();
         }
+        // Verify while the upload texture is still alive: the GPU compares every texel and reads
+        // back at most 16 KB, where the CPU path read back the whole layer (~600 ms on 24 MP Redo).
+        const installed = this.resources.getTexture(layer.id);
+        if (this.gl.isContextLost() || !installed || installed !== destination || installed.width !== width || installed.height !== height
+          || !(this.readback
+            ? this.readback.verifyInstalledMatchesUploadRgba8Sync(installed, upload, width, height)
+            : this.textureMatchesRgba8(installed, width, height, pixels))
+          || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('residency-failed');
       } finally {
         upload.destroy();
       }
-
-      const installed = this.resources.getTexture(layer.id);
-      if (this.gl.isContextLost() || !installed || installed !== destination || installed.width !== width || installed.height !== height
-        || !this.textureMatchesRgba8(installed, width, height, pixels)
-        || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('residency-failed');
       this.bumpLayerSourceRevision(layer.id);
       return true;
     } catch {
