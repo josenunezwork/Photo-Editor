@@ -18,6 +18,7 @@ import type { ProjectSaveDestination } from '@/lib/project/projectSavePresentati
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -34,6 +35,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
     commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
+    hasInlineTextDraft?: (documentId: string) => boolean;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
@@ -490,6 +492,73 @@ describe('Window panel commands under the Essentials focus dock', () => {
       });
     }
   });
+});
+
+describe('commands during a canvas text draft', () => {
+  function renderTextCommands() {
+    const previous = useEditorStore.getState();
+    const document = createBlankDocument(120, 60, 'Canvas text');
+    const layer = {
+      ...createRasterLayer({ name: 'Headline', width: 40, height: 20, offset: { x: 13, y: 5 } }),
+      text: { ...createTextContent(40, 20), content: 'Headline' },
+    };
+    useEditorStore.getState().setDocument({ ...document, activeLayerId: layer.id, layers: [...document.layers, layer] });
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false });
+    const before = useEditorStore.getState();
+    const hasInlineTextDraft = vi.fn((documentId: string) => documentId === document.id);
+    const showToast = vi.fn();
+    canvasActionsMock.current = { hasInlineTextDraft, showToast };
+    const view = render(<MenuBar />);
+    return { before, hasInlineTextDraft, showToast, close: () => { view.unmount(); useEditorStore.setState(previous, true); } };
+  }
+
+  it.each([
+    'Rasterize Text Layer',
+    'Align Layer Left',
+    'Snap Layer to Canvas Bottom Right',
+    'Flip Layer Horizontal',
+    'Center Text in Canvas',
+    'Fit Text to Canvas',
+  ])('guards the Layer menu action %s', (label) => {
+    const { before, hasInlineTextDraft, showToast, close } = renderTextCommands();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(hasInlineTextDraft).toHaveBeenCalledExactlyOnceWith(before.document?.id);
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+      expect(showToast).toHaveBeenCalledExactlyOnceWith(textPlacementCopy.finishCanvasDraft, 'info', undefined, undefined,
+        expect.objectContaining({ ending: { kind: 'condition', key: 'inline-text-draft' } }));
+
+      if (label === 'Rasterize Text Layer') {
+        hasInlineTextDraft.mockReturnValue(false);
+        fireEvent.click(screen.getByRole('button', { name: label }));
+        expect(useEditorStore.getState().document?.layers.find(layer => layer.id === before.activeLayerId)?.text).toBeUndefined();
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+      }
+    } finally {
+      close();
+    }
+  });
+
+  it.each(['Rasterize Text Layer', 'Apply Hero Type Style', 'Apply Soft Shadow FX'])(
+    'guards the Command Palette action %s', async (title) => {
+      const { before, hasInlineTextDraft, showToast, close } = renderTextCommands();
+      try {
+        await userEvent.setup().keyboard('{Meta>}k{/Meta}');
+        await screen.findByRole('textbox', { name: 'Command palette search' });
+        const command = searchCommands.current.find(candidate => candidate.title === title);
+        expect(command?.enabled).toBe(true);
+        act(() => { command?.run(); });
+        expect(hasInlineTextDraft).toHaveBeenCalledExactlyOnceWith(before.document?.id);
+        expect(useEditorStore.getState().document).toBe(before.document);
+        expect(useEditorStore.getState().history).toBe(before.history);
+        expect(showToast).toHaveBeenCalledExactlyOnceWith(textPlacementCopy.finishCanvasDraft, 'info', undefined, undefined,
+          expect.objectContaining({ ending: { kind: 'condition', key: 'inline-text-draft' } }));
+      } finally {
+        close();
+      }
+    },
+  );
 });
 
 describe('lazy command palette launcher', () => {
@@ -1613,7 +1682,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
 
     // The sentence comes from the constant the other five geometry commands
     // already refuse with, so the two paths cannot drift.
-    expect(showToast.mock.calls).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'error']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'error']));
     expect(flipDocument).not.toHaveBeenCalled();
     expect(rotateDocument).not.toHaveBeenCalled();
   });

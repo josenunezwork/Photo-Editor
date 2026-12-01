@@ -12,7 +12,8 @@
  * the pre-drag value, and two consecutive drags of the SAME parameter stay two entries — the
  * failure mode a mis-scoped key would produce.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -20,7 +21,8 @@ import {
   persistInspectorDisclosurePrefs,
 } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
@@ -99,12 +101,21 @@ function scrub(node: HTMLElement, offsets: readonly number[]): void {
   fireEvent.pointerUp(node, { pointerId: 1, clientX: offsets[offsets.length - 1] ?? 0 });
 }
 
-function renderInspectorWithDropShadow(): void {
+type DraftActions = Pick<CanvasActions, 'hasInlineTextDraft' | 'showToast'>;
+
+function DraftActionsFixture({ actions }: { actions: DraftActions }) {
+  const { setActions } = useCanvasActionsRegistry();
+  useLayoutEffect(() => { setActions(actions as CanvasActions); }, [actions, setActions]);
+  return null;
+}
+
+function renderInspectorWithDropShadow(actions?: DraftActions): void {
   useEditorStore.getState().newDocument(160, 90, 'transparent');
   useEditorStore.getState().addLayerStyle('drop-shadow');
 
   render(
     <CanvasActionsProvider>
+      {actions && <DraftActionsFixture actions={actions} />}
       <TooltipProvider>
         <PropertiesPanel />
       </TooltipProvider>
@@ -118,6 +129,7 @@ function renderInspectorWithDropShadow(): void {
 }
 
 beforeEach(() => {
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   persistInspectorDisclosurePrefs(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
   useEditorStore.getState().setDocument(null);
 });
@@ -125,9 +137,42 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useEditorStore.getState().setDocument(null);
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
 describe('Inspector layer-style slider history', () => {
+  it('guards the Add picker and parameter gestures while a canvas text draft is open', () => {
+    const hasInlineTextDraft = vi.fn(() => true);
+    const showToast = vi.fn();
+    renderInspectorWithDropShadow({ hasInlineTextDraft, showToast });
+    const before = useEditorStore.getState();
+    const styles = globalThis.document.querySelector<HTMLElement>('[data-inspector-section="layer-effects"]')!;
+    const addStyle = () => {
+      fireEvent.click(within(styles).getByRole('button', { name: 'Add' }));
+      const search = screen.getByRole('textbox', { name: 'Search layer styles' });
+      fireEvent.change(search, { target: { value: 'Stroke' } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+    };
+
+    addStyle();
+    const readout = scrubReadout('Distance');
+    stubPointerCapture(readout);
+    scrub(readout, [8, 16]);
+    expect(hasInlineTextDraft.mock.calls).toEqual(Array.from({ length: 3 }, () => [before.document?.id]));
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 3 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
+
+    hasInlineTextDraft.mockReturnValue(false);
+    scrub(readout, [8, 16]);
+    addStyle();
+    expect(distance()).toBe(12);
+    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Add layer style']);
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document).toBe(before.document);
+  });
+
   it('keeps Save Layer Styles disabled after styles disappear and refuses a changed owner at submit', () => {
     renderInspectorWithDropShadow();
     fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));

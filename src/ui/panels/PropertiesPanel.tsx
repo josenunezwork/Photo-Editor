@@ -146,6 +146,7 @@ import {
 } from '@/state/editorStore';
 import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
@@ -1679,23 +1680,6 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
 // ── 4. Geometry and layout frames ────────────────────────────────────────────
 
-function inspectorTextDraftAdmission(actions: ReturnType<typeof useCanvasActions>) {
-  // Inspector edits would replace the exact document that the canvas draft must commit against.
-  const canvasDraftIsOpen = () => {
-    const documentId = useEditorStore.getState().document?.id;
-    return !!documentId && actions?.hasInlineTextDraft?.(documentId) === true;
-  };
-  const admitInspectorEdit = () => {
-    if (!canvasDraftIsOpen()) return true;
-    actions?.showToast(textPlacementCopy.finishCanvasDraft, 'info');
-    return false;
-  };
-  const runInspectorEdit = (edit: () => void) => {
-    if (admitInspectorEdit()) edit();
-  };
-  return { canvasDraftIsOpen, admitInspectorEdit, runInspectorEdit };
-}
-
 function LayerPositionSection({
   handoffOpen,
   hasSelection,
@@ -1708,7 +1692,7 @@ function LayerPositionSection({
   onHandoffOpenChange: (open: boolean) => void;
 }) {
   const actions = useCanvasActions();
-  const { runInspectorEdit } = inspectorTextDraftAdmission(actions);
+  const { runEdit: runInspectorEdit } = inlineTextDraftAdmission(actions);
   const alignLayer = useEditorStore((state) => state.alignLayer);
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
   const centerLayer = useEditorStore((state) => state.centerLayer);
@@ -2165,7 +2149,7 @@ function TextEditorSection({
   const contentTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const contentId = useId();
   const formatCancelRef = useRef<HTMLButtonElement>(null);
-  const { canvasDraftIsOpen, admitInspectorEdit, runInspectorEdit } = inspectorTextDraftAdmission(actions);
+  const { canvasDraftIsOpen, admitEdit: admitInspectorEdit, runEdit: runInspectorEdit } = inlineTextDraftAdmission(actions);
   const textContentIsSettled = () => !canvasDraftIsOpen() && !contentComposingRef.current && !contentBlurPendingRef.current
     && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0;
   const selectedTextFormatting = useSelectedTextFormatting({
@@ -3136,6 +3120,7 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
 type LayerStyleParamGestureOptions = Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>;
 
 interface LayerStyleSliderControlProps {
+  admitEdit: () => boolean;
   accessibleLabel: string;
   spec: StyleParamSpec;
   styleId: string;
@@ -3145,7 +3130,7 @@ interface LayerStyleSliderControlProps {
 }
 
 /** Themed numeric row for a layer-style param, mirroring the Effect node editor's ScalarSliderControl. */
-function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
+function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
   const min = spec.min ?? 0;
   const max = spec.max ?? 100;
   const step = spec.step ?? 1;
@@ -3159,6 +3144,10 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
   const gestureId = useRef(0);
 
   const write = useCallback((next: number) => {
+    if (!admitEdit()) {
+      gesture.current = null;
+      return;
+    }
     if (!gesture.current) {
       const document = useEditorStore.getState().document;
 
@@ -3174,7 +3163,7 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
     }
 
     onSet(next, { coalesceKey: gesture.current.key, undoDocument: gesture.current.undoDocument });
-  }, [gestureInstanceId, onSet, spec.name, styleId]);
+  }, [admitEdit, gestureInstanceId, onSet, spec.name, styleId]);
 
   // The ref IS the open gesture, so clearing it ends one. A new scrub must also close anything
   // a cancelled pointer left open, which is why `begin` and `commit` are the same act here.
@@ -3219,7 +3208,7 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
           onCommit={(next) => {
             // A settled numeric edit gets its own history entry after any pointer gesture.
             endGesture();
-            onSet(next);
+            if (admitEdit()) onSet(next);
           }}
           step={step}
           value={value}
@@ -3231,6 +3220,7 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
 
 function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }) {
   const actions = useCanvasActions();
+  const { admitEdit, runEdit } = inlineTextDraftAdmission(actions);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
@@ -3329,7 +3319,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
     setActiveStyleType(null);
   };
   const submitStyleOption = (type: LayerStyleType) => {
-    addLayerStyle(type);
+    runEdit(() => addLayerStyle(type));
     closeStyleAddPopover();
   };
   const submitActiveStyle = () => {
@@ -3351,7 +3341,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             className="h-6 w-6"
             disabled={styleCount === 0}
             label={layerStylesToggle.ariaLabel}
-            onClick={() => setLayerStylesEnabled(layer.id, layerStylesToggle.nextEnabled)}
+            onClick={() => runEdit(() => setLayerStylesEnabled(layer.id, layerStylesToggle.nextEnabled))}
             side="bottom"
             size="sm"
             tooltip={layerStylesToggle.tooltip}
@@ -3508,7 +3498,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               key={preset.id}
               label={presetMeta.ariaLabel}
-              onClick={() => applyLayerStylePreset(preset.id)}
+              onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
               tooltip={presetMeta.tooltip}
             >
               {preset.label}
@@ -3527,7 +3517,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <TooltipButton
                 className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
                 label={presetMeta.ariaLabel}
-                onClick={() => applyLayerStylePreset(preset.id)}
+                onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
               >
                 {preset.label}
@@ -3570,7 +3560,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <button
                 className="focus-ring h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 key={option.type}
-                onClick={() => addLayerStyle(option.type)}
+                onClick={() => runEdit(() => addLayerStyle(option.type))}
                 type="button"
               >
                 {option.label}
@@ -3617,7 +3607,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   styleDropIndicator?.styleId === style.id ? styleDropIndicator.position : effectRowDropPosition(event);
 
                 if (sourceStyleId) {
-                  reorderLayerStyle(layer.id, sourceStyleId, style.id, position);
+                  runEdit(() => reorderLayerStyle(layer.id, sourceStyleId, style.id, position));
                 }
 
                 setDraggingStyleId(null);
@@ -3664,7 +3654,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       disabled={!moveStyleUp}
                       onClick={() => {
                         if (moveStyleUp) {
-                          reorderLayerStyle(layer.id, style.id, moveStyleUp.targetId, moveStyleUp.position);
+                          runEdit(() => reorderLayerStyle(layer.id, style.id, moveStyleUp.targetId, moveStyleUp.position));
                         }
                       }}
                       type="button"
@@ -3679,7 +3669,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       disabled={!moveStyleDown}
                       onClick={() => {
                         if (moveStyleDown) {
-                          reorderLayerStyle(layer.id, style.id, moveStyleDown.targetId, moveStyleDown.position);
+                          runEdit(() => reorderLayerStyle(layer.id, style.id, moveStyleDown.targetId, moveStyleDown.position));
                         }
                       }}
                       type="button"
@@ -3692,7 +3682,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       aria-label={resetStyleLabel}
                       className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                       disabled={styleAtDefault}
-                      onClick={() => resetLayerStyleParams(layer.id, style.id)}
+                      onClick={() => runEdit(() => resetLayerStyleParams(layer.id, style.id))}
                       type="button"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
@@ -3702,7 +3692,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     <button
                       aria-label={toggleStyleLabel}
                       className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      onClick={() => toggleLayerStyle(style.id)}
+                      onClick={() => runEdit(() => toggleLayerStyle(style.id))}
                       type="button"
                     >
                       {style.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
@@ -3712,7 +3702,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     <button
                       aria-label={duplicateStyleLabel}
                       className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      onClick={() => duplicateLayerStyle(style.id)}
+                      onClick={() => runEdit(() => duplicateLayerStyle(style.id))}
                       type="button"
                     >
                       <Copy className="h-3.5 w-3.5" />
@@ -3722,7 +3712,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     <button
                       aria-label={deleteStyleLabel}
                       className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      onClick={() => deleteLayerStyle(style.id)}
+                      onClick={() => runEdit(() => deleteLayerStyle(style.id))}
                       type="button"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -3740,7 +3730,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
                         <span className="text-[11px] text-muted">{spec.label}</span>
                         <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
-                          <input aria-label={styleIdentity + ' ' + spec.label} className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
+                          <input aria-label={styleIdentity + ' ' + spec.label} className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => runEdit(() => setLayerStyleParam(style.id, spec.name, event.currentTarget.value))} type="color" value={hex} />
                           <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
                         </label>
                       </div>
@@ -3751,7 +3741,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     return (
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
                         <span className="text-[11px] text-muted">{spec.label}</span>
-                        <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
+                        <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => runEdit(() => setLayerStyleParam(style.id, spec.name, next))} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
                       </div>
                     );
                   }
@@ -3761,6 +3751,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   return (
                     <LayerStyleSliderControl
                       accessibleLabel={styleIdentity + ' ' + spec.label}
+                      admitEdit={admitEdit}
                       defaultValue={numericDefault}
                       key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
                       onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}

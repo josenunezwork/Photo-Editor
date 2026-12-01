@@ -125,6 +125,7 @@ import { stepViewportZoomAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
 import {
@@ -2128,6 +2129,10 @@ export function MenuBar() {
   // If you add a menu item that reads new local state, add that state here too —
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
+    const { runEdit } = inlineTextDraftAdmission(actions);
+    const editActiveLayer = (edit: (layerId: string) => void) => {
+      if (activeLayer) runEdit(() => edit(activeLayer.id));
+    };
     const effectShortcuts: Partial<Record<AdjustmentOpType, string>> = {
       levels: SHORTCUTS.levels,
       curves: SHORTCUTS.curves,
@@ -2233,7 +2238,7 @@ export function MenuBar() {
       label: item.label,
       disabled: target === 'selection' ? !canAlignLayerToSelection : !canAlignLayer,
       disabledReason: target === 'selection' ? selectionLayerAlignmentDisabledReason : layerAlignmentDisabledReason,
-      onSelect: () => activeLayer && alignLayer(activeLayer.id, item.kind, target),
+      onSelect: () => editActiveLayer((layerId) => alignLayer(layerId, item.kind, target)),
     });
     const layerAnchorItem = (
       item: { anchor: LayerAnchor; label: string },
@@ -2245,7 +2250,7 @@ export function MenuBar() {
         label,
         disabled: target === 'selection' ? !canAlignLayerToSelection : !canAlignLayer,
         disabledReason: target === 'selection' ? selectionLayerAlignmentDisabledReason : layerAlignmentDisabledReason,
-        onSelect: () => activeLayer && snapLayerToAnchor(activeLayer.id, item.anchor, target),
+        onSelect: () => editActiveLayer((layerId) => snapLayerToAnchor(layerId, item.anchor, target)),
       };
     };
 
@@ -2955,71 +2960,71 @@ export function MenuBar() {
                 sideEffect: 'reversible-edit',
                 disabled: !canFitPixelLayer,
                 disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Canvas'),
-                onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id),
+                onSelect: () => editActiveLayer((layerId) => fitLayerToBounds(layerId)),
               },
               {
                 label: 'Fit Layer to Selection',
                 sideEffect: 'reversible-edit',
                 disabled: !canFitPixelLayerToSelection,
                 disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Selection'),
-                onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id, 'selection'),
+                onSelect: () => editActiveLayer((layerId) => fitLayerToBounds(layerId, 'selection')),
               },
               {
                 label: 'Fill Layer to Canvas',
                 disabled: !canFitPixelLayer,
                 disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Canvas'),
-                onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id),
+                onSelect: () => editActiveLayer((layerId) => fillLayerToBounds(layerId)),
               },
               {
                 label: 'Fill Layer to Selection',
                 disabled: !canFitPixelLayerToSelection,
                 disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Selection'),
-                onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id, 'selection'),
+                onSelect: () => editActiveLayer((layerId) => fillLayerToBounds(layerId, 'selection')),
               },
               {
                 label: 'Crop Layer to Canvas',
                 sideEffect: 'destructive',
                 disabled: !canFitPixelLayer,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
-                onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id),
+                onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId)),
               },
               {
                 label: 'Crop Layer to Selection',
                 sideEffect: 'destructive',
                 disabled: !canFitPixelLayerToSelection,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
-                onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id, 'selection'),
+                onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId, 'selection')),
               },
               { label: '-' },
               {
                 label: 'Reset Layer Transform',
                 disabled: !canAlignLayer,
                 disabledReason: layerAlignmentDisabledReason,
-                onSelect: () => activeLayer && resetLayerTransform(activeLayer.id),
+                onSelect: () => editActiveLayer((layerId) => resetLayerTransform(layerId)),
               },
               {
                 label: 'Flip Layer Horizontal',
                 disabled: !canAlignLayer,
                 disabledReason: layerAlignmentDisabledReason,
-                onSelect: () => activeLayer && flipLayer(activeLayer.id, 'horizontal'),
+                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'horizontal')),
               },
               {
                 label: 'Flip Layer Vertical',
                 disabled: !canAlignLayer,
                 disabledReason: layerAlignmentDisabledReason,
-                onSelect: () => activeLayer && flipLayer(activeLayer.id, 'vertical'),
+                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'vertical')),
               },
               {
                 label: 'Rotate Layer 90° CCW',
                 disabled: !canAlignLayer,
                 disabledReason: layerAlignmentDisabledReason,
-                onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, -90),
+                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, -90)),
               },
               {
                 label: 'Rotate Layer 90° CW',
                 disabled: !canAlignLayer,
                 disabledReason: layerAlignmentDisabledReason,
-                onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, 90),
+                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, 90)),
               },
             ],
           },
@@ -3030,7 +3035,7 @@ export function MenuBar() {
                 label: 'Center Layer in Canvas',
                 disabled: !canAlignLayer,
                 disabledReason: layerAlignmentDisabledReason,
-                onSelect: () => activeLayer && centerLayer(activeLayer.id),
+                onSelect: () => editActiveLayer((layerId) => centerLayer(layerId)),
               },
               { label: 'Align to Canvas', children: layerCanvasAlignItems.map((item) => layerAlignItem(item, 'canvas')) },
               { label: 'Snap to Canvas', children: layerAnchorItems.map((item) => layerAnchorItem(item, 'canvas')) },
@@ -3039,7 +3044,7 @@ export function MenuBar() {
                 label: 'Center Layer in Selection',
                 disabled: !canAlignLayerToSelection,
                 disabledReason: selectionLayerAlignmentDisabledReason,
-                onSelect: () => activeLayer && centerLayer(activeLayer.id, 'selection'),
+                onSelect: () => editActiveLayer((layerId) => centerLayer(layerId, 'selection')),
               },
               { label: 'Align to Selection', children: layerSelectionAlignItems.map((item) => layerAlignItem(item, 'selection')) },
               { label: 'Snap to Selection', children: layerAnchorItems.map((item) => layerAnchorItem(item, 'selection')) },
@@ -3088,22 +3093,22 @@ export function MenuBar() {
               {
                 label: 'Text',
                 children: [
-                  { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id) },
-                  { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'horizontal') },
-                  { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'vertical') },
+                  { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId)) },
+                  { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId, 'horizontal')) },
+                  { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => editActiveLayer((layerId) => centerTextLayer(layerId, 'vertical')) },
                   // Resizes the text layer — a document mutation, despite the
                   // 'Fit' prefix the View menu uses for camera framing.
-                  { label: 'Fit Text to Canvas', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
-                  { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
-                  { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
-                  { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
+                  { label: 'Fit Text to Canvas', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => editActiveLayer((layerId) => fitTextLayerToBounds(layerId)) },
+                  { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => editActiveLayer((layerId) => fitTextLayerToBounds(layerId, 'selection')) },
+                  { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId)) },
+                  { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId, 'selection')) },
                   { label: '-' },
-                  { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id) },
-                  { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'add') },
-                  { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'subtract') },
-                  { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'intersect') },
+                  { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId)) },
+                  { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId, 'add')) },
+                  { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId, 'subtract')) },
+                  { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId, 'intersect')) },
                   { label: '-' },
-                  { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, onSelect: () => activeLayer && rasterizeTextLayer(activeLayer.id) },
+                  { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, onSelect: () => editActiveLayer((layerId) => rasterizeTextLayer(layerId)) },
                 ],
               },
               {
@@ -3787,6 +3792,7 @@ export function MenuBar() {
   // eligibility flags the non-menu commands read.
   const paletteCommands = useMemo(() => {
     const paletteCommands: PaletteCommand[] = [];
+    const { runEdit } = inlineTextDraftAdmission(actions);
 
     for (const menu of menusWithDisabledReasons) {
       forEachDropdownLeaf(menu.items, (item) => {
@@ -3882,7 +3888,7 @@ export function MenuBar() {
 
       paletteCommands.push({
         ...meta,
-        run: () => applyLayerStylePreset(preset.id),
+        run: () => runEdit(() => applyLayerStylePreset(preset.id)),
       });
     }
 
@@ -3891,7 +3897,7 @@ export function MenuBar() {
 
       paletteCommands.push({
         ...meta,
-        run: () => applyTextStylePreset(preset.id),
+        run: () => runEdit(() => applyTextStylePreset(preset.id)),
       });
     }
 
