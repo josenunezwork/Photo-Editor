@@ -300,7 +300,9 @@ interface GradientInteraction {
 /**
  * One Shape-tool drag. Geometry is document-space (a fresh vector layer is
  * document-sized with an identity transform), so
- * `rect` is both the on-screen preview and the committed shape box.
+ * `rect` is both the on-screen preview and the committed shape box. It comes
+ * from `shapeDragRect`: normalized for closed kinds, signed for a line so the
+ * line runs from the press point to the pointer.
  */
 export interface ShapeInteraction {
   type: 'shape';

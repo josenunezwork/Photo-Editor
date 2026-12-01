@@ -15,6 +15,8 @@ import {
   rectCenter,
   rectHasArea,
   rotateAround,
+  shapeDragHasExtent,
+  shapeDragRect,
   snappedRotation,
   type RectDragKind,
 } from './rectTransform';
@@ -82,6 +84,24 @@ describe('axis-aligned rectangle geometry', () => {
     expect(rectHasArea({ x: 0, y: 0, w: 0.999, h: 1 })).toBe(false);
     expect(rectHasArea({ x: 0, y: 0, w: 1, h: 0 })).toBe(false);
     expect(rectHasArea({ x: 0, y: 0, w: -2, h: 4 })).toBe(false);
+  });
+});
+
+describe('Shape tool drag box', () => {
+  it('normalizes closed kinds and keeps a line signed from the press point', () => {
+    expect(shapeDragRect('ellipse', { x: 50, y: 80 }, { x: 20, y: 20 }, false, false)).toEqual({ x: 20, y: 20, w: 30, h: 60 });
+    expect(shapeDragRect('line', { x: 20, y: 80 }, { x: 50, y: 20 }, false, false)).toEqual({ x: 20, y: 80, w: 30, h: -60 });
+  });
+
+  it('combines a Shift snap with an Alt centre without losing the direction', () => {
+    // Up and to the left, snapped to the 45° diagonal, then mirrored through the press point.
+    expect(shapeDragRect('line', { x: 50, y: 50 }, { x: 30, y: 26 }, true, true)).toEqual({ x: 74, y: 74, w: -48, h: -48 });
+  });
+
+  it('counts a line by its length and a closed shape by its area', () => {
+    expect(shapeDragHasExtent('line', { x: 10, y: 10, w: -40, h: 0 })).toBe(true);
+    expect(shapeDragHasExtent('line', { x: 10, y: 10, w: 0.5, h: -0.5 })).toBe(false);
+    expect(shapeDragHasExtent('rect', { x: 10, y: 10, w: 40, h: 0 })).toBe(false);
   });
 });
 
