@@ -25,7 +25,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   },
   /** An edit mask can limit changes while the service still receives the full source. */
   imageServiceRecipient: (name: string | null, approvedReferenceCount = 0) => {
-    const service = name ? `The image service (${name})` : 'The image service';
+    const service = name ?? 'The image service';
     const references = approvedReferenceCount > 0 ? `, along with ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
     return `${service} may receive your whole photo or a crop${references}.`;
   },
