@@ -1,4 +1,4 @@
-import { encodeLinear, median, percentileSorted, SRGB8_TO_LINEAR } from './color';
+import { encodeLinear, linearLuma709, median, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import { sampleStudioSweepAt, type StudioSweepField } from './plainBackgroundCutout';
 
 type Rgb = readonly [number, number, number];
@@ -74,9 +74,6 @@ export interface ToneShaderControls {
   readonly tintPermille: number;
 }
 
-const LUMA_R = 0.2126;
-const LUMA_G = 0.7152;
-const LUMA_B = 0.0722;
 const HIGHLIGHT_KNEE_Y = 0.68;
 const HIGHLIGHT_CEILING_Y = 0.995;
 
@@ -96,7 +93,7 @@ function normalizeMeanOne(rgb: readonly [number, number, number]): [number, numb
 }
 
 function luminance(rgb: Rgb): number {
-  return LUMA_R * rgb[0] + LUMA_G * rgb[1] + LUMA_B * rgb[2];
+  return linearLuma709(...rgb);
 }
 
 function medianRgb(rgb: readonly Rgb[]): Rgb {
@@ -150,7 +147,7 @@ export function measureProductToneSample(input: {
     const rL = SRGB8_TO_LINEAR[rgba[p]!]!;
     const gL = SRGB8_TO_LINEAR[rgba[p + 1]!]!;
     const bL = SRGB8_TO_LINEAR[rgba[p + 2]!]!;
-    const yL = LUMA_R * rL + LUMA_G * gL + LUMA_B * bL;
+    const yL = linearLuma709(rL, gL, bL);
     const maxL = Math.max(rL, gL, bL), minL = Math.min(rL, gL, bL);
     channelMaxes.push(maxL);
     if (yL > 0.005 && yL < 0.96) luminances.push(yL);
@@ -273,7 +270,7 @@ function planWholeSetToneMatch(
         clamp(targetNeutralPoint[1] / Math.max(0.5, sample.neutralPoint[1]), 1 - maxWbGainDelta, 1 + maxWbGainDelta),
         clamp(targetNeutralPoint[2] / Math.max(0.5, sample.neutralPoint[2]), 1 - maxWbGainDelta, 1 + maxWbGainDelta),
       ];
-      const gainLuma = LUMA_R * clampedGains[0] + LUMA_G * clampedGains[1] + LUMA_B * clampedGains[2];
+      const gainLuma = linearLuma709(...clampedGains);
       wbGains = [
         quantize4(clampedGains[0] / gainLuma),
         quantize4(clampedGains[1] / gainLuma),
