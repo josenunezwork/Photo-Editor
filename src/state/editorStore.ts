@@ -362,6 +362,8 @@ export interface LayerResourceBridge {
   disposeLayer: (layerId: string) => void;
   /** Free an ephemeral snapshot texture (undo/redo backup) by id, with no compositor invalidation. */
   disposeBackup: (backupId: string) => void;
+  /** Exact GPU check that a layer's resident mask equals top-down alpha8 bytes. */
+  layerMaskMatchesAlpha8?: (layerId: string, width: number, height: number, alpha8: Uint8Array) => boolean;
   /** Exact CPU-native retained raster history tiles. */
   captureDrawableTiles?: (
     layerId: string,

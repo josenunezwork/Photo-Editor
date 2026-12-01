@@ -527,6 +527,13 @@ export async function renderGeneralImageScaledPreviewPngAsync(
   return pngBytes;
 }
 
+const KEEP_SOURCE_STRIP_BYTES = 8 * 1024 * 1024;
+
+/** Rows per full-width strip when Keep reads the native composite. */
+function keepSourceStripRows(width: number): number {
+  return Math.max(1, Math.floor(KEEP_SOURCE_STRIP_BYTES / (Math.max(1, width) * 4)));
+}
+
 function createDocumentRectReaderAsync(compositor: Compositor, document: Document, signal: AbortSignal) {
   let fallbackFull: { width: number; height: number; data: Uint8Array } | null = null;
   return async (rect: AreaEditRect): Promise<Uint8Array> => {
@@ -1850,7 +1857,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           try {
             const native = new Uint8Array(checkedRgba8BufferByteLength(fullWidth, fullHeight));
             const read = createDocumentRectReaderAsync(compositor, target, signal);
-            const rows = Math.max(1, Math.floor(262_144 / fullWidth));
+            // Each strip waits for its own GPU fence (a 4 ms timer floor), so 1 MiB strips cost
+            // ~95 round trips on 24 MP. 8 MiB strips, as in readTextureSrgbAsync, read the same bytes.
+            const rows = keepSourceStripRows(fullWidth);
             for (let y = 0; y < fullHeight; y += rows) {
               const strip = await read({ x: 0, y, width: fullWidth, height: Math.min(rows, fullHeight - y) });
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });

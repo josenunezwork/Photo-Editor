@@ -191,8 +191,8 @@ export function applyRetainedMaskedPatch(
     return out;
   };
   const limit = step.nativeWriteLimit?.(nativeRoi, current);
-  const constrain = (result: RgbaImage) => limit
-    ? constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha) : result;
+  const constrain = (result: RgbaImage) =>
+    constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha);
   const replay = sameGrid ? undefined : step.nativeReplay;
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {

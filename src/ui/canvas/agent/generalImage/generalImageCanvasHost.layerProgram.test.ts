@@ -64,7 +64,7 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     { label: '16 MP (4608x3456)', docW: 4608, docH: 3456 },
   ])('keeps a combined patch + live masked adjustment LayerProgram at $label with 0 History before Keep, 1 at Keep, and exact Undo', async ({ docW, docH }) => {
     const nativeRgba = makeLargeRgba(docW, docH);
-    const { port, originalDoc, installedRasters, uploadedMasks, disposedLayers } = createLargeDocumentHost(docW, docH, nativeRgba);
+    const { port, compositor, originalDoc, installedRasters, uploadedMasks, disposedLayers } = createLargeDocumentHost(docW, docH, nativeRgba);
     const signal = new AbortController().signal;
 
     // 1. Capture downscaled working copy for preview (must write 0 History).
@@ -191,6 +191,7 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     expect(forged).toMatchObject({ status: 'invalid' });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
+    const stripReadsBefore = compositor.readCompositeRegionPixelsSrgbAsync.mock.calls.length;
     const kept = await port.publish({
       binding: capture.binding,
       pixels: issued.pixels,
@@ -201,6 +202,9 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     });
     expect(kept.status).toBe('published');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    // Keep reads the native composite in 8 MiB strips: each strip waits on its own GPU fence.
+    const stripRows = Math.floor((8 * 1024 * 1024) / (docW * 4));
+    expect(compositor.readCompositeRegionPixelsSrgbAsync.mock.calls.length - stripReadsBefore).toBe(Math.ceil(docH / stripRows));
 
     const publishedDoc = useEditorStore.getState().document!;
     expect(publishedDoc.width).toBe(docW);
