@@ -659,12 +659,16 @@ export function MenuBar() {
     document: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
     tabId: string;
     link: SmartObjectContentsEdit;
+    sourceChanged?: boolean;
   } | null>(null);
   const openSmartObjectCommitReview = useCallback(() => {
     const { document } = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
     const tab = tabs.tabs.find(candidate => candidate.id === tabs.activeTabId);
-    if (document && tab?.smartObjectEdit) setSmartObjectCommitReview({ document, tabId: tab.id, link: tab.smartObjectEdit });
+    if (!document || !tab?.smartObjectEdit) return;
+    const link = tab.smartObjectEdit;
+    const sourceChanged = tabs.tabs.some(candidate => candidate.id === link.parentTabId) && !link.parentSourceMatches(true);
+    setSmartObjectCommitReview({ document, tabId: tab.id, link, sourceChanged });
   }, []);
   const [newGuideOrientation, setNewGuideOrientation] = useState<GuideOrientation>('vertical');
   const [newGuidePosition, setNewGuidePosition] = useState(0);
@@ -4630,19 +4634,38 @@ export function MenuBar() {
           title={pendingFlattenImage.title}
         />
       ) : null}
-      {smartObjectCommitReview && (
+      {smartObjectCommitReview?.sourceChanged ? (
+        <ConfirmDialog
+          key="smart-object-source-conflict"
+          open
+          title={smartObjectPreviewCopy.conflictTitle}
+          body={smartObjectPreviewCopy.conflictBody(smartObjectCommitReview.link.layerName)}
+          cancelLabel={smartObjectPreviewCopy.conflictKeepEditing}
+          confirmLabel={smartObjectPreviewCopy.conflictViewParent}
+          onOpenChange={open => { if (!open) setSmartObjectCommitReview(null); }}
+          onConfirm={async () => {
+            const parentTabId = smartObjectCommitReview.link.parentTabId;
+            await actions?.switchDocumentTab(parentTabId);
+            if (useDocumentTabsStore.getState().activeTabId !== parentTabId) throw new Error(smartObjectPreviewCopy.changed);
+          }}
+        />
+      ) : smartObjectCommitReview && (
         <ConfirmDialog
           open
           title={smartObjectPreviewCopy.commitTitle}
           body={smartObjectPreviewCopy.commitBody}
           confirmLabel={smartObjectPreviewCopy.commitConfirm}
-          onOpenChange={open => { if (!open) setSmartObjectCommitReview(null); }}
-          onConfirm={() => {
+          onOpenChange={open => {
+            if (!open) setSmartObjectCommitReview(current => current === smartObjectCommitReview ? null : current);
+          }}
+          onConfirm={async () => {
             const tabs = useDocumentTabsStore.getState();
             const tab = tabs.tabs.find(candidate => candidate.id === smartObjectCommitReview.tabId);
             if (!actions || tabs.activeTabId !== smartObjectCommitReview.tabId || tab?.smartObjectEdit !== smartObjectCommitReview.link
               || useEditorStore.getState().document !== smartObjectCommitReview.document) throw new Error(smartObjectPreviewCopy.changed);
-            return actions.commitSmartObjectContents();
+            if (await actions.commitSmartObjectContents() === 'parent-source-changed') {
+              setSmartObjectCommitReview(current => current === smartObjectCommitReview ? { ...current, sourceChanged: true } : current);
+            }
           }}
         />
       )}
