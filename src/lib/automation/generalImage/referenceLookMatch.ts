@@ -108,31 +108,37 @@ function excludeDetachedMarks(sample: ReferenceLookMeasurement, mask: Uint8Array
   return mask;
 }
 
-function subjectTone(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement): ReferenceLookAdjustment | null {
-  const common = source.evidence.anchors.filter(anchor => reference.evidence.anchors.some(peer => peer.kind === anchor.kind));
-  const hardware = common.find(anchor => anchor.kind === 'compact-hardware' || anchor.kind === 'hardware');
-  const basis = hardware ?? common.find(anchor => anchor.kind === 'backdrop') ?? common.find(anchor => anchor.kind === 'glint');
-  if (!basis) return null;
-  const target = reference.evidence.anchors.find(anchor => anchor.kind === basis.kind)!;
+function subjectToneFromAnchor(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement,
+  basis: ToneAnchor, target: ToneAnchor): ReferenceLookAdjustment | null {
   const first = { ...source.evidence, anchors: [basis], id: 'source', productGroup: null };
   const second = { ...reference.evidence, anchors: [target], id: 'reference', productGroup: null };
   const correction = planAnchorToneMatch([first, second], second.id).adjustments.get(first.id)!;
-  if (correction.identity) return null;
+  const comparableExposure = basis.canExp && target.canExp;
+  // A rejected exposure vote from two nominally comparable anchors is evidence
+  // that their materials or reflections differ. Their tint is unreliable too.
+  if (correction.identity || (comparableExposure && correction.expSources.length === 0)) return null;
   const luts = buildToneChannelLuts(correction);
   const anchor = anchorRgb(basis);
   const toCode = (channel: 0 | 1 | 2, code: number) => luts[channel][code]!;
   const after = rgb(c => SRGB8_TO_LINEAR[toCode(c, encodeLinear(anchor[c]))]!);
   const targetRgb = anchorRgb(target);
   // Specular highlights can vote for colour only because their brightness varies with the view.
-  const comparable = basis.canExp && target.canExp && correction.expSources.length > 0;
-  const perceptualPoint = (point: ToneRgb) => {
-    const neutral = meanOne(point);
-    return comparable ? point : rgb(c => neutral[c] * 0.45);
-  };
+  const perceptualPoint = (point: ToneRgb) => comparableExposure ? point : rgb(c => point[c] * 0.45 / luma(point));
   const error = (point: ToneRgb) => distance(perceptualPoint(point), perceptualPoint(targetRgb));
   if (error(after) >= error(anchor)) return null;
   return { name: COPY.referenceProductTone, node: curves(toCode, anchor),
     mask: excludeDetachedMarks(source, source.subject.slice()), size: source.grid };
+}
+
+function subjectTone(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement): ReferenceLookAdjustment | null {
+  for (const kind of ['compact-hardware', 'hardware', 'backdrop', 'glint'] as const) {
+    const basis = source.evidence.anchors.find(anchor => anchor.kind === kind);
+    const target = reference.evidence.anchors.find(anchor => anchor.kind === kind);
+    if (!basis || !target) continue;
+    const correction = subjectToneFromAnchor(source, reference, basis, target);
+    if (correction) return correction;
+  }
+  return null;
 }
 
 function backdropTone(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement): ReferenceLookAdjustment | null {

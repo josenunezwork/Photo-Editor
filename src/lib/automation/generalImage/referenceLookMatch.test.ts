@@ -111,6 +111,17 @@ describe('reference look match', () => {
     expect(planReferenceLookMatch(clipped, empty)).toEqual([]);
   });
 
+  it('does not use the tint of two hardware anchors when the exposure solver rejects their material match', () => {
+    const brightHardware = photo([255, 255, 255], [172, 124, 86], [224, 226, 229]);
+    const hardware = (image: Raster) => measureReferenceLook(image)?.evidence.anchors.find(anchor => anchor.kind === 'hardware');
+    expect(hardware(source)?.canExp).toBe(true);
+    expect(hardware(brightHardware)?.canExp).toBe(true);
+    const tones = planReferenceLookMatch(source, brightHardware);
+    expect(tones).toHaveLength(1);
+    expect(tones[0]?.mask[115 * source.width + 125]).toBe(0);
+    expect(tones[0]?.mask[20 * source.width + 20]).toBe(255);
+  });
+
   it('matches a near-white studio sweep without using the paint of a product near the frame edge', () => {
     const cropped = { ...source, data: source.data.slice() };
     for (let y = 241; y < 300; y++) for (let x = 120; x < 177; x++) {
