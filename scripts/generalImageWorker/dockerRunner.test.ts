@@ -257,6 +257,33 @@ describe('isolated Docker lifecycle', () => {
     expect(fake.frames).toHaveLength(1);
     expect(fake.calls.filter(call => call[2] === 'rm')).toHaveLength(1);
   });
+  it('removes a stalled frame at the caller deadline without consuming the frame allowance', async () => {
+    vi.useFakeTimers();
+    const fake = fakeDocker({ framed: true, frameDelayMs: 31_000 });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, maxConcurrentJobs: 1 });
+    const caller = new AbortController();
+    const deadline = 4_000;
+    const timeout = new DOMException('Caller deadline', 'TimeoutError');
+    setTimeout(() => caller.abort(timeout), deadline);
+    const start = Date.now();
+    const pending = runner.withLayerSourceSession(input.taskId, caller.signal, run => run(input, caller.signal));
+    const expired = expect(pending).rejects.toBe(timeout);
+    await vi.advanceTimersByTimeAsync(deadline - 1);
+    expect(fake.frames).toHaveLength(1);
+    expect(fake.calls.filter(call => call[2] === 'rm')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await expired;
+    expect(Date.now() - start).toBe(deadline);
+    expect(fake.calls.filter(call => call[2] === 'rm')).toHaveLength(1);
+    expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
+
+    const { signal } = new AbortController();
+    const next = runner.withLayerSourceSession(input.taskId, signal, run => run(input, signal));
+    const finished = expect(next).resolves.toMatchObject({ kind: 'candidate', pixels: { rgbaBase64: 'AAAAAA==' } });
+    await vi.advanceTimersByTimeAsync(32_000);
+    await finished;
+    expect(fake.frames).toHaveLength(2);
+  });
   it('bounds a stalled create command and preserves quarantine instead of claiming Stop succeeded', async () => {
     vi.useFakeTimers(); const fake = fakeDocker({ holdCreate: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     const result = runner.experiment(input, new AbortController().signal).catch(error => error as Error);
