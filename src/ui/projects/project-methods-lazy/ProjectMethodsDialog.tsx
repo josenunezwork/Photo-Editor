@@ -1590,6 +1590,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   </Dialog>;
 
   return <Dialog open title={COPY.title} description={scoped ? undefined : COPY.description} initialFocusRef={stepContent} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
+    returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
     <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded py-3 ${view === 'proof' || view === 'review' || samplesFooter ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`}

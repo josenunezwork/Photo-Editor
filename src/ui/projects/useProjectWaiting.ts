@@ -98,13 +98,14 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   }, [jobsKey, looks, project]);
 
   const reviewReady = review?.jobsKey === jobsKey;
-  const reviewWaiting = useMemo(() => {
+  const reviewSelection = useMemo(() => {
     if (!jobs.length || !reviewReady || !review) return null;
     const itemsByJobId = new Map<string, AutomationJobItemsResult['items']>();
     for (const [id, ledger] of review.ledgers) itemsByJobId.set(id, ledger.items);
-    return selectProjectWaitingReview(jobs, itemsByJobId, looks, project).waiting;
+    return selectProjectWaitingReview(jobs, itemsByJobId, looks, project);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays stay stable.
   }, [jobsKey, looks, project, review, reviewReady]);
+  const reviewWaiting = reviewSelection?.waiting ?? null;
   const staleWaiting = looks && projectStaleLookWaiting(looks);
   const reviewIsLive = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'progress';
   const reviewPrioritized = isProjectReviewWaitingPrioritized(reviewWaiting);
@@ -174,6 +175,7 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   const visibleNewWaiting = hidden ? null : newWaiting;
   const { waiting, secondaryWaiting } = resolveProjectWaitingPair({
     reviewWaiting,
+    secondaryReviewWaiting: reviewSelection?.secondaryWaiting,
     staleWaiting,
     visibleNewWaiting,
     replacedOnlyMode,
