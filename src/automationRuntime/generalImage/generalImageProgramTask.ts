@@ -57,7 +57,7 @@ import {
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
-import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow, type LayerProgramLocalVariant, type ReplayLayerProgramLocalVariant } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow, type LayerProgramFlowGroundingQuestion, type LayerProgramLocalVariant, type ReplayLayerProgramLocalVariant } from './layerProgramFlow';
 import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
@@ -168,6 +168,15 @@ export interface GeneralImageProgramSession {
   steerEpoch: number;
   pendingSteerDirection: string | null;
   groundedDraftLayerIds?: ReadonlySet<string>;
+  pendingGrounding?: Readonly<{
+    input: GeneralImageTaskInput;
+    program: LayerProgram;
+    intentRevision: number;
+    steerEpoch: number;
+    question: NonNullable<GeneralImageTaskView['groundingQuestion']>;
+    choices: LayerProgramFlowGroundingQuestion['choices'];
+    overflow: boolean;
+  }>;
   recolorGoals?: ReadonlyMap<string, string>;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
@@ -470,6 +479,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         if (!current()) return;
         scene = built.scene;
         atlas = built.atlas;
+        sceneModel = built.sceneModel ?? null;
       } else {
         const samSourcePixels = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 };
         const userMaskDecoded = userMask ? decodeGeneralImagePixels(userMask) : null;
@@ -824,6 +834,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const retainedReframe = (reframe: NonNullable<LayerProgram['reframe']>) =>
       reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
+    activeSession.pendingGrounding = undefined;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
@@ -1903,6 +1914,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         cache: activeSession.cache,
         pace: ports.view().pace,
         sharePreviews: captured.sharePreviews,
+        allowSharedGroundingQuestion: options.allowSharedGroundingQuestion,
         prewarm: activeSession.prewarm,
         imageServicesAllowed: canUseImageService(),
         initialGenerativeAdmission: canDispatchInitialGenerative ? 'dispatch'
@@ -2194,13 +2206,22 @@ export function createGeneralImageProgramTask<RequestToken>(
     if (flowOutcome.status === 'needs-input') {
       if (forcedRepairDoubt && (await deliverRetainedDraft('planner-complete') || !current())) return;
       activeSession.program = flowOutcome.program;
+      const grounding = flowOutcome.groundingQuestion;
+      const groundingQuestion = grounding && Object.freeze({
+        queryId: grounding.queryId, noun: grounding.noun, picks: grounding.picks,
+        ...(grounding.point ? { point: true as const } : {}),
+      });
+      activeSession.pendingGrounding = flowOutcome.program && grounding && groundingQuestion && (grounding.choices || grounding.overflow)
+        ? { input: captured, program: flowOutcome.program, intentRevision: revision, steerEpoch: flowEpoch,
+          question: groundingQuestion, choices: grounding.choices, overflow: Boolean(grounding.overflow) }
+        : undefined;
       ports.lifecycle.running = false;
       ports.journal('question', flowOutcome.question.text);
       ports.set({
         phase: 'needs-input',
         terminalReason: 'needs-input',
         question: Object.freeze({ text: flowOutcome.question.text, options: flowOutcome.question.options }),
-        groundingQuestion: flowOutcome.groundingQuestion,
+        groundingQuestion,
         layerProgram: flowOutcome.program,
       });
       return;

@@ -1791,6 +1791,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             || (!frameLocalProgram && (localProgramKeep || wholePhotoScope && !isGeneralImageWholePhotoFlag(wholePhotoScope)))
             || !verifyGeneralImageFrameKeep(frameKeep, binding, source, pixels)
             || (frameKeep.resizeSource && (!sameFrameSize(frameKeep.resizeSource, target) || target.selection !== null))
+            || (frameKeep.perspectiveFullView && target.selection !== null)
             || Math.max(frameSize.width, frameSize.height) > (compositor.caps?.maxTextureSize ?? Infinity)) return Object.freeze({ status: 'invalid' as const });
         }
         if (upscaleKeep !== undefined) {

@@ -1,0 +1,34 @@
+{
+  "baseline": "79c9d5706147df24a7c15e271f998ad7ca2b011e",
+  "encoder": {
+    "name": "jpeg-js",
+    "quality": 95,
+    "subsampling": "4:4:4"
+  },
+  "canvas": {
+    "width": 401,
+    "height": 403,
+    "rgbaSha256": "851ed3b7584e88856e40e204582825c805c5d95bd56970782f3715072580be00",
+    "canvasAlphaF32LeSha256": "ac05826b9ac8adf31780639e05be8ce4514e621116d7f18a09c95bb4e7e306b7"
+  },
+  "artworkSha256": "a67d9266d5b17c4574328091ea6e5537d6cc985e232917a8804e0f813eecb444",
+  "region": {
+    "x": 0,
+    "y": 0,
+    "width": 128,
+    "height": 88
+  },
+  "cropRgbaSha256": {
+    "before": "ac9ff2bb3daa3de887d29797718cccdd6bbf2472902feec3b8bfa924a6107bd9",
+    "after": "768d17aa4681210df39587ba38279a5471444360f19763d40109a409949cd62a"
+  },
+  "outputSha256": "a721366f8f376dbcb73f9978e4507c4cef204883fc1dfbd4fb4b83adb1526d2c",
+  "baselineVerdict": "pass",
+  "productCheck": {
+    "check": "mark-product",
+    "passed": false,
+    "value": 16,
+    "limit": "0 protected pixels differ from the no-logo JPEG",
+    "detail": "branded JPEG differs from the no-logo encode at 16 of 216 protected product pixels (maximum channel delta 20)"
+  }
+}

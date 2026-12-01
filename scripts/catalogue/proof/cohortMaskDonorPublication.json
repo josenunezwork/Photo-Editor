@@ -1,0 +1,247 @@
+{
+  "before": {
+    "abstained": 598,
+    "cohort": 196
+  },
+  "after": {
+    "abstained": 624,
+    "cohort": 170
+  },
+  "withheld": [
+    {
+      "id": "v2-catalogue-mask-0006",
+      "artwork": "custom-diagonal",
+      "path": "01ce020c1039dd48f995c9015542579a9e5e3aa9d3ff348802d077a3be606f58.jpg",
+      "draftSha256": "6135e56bde7ba0324feb9a451620b0a908bd383b0bd7a67955225a2f1a7b2c4b",
+      "originalSha256": "01ce020c1039dd48f995c9015542579a9e5e3aa9d3ff348802d077a3be606f58",
+      "outputSha256": "01ce020c1039dd48f995c9015542579a9e5e3aa9d3ff348802d077a3be606f58",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0034",
+      "artwork": "custom-colors-available",
+      "path": "0e4a4e6b633e8c905a5134be0791ac7e41bc50fb8a7b6a447871cd2f7cce2232.jpg",
+      "draftSha256": "e3a3f13be1386fa78588e07efe187ae1ffd05ffcaa650025088b22242fb223b6",
+      "originalSha256": "0e4a4e6b633e8c905a5134be0791ac7e41bc50fb8a7b6a447871cd2f7cce2232",
+      "outputSha256": "0e4a4e6b633e8c905a5134be0791ac7e41bc50fb8a7b6a447871cd2f7cce2232",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0088",
+      "artwork": "custom-colors-available",
+      "path": "21dafed83388a62d68bd3cab44e4f31be202e6a16bac415b117d247a3390a20b.jpg",
+      "draftSha256": "27189b0266db2e387529783af2a3f964f59ce2c6a93ae0e98239643ef49a1c3b",
+      "originalSha256": "21dafed83388a62d68bd3cab44e4f31be202e6a16bac415b117d247a3390a20b",
+      "outputSha256": "21dafed83388a62d68bd3cab44e4f31be202e6a16bac415b117d247a3390a20b",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0131",
+      "artwork": "custom-colors-available",
+      "path": "2c49932d97d0992294dabb7783ec4d99d57c24f018dffc758ae67385dfaa0e13.jpg",
+      "draftSha256": "c870bc01316df4e4aa89a8d8407e66fdd0942a54f656d0708b4581e4b9288419",
+      "originalSha256": "2c49932d97d0992294dabb7783ec4d99d57c24f018dffc758ae67385dfaa0e13",
+      "outputSha256": "2c49932d97d0992294dabb7783ec4d99d57c24f018dffc758ae67385dfaa0e13",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0145",
+      "artwork": "custom-diagonal",
+      "path": "3025b1d55e67c8e0a6fe5f964ca63d3959ff6858b2412f0c5e59b81b8dcabd8d.jpg",
+      "draftSha256": "d281592d64fd1726dfe366adf843b8a6b0b5e674f8d6cf263c6b04fe4f9aeb46",
+      "originalSha256": "3025b1d55e67c8e0a6fe5f964ca63d3959ff6858b2412f0c5e59b81b8dcabd8d",
+      "outputSha256": "3025b1d55e67c8e0a6fe5f964ca63d3959ff6858b2412f0c5e59b81b8dcabd8d",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0159",
+      "artwork": "custom-colors-available",
+      "path": "34a57ecb532f9dfcc2811904ac0b985292dbd16f02d4cc0314b9355a917d02ba.jpg",
+      "draftSha256": "5200529ee03e7e86811b86e4e8ec61ab49703157930268d060a73a9d0bbf8c57",
+      "originalSha256": "34a57ecb532f9dfcc2811904ac0b985292dbd16f02d4cc0314b9355a917d02ba",
+      "outputSha256": "34a57ecb532f9dfcc2811904ac0b985292dbd16f02d4cc0314b9355a917d02ba",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0200",
+      "artwork": "custom-colors-available",
+      "path": "41361e2b268867b2d6c942746c879a7a6d7c0f1081c03fb4703b4c3f205c5987.jpg",
+      "draftSha256": "14ed6b00e862c5c1a309e6dfadf2ad577588da53460082244290f6149732745f",
+      "originalSha256": "41361e2b268867b2d6c942746c879a7a6d7c0f1081c03fb4703b4c3f205c5987",
+      "outputSha256": "41361e2b268867b2d6c942746c879a7a6d7c0f1081c03fb4703b4c3f205c5987",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0231",
+      "artwork": "custom-colors-available",
+      "path": "4a9d725e7cf8ce18e1985c24cf4f9c1a9e4b7f750bd7403b75739631a854133d.jpg",
+      "draftSha256": "93862ba1917c820c3071e4a35c7c88165b4855c2c8e877b11d785aeaa768aed2",
+      "originalSha256": "4a9d725e7cf8ce18e1985c24cf4f9c1a9e4b7f750bd7403b75739631a854133d",
+      "outputSha256": "4a9d725e7cf8ce18e1985c24cf4f9c1a9e4b7f750bd7403b75739631a854133d",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0255",
+      "artwork": "custom-colors-available",
+      "path": "560c5f94248d7c58cf45b856e74a01cdf9c5cdc509089e44ccac264d666973af.jpg",
+      "draftSha256": "3c29c04213796fc24199476e317996788273385114098f18ad9249dc9a7a4b51",
+      "originalSha256": "560c5f94248d7c58cf45b856e74a01cdf9c5cdc509089e44ccac264d666973af",
+      "outputSha256": "560c5f94248d7c58cf45b856e74a01cdf9c5cdc509089e44ccac264d666973af",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0263",
+      "artwork": "custom-colors-available",
+      "path": "5783840f7601bab4909addca0f2118f6f2dee6dd731765833042e1d5801b84b6.jpg",
+      "draftSha256": "5a7928c5297d230939f97277feb006893744bd694e06699d8f5b334dbd2ce321",
+      "originalSha256": "5783840f7601bab4909addca0f2118f6f2dee6dd731765833042e1d5801b84b6",
+      "outputSha256": "5783840f7601bab4909addca0f2118f6f2dee6dd731765833042e1d5801b84b6",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0264",
+      "artwork": "custom-colors-available",
+      "path": "57e7c4fa26332134da8a9bec6be8ea515851e85361d0cff91fe0ce4e6ceac124.jpg",
+      "draftSha256": "b1b027ebc2c5f2875531fb58826232525e3a775fc6d5e63c4fe99983843014b6",
+      "originalSha256": "57e7c4fa26332134da8a9bec6be8ea515851e85361d0cff91fe0ce4e6ceac124",
+      "outputSha256": "57e7c4fa26332134da8a9bec6be8ea515851e85361d0cff91fe0ce4e6ceac124",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0275",
+      "artwork": "custom-colors-available",
+      "path": "5aa5e917d52fdf549866f0becf0bf8abf4780827c7171636854eca1f0d86c5cd.jpg",
+      "draftSha256": "497a623036736279ee7f58b217152c0331cbf3cf769802dcd97c19d6b565b543",
+      "originalSha256": "5aa5e917d52fdf549866f0becf0bf8abf4780827c7171636854eca1f0d86c5cd",
+      "outputSha256": "5aa5e917d52fdf549866f0becf0bf8abf4780827c7171636854eca1f0d86c5cd",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0276",
+      "artwork": "custom-colors-available",
+      "path": "5aee82ed9782af3450a619cb6c6676c5ad69b7214eb99f3e369e0cc146f59a1b.jpg",
+      "draftSha256": "fc9ac525097cf65f684b9b5af507e88fc01812625febdef10244f90b437a537f",
+      "originalSha256": "5aee82ed9782af3450a619cb6c6676c5ad69b7214eb99f3e369e0cc146f59a1b",
+      "outputSha256": "5aee82ed9782af3450a619cb6c6676c5ad69b7214eb99f3e369e0cc146f59a1b",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0423",
+      "artwork": "custom-colors-available",
+      "path": "8a71c506d94bd57077eb8622ca0bd83faac1af4032d89c8d1d4f7c17734a83cd.jpg",
+      "draftSha256": "4e426eed9a0381e2d047288b32b5c06cc1ffa5d8764b19c47353d2bf393160da",
+      "originalSha256": "8a71c506d94bd57077eb8622ca0bd83faac1af4032d89c8d1d4f7c17734a83cd",
+      "outputSha256": "8a71c506d94bd57077eb8622ca0bd83faac1af4032d89c8d1d4f7c17734a83cd",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0441",
+      "artwork": "custom-colors-available",
+      "path": "9154691a67b0126628f4871d3d79ac1c4560901f0ea6ec48c5cc1beda9f68a90.jpg",
+      "draftSha256": "e1524b79f07eae4cfccbe7e05f505bdb0276b82bb9db14695abac1a6e99dac76",
+      "originalSha256": "9154691a67b0126628f4871d3d79ac1c4560901f0ea6ec48c5cc1beda9f68a90",
+      "outputSha256": "9154691a67b0126628f4871d3d79ac1c4560901f0ea6ec48c5cc1beda9f68a90",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0473",
+      "artwork": "custom-colors-available",
+      "path": "9a943c8efeec9f7ede47f1bbe1131e5f1260fde55c7cf56195c78e5ce15fe86e.jpg",
+      "draftSha256": "e2d852c596803f92f4d1b1e416e9b00a0490590f0708b0484b92a2be253cb210",
+      "originalSha256": "9a943c8efeec9f7ede47f1bbe1131e5f1260fde55c7cf56195c78e5ce15fe86e",
+      "outputSha256": "9a943c8efeec9f7ede47f1bbe1131e5f1260fde55c7cf56195c78e5ce15fe86e",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0499",
+      "artwork": "custom-colors-available",
+      "path": "a29aa5130322a0a2e57a4a0a145c44cc9c6ea9d9a02610185c5dbb1afdbf6793.jpg",
+      "draftSha256": "33724fafc58bcda97fde583627aed9d5b9c6fa5fb3a882d2ea505ca5e57b5311",
+      "originalSha256": "a29aa5130322a0a2e57a4a0a145c44cc9c6ea9d9a02610185c5dbb1afdbf6793",
+      "outputSha256": "a29aa5130322a0a2e57a4a0a145c44cc9c6ea9d9a02610185c5dbb1afdbf6793",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0534",
+      "artwork": "custom-colors-available",
+      "path": "b00656c42081ff70bc7495767083f21e79a07d6e0dd91406920070ee5293ea21.jpg",
+      "draftSha256": "4a4c2f34c36af71981a9b72f43b6dee0931bf337f29fa3aa82fb735f488aee45",
+      "originalSha256": "b00656c42081ff70bc7495767083f21e79a07d6e0dd91406920070ee5293ea21",
+      "outputSha256": "b00656c42081ff70bc7495767083f21e79a07d6e0dd91406920070ee5293ea21",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0567",
+      "artwork": "custom-diagonal",
+      "path": "bb045e0c391ef1cd8d89972ee3014f3a1cf118bcaf6b67233b591df91b0862e2.jpg",
+      "draftSha256": "2acfe1de1c15eb2c78c8d2d2fe1fd38d7769b6633aaed5f5373449b43d4dd5cf",
+      "originalSha256": "bb045e0c391ef1cd8d89972ee3014f3a1cf118bcaf6b67233b591df91b0862e2",
+      "outputSha256": "bb045e0c391ef1cd8d89972ee3014f3a1cf118bcaf6b67233b591df91b0862e2",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0571",
+      "artwork": "custom-colors-available",
+      "path": "bc4d8aa3c86d651b795e836ca37aea23484bb5a3c5432226c238cbf136e6d0df.jpg",
+      "draftSha256": "de450878e6fcfbb88e383acd0f5144c667b34c9031b6a9b08a48d1e5c158bd54",
+      "originalSha256": "bc4d8aa3c86d651b795e836ca37aea23484bb5a3c5432226c238cbf136e6d0df",
+      "outputSha256": "bc4d8aa3c86d651b795e836ca37aea23484bb5a3c5432226c238cbf136e6d0df",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0605",
+      "artwork": "custom-colors-available",
+      "path": "c6102011a82f4a057c655556c8ab2a0163f6b37a80c464a4f134add9082f0f1d.jpg",
+      "draftSha256": "04a59da0af835cdc5d51efcc7728958194063d7702af051a73a49947237d242d",
+      "originalSha256": "c6102011a82f4a057c655556c8ab2a0163f6b37a80c464a4f134add9082f0f1d",
+      "outputSha256": "c6102011a82f4a057c655556c8ab2a0163f6b37a80c464a4f134add9082f0f1d",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0623",
+      "artwork": "custom-colors-available",
+      "path": "cc533d9e99dfdbb17c6514f76cafcf20413b6c31780a7312bf562eb019b6e9fd.jpg",
+      "draftSha256": "4b773dbd9f8aa04a20b64bbd4c3d0ae34fe9490fcd785fb1798b0521c7afd3ca",
+      "originalSha256": "cc533d9e99dfdbb17c6514f76cafcf20413b6c31780a7312bf562eb019b6e9fd",
+      "outputSha256": "cc533d9e99dfdbb17c6514f76cafcf20413b6c31780a7312bf562eb019b6e9fd",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0715",
+      "artwork": "custom-colors-available",
+      "path": "e906a060589d9204805d13afa51c0321e63bab5c4c19307a0a804d405b6aca87.jpg",
+      "draftSha256": "980e50d37f270746c808a462b4c298498646973add06270ee38a2176c5533b18",
+      "originalSha256": "e906a060589d9204805d13afa51c0321e63bab5c4c19307a0a804d405b6aca87",
+      "outputSha256": "e906a060589d9204805d13afa51c0321e63bab5c4c19307a0a804d405b6aca87",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0757",
+      "artwork": "custom-colors-available",
+      "path": "f64a4bf8e8188ae58fdbfa76fbbf0e7e941a8b9b63d5b89cae29f4d4c90848b3.jpg",
+      "draftSha256": "37879bb909cafbb27ccc65cc542493c88212832baba261ecccdaf50f6451cdae",
+      "originalSha256": "f64a4bf8e8188ae58fdbfa76fbbf0e7e941a8b9b63d5b89cae29f4d4c90848b3",
+      "outputSha256": "f64a4bf8e8188ae58fdbfa76fbbf0e7e941a8b9b63d5b89cae29f4d4c90848b3",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0787",
+      "artwork": "custom-diagonal",
+      "path": "feb638b00101de0cb89c87119e96d1b136175650d7f08b11f28be181d9e188a5.jpg",
+      "draftSha256": "7808557132a36c621e53d766c592e8e72afe9f1a6d27ef70ab87e58fec9a659c",
+      "originalSha256": "feb638b00101de0cb89c87119e96d1b136175650d7f08b11f28be181d9e188a5",
+      "outputSha256": "feb638b00101de0cb89c87119e96d1b136175650d7f08b11f28be181d9e188a5",
+      "reason": "donor-content-needs-review"
+    },
+    {
+      "id": "v2-catalogue-mask-0789",
+      "artwork": "custom-colors-available",
+      "path": "ff0048c0ff0f91bf940deb635d554405c7dceb95f5d6b12554d87a10f27b6277.jpg",
+      "draftSha256": "6d26610f38348f8be7d87cb13aeb0ffaeb44666f0f3f4dc34450b4698aacfc62",
+      "originalSha256": "ff0048c0ff0f91bf940deb635d554405c7dceb95f5d6b12554d87a10f27b6277",
+      "outputSha256": "ff0048c0ff0f91bf940deb635d554405c7dceb95f5d6b12554d87a10f27b6277",
+      "reason": "donor-content-needs-review"
+    }
+  ],
+  "otherRowsExact": 768
+}

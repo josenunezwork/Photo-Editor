@@ -6,6 +6,7 @@ import type { PlannedImage } from './identity';
 import { canonical, hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import type { PresentationSpec } from './spec';
+import type { ComparableViewApproval } from './comparableViews';
 
 export type MethodExceptionNextStep = 'smaller-frame' | 'engine-overlay-text' | 'manual-crop' | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast';
 
@@ -133,6 +134,7 @@ export interface ImageRow {
   renderFingerprint?: string;
   renderOrigin?: { fingerprint: string; listingSnapshotSha256: string };
   sourceSha256: string | null;
+  comparableViewApproval?: ComparableViewApproval;
   presentationSpec: PresentationSpec;
   status: 'prepared' | 'held' | 'error';
   complete: boolean;

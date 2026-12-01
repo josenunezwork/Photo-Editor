@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES } from '@/engine/ops/layerEffectCacheBudget';
 import { createDocument } from '@/model/Document';
+import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createHistoryState } from '@/state/history';
 import type { EditorDocumentSession } from '@/state/editorStore';
@@ -29,6 +30,7 @@ function sessionFor(document: ReturnType<typeof createDocument>): EditorDocument
     selectedEffectId: null,
     activeEditTarget: null,
     quickMaskActive: false,
+    channelTarget: ALL_CHANNELS_TARGETED,
     lastPickedColor: null,
     lastPickedColorContext: null,
     compareEffectsEnabled: false,

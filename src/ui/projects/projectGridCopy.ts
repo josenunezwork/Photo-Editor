@@ -21,7 +21,7 @@ export const PROJECT_GRID_COPY = {
   quickLookPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()}`,
   quickLookPrevious: 'Previous photo',
   quickLookNext: 'Next photo',
-  quickLookHint: 'Arrows browse photos · Space or Esc close',
+  quickLookHint: 'Arrows browse photos · Esc closes',
   quickLookCompareHint: 'Arrows browse photos · B compares · Esc closes',
   quickLookShowBefore: 'Show Before',
   quickLookBefore: 'Before',

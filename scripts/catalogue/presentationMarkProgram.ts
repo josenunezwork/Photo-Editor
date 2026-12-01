@@ -7,7 +7,7 @@ import type { EncodedMarkReference } from '@/lib/marketplace/qualification';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { markPlacement, type MarkResult } from '../studioAssets/pixels/mark';
 import { AssetHold, markOptions, raster, VISIBILITY_RULE, type MarkOptions } from '../studioAssets/pixels/contract';
-import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { encodeOutput, JPEG_SUBSAMPLING, redecode, type ExportedImage } from '../marketplaceBatch/exportImage';
 import { relativeMarkVariant, type MarkProductAt, type PresentationFrameContinuation } from './presentationFrameProgram';
 
 export interface PresentationMarkResult extends MarkResult {
@@ -195,16 +195,19 @@ export async function renderPresentationMark(
 }
 
 export function presentationMarkReference(
-  mark: PresentationMarkResult, format: 'png' | 'jpeg', quality: number,
-): EncodedMarkReference {
+  mark: PresentationMarkResult, output: Pick<ExportedImage, 'format' | 'encoder'>,
+): EncodedMarkReference | null {
   const { image, unmarked, nativeSupport } = mark;
-  if (format === 'png') return {
+  if (output.format === 'png') return {
     region: { x: 0, y: 0, width: image.width, height: image.height },
     unmarked, marked: image.data, nativeChangedPixels: nativeSupport.pixels,
   };
 
   // The final jpeg-js encode is 4:4:4. Align both controls to its 8×8 blocks and include
   // one adjacent block so the same-settings reference also checks the immediate perimeter.
+  const { name, quality, subsampling } = output.encoder;
+  if (name !== 'jpeg-js' || subsampling !== JPEG_SUBSAMPLING || quality === undefined
+    || !Number.isInteger(quality) || quality < 1 || quality > 100) return null;
   const bounds = nativeSupport.bounds;
   const x = Math.max(0, Math.floor(bounds.x / 8) * 8 - 8);
   const y = Math.max(0, Math.floor(bounds.y / 8) * 8 - 8);

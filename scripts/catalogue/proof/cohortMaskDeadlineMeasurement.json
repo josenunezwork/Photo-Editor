@@ -1,0 +1,90 @@
+{
+  "id": "v2-custom-diagonal-perturbed-1",
+  "worker": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
+  "configuredDeadlineSeconds": 1,
+  "inputRgbaSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f",
+  "runs": {
+    "plants-timeout-control": {
+      "main": {
+        "workerCalls": [
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "wallSeconds": 37.378711916,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      },
+      "registered": {
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "wallSeconds": 35.743135083,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      },
+      "cohort": {
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "wallSeconds": 46.714373374999994,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      },
+      "exact": {
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "wallSeconds": 38.38195654100001,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      }
+    },
+    "plants-deadline-control": {
+      "main": {
+        "workerCalls": [
+          "donor"
+        ],
+        "wallSeconds": 62.259256541999996,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      },
+      "registered": {
+        "workerCalls": [
+          "remove-mark"
+        ],
+        "wallSeconds": 9.880082209,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      },
+      "cohort": {
+        "workerCalls": [
+          "remove-mark"
+        ],
+        "wallSeconds": 85.43674670799999,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      },
+      "exact": {
+        "workerCalls": [
+          "remove-mark"
+        ],
+        "wallSeconds": 87.08201004200001,
+        "refusal": "The local removal competition exceeded its time limit.",
+        "rasterSha256": "a12ef9d0c5732d05155ca197769493104a184bd9d7dec7c6558d15e328f9bd6f"
+      }
+    }
+  }
+}

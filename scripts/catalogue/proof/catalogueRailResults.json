@@ -1,0 +1,277 @@
+{
+  "measuredRevision": "d4d636f64d166e4105db0e298649082dd6e92636",
+  "originalMaskPlanSha256": "b717fefd7ab3ed04cd079e253b3d21c809c692a9e905b74ab1a9637547645087",
+  "rebuiltMaskPlanSha256": "24e598db5e1818060f7b150ae2f64be84d2187d2386a13286c9045c04695ce4c",
+  "exactMasks": 275,
+  "paidCalls": 0,
+  "limitCropPixels": 65536,
+  "fullCompetitionPairs": 3,
+  "fixedReview": {
+    "wholePairs": 48,
+    "nativeCropsPerPhoto": 6,
+    "exactBeforeAfterPngPairs": 48
+  },
+  "groups": {
+    "all": {
+      "photos": 275,
+      "fitCalls": 275,
+      "witnessed": 0,
+      "cropPixels": {
+        "min": 154452,
+        "max": 490752
+      },
+      "machineAccepted": {
+        "before": 171,
+        "after": 171
+      },
+      "shopReady": {
+        "before": 0,
+        "after": 0
+      },
+      "earlierWholeSiblingShopReady": 3
+    },
+    "diagonal": {
+      "photos": 80,
+      "fitCalls": 80,
+      "witnessed": 0,
+      "cropPixels": {
+        "min": 487305,
+        "max": 490752
+      },
+      "machineAccepted": {
+        "before": 52,
+        "after": 52
+      },
+      "shopReady": {
+        "before": 0,
+        "after": 0
+      },
+      "earlierWholeSiblingShopReady": 0
+    },
+    "stacked": {
+      "photos": 50,
+      "fitCalls": 50,
+      "witnessed": 0,
+      "cropPixels": {
+        "min": 154818,
+        "max": 154818
+      },
+      "machineAccepted": {
+        "before": 17,
+        "after": 17
+      },
+      "shopReady": {
+        "before": 0,
+        "after": 0
+      },
+      "earlierWholeSiblingShopReady": 3
+    },
+    "fixed": {
+      "photos": 48,
+      "fitCalls": 48,
+      "witnessed": 0,
+      "cropPixels": {
+        "min": 154818,
+        "max": 490752
+      },
+      "machineAccepted": {
+        "before": 28,
+        "after": 28
+      },
+      "shopReady": {
+        "before": 0,
+        "after": 0
+      },
+      "earlierWholeSiblingShopReady": 1
+    }
+  },
+  "pilot": {
+    "image": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
+    "results": {
+      "v2-catalogue-mask-0012": {
+        "wallSeconds": 55.02834575,
+        "substitutions": 1,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 3,
+        "nativeAudits": 3,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 0,
+        "removalMethods": {
+          "2": 2
+        },
+        "railExtrusion": {
+          "outcome": "unwitnessed",
+          "cropPixels": 154818,
+          "milliseconds": 1.0753330000006827,
+          "nativeChanged": 0,
+          "controlRoute": "op:remove-mark",
+          "controlPassed": true
+        }
+      },
+      "v2-catalogue-mask-0046": {
+        "wallSeconds": 93.29434908399999,
+        "substitutions": 1,
+        "candidates": 1,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 1,
+        "nativeAudits": 1,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        },
+        "railExtrusion": {
+          "outcome": "unwitnessed",
+          "cropPixels": 487942,
+          "milliseconds": 2.050707999995211,
+          "nativeChanged": 0,
+          "controlRoute": "op:remove-mark",
+          "controlPassed": true
+        }
+      },
+      "v2-catalogue-mask-0083": {
+        "wallSeconds": 147.05825125,
+        "substitutions": 1,
+        "candidates": 1,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 1,
+        "nativeAudits": 1,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        },
+        "railExtrusion": {
+          "outcome": "unwitnessed",
+          "cropPixels": 488579,
+          "milliseconds": 2.5717920000315644,
+          "nativeChanged": 0,
+          "controlRoute": "op:remove-mark",
+          "controlPassed": true
+        }
+      }
+    },
+    "maxPackedCharacters": 20524
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "keyboard": "Enter on whole image",
+    "mouse": "click on crop link",
+    "results": [
+      {
+        "id": "v2-catalogue-mask-0083",
+        "whole": {
+          "natural": [
+            1000,
+            1000
+          ],
+          "displayed": [
+            900,
+            900
+          ]
+        },
+        "crops": {
+          "natural": [
+            492,
+            720
+          ],
+          "displayed": [
+            492,
+            720
+          ]
+        }
+      },
+      {
+        "id": "v2-catalogue-mask-0640",
+        "whole": {
+          "natural": [
+            1000,
+            1000
+          ],
+          "displayed": [
+            900,
+            900
+          ]
+        },
+        "crops": {
+          "natural": [
+            492,
+            720
+          ],
+          "displayed": [
+            492,
+            720
+          ]
+        }
+      }
+    ]
+  },
+  "landingIdentity": {
+    "base": "1f5d662125e8ae5e86ca67b6ae556b97c00b3805",
+    "candidate": "d4d636f64d166e4105db0e298649082dd6e92636",
+    "cases": 94,
+    "unexpected": [],
+    "allowedDifferences": [],
+    "nativeKeep": "v2-native-3",
+    "wallSeconds": 1282.1502921249999
+  },
+  "artifactSha256": {
+    "witness-census.json": "60189efc250c109a3df31d9a07d1eb179ec0a6561369726f1041244ba145e702",
+    "batch/rebuild.json": "2753b8c3f2b981025b826101af20c8e48c56d40cdf9369062f5c5242eab482f9",
+    "review/fixed-pairs.json": "ae4a8dbc60e803f6871047947d9b722b49d244935f42333171251f38ae60c033",
+    "pilot/pilot.json": "047d003aa368a3bd9d477b38ede587f25dabb98a701d9fb6e014de2c061ead61",
+    "identity/landing.json": "7af28692a57f1fe0f58cedc2dd04657ca568e50148a7fdf4fab20372732589ea",
+    "saved-look/identity.json": "0d86499d96300314679062e0d76912746e02d43cdefe9c1f037baf00f094c61d",
+    "review/browser.json": "b0f2f34a5148d18f63d6abc40a93721d8b6091f0804d4bcbc3c22f43a3f95b03",
+    "identity/landing-current.json": "2f6fda96ff85a4929d2e3c3076d3ec1b293094cb3db92640338e8139998e3154"
+  },
+  "refreshedLandingIdentity": {
+    "base": "ea4942690e64a585725c6fc887270316721111f9",
+    "candidate": "fd63705733d06e806773873d0b568725f4ebe913",
+    "cases": 94,
+    "unexpected": [],
+    "allowedDifferences": [],
+    "nativeKeep": "v2-native-3",
+    "wallSeconds": 409.681348542
+  }
+}

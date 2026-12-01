@@ -28,7 +28,7 @@ import { createHistoryState } from './history';
 
 const EDITOR_DOCUMENT_SESSION_KEYS = [
   'document', 'dirty', 'savedProjectName', 'savedProjectDestination', 'viewport', 'activeLayerId', 'selectedLayerIds', 'history', 'layerThumbnails',
-  'pendingInitialFit', 'opacityDraft', 'effectDraft', 'selectedEffectId', 'activeEditTarget', 'quickMaskActive',
+  'pendingInitialFit', 'opacityDraft', 'effectDraft', 'selectedEffectId', 'activeEditTarget', 'quickMaskActive', 'channelTarget',
   'lastPickedColor', 'lastPickedColorContext', 'compareEffectsEnabled', 'compareEffectsSplit',
   'compareEffectsPeek', 'effectSoloTarget', 'documentStartContext',
 ] as const satisfies readonly (keyof EditorDocumentSession)[];
@@ -769,6 +769,20 @@ describe('editorStore live document sessions', () => {
       expect(key in session).toBe(true);
     }
   });
+
+  it('detects when only the paint target differs from a captured session', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Channel restore'));
+    const composite = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().selectChannelRow('red');
+    useEditorStore.getState().showAllChannelsVisible();
+    const restricted = useEditorStore.getState().captureDocumentSession();
+
+    expect(restricted).toEqual({ ...composite, channelTarget: { red: true, green: false, blue: false, alpha: false } });
+    expect(editorDocumentSessionsEqual(restricted, composite)).toBe(false);
+    useEditorStore.getState().restoreDocumentSession(restricted);
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), restricted)).toBe(true);
+  });
+
   it('returns the exact completed-command revision even when a subscriber immediately commits again', () => {
     useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Witness source'));
     const revisionBefore = useEditorStore.getState().document?.revision;

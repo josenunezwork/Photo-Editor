@@ -19,7 +19,7 @@ import { encodeReplacementMarkPng, serializeBrandMarkSet } from '@/lib/automatio
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
-import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -195,6 +195,49 @@ it('reports the original bulk selection and reveals the photo that failed its fu
   });
   fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
   await waitFor(() => expect(footer.queryByRole('button', { name: COPY.showBulkKeepResult })).toBeNull());
+});
+
+it.each(['card', 'keep-all', 'filtered-card'] as const)('explains a full-size rejection for a single %s Keep and focuses the rejected photo', async entry => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const smallerDraft = { executionJson: JSON.stringify({ derived: { transform: { canvas: { width: 16, height: 16 } } } }) };
+  items.value[0] = item(0, 'succeeded', { methodResult: smallerDraft, methodKeep: { state: 'kept' } });
+  items.value[2] = item(2, 'succeeded', { methodResult: smallerDraft });
+  keep.mockImplementationOnce(async () => {
+    items.value[2] = item(2, 'skipped', { needsCheck: true, skipReason: COPY.keepOutcome['full-size-check-failed'],
+      methodFailureJson: JSON.stringify({ failures: ['detached-ink-islands'] }) });
+    return ['full-size-check-failed'];
+  });
+  const onExportKept = vi.fn();
+  const footer = renderReview({ onExportKept });
+  if (entry === 'filtered-card') {
+    fireEvent.click(await screen.findByRole('button', { name: COPY.showSmallerResults(2) }));
+    expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
+  }
+  const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
+  const button = entry === 'keep-all' ? await footer.findByRole('button', { name: COPY.keepPassing(1) })
+    : within(ready).getByRole('button', { name: COPY.keep });
+  await waitFor(() => expect(button).toHaveProperty('disabled', false));
+  button.focus();
+  fireEvent.click(button);
+
+  expect(keep).toHaveBeenCalledExactlyOnceWith('job', [2], expect.anything(), expect.any(Function),
+    entry === 'keep-all' ? 'ready-only' : 'card', expect.any(AbortSignal), expect.any(Function));
+  const status = document.querySelector('#method-review-keep-status[role="status"]')!;
+  await waitFor(() => expect(status.textContent).toBe(COPY.singleKeepCheckFailed('Photo c', PROJECT_METHOD_MARK_REASONS.detachedInkIslands)));
+  expect(document.activeElement).toBe(status);
+
+  const checks = screen.getByRole('region', { name: COPY.checksSection(2) });
+  const card = within(checks).getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  const group = card.closest('details')!;
+  group.open = false;
+  fireEvent.click(footer.getByRole('button', { name: COPY.showSingleKeepResult }));
+  expect(group.open).toBe(true);
+  expect(document.activeElement).toBe(card);
+  expect(card.textContent).toContain(PROJECT_METHOD_MARK_REASONS.detachedInkIslands);
+  expect(screen.queryByRole('region', { name: COPY.readySection(1) })).toBeNull();
+  fireEvent.click(footer.getByRole('button', { name: COPY.exportKept }));
+  expect(onExportKept.mock.calls.map(([photoIds]) => photoIds)).toEqual([['a']]);
 });
 
 it('counts an already-kept photo and reveals an unsuccessful photo that stays Ready', async () => {
@@ -1013,7 +1056,7 @@ it.each([
   expect(screen.getByRole('heading', { name: COPY.checksSection(1) })).toBeTruthy();
 });
 
-it('exports kept results from the review footer with the look name', async () => {
+it('passes only kept results to export even when a saved edit needs a retry', async () => {
   const version = await sampleTestVersion();
   const namedVersion: GeneralImageMethodVersion = {
     ...version,
@@ -1023,9 +1066,11 @@ it('exports kept results from the review footer with the look name', async () =>
   items.value = [
     item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } }),
     item(1, 'succeeded', { methodResult: {} }),
+    item(2, 'succeeded', { methodResult: { sourceHead: { headTileDocumentId: 't-c-before-edit', revisionAtAdd: null, versionCount: 0 } } }),
   ];
   const onExportKept = vi.fn();
-  renderReview({ onExportKept });
+  renderReview({ onExportKept, onRetryChangedPhoto: vi.fn() });
+  await screen.findByRole('button', { name: COPY.applyAgain });
   const exportButton = await screen.findByRole('button', { name: COPY.exportKept });
   fireEvent.click(exportButton);
   expect(onExportKept).toHaveBeenCalledWith(['a'], 'White Catalogue', false);
@@ -1150,7 +1195,7 @@ it('says once at the top when a remove or replace run learned no shared logo, an
   expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
 });
 
-it('derives staged results as stale when their recorded head no longer matches or the photo is gone, hiding Keep and excluding them from counts and Keep All', async () => {
+it('offers a single-photo rerun for a saved edit while keeping obsolete drafts out of Keep', async () => {
   const version = await sampleTestVersion();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
   // Photo a matches its recorded head; Photo b has a newer tileDocumentId; Photo c was removed from the project.
@@ -1181,7 +1226,8 @@ it('derives staged results as stale when their recorded head no longer matches o
     },
   } as unknown as AutomationJobRecord;
   useAutomationJobsStore.setState({ jobs: [job] });
-  const footer = renderReview({ project: liveProject });
+  const onRetryChangedPhoto = vi.fn();
+  const footer = renderReview({ project: liveProject, onRetryChangedPhoto });
 
   // Only Photo a is Ready (1 of 3); Keep All Ready says 1; kept count says 0 of 1.
   expect(await screen.findByText(COPY.readySection(1))).toBeTruthy();
@@ -1189,13 +1235,17 @@ it('derives staged results as stale when their recorded head no longer matches o
   expect(keepAll).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 1))).toBeTruthy();
 
-  // Photo b (edited) and Photo c (removed) both show "This photo changed. Run the look again." and have NO Keep button.
-  const staleMessages = await screen.findAllByText('This photo changed. Run the look again.');
+  const staleMessages = await screen.findAllByText(COPY.stalePhoto);
   expect(staleMessages).toHaveLength(2);
   const cardB = within(screen.getByRole('heading', { name: 'Photo b' }).closest('li')!);
+  fireEvent.click(await cardB.findByRole('button', { name: COPY.applyAgain }));
+  expect(onRetryChangedPhoto).toHaveBeenCalledExactlyOnceWith('b');
   expect(cardB.queryByRole('button', { name: COPY.keep })).toBeNull();
   const cardC = within(screen.getByRole('heading', { name: 'c' }).closest('li')!);
   expect(cardC.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(cardC.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
+  fireEvent.click(keepAll);
+  await waitFor(() => expect(keep.mock.calls[0]?.[1]).toEqual([0]));
 
   // Waiting line also counts only the 1 fresh Ready photo.
   const waiting = projectMethodWaiting(job, items.value as AutomationJobItem[], undefined, liveProject);

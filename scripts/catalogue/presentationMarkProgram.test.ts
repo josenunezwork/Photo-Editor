@@ -6,11 +6,103 @@ import { resampleComposite } from '@/lib/marketplace/resample';
 import { decodeSource } from '../graphicsPack/decode';
 import { planFit } from '../graphicsPack/render';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { crop } from '../studioAssets/images';
 import { markPhoto } from '../studioAssets/pixels/mark';
+import spillFixture from './fixtures/encoded-logo-spill.json';
+import { encodedLogoSpill } from './fixtures/encodedLogoSpill';
 import { hash } from './identity';
 import { checkPresentationMarkInkClearance, presentationMarkReference, renderPresentationMark } from './presentationMarkProgram';
 import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, presentationMarkClearance,
   presentationMarkOverlapsSubject, runPresentationFrame } from './presentationFrameProgram';
+
+it.each([
+  { format: 'jpeg', quality: 70, isolated: false, anchor: 'top-left' },
+  { format: 'jpeg', quality: 95, isolated: false, anchor: 'top-left' },
+  { format: 'jpeg', quality: 100, isolated: false, anchor: 'top-left' },
+  { format: 'jpeg', quality: 95, isolated: true, anchor: 'top-left' },
+  { format: 'jpeg', quality: 95, isolated: false, anchor: 'top-right' },
+  { format: 'png', quality: 95, isolated: false, anchor: 'top-left' },
+] as const)('measures decoded spill at $format $quality, isolated=$isolated, $anchor', async ({ format, quality, isolated, anchor }) => {
+  const { image, canvasAlpha, mark, digest, output, options } = encodedLogoSpill(isolated, anchor);
+  const { width, height } = output;
+  const { continuation } = await runPresentationFrame({
+    source: image, sourceSha256: hash(image.data), subject: Uint8Array.from(canvasAlpha, v => Math.round(v * 255)),
+    ...output, margin: 0.2, background: [255, 255, 255], shadow: 'remove', toneSync: 'preserve',
+    mark: { sha256: digest, options, outputs: [output] },
+    render: source => ({ raster: source, evidence: true }),
+  });
+  const rendered = await renderPresentationMark(image, mark, options, digest, continuation, output.name, canvasAlpha);
+  const encoded = encodeOutput(rendered.image.data, width, height, format, quality);
+  const before = redecode(encodeOutput(image.data, width, height, format, quality));
+  const after = redecode(encoded);
+  let nativeWrites = 0, decodedWrites = 0, maxDelta = 0;
+  for (let i = 0; i < canvasAlpha.length; i++) {
+    if (!canvasAlpha[i]) continue;
+    const pixel = i * 4;
+    const changed = (a: Uint8Array, b: Uint8Array) => [0, 1, 2, 3].some(c => a[pixel + c] !== b[pixel + c]);
+    nativeWrites += Number(changed(image.data, rendered.image.data));
+    decodedWrites += Number(changed(before.rgba, after.rgba));
+    for (let c = 0; c < 4; c++) maxDelta = Math.max(maxDelta, Math.abs(before.rgba[pixel + c]! - after.rgba[pixel + c]!));
+  }
+  expect(nativeWrites).toBe(0);
+  const spill = format === 'jpeg' && !isolated;
+  if (spill) expect(decodedWrites).toBeGreaterThan(0);
+  else expect(decodedWrites).toBe(0);
+  const markReference = presentationMarkReference(rendered, encoded)!;
+  const { region } = markReference;
+  if (anchor === 'top-right') expect(region.x + region.width).toBe(width);
+  expect(hash(markReference.unmarked)).toBe(hash(crop({ width, height, data: before.rgba }, region).data));
+  expect(hash(markReference.marked)).toBe(hash(crop({ width, height, data: after.rgba }, region).data));
+  const input = {
+    encodedBytes: encoded.bytes, expectedFormat: format, decoded: after, expectedSize: output,
+    backgroundRgb: [255, 255, 255], targetFill: 0.6, canvasAlpha, segmentationStatus: 'ok', sourceBorderContact: 0,
+    markReference,
+  } as const;
+  const result = qualifyEncodedProductImage(input);
+  expect(result.checks.find(entry => entry.check === 'mark')).toMatchObject({ passed: true, value: 0 });
+  expect(result.verdict).toBe(spill ? 'held' : 'pass');
+  const product = result.checks.find(entry => entry.check === 'mark-product');
+  if (format === 'png') expect(product).toBeUndefined();
+  else expect(product).toMatchObject({ passed: !spill, value: decodedWrites });
+  if (spill) expect(product?.detail).toContain(`maximum channel delta ${maxDelta}`);
+  if (format === 'jpeg' && quality === 95 && !isolated && anchor === 'top-left') {
+    expect({
+      encoder: encoded.encoder,
+      canvas: { width, height, rgbaSha256: hash(image.data), canvasAlphaF32LeSha256: hash(new Uint8Array(canvasAlpha.buffer)) },
+      artworkSha256: digest, region,
+      cropRgbaSha256: { before: hash(markReference.unmarked), after: hash(markReference.marked) },
+      outputSha256: hash(encoded.bytes), productCheck: product,
+    }).toMatchObject({
+      encoder: spillFixture.encoder, canvas: spillFixture.canvas, artworkSha256: spillFixture.artworkSha256,
+      region: spillFixture.region, cropRgbaSha256: spillFixture.cropRgbaSha256,
+      outputSha256: spillFixture.outputSha256, productCheck: spillFixture.productCheck,
+    });
+  }
+  if (format === 'jpeg' && quality === 95 && isolated) {
+    const wrongCodec = presentationMarkReference(rendered, { ...encoded, encoder: { ...encoded.encoder, name: 'unknown' } });
+    expect(wrongCodec).toBeNull();
+    const unaligned = { ...markReference, region: { ...region, x: region.x + 1 } };
+    for (const invalid of [wrongCodec, unaligned]) {
+      const held = qualifyEncodedProductImage({ ...input, markReference: invalid });
+      expect(held.verdict).toBe('held');
+      expect(held.checks.find(entry => entry.check === 'mark')).toMatchObject({ passed: false, value: null });
+      expect(held.checks.find(entry => entry.check === 'mark-product')).toBeUndefined();
+    }
+
+    const dirty = rendered.image.data.slice();
+    for (let y = 322; y < 326; y++) {
+      for (let x = 104; x < 304; x++) dirty.set([108, 221, 237, 255], (y * width + x) * 4);
+    }
+    const halo = encodeOutput(dirty, width, height, format, quality);
+    const held = qualifyEncodedProductImage({ ...input, encodedBytes: halo.bytes, decoded: redecode(halo) });
+    expect(held.verdict).toBe('held');
+    expect(held.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ check: 'mark', passed: true }),
+      expect.objectContaining({ check: 'mark-product', passed: true, value: 0 }),
+      expect.objectContaining({ check: 'halo', passed: false }),
+    ]));
+  }
+});
 
 it('renders a native mark with the existing linear-light placement for every corner and opacity', async () => {
   const photo = await decodeSource(await readFile('scripts/catalogue/fixtures/inputs/SKU-005__01.png'));
@@ -89,7 +181,8 @@ it('verifies a hollow JPEG mark, its ringing and the adjacent product using prod
     .rejects.toThrow('protected product pixels');
 
   for (const quality of [70, 95, 100]) {
-    const reference = presentationMarkReference(rendered, 'jpeg', quality);
+    const encoded = encodeOutput(rendered.image.data, width, height, 'jpeg', quality);
+    const reference = presentationMarkReference(rendered, encoded)!;
     expect(reference.region).toEqual({ x: 0, y: 0, width: 128, height: 88 });
     const decodedMark = redecode(encodeOutput(rendered.image.data, width, height, 'jpeg', quality)).rgba;
     const decodedPlain = redecode(encodeOutput(source, width, height, 'jpeg', quality)).rgba;
@@ -99,9 +192,9 @@ it('verifies a hollow JPEG mark, its ringing and the adjacent product using prod
     }
     expect(decodedProductWrites).toBe(0);
     const qualify = (pixels: Uint8Array, withMark: boolean) => {
-      const encoded = encodeOutput(pixels, width, height, 'jpeg', quality);
+      const encode = pixels === rendered.image.data ? encoded : encodeOutput(pixels, width, height, 'jpeg', quality);
       return qualifyEncodedProductImage({
-        encodedBytes: encoded.bytes, expectedFormat: 'jpeg', decoded: redecode(encoded), expectedSize: { width, height },
+        encodedBytes: encode.bytes, expectedFormat: 'jpeg', decoded: redecode(encode), expectedSize: { width, height },
         backgroundRgb: [255, 255, 255], targetFill: 0.6, canvasAlpha, segmentationStatus: 'ok', sourceBorderContact: 0,
         ...(withMark ? { markReference: reference } : {}),
       });

@@ -34,7 +34,8 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
 import { groundNativeChromaticMark, nativeMarkMaskInRoi } from './nativeMarkGrounding';
-import { isNeutralOverlayQuery, measureNeutralOverlay, remeasureNativeOverlay } from './neutralOverlayGrounding';
+import { explicitAchromaticCaption, isNeutralOverlayQuery, measureNeutralOverlay, nativeOverlayCropAllowed, remeasureNativeOverlay,
+  type AchromaticCaptionColour } from './neutralOverlayGrounding';
 import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
 import { decodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
@@ -1563,6 +1564,15 @@ class SceneModelImpl implements SceneModel {
           }
           return pending;
         };
+        const achromatic = context?.nativeMarkRemoval && !query.within && !query.near
+          ? explicitAchromaticCaption(query.noun, context.goal) : null;
+        if (context && achromatic) {
+          // The ordinary caption alias can bind a padded margin mark without checking ink or the native collar.
+          const measured = achromatic.matches && query.count === 'one' && !context.hasExternalWriteScope
+            && await this.recoverNeutralOverlay(id, query.noun, context.nativeMarkRead, activeSignal,
+              { colour: achromatic.colour, alternatives: () => textMasks(query.noun) });
+          return measured || { status: 'missing', reason: COPY.groundingCaptionLocation };
+        }
         if (hasGroundingAttributes(attributes) && attributes.noun) {
           const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
           if (evidence) return evidence;
@@ -1590,6 +1600,7 @@ class SceneModelImpl implements SceneModel {
 
   private async recoverNeutralOverlay(
     id: PartId, noun: string, port: PartGroundingContext['nativeMarkRead'], signal: AbortSignal,
+    achromatic?: { colour: AchromaticCaptionColour; alternatives: () => Promise<readonly SceneRawSegmentMask[] | null> },
   ): Promise<PartGroundingResult | null> {
     signal.throwIfAborted();
     const backdrop = this.parts.get('backdrop');
@@ -1604,18 +1615,46 @@ class SceneModelImpl implements SceneModel {
     if (hypotheses.length !== 1) return null;
     const candidate = hypotheses[0]!;
     const permission = this.overlayWritePermission(backdrop.mask.resolveWorkingMask())!;
-    const working = measureNeutralOverlay(this.source, candidate.bounds.working, permission);
+    const working = measureNeutralOverlay(this.source, candidate.bounds.working, permission, achromatic?.colour);
     if (!working) return null;
     // A margin witness must lie outside the product's full extent, including any openings in its matte.
     const extent = product.bounds.working;
     const box = working.box;
     if (box.x < extent.x + extent.width && extent.x < box.x + box.width
       && box.y < extent.y + extent.height && extent.y < box.y + box.height) return null;
+    if (achromatic) {
+      const { width } = this.workingSize;
+      const contact = this.parts.get('contact-shadow')?.mask.resolveWorkingMask();
+      for (let y = box.y; y < box.y + box.height; y++) {
+        for (let x = box.x; x < box.x + box.width; x++) {
+          if (castShadow?.[y * width + x] || contact?.[y * width + x]) return null;
+        }
+      }
+      const alternatives = await achromatic.alternatives();
+      signal.throwIfAborted();
+      for (const raw of alternatives ?? []) {
+        if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
+        const bounds = maskBoundingBox(raw.alpha, raw.width, raw.height, 128);
+        if (!bounds) continue;
+        const sx = raw.width / width, sy = raw.height / this.workingSize.height;
+        if (bounds.x < Math.floor(box.x * sx) || bounds.y < Math.floor(box.y * sy)
+          || bounds.x + bounds.width > Math.ceil((box.x + box.width) * sx)
+          || bounds.y + bounds.height > Math.ceil((box.y + box.height) * sy)) return null;
+      }
+    }
     const sameSize = sameFrameSize(this.workingSize, this.nativeSize);
+    if (achromatic && sameSize && port?.permission
+      && (!sameFrameSize(port.size, this.nativeSize) || !nativeOverlayCropAllowed(port, box))) return null;
     const native = sameSize ? working
-      : port && sameFrameSize(port.size, this.nativeSize) ? await remeasureNativeOverlay(working, this.source, port, signal) : null;
+      : port && sameFrameSize(port.size, this.nativeSize)
+        ? await remeasureNativeOverlay(working, this.source, port, signal, achromatic?.colour) : null;
     signal.throwIfAborted();
     if (!native) return null;
+    if (achromatic) {
+      const productBox = product.bounds.native;
+      if (native.box.x < productBox.x + productBox.width && productBox.x < native.box.x + native.box.width
+        && native.box.y < productBox.y + productBox.height && productBox.y < native.box.y + native.box.height) return null;
+    }
     const frame = { x: 0, y: 0, ...this.workingSize };
     const alpha = nativeMarkMaskInRoi(working, frame);
     const exact: MatteWriteScope = (grid, roi, size) => {

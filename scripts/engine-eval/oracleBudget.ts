@@ -1,0 +1,371 @@
+/** Paired, offline stage substitutions on the registered planted removal banks. */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, promisify } from 'node:util';
+import type { PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
+import { readImageRgba, writePngRgba } from './imageIo';
+import { maskCrop, removalMaskAtlas } from './removalMaskAtlas';
+import { compareTruth, scoreTruth, visibleFailure, type TruthScore } from './oracleBudgetMetrics';
+import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
+import {
+  groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
+  startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
+} from './rehearseStructuredRemoval';
+
+const exec = promisify(execFile);
+const here = fileURLToPath(new URL('.', import.meta.url));
+type Case = RehearsalCase & { readonly sha256: string };
+type ParametersTruth = {
+  colour: [number, number, number]; opacity: number; shadow: [number, number, number, number, number, number] | null;
+  opaque: boolean; singleCast: boolean; hasCompanion: boolean;
+};
+type Trace = {
+  measuredCalls: number; inkFitCalls: number; inkSubstitutions: number; castSubstitutions: number;
+  detailCastSubstitutions: number; opacityClassSubstitutions: number; refinements: number;
+  before?: GeneralImageExperimentOutcome;
+};
+type Candidate = TruthScore & { readonly id: string; readonly hardChecks: boolean; readonly digest: string;
+  readonly outsidePreviewScope: number; readonly outsideNativeScope: number };
+type Arm = {
+  readonly winner: Candidate; readonly route: Candidate; readonly repair: Candidate; readonly both: Candidate;
+  readonly candidates: readonly Candidate[]; readonly refused: readonly { id: string; reason: string }[];
+  readonly repairCompared: number; readonly repairRejected: number; readonly trace: Omit<Trace, 'before'>;
+};
+type MaskName = 'main' | 'ink' | 'inkShadow';
+const EMPTY_TRACE: Omit<Trace, 'before'> = {
+  measuredCalls: 0, inkFitCalls: 0, inkSubstitutions: 0, castSubstitutions: 0,
+  detailCastSubstitutions: 0, opacityClassSubstitutions: 0, refinements: 0,
+};
+
+async function readJson<T>(path: string): Promise<T> {
+  return JSON.parse(await readFile(await developmentPath(path), 'utf8')) as T;
+}
+
+async function readRaster(directory: string, name: string) {
+  return readImageRgba(await developmentPath(join(directory, name + '.png')));
+}
+
+function trueAtlas(atlas: PartAtlas, ink: Raster, shadow: Raster, working: Raster, includeShadow: boolean): PartAtlas {
+  const support = Uint8Array.from({ length: ink.width * ink.height }, (_, i) =>
+    ink.data[i * 4] || (includeShadow && shadow.data[i * 4]) ? 255 : 0);
+  return removalMaskAtlas(atlas, 'planted-mark', ink, working, support).atlas;
+}
+
+function roiAround(box: Case['seedBox'], raster: Raster): PixelRect {
+  const pad = Math.ceil(40 * Math.max(1, Math.max(raster.width, raster.height) / 1024));
+  const x = Math.max(0, box[0] - pad), y = Math.max(0, box[1] - pad);
+  return { x, y, width: Math.min(raster.width, box[2] + pad) - x, height: Math.min(raster.height, box[3] + pad) - y };
+}
+
+function crop(raster: Raster, roi: PixelRect): Uint8Array {
+  return maskCrop(raster.data, raster.width * 4, { ...roi, x: roi.x * 4, width: roi.width * 4 });
+}
+
+function countOutside(before: Raster, after: Raster, roi: PixelRect, permission: Uint8Array): number {
+  let count = 0;
+  for (let y = 0; y < before.height; y++) {
+    for (let x = 0; x < before.width; x++) {
+      if (x >= roi.x && x < roi.x + roi.width && y >= roi.y && y < roi.y + roi.height
+          && permission[(y - roi.y) * roi.width + x - roi.x]) continue;
+      const i = (y * before.width + x) * 4;
+      count += Number(before.data[i] !== after.data[i] || before.data[i + 1] !== after.data[i + 1]
+        || before.data[i + 2] !== after.data[i + 2] || before.data[i + 3] !== after.data[i + 3]);
+    }
+  }
+  return count;
+}
+
+function lowest(candidates: readonly Candidate[]): Candidate {
+  return candidates.reduce((best, next) => compareTruth(next, best) < 0 ? next : best);
+}
+
+function preferRepair(after: Candidate, before?: Candidate): Candidate {
+  return before && before.loss < after.loss ? before : after;
+}
+
+type WorkerEntry = { after: GeneralImageExperimentOutcome; trace?: Trace };
+
+function createWorker(image: string, context: string, driver: string) {
+  let parameters: ParametersTruth | null = null;
+  let beforeRepair = false;
+  let entry: WorkerEntry | undefined;
+  let failure: Error | null = null;
+  let trace = { ...EMPTY_TRACE };
+  let maxMeasuredCharacters = 0;
+  const control = new Map<string, WorkerEntry>();
+  const withParameters = new Map<string, WorkerEntry>();
+  const backend = startOfflineRunner(image, context, '1024m', {
+    driver,
+    request(request, packedCharacters) {
+      const measured = request.program.includes('_MEASURED_REMOVAL_INPAINT_QUALIFIED = ');
+      if (measured) maxMeasuredCharacters = Math.max(maxMeasuredCharacters, packedCharacters);
+      return measured ? { oracleBudget: { parameters } } : undefined;
+    },
+    reply(reply) {
+      const { oracleTrace, ...after } = reply as GeneralImageExperimentOutcome & { oracleTrace: Trace | null };
+      entry = { after: after as GeneralImageExperimentOutcome, ...(oracleTrace ? { trace: oracleTrace } : {}) };
+      return entry.after;
+    },
+  });
+  const worker = offlineWorker({
+    ...backend.runner,
+    async experiment(request: GeneralImageExperimentRequest, signal: AbortSignal) {
+      const measured = request.program.includes('_MEASURED_REMOVAL_INPAINT_QUALIFIED = ');
+      const cache = parameters && measured ? withParameters : control;
+      const key = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+      let saved = cache.get(key);
+      if (!saved) {
+        entry = undefined;
+        try {
+          const after = await backend.runner.experiment(request, signal);
+          if (after.kind === 'refused') {
+            throw new Error(`Offline worker diagnostic: ${JSON.stringify(after.diagnostic)}`);
+          }
+          saved = entry ?? { after };
+          if (measured && !saved.trace) throw new Error('Measured removal skipped the oracle observation.');
+          cache.set(key, saved);
+        } catch (error) {
+          failure = error instanceof Error ? error : new Error(String(error));
+          throw failure;
+        }
+      }
+      if (saved.trace) {
+        for (const name of Object.keys(trace) as (keyof typeof trace)[]) trace[name] += saved.trace[name];
+      }
+      return beforeRepair ? saved.trace?.before ?? saved.after : saved.after;
+    },
+  });
+  return {
+    worker, backend,
+    configure(next: ParametersTruth | null, before = false) {
+      beforeRepair = before;
+      parameters = next;
+      trace = { ...EMPTY_TRACE };
+    },
+    assertHealthy() { if (failure) throw failure; backend.assertHealthy(); },
+    trace: () => trace,
+    maxMeasuredCharacters: () => maxMeasuredCharacters,
+    clear() { control.clear(); withParameters.clear(); },
+  };
+}
+
+async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
+  crops: string, plain?: ReturnType<typeof startOfflineRunner>) {
+  const path = await developmentPath(join(directory, item.id));
+  const mode = rehearsalMaskMode(item, sampler);
+  if (mode.kind === 'fixture') await developmentPath(join(sampler, `${item.id}.json.gz`));
+  const source = await developmentPath(join(path, 'marked.png'));
+  const ground = await groundCase(item, path, mode, source);
+  const { native, working } = ground;
+  const clean = await readRaster(path, 'clean');
+  const ink = await readRaster(path, 'ink');
+  const shadow = await readRaster(path, 'oracle-shadow');
+  const parameters = await readJson<ParametersTruth>(join(path, 'oracle-parameters.json'));
+  const roi = roiAround(item.seedBox, native);
+  const panels = new Map<string, Uint8Array>();
+  const marked: Candidate = {
+    ...scoreTruth(clean, native, native, ink, shadow, roi), id: 'no-draft', hardChecks: false,
+    digest: rehearsalRasterDigest(native), outsidePreviewScope: 0, outsideNativeScope: 0,
+  };
+
+  async function run(mask: MaskName, withParameters: boolean): Promise<Arm> {
+    const substitute = mask === 'main' ? undefined : (atlas: PartAtlas) => trueAtlas(atlas, ink, shadow, working, mask === 'inkShadow');
+    const localParameters = withParameters ? parameters : null;
+
+    async function competition(before: boolean) {
+      const scores: Candidate[] = [];
+      const refused: { id: string; reason: string }[] = [];
+      let winner = marked;
+      backend.configure(localParameters, before);
+      const observation: RehearsalObservation = {
+        ground, substitute,
+        competition(result, matte, scope) {
+          for (const candidate of result.candidates) {
+            const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
+            const output = nativeReplay?.result ?? candidate.raster;
+            const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
+            const workingLimit = scope?.('working', matte.roi, working);
+            const alpha = workingLimit ? candidate.alpha.map((a, i) => Math.min(a, workingLimit[i]!)) : candidate.alpha;
+            const previewOutside = countOutside(working, candidate.raster, matte.roi, alpha);
+            const nativeOutside = nativeScope
+              ? countOutside(native, output, { x: 0, y: 0, width: native.width, height: native.height }, nativeScope)
+              : previewOutside;
+            const id = candidate.proposal.id + (before ? '/before-refine' : '');
+            const scored = {
+              ...scoreTruth(clean, native, output, ink, shadow, roi), id,
+              digest: rehearsalRasterDigest(output), hardChecks: candidate.score.passedHardChecks,
+              outsidePreviewScope: previewOutside, outsideNativeScope: nativeOutside,
+            };
+            if (!panels.has(scored.digest)) panels.set(scored.digest, crop(output, roi));
+            scores.push(scored);
+            if (candidate === result.winner) winner = scored;
+          }
+          refused.push(...result.refused.map(item => ({ id: item.proposal.id, reason: item.reason })));
+        },
+      };
+      const identity: { result?: RemovalIdentity } | undefined = plain && mask === 'main' && !withParameters && !before ? {} : undefined;
+      const attempt = await rehearseCase(item, path, backend.worker, mode, identity, observation);
+      if (attempt.routed?.reason) refused.push({ id: 'competition', reason: attempt.routed.reason });
+      backend.assertHealthy();
+      if (identity) {
+        const control: { result?: RemovalIdentity; sourcePath: string } = { sourcePath: source };
+        await rehearseCase(item, path, offlineWorker(plain!.runner), mode, control);
+        if (JSON.stringify(control.result) !== JSON.stringify(identity.result)
+            || (identity.result?.nativeKeepSha256 ?? marked.digest) !== winner.digest) {
+          throw new Error(`${item.id} changed in the observational replay.`);
+        }
+      }
+      return { scores, winner, refused };
+    }
+
+    const after = await competition(false);
+    const trace = backend.trace();
+    const prior = trace.refinements ? await competition(true) : null;
+    const repairAgainst = (candidate: Candidate) =>
+      prior?.scores.find(previous => previous.id === candidate.id + '/before-refine');
+    const comparable = after.scores.map(candidate => ({ candidate, before: repairAgainst(candidate) }));
+    const changed = comparable.filter(pair => pair.before && pair.before.digest !== pair.candidate.digest);
+    const repaired = after.scores.map(candidate => preferRepair(candidate, repairAgainst(candidate)));
+    return {
+      winner: after.winner, route: lowest(after.scores.length ? after.scores : [marked]),
+      repair: preferRepair(after.winner, repairAgainst(after.winner)), both: lowest(repaired.length ? repaired : [marked]),
+      candidates: [...after.scores, ...changed.map(pair => pair.before!)], refused: after.refused,
+      repairCompared: changed.length, repairRejected: changed.filter(pair => pair.before!.loss < pair.candidate.loss).length, trace,
+    };
+  }
+
+  try {
+    const main = await run('main', false);
+    const inkOnly = await run('ink', false);
+    const inkShadow = parameters.hasCompanion ? await run('inkShadow', false) : inkOnly;
+    const fitted = await run('main', true);
+    const fittedInk = await run('ink', true);
+    const fittedUnion = parameters.hasCompanion ? await run('inkShadow', true) : fittedInk;
+    const geometryWinners = [fittedUnion.both, fittedInk.both].filter(candidate => candidate.id !== 'no-draft');
+    const floor = lowest(geometryWinners.length ? geometryWinners : [marked]);
+    const perfectInputs = [...fittedUnion.candidates, ...fittedInk.candidates];
+    const needsCapability = !perfectInputs.some(candidate => !visibleFailure(candidate));
+    const scores = {
+      main: main.winner, ink: inkOnly.winner, inkShadow: inkShadow.winner, parameters: fitted.winner, route: main.route,
+      repair: main.repair, inkParameters: fittedInk.winner, unionParameters: fittedUnion.winner, all: fittedUnion.both, floor,
+    };
+    let cropPath: string | null = null;
+    if (needsCapability || item.group === 'native') {
+      const nativeCrop = crop(native, roi);
+      const images = [crop(clean, roi), nativeCrop, panels.get(scores.main.digest) ?? nativeCrop,
+        panels.get(scores.all.digest) ?? nativeCrop, panels.get(scores.floor.digest) ?? nativeCrop];
+      const sheet = new Uint8Array(roi.width * (5 * roi.height + 4 * 4) * 4).fill(255);
+      images.forEach((image, i) => sheet.set(image, i * (roi.height + 4) * roi.width * 4));
+      cropPath = await developmentPath(join(crops, `${item.id}.png`), true);
+      if (cropPath !== join(crops, `${item.id}.png`)) throw new Error('Do not redirect crop output.');
+      await writePngRgba(cropPath, { width: roi.width, height: 5 * roi.height + 4 * 4, data: sheet });
+    }
+    return { ...item, nativeWidth: native.width, nativeHeight: native.height, ground: ground.grounded.status,
+      inputDigest: rehearsalRasterDigest(native), parameters, scores, needsCapability,
+      cropFile: cropPath && `crops/${item.id}.png`,
+      arms: { main, ink: inkOnly, inkShadow, parameters: fitted, inkParameters: fittedInk, unionParameters: fittedUnion } };
+  } finally {
+    backend.clear();
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({ options: {
+    out: { type: 'string', default: '.tmp/p26oracle' }, photos: { type: 'string' },
+    'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
+    'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:cx-p23merge-main-40bf5141d' },
+    prepared: { type: 'boolean' }, resume: { type: 'boolean' }, case: { type: 'string', multiple: true },
+  } });
+  if ([values['docker-context'], values['docker-image']].some(value => /holdout|heldout|held[-_]out/i.test(value))) {
+    throw new Error('Worker identifiers must refer to development resources.');
+  }
+  if (values.case?.some(id => !/^[a-z0-9-]+$/.test(id) || /holdout|heldout|held[-_]out/i.test(id))) {
+    throw new Error('Supply case IDs from the development banks.');
+  }
+  const out = await developmentPath(values.out, true);
+  const repository = await developmentPath(process.cwd());
+  const tmp = join(repository, '.tmp');
+  if (await developmentPath(tmp, true) !== tmp || dirname(out) !== tmp) {
+    throw new Error('Write receipts in a direct child of the worktree .tmp directory.');
+  }
+  const writable = async (name: string) => {
+    const path = join(out, name);
+    if (await developmentPath(path, true) !== path) throw new Error('Do not redirect study output.');
+    return path;
+  };
+  const banksPath = await writable('banks');
+  if (!values.prepared) {
+    if (!values.photos || !isAbsolute(values.photos)) throw new Error('Supply the absolute development photo root.');
+    const photos = await developmentPath(values.photos);
+    const python = await developmentPath(join(here, 'oracleBudget.py'));
+    await exec('python3', ['-I', '-c', 'import numpy, scipy, PIL']);
+    await exec('python3', ['-I', python, '--photos', photos, '--out', banksPath]);
+  } else if (values.photos) {
+    await developmentPath(values.photos);
+    throw new Error('Use either --prepared or --photos.');
+  }
+  const v1 = await developmentPath(join(banksPath, 'v1')), v2 = await developmentPath(join(banksPath, 'v2'));
+  const v1Cases = await readJson<Case[]>(join(v1, 'cases.json'));
+  if (v1Cases.length !== 52 || new Set(v1Cases.map(item => item.id)).size !== 52
+      || v1Cases.some(item => !/^[a-z][a-z0-9-]+-[0-9]{2}$/.test(item.id))) throw new Error('Expected 52 unique v1 cases.');
+  const groups = [
+    { path: v1, sampler: await developmentPath(join(here, 'rehearsal-sam-fixtures')), cases: v1Cases },
+    { path: v2, sampler: await developmentPath(join(here, 'physics-v2-sam-fixtures')), cases: await readPhysicsCases<Case>(v2) },
+  ];
+  const runName = values.case ? 'smoke' : 'study';
+  const crops = await writable(runName === 'study' ? 'crops' : 'smoke-crops');
+  await mkdir(crops, { recursive: true });
+  const { stdout: image } = await exec('docker', ['--context', values['docker-context'], 'image', 'inspect', values['docker-image'], '--format', '{{.Id}}']);
+  if (!/^sha256:[a-f0-9]{64}$/.test(image.trim())) throw new Error('Expected a pinned local Docker image ID.');
+  const { stdout: rev } = await exec('git', ['rev-parse', 'HEAD']);
+  const driver = await readFile(await developmentPath(join(here, 'oracleBudgetWorker.py')), 'utf8');
+  const resultPath = await writable(runName + '.json');
+  const temporary = await writable(runName + '.json.tmp');
+  type Result = Awaited<ReturnType<typeof runCase>>;
+  type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number; cases: Result[] };
+  const selected = groups.flatMap(group => group.cases.filter(item => !values.case || values.case.includes(item.id))
+    .map(item => ({ ...group, item })));
+  const expected = values.case?.length ?? 80;
+  if (selected.length !== expected) throw new Error('A requested development case is missing or duplicated.');
+  if (values.resume && (!values.prepared || values.case)) throw new Error('Resume requires --prepared on the full banks.');
+  const previous = values.resume ? await readJson<Receipt>(resultPath) : null;
+  if (previous && (previous.revision !== rev.trim() || previous.image !== image.trim()
+    || previous.cases.some((row, i) => row.id !== selected[i]?.item.id || row.sha256 !== selected[i]?.item.sha256))) {
+    throw new Error('The partial receipt belongs to different code, images, or cases.');
+  }
+  const results = previous?.cases ?? [];
+  let maxMeasuredCharacters = previous?.maxMeasuredCharacters ?? 0;
+  const started = performance.now();
+  const report = async (complete: boolean) => {
+    await writeFile(temporary, JSON.stringify({
+      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters,
+      elapsedSeconds: (previous?.elapsedSeconds ?? 0) + (performance.now() - started) / 1000, cases: results,
+    }, null, 2) + '\n');
+    await rename(temporary, resultPath);
+  };
+  const seen = new Set(results.map(row => row.id));
+  for (const group of groups) {
+    const cases = selected.filter(item => item.path === group.path && !seen.has(item.item.id));
+    if (!cases.length) continue;
+    const backend = createWorker(image.trim(), values['docker-context'], driver);
+    const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], '1024m') : undefined;
+    try {
+      for (const { item } of cases) {
+        const result = await runCase(item, group.path, group.sampler, backend, crops, plain);
+        results.push(result);
+        maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
+        await report(false);
+        process.stdout.write(`${item.id} main=${result.scores.main.loss.toFixed(2)} all=${result.scores.all.loss.toFixed(2)} floor=${result.scores.floor.loss.toFixed(2)}\n`);
+      }
+    } finally {
+      await Promise.all([backend.backend.close(), plain?.close()]);
+    }
+  }
+  await report(true);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

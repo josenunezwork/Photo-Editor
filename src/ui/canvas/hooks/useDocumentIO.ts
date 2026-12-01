@@ -2457,16 +2457,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       closeInFlightRef.current = true;
       try {
+        let copyVisit: { returnTabId: string; epoch: number } | undefined;
         let closeChoice = await confirmCloseDocumentTab(closingTab, undefined, storagePressure);
         while (closeChoice.action === 'save-copy') {
           const copy = closeChoice;
-          if (activeDocumentTabIdRef.current !== tabId) await switchDocumentTab(tabId);
+          const beforeCopyTabId = activeDocumentTabIdRef.current;
+          if (beforeCopyTabId !== tabId) await switchDocumentTab(tabId);
           const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
           if (!currentTab || activeDocumentTabIdRef.current !== tabId
             || useEditorStore.getState().document !== copy.document) {
             outcome = { disposition: 'refused', code: 'changed', reason: CLOSE_DOCUMENT_DIALOG_COPY.copyChanged };
             showToast(outcome.reason!, 'info');
             return;
+          }
+          if (beforeCopyTabId !== tabId) {
+            copyVisit = { returnTabId: beforeCopyTabId, epoch: useEditorStore.getState().documentReplacementEpoch };
           }
           let feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyFailed as string;
           await saveProject(projectDownloadName(copy.document), undefined,
@@ -2481,6 +2486,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           closeChoice = await confirmCloseDocumentTab(latestTab, feedback, storagePressure);
         }
         if (closeChoice.action === 'cancel') {
+          // Only unwind the visit made for the copy. A later switch back to the
+          // same tab is a different visit and owns its own foreground choice.
+          if (copyVisit && activeDocumentTabIdRef.current === tabId
+            && useEditorStore.getState().documentReplacementEpoch === copyVisit.epoch) {
+            await switchDocumentTab(copyVisit.returnTabId);
+            if (activeDocumentTabIdRef.current !== copyVisit.returnTabId) {
+              outcome = { disposition: 'refused', code: 'failure', reason: IO_COPY.switchTab };
+              return;
+            }
+          }
           outcome = { disposition: 'cancelled', code: 'none' };
           return;
         }
@@ -2767,7 +2782,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     const pixels = useEditorStore.getState().resourceBridge?.readLayerPixels?.(layer) ?? null;
 
-    if (!pixels) {
+    const sourceMatches = pixels && compositor.captureLayerHistoryResourceProof(layer.id, pixels.width, pixels.height);
+    if (!pixels || !sourceMatches) {
       throw new Error('The Smart Object contents could not be read back.');
     }
 
@@ -2776,6 +2792,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       parentDocumentId: parentDocument.id,
       layerId: layer.id,
       layerName: layer.name,
+      parentSourceMatches: (allowPaged) => compositorRef.current === compositor && sourceMatches(allowPaged),
     };
     const title = smartObject.originalSourceId ? smartObjectPreviewCopy.previewTitle(smartObject.name) : `${smartObject.name} (contents)`;
     const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
@@ -2818,7 +2835,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
    *
    * Every part of the link is re-verified against the live tabs and the live document, because the
    * parent can be closed, replaced, rasterized, or have the layer deleted while the contents tab is
-   * open. A stale link must refuse loudly rather than write into whatever now occupies that slot.
+   * open. Even when those identities still match, the parent must still hold the source the child opened.
    */
   const commitSmartObjectContents = useCallback(async () => {
     const compositor = compositorRef.current;
@@ -2836,6 +2853,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error(`The document holding "${link.layerName}" is no longer open, so the contents cannot be committed.`);
     }
 
+    if (!link.parentSourceMatches(true)) return 'parent-source-changed' as const;
+
     // An already-locked destination can refuse without flattening or leaving the contents tab.
     const savedParent = parentTab.session?.document;
     const savedLayer = savedParent?.id === link.parentDocumentId ? findLayerById(savedParent.layers, link.layerId) : undefined;
@@ -2849,8 +2868,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const parentDocument = useEditorStore.getState().document;
     const layer = findLayerById(parentDocument?.layers, link.layerId) ?? null;
 
-    if (activeDocumentTabIdRef.current !== link.parentTabId || !parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
+    if (activeDocumentTabIdRef.current !== link.parentTabId
+      || documentTabsRef.current.find(tab => tab.id === childTabId)?.smartObjectEdit !== link
+      || !parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
       throw new Error(`"${link.layerName}" is no longer a Smart Object in that document, so the contents were not committed.`);
+    }
+
+    if (!link.parentSourceMatches()) {
+      await switchDocumentTab(childTabId);
+      return 'parent-source-changed' as const;
     }
 
     // Confirm the live lock after the asynchronous tab switch, before taking a backup or writing pixels.

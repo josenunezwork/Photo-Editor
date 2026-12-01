@@ -406,7 +406,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(actions[1]?.className).toBe(BUTTON);
   });
 
-  it('offers grouped mark approval on margin-text, Find Larger Originals… on would-enlarge, and Keep at Their Own Size only when eligible', async () => {
+  it('offers grouped mark approval, larger originals, and native-size draft preparation only where eligible', async () => {
     const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2', 'm3']);
     const rows: ProjectMethodResultRow[] = [
       row(0, 'm1', { failure: { failures: ['margin-text'] } }),
@@ -502,6 +502,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(onFindLargerOriginals).toHaveBeenCalledTimes(1);
 
     const keepOwnBtn = smallGroup.getByRole('button', { name: COPY.keepOwnSize(2) });
+    expect(keepOwnBtn.textContent).toMatch(/\bPrepare\b.*\bDrafts\b/i);
     expect(keepOwnBtn.className).toBe(BUTTON);
     fireEvent.click(keepOwnBtn);
     expect(onKeepOwnSize).toHaveBeenCalledExactlyOnceWith([4, 5]);
@@ -529,7 +530,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(await overflowGroup.findByText(COPY.tooManyMarginMarks)).toBeTruthy();
     expect(overflowGroup.queryByRole('button', { name: /Leave Out/i })).toBeNull();
 
-    // When NO photo in would-enlarge is eligible for keep-size (e.g. 25 320x320 lockers), Keep at Their Own Size is hidden.
+    // Ineligible photos can still offer a search for larger originals.
     rerender(
       <ProjectMethodNeedCheckGroups
         busy={false}
@@ -545,7 +546,8 @@ describe('ProjectMethodNeedCheckGroups', () => {
     );
     const tinyOnly = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
     expect(tinyOnly.getByRole('button', { name: COPY.findLargerOriginals })).toBeTruthy();
-    expect(tinyOnly.queryByRole('button', { name: /Keep at .*Own Size/i })).toBeNull();
+    expect(tinyOnly.queryByRole('button', { name: COPY.keepOwnSize(2) })).toBeNull();
+    expect(tinyOnly.queryByRole('button', { name: COPY.keepOwnSize(1) })).toBeNull();
   });
 
   it('keeps the verified margin-mark scan through other photos’ writes and rescans a changed held photo once Review is idle', async () => {
