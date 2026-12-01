@@ -59,6 +59,8 @@ export interface SmartObjectContentsEdit {
   readonly parentDocumentId: string;
   readonly layerId: string;
   readonly layerName: string;
+  /** Session-only proof of the source opened in the child. It retains no pixel data. */
+  readonly parentSourceMatches: (allowPaged?: boolean) => boolean;
 }
 
 export interface DocumentTabSession extends DocumentTabSummary {

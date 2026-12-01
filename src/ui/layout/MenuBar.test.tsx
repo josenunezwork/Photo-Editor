@@ -33,7 +33,7 @@ const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
-    commitSmartObjectContents?: () => Promise<void>;
+    commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
@@ -110,12 +110,16 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
 }
 
 function TestConfirmDialog({
+  body,
+  cancelLabel = 'Cancel',
   confirmLabel,
   onConfirm,
   onOpenChange,
   open,
   title,
 }: {
+  body: string;
+  cancelLabel?: string;
   confirmLabel: string;
   onConfirm: () => void | Promise<void>;
   onOpenChange: (open: boolean) => void;
@@ -130,8 +134,9 @@ function TestConfirmDialog({
   return (
     <div role="alertdialog">
       <h2>{title}</h2>
+      <p>{body}</p>
       {error ? <p role="alert">{error}</p> : null}
-      <button onClick={() => onOpenChange(false)} type="button">Cancel</button>
+      <button onClick={() => onOpenChange(false)} type="button">{cancelLabel}</button>
       <button
         disabled={confirming}
         onClick={() => {
@@ -1082,6 +1087,7 @@ describe('menu information architecture', () => {
     canvasActionsMock.current = { commitSmartObjectContents };
     const child = { ...createEmptyDocumentTab('child'), smartObjectEdit: {
       parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+      parentSourceMatches: () => true,
     } };
     useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
     try {
@@ -1099,6 +1105,30 @@ describe('menu information architecture', () => {
       act(() => { void command?.run(); });
       confirm();
       await waitFor(() => expect(commitSmartObjectContents).toHaveBeenCalledTimes(1));
+    } finally { useDocumentTabsStore.setState(tabs); }
+  });
+
+  it('asks for a separate decision when flattening would overwrite a newer Smart Object source', async () => {
+    const tabs = useDocumentTabsStore.getState();
+    const commitSmartObjectContents = vi.fn(async () => 'parent-source-changed' as const);
+    canvasActionsMock.current = { commitSmartObjectContents };
+    const child = { ...createEmptyDocumentTab('child'), smartObjectEdit: {
+      parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+      parentSourceMatches: () => false,
+    } };
+    useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
+    try {
+      renderMenusWithDocument();
+      const command = registeredCommands.current.find(candidate => candidate.id === 'editor.layer.commit-contents');
+      act(() => { void command?.run(); });
+      fireEvent.click(screen.getByRole('button', { name: smartObjectPreviewCopy.commitConfirm }));
+      expect(await screen.findByText(smartObjectPreviewCopy.conflictTitle)).toBeTruthy();
+      expect(screen.getByText(smartObjectPreviewCopy.conflictBody('Product'))).toBeTruthy();
+      expect(screen.queryByRole('button', { name: smartObjectPreviewCopy.commitConfirm })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: smartObjectPreviewCopy.conflictKeepEditing }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(useDocumentTabsStore.getState().activeTabId).toBe(child.id);
+      expect(commitSmartObjectContents).toHaveBeenCalledOnce();
     } finally { useDocumentTabsStore.setState(tabs); }
   });
 

@@ -2766,7 +2766,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     const pixels = useEditorStore.getState().resourceBridge?.readLayerPixels?.(layer) ?? null;
 
-    if (!pixels) {
+    const sourceMatches = pixels && compositor.captureLayerHistoryResourceProof(layer.id, pixels.width, pixels.height);
+    if (!pixels || !sourceMatches) {
       throw new Error('The Smart Object contents could not be read back.');
     }
 
@@ -2775,6 +2776,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       parentDocumentId: parentDocument.id,
       layerId: layer.id,
       layerName: layer.name,
+      parentSourceMatches: (allowPaged) => compositorRef.current === compositor && sourceMatches(allowPaged),
     };
     const title = smartObject.originalSourceId ? smartObjectPreviewCopy.previewTitle(smartObject.name) : `${smartObject.name} (contents)`;
     const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
@@ -2817,7 +2819,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
    *
    * Every part of the link is re-verified against the live tabs and the live document, because the
    * parent can be closed, replaced, rasterized, or have the layer deleted while the contents tab is
-   * open. A stale link must refuse loudly rather than write into whatever now occupies that slot.
+   * open. Even when those identities still match, the parent must still hold the source the child opened.
    */
   const commitSmartObjectContents = useCallback(async () => {
     const compositor = compositorRef.current;
@@ -2835,14 +2837,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error(`The document holding "${link.layerName}" is no longer open, so the contents cannot be committed.`);
     }
 
+    if (!link.parentSourceMatches(true)) return 'parent-source-changed' as const;
+
     const flattened = compositor.readCompositePixelsSrgb(contentsDocument);
     await switchDocumentTab(link.parentTabId);
 
     const parentDocument = useEditorStore.getState().document;
     const layer = findLayerById(parentDocument?.layers, link.layerId) ?? null;
 
-    if (!parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
+    if (activeDocumentTabIdRef.current !== link.parentTabId
+      || documentTabsRef.current.find(tab => tab.id === childTabId)?.smartObjectEdit !== link
+      || !parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
       throw new Error(`"${link.layerName}" is no longer a Smart Object in that document, so the contents were not committed.`);
+    }
+
+    if (!link.parentSourceMatches()) {
+      await switchDocumentTab(childTabId);
+      return 'parent-source-changed' as const;
     }
 
     const sourceSize = layerSourceSize(layer);

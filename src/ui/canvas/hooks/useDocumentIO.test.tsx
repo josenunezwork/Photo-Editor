@@ -142,6 +142,98 @@ function resetTabAndEditorStores(): void {
 }
 
 describe('useDocumentIO', () => {
+  it.each(['changed before switching', 'changed during the switch', 'unchanged'] as const)(
+    'commits Smart Object contents only to the source it opened (%s)', async (source) => {
+    resetTabAndEditorStores();
+    const parent = createBlankDocument(2, 2, 'Parent');
+    const layer = parent.layers[0]!;
+    layer.smartObject = { version: 1, name: 'Product' };
+    const original = new Uint8Array(16).fill(10);
+    const replacement = new Uint8Array(16).fill(20);
+    const edited = new Uint8Array(16).fill(30);
+    const sources = new Map([[layer.id, original]]);
+    const replaceSource = () => {
+      sources.set(layer.id, replacement);
+    };
+    const ports = lifecyclePorts(parent);
+    const pageLayerResource = vi.fn(async () => true);
+    const readCompositePixelsSrgb = vi.fn(() => ({ width: 2, height: 2, data: edited }));
+    const sourceMatches = vi.fn((_allowPaged?: boolean) => sources.get(layer.id) === original);
+    ports.compositorRef.current = {
+      captureLayerHistoryResourceProof: () => sourceMatches,
+      readCompositePixelsSrgb,
+      invalidate: vi.fn(),
+      resources: { pageLayerResource },
+    } as never;
+    const copyLayer = vi.fn((from: string, to: string) => { sources.set(to, sources.get(from)!); });
+    const applyImage = vi.fn((id: string, _kind: string, _width: number, _height: number, pixels: Uint8Array) => {
+      sources.set(id, pixels);
+    });
+    useEditorStore.getState().setDocument(parent);
+    useEditorStore.setState({ resourceBridge: {
+      readLayerPixels: (source: { id: string }) => ({ width: 2, height: 2, data: sources.get(source.id)! }),
+      installLayerPixelsChecked: (target: { id: string }, _width: number, _height: number, pixels: Uint8Array) => {
+        sources.set(target.id, pixels);
+        return true;
+      },
+      copyLayer,
+      replaceLayer: (from: string, to: string) => { sources.set(to, sources.get(from)!); },
+      applyImage,
+    } as never });
+    useDocumentTabsStore.getState().publish([sessionTab('parent', useEditorStore.getState().captureDocumentSession())], 'parent');
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await result.current.editSmartObjectContents();
+      const childId = useDocumentTabsStore.getState().activeTabId!;
+      expect(childId).not.toBe('parent');
+      expect(useDocumentTabsStore.getState().tabs.find(tab => tab.id === childId)?.smartObjectEdit).toBeDefined();
+      useEditorStore.getState().markDocumentDirty();
+      const child = useEditorStore.getState().document;
+      await result.current.switchDocumentTab('parent');
+      if (source === 'changed before switching') {
+        replaceSource();
+        useEditorStore.getState().commitCompletedResourceCommand('Replace contents', replaceSource, () => {
+          sources.set(layer.id, original);
+        });
+      }
+      if (source === 'unchanged') useEditorStore.getState().setLayerName(layer.id, 'Renamed product');
+      const parentHistory = useEditorStore.getState().history;
+      await result.current.switchDocumentTab(childId);
+      const childHistory = useEditorStore.getState().history;
+      if (source === 'changed during the switch') pageLayerResource.mockImplementationOnce(async () => {
+        replaceSource();
+        return true;
+      });
+
+      const outcome = await result.current.commitSmartObjectContents();
+      expect(sourceMatches.mock.calls).toEqual(source === 'changed before switching' ? [[true]] : [[true], [undefined]]);
+      if (source === 'unchanged') {
+        expect(outcome).toBeUndefined();
+        expect(sources.get(layer.id)).toBe(edited);
+        expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['parent']);
+        const state = useEditorStore.getState();
+        expect(state.history.undoStack).toHaveLength(parentHistory.undoStack.length + 1);
+        state.undo();
+        expect(sources.get(layer.id)).toBe(original);
+        expect(useEditorStore.getState().document?.layers[0]?.name).toBe('Renamed product');
+        return;
+      }
+      expect(sources.get(layer.id)).toBe(replacement);
+      expect(outcome).toBe('parent-source-changed');
+      expect(copyLayer).not.toHaveBeenCalled();
+      expect(applyImage).not.toHaveBeenCalled();
+      expect(readCompositePixelsSrgb).toHaveBeenCalledTimes(source === 'changed during the switch' ? 1 : 0);
+      expect(useEditorStore.getState()).toMatchObject({ document: child, history: childHistory, dirty: true });
+      const tabs = useDocumentTabsStore.getState();
+      expect(tabs.activeTabId).toBe(childId);
+      expect(tabs.tabs.find(tab => tab.id === childId)?.smartObjectEdit).toBeDefined();
+      expect(tabs.tabs.find(tab => tab.id === 'parent')?.session?.history).toEqual(parentHistory);
+    } finally {
+      useEditorStore.setState({ resourceBridge: null });
+      resetTabAndEditorStores();
+    }
+  });
+
   it('waits for renderer preparation before a document operation and unwinds a failed first fetch', async () => {
     resetTabAndEditorStores();
     useDocumentTabsStore.getState().publish([createEmptyDocumentTab('source')], 'source');
