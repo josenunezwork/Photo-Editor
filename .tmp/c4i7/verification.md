@@ -1,5 +1,7 @@
 # Item 7 · directional grain in uniform-surface removal
 
+**Verdict.** Item 7 is implemented. The 94-case landing identity check passed, and a separate sandbox witness exercised the new grain transfer with exact exterior and alpha preservation. Fresh qualification remains open.
+
 ## Pre-mortem
 
 | Failure | Prevention or evidence |
@@ -51,4 +53,4 @@ The fast landing check completed in 485.35 seconds with an empty allow-list and 
 
 A separately added fixture from the named 16 MP development photo used the same Docker image and driver as the guard. It logged `Grain reach ["development-photo-grain-witness", 1, 1, 1]` for one uniform fill, one transfer attempt and one applied transfer. The packed worker returned method 1, with zero exterior writes and zero alpha writes. See [landing identity](identity.json) and [sandbox witness](identity-positive.log).
 
-The isolated reframe comparison was still waiting for a shared test slot when this receipt was updated.
+The timed-out masked reframe uses a solid-colour post-frame patch. The isolated test passed on both revisions at the original 30-second deadline. The test took 9.713 seconds on the candidate and 12.033 seconds on main. Both commands returned 0 and reported `Test Files 1 passed (1)` and `Tests 1 passed | 35 skipped (36)`. The combined run's timeout did not reproduce in isolation.
