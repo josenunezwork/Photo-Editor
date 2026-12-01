@@ -80,10 +80,13 @@ export function methodContactSheet(
     const title = group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.reason;
     return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice)}</p><div class="photos">${cards.join('')}</div></section>`;
   });
+  const openingNote = report.exceptions.some(exception => exception.advisory)
+    ? 'Open a photo to inspect its output or original.'
+    : 'Open a photo to inspect the draft or original.';
   return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
     + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' file:">'
     + '<style>body{font:16px system-ui;margin:clamp(16px,4vw,48px);background:#efefed;color:#222}section{margin:24px 0 40px}.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:16px}figure{margin:0;padding:12px;background:white;border-radius:8px}img,.unavailable{width:100%;height:220px;object-fit:contain;background:#f7f7f6}.unavailable{display:grid;place-items:center}figcaption{overflow-wrap:anywhere;padding:8px 0}h2,p{margin:0 0 8px}</style>'
-    + `<h1>Photos to check (${report.exceptions.length})</h1><p>Open a photo to inspect the draft or original.</p><main>`
+    + `<h1>Photos to check (${report.exceptions.length})</h1><p>${openingNote}</p><main>`
     + (sections.length ? sections.join('') : '<p>No photos need a check.</p>') + '</main></html>\n';
 }
 
