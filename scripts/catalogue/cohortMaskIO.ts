@@ -47,6 +47,7 @@ export type CatalogueMaskArm = 'main' | 'cohort';
 interface CatalogueReplayOptions {
   readonly compare?: 'edges' | 'rail';
   readonly railExtrusion?: boolean;
+  readonly toneHarmonisation?: boolean;
 }
 
 async function json<T>(path: string): Promise<T> {
@@ -71,6 +72,7 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
       const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support, undefined, {
         continueEdges: options.compare === 'edges',
         railExtrusion: options.railExtrusion || options.compare === 'rail',
+        toneHarmonisation: arm === 'cohort' && options.toneHarmonisation,
       });
       sandbox.assertHealthy();
       if (attempt.result && options.compare && arm === 'cohort') {
@@ -90,7 +92,7 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
 }
 
 export async function removeCatalogueCohortMask(input: string, output: string, census: string, artwork: string, image: string,
-  railExtrusion = false,
+  options: Pick<CatalogueReplayOptions, 'railExtrusion' | 'toneHarmonisation'> = {},
 ) {
   const root = await developmentPath(input);
   const out = await developmentPath(output, true);
@@ -106,7 +108,7 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
     const baseline = arm === 'cohort'
       ? await json<Record<string, { accepted: boolean }>>(join(out, 'main-validation.json')) : {};
     const selected = rows.filter(row => row.case && (arm === 'main' || (row.cohort && !row.reason && !baseline[row.case.id]?.accepted)));
-    const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected, { railExtrusion });
+    const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected, options);
     measurement.maxPackedCharacters = Math.max(measurement.maxPackedCharacters, maxPackedCharacters);
     await writeFile(await developmentPath(join(out, `${arm}-engine.json`), true), JSON.stringify(results) + '\n', { flag: 'wx' });
     await cohortMaskPython(['validate', ...args, '--arm', arm]);

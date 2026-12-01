@@ -8,7 +8,7 @@ import { writePngRgba } from '../engine-eval/imageIo';
 import { outsideWrites } from '../engine-eval/removalMaskAtlas';
 import { groundCatalogueRemoval, runCatalogueRemoval } from './cohortMaskEngine';
 
-it('compares the rail with the same cohort-mask winner without a second worker pass', async () => {
+it('refines the same cohort-mask winner without a second worker pass', async () => {
   const width = 421, height = 337;
   const mask = new Uint8Array(width * height);
   const protectedPixels = new Uint8Array(mask.length);
@@ -43,6 +43,7 @@ it('compares the rail with the same cohort-mask winner without a second worker p
     const support = { mask, protectedPixels };
     const control = await runCatalogueRemoval(item, directory, worker, ground, support);
     expect(fit).not.toHaveBeenCalled();
+    expect(control.stats).not.toHaveProperty('toneHarmonisation');
     const treatment = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, { railExtrusion: true });
     expect(fit.mock.calls.length).toBeGreaterThan(0);
     expect(treatment.stats).toMatchObject({ substitutions: 1, route: control.stats.route,
@@ -53,6 +54,13 @@ it('compares the rail with the same cohort-mask winner without a second worker p
     expect(treatment.reference?.data).toEqual(control.result?.data);
     const limit = mask.map((value, i) => protectedPixels[i] ? 0 : value);
     expect(outsideWrites(source, treatment.result!, limit)).toBe(0);
+    const toneOptions = { railExtrusion: false, toneHarmonisation: true };
+    const harmonised = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, toneOptions);
+    expect(harmonised.stats).toMatchObject({ workerCalls: control.stats.workerCalls,
+      toneHarmonisation: { preview: { status: 'applied', iterations: expect.any(Number) }, native: { status: 'applied' } } });
+    expect(harmonised.reference?.data).toEqual(control.result?.data);
+    expect(outsideWrites(source, harmonised.result!, limit)).toBe(0);
+    expect(harmonised.stats.toneHarmonisation!.native.changed).toBeGreaterThan(0);
   } finally {
     fit.mockRestore();
     await rm(directory, { recursive: true, force: true });

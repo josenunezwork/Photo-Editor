@@ -7,6 +7,7 @@ import {
 } from '../engine-eval/rehearseStructuredRemoval';
 import { continueCatalogueEdges } from './catalogueEdgeContinuation';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
+import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 
 export interface CohortSupport {
@@ -23,7 +24,10 @@ type RailMetrics = ReturnType<typeof extrudeCatalogueCrossings>['metrics'] & {
 interface CatalogueRemovalOptions {
   readonly continueEdges?: boolean;
   readonly railExtrusion?: boolean;
+  readonly toneHarmonisation?: boolean;
 }
+
+type ToneMetrics = ReturnType<typeof harmoniseCatalogueTone>['metrics'];
 
 export async function groundCatalogueRemoval(item: RehearsalCase, directory: string, path: string,
   mode: RemovalGroundingMode = { kind: 'classical' }) {
@@ -40,6 +44,7 @@ export async function runCatalogueRemoval(
   let reference: Raster | undefined;
   let railExtrusion: RailMetrics | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
+  let toneHarmonisation: { preview: ToneMetrics; native: ToneMetrics; seconds: number } | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
   let previewAudits = 0, nativeAudits = 0, nativeReplays = 0;
@@ -86,6 +91,7 @@ export async function runCatalogueRemoval(
       };
       result = replay(winner);
       if (atlases) {
+        let previewDraft = winner.raster;
         for (const candidate of competition.candidates) {
           const full = candidate === winner ? result : replay(candidate);
           previewOutsideWrites += outsideWrites(working, candidate.raster, atlases.work);
@@ -103,6 +109,7 @@ export async function runCatalogueRemoval(
           }
           reference = result;
           result = repair.result;
+          previewDraft = repair.preview;
           railExtrusion = { ...repair.metrics, controlRoute: route, controlPassed: hardChecks };
         }
         if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
@@ -119,7 +126,22 @@ export async function runCatalogueRemoval(
             throw new Error('Edge continuation wrote outside the supplied mask.');
           }
           edgeContinuation = { preview: previewMetrics, native: nativeMetrics, seconds: (performance.now() - edgeStart) / 1000 };
+          previewDraft = preview;
           result = repaired;
+        }
+        if (options.toneHarmonisation && hardChecks) {
+          signal?.throwIfAborted();
+          const toneStart = performance.now();
+          const preview = harmoniseCatalogueTone({ source: working, draft: previewDraft,
+            permission: atlases.work, protectedPixels: atlases.workProtected });
+          const nativeTone = fullSize ? preview : harmoniseCatalogueTone({ source: native, draft: result,
+            permission: atlases.limit, protectedPixels: support?.protectedPixels });
+          if (outsideWrites(previewDraft, preview.raster, atlases.work) || outsideWrites(result, nativeTone.raster, atlases.limit)) {
+            throw new Error('Tone harmonisation wrote outside the supplied mask.');
+          }
+          toneHarmonisation = { preview: preview.metrics, native: nativeTone.metrics, seconds: (performance.now() - toneStart) / 1000 };
+          reference = result;
+          result = nativeTone.raster;
         }
       }
     },
@@ -131,7 +153,8 @@ export async function runCatalogueRemoval(
   });
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
-    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, refusal: attempts.routed?.reason };
+    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion,
+    ...(toneHarmonisation ? { toneHarmonisation } : {}), refusal: attempts.routed?.reason };
   return { result, reference, stats };
 }
 
