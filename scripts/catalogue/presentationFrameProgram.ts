@@ -32,12 +32,12 @@ export type PresentationCropDecision = { readonly reference: string } & (
   | { readonly mode: 'independent'; readonly reason: Extract<AnchoredFramePlan, { reason: string }>['reason'] | 'subject-unverified' | 'source-resized' }
 );
 
-export function presentationMarkClearance(output: Size, mark: MarkOptions, markSize: Size | null): Rect | null {
+export function presentationMarkClearance(output: Size, mark: MarkOptions, markSize: Size | null, pad = 4): Rect | null {
   if (!markSize) return null;
   try {
     const { x, y, width, height } = markPlacement(output, markSize, mark);
-    const left = Math.max(0, x - 4), top = Math.max(0, y - 4);
-    return { x: left, y: top, width: Math.min(output.width, x + width + 4) - left, height: Math.min(output.height, y + height + 4) - top };
+    const left = Math.max(0, x - pad), top = Math.max(0, y - pad);
+    return { x: left, y: top, width: Math.min(output.width, x + width + pad) - left, height: Math.min(output.height, y + height + pad) - top };
   } catch (error) {
     if (error instanceof AssetHold) return null;
     throw error;

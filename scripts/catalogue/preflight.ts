@@ -1,11 +1,10 @@
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { hasAspectVariants } from '@/lib/automation/generalImage/framing';
 import { decodeSource } from '../graphicsPack/decode';
 import { CutoutChild } from '../marketplaceBatch/pythonChild';
 import { verifyHeadlessEditorAvailable } from './editorSession';
 import { batchInput } from './batchJournal';
-import { CatalogueUsageError, type PresentationSpec } from './spec';
+import { CatalogueUsageError, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, type StageRegistry } from './stages';
 
 export interface PreflightRow { stage: string; status: 'ready' | 'unused' | 'error'; requirement: string; remedy: string }
@@ -111,7 +110,7 @@ export async function preflight(
         transparent ||= image.data[i]! < 255;
       }
       if (!visible || !transparent) throw new Error('mark requires visible pixels and transparency');
-      const reviewVariantsSeparately = hasAspectVariants(spec.sizes) && Object.keys(spec.framing.approvedCropAnchors ?? {}).length > 0;
+      const reviewVariantsSeparately = reviewsAspectVariantsSeparately(spec);
       for (const size of spec.sizes) {
         if (!reviewVariantsSeparately && (image.width + 2 * spec.mark.inset > size.width || image.height + 2 * spec.mark.inset > size.height)) {
           throw new Error('mark plus inset does not fit size ' + size.name);
