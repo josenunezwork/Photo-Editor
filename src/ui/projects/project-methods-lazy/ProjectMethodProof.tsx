@@ -18,14 +18,15 @@ export interface ProjectMethodSampleMaskInspector {
   readonly loadMask: () => Promise<CapabilityMaskPreviewResult | null>;
 }
 
-export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, fix, substitute, previousSettings, maskInspector }: {
+export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, replaceLabel = COPY.replace, fix, substitute, previousSettings, maskInspector }: {
   readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
   readonly targetSize?: Size;
   readonly fix?: { readonly label: string; readonly retry: () => void; readonly reason?: string; readonly help?: string };
   readonly substitute?: { readonly label: string; readonly retry?: () => void };
   readonly previousSettings?: boolean;
   readonly maskInspector?: ProjectMethodSampleMaskInspector;
-  readonly onAccept: (button: HTMLButtonElement) => void; readonly onReject: () => void; readonly onReplace: () => void;
+  readonly onAccept: (button: HTMLButtonElement) => void; readonly onReject: () => void;
+  readonly onReplace?: () => void; readonly replaceLabel?: string;
 }) {
   const fixHelpId = useId();
   const [maskView, setMaskView] = useState<'original' | 'mask'>('original');
@@ -61,6 +62,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const original = trial.witness ?? ref;
   const larger = original && targetSize && (targetSize.width > original.width || targetSize.height > original.height);
   const smaller = original && targetSize && !larger && isMuchSmallerProjectMethodResult(original, targetSize);
+  const replaceButton = onReplace ? <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{replaceLabel}</button> : null;
 
   const openMaskView = () => {
     setMaskView('mask');
@@ -139,16 +141,15 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
     {previousSettings ? <p className="text-[11px] text-secondary">{COPY.previousSampleSettings}</p> : passed ? <div className="flex flex-wrap items-center gap-2">
       <button aria-pressed={accepted} className={accepted ? TOGGLE : PRIMARY} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
       <button aria-pressed={rejected} className={TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
-      {rejected ? <><span className="text-[11px] text-secondary">{COPY.rejectedHelp}</span>
-        <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button></> : null}
+      {rejected ? replaceButton : null}
     </div> : <>
       {substitute && !substitute.retry ? <p className="text-[11px] text-secondary" role="status">{substitute.label}</p> : null}
       {fix?.help ? <p className="text-[11px] text-secondary" id={fixHelpId}>{fix.help}</p> : null}
-      <div className="flex flex-wrap gap-2">
+      {substitute?.retry || fix || replaceButton ? <div className="flex flex-wrap gap-2">
         {substitute?.retry ? <button className={`${PRIMARY} min-w-0 max-w-full whitespace-normal break-words`} disabled={busy} onClick={substitute.retry} type="button">{substitute.label}</button> : null}
         {fix ? <button aria-describedby={fix.help ? fixHelpId : undefined} className={substitute?.retry ? BUTTON : PRIMARY} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
-        <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button>
-      </div>
+        {replaceButton}
+      </div> : null}
     </>}
   </li>;
 }

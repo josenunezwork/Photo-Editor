@@ -551,7 +551,7 @@ it('prefills default settings after authoring and preserves accepted results thr
   expect(screen.queryByText(COPY.engineLastRun)).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: COPY.accept }));
   expect(await screen.findByRole('button', { name: COPY.accepted })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.editLookSettings }));
 
   expect(screen.getByText(COPY.engineLastRun)).toBeTruthy();
   expect(await screen.findByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
