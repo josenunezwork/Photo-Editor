@@ -97,8 +97,8 @@ interface ProjectCardProps {
   onCardDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }
 
-function CardWaitingButton({ projectId, status, onOpen }: {
-  projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen'];
+function CardWaitingButton({ projectId, status, onOpen, compact = false }: {
+  projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen']; compact?: boolean;
 }) {
   const review = status.destination.kind === 'review' ? status.destination.section : null;
   const tone = status.destination.kind === 'stale-look' || review === 'checks' || review === 'stopped' ? 'bg-warn' : review ? 'bg-ask' : 'bg-muted';
@@ -106,7 +106,7 @@ function CardWaitingButton({ projectId, status, onOpen }: {
     data-project-card-status={projectId}
     onClick={status.reviewBatches ? undefined : () => onOpen(projectId, status.destination)} type="button">
     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} />
-    <span className="truncate" title={status.label}>{status.label}</span>
+    <span className="truncate" title={status.label}>{(compact ? status.compactLabel : undefined) ?? status.label}</span>
   </button>;
   return status.reviewBatches
     ? <ProjectWaitingReviewMenu batches={status.reviewBatches} onOpen={destination => onOpen(projectId, destination)}>{button}</ProjectWaitingReviewMenu>
@@ -116,9 +116,14 @@ function CardWaitingButton({ projectId, status, onOpen }: {
 function CardLookWaiting({ project, inputs, cull, onOpen }: {
   project: LibraryProject; inputs: ProjectWaitingInputs; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
 }) {
-  const { waiting } = useProjectWaiting(project, inputs);
+  const { waiting, secondaryWaiting } = useProjectWaiting(project, inputs);
   const status = waiting ?? cull;
-  return status ? <CardWaitingButton projectId={project.id} status={status} onOpen={onOpen} /> : null;
+  if (!status) return null;
+  const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={project.id} status={status} onOpen={onOpen} />;
+  return secondaryWaiting ? <div className="flex flex-wrap items-center gap-x-1">
+    {primary}
+    <CardWaitingButton projectId={project.id} status={secondaryWaiting} onOpen={onOpen} />
+  </div> : primary;
 }
 
 /**

@@ -32,12 +32,14 @@ export function exportQuickPresetLabel(preset: QuickExportPreset): string {
   const { size } = preset;
   if (original && preset.format === original.format && preset.background === original.background
     && preset.quality === original.quality && preset.metadataPolicy === original.metadataPolicy
-    && size.kind === original.size.kind && (size.kind === 'full' || ('pixels' in original.size && size.pixels === original.size.pixels))) {
+    && size.kind === original.size.kind && (size.kind === 'full'
+      || ('pixels' in size && 'pixels' in original.size && size.pixels === original.size.pixels))) {
     return original.name;
   }
 
-  const sizeLabel = size.kind === 'full' ? 'Full size' : size.kind === 'square'
-    ? dimensionText(size.pixels, size.pixels) : size.pixels + ' px long edge';
+  const sizeLabel = size.kind === 'full' ? 'Full size' : size.kind === 'scale'
+    ? new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 }).format(size.value)
+    : size.kind === 'square' ? dimensionText(size.pixels, size.pixels) : size.pixels + ' px long edge';
   const matte = preset.background === 'transparent' ? 'Transparency' : preset.background === 'white' ? 'White fill' : 'Black fill';
   return 'Custom ' + exportDeliveryFormatLabel(preset.format) + ' · ' + sizeLabel + ' · ' + matte;
 }

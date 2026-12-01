@@ -1,9 +1,9 @@
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, askCanvasStatusLine } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 
 describe('Ask first-run copy policy', () => {
   it('explains preview and Keep without an exhaustive effect catalogue', () => {
@@ -55,4 +55,17 @@ it('offers subject starter wording understood locally, without provider interpre
     expect(readSubjectBackgroundRequest(starter.text, 'local')).not.toBeNull();
     expect(readSubjectBackgroundRequest(starter.text, 'model')).toBeNull();
   }
+});
+
+it('asks what a first request means without calling it a revision, and keeps "revise" for a draft on the photo', async () => {
+  const words = 'make the mailbox navy blue';
+  expect(ASK_COPY.clarification(words)).toContain(`“${words}”`);
+  expect(ASK_COPY.clarification(words)).not.toMatch(/\brevis/iu);
+  expect(ASK_COPY.clarification(words, true)).toMatch(/\brevise\b/iu);
+  const firstRequest = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification',
+    brief: { ...creativeAssignmentBriefFixtureV1(), originalText: words, clauses: [] } });
+  expect(askCanvasStatusLine(firstRequest, true)).toBe(ASK_COPY.clarification(words));
+  const drafted = await creativeAssignmentCheckedViewFixtureV1();
+  const onDraft = { ...drafted, refusal: 'needs-clarification' as const, brief: { ...drafted.brief!, originalText: words, clauses: [] } };
+  expect(askCanvasStatusLine(onDraft, true)).toBe(ASK_COPY.clarification(words, true));
 });

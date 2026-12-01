@@ -21,7 +21,7 @@ import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
  */
 export interface ProjectGridTileHost {
   activate: (photo: LibraryDocumentRef, event: MouseEvent<HTMLButtonElement>) => void;
-  open: (photo: LibraryDocumentRef) => void;
+  open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   keyDown: (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => void;
   focus: (id: string, target: HTMLButtonElement) => void;
   blur: (event: FocusEvent<HTMLButtonElement>) => void;
@@ -139,7 +139,10 @@ function ProjectGridTileView({
           onBlur={event => call(actions => actions.blur(event))}
           onKeyDown={event => call(actions => actions.keyDown(event, ref))}
           onClick={event => call(actions => actions.activate(ref, event))}
-          onDoubleClick={() => { if (!working && !isPlaceholder) call(actions => actions.open(ref)); }}>
+          onDoubleClick={event => {
+            const opener = event.currentTarget;
+            if (!working && !isPlaceholder) call(actions => actions.open(ref, opener));
+          }}>
           <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} />
         </button>
         {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}

@@ -16,7 +16,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
 import { penAnchorsClose } from '@/lib/shell/penDraft';
-import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
 import type { RulerTick } from '@/lib/shell/rulers';
@@ -25,10 +24,8 @@ import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
-import { coverageToTextureBytes } from '@/tools/paint/brush';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
-import { selectionValue, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { gridText } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -208,19 +205,6 @@ export function pickerSourceShortLabel(source: PickedColorReadout['source']): st
 
 export function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point' : gridText(sampleSize);
-}
-
-export function eraseCoverageForTarget(target: DrawableTarget, documentSelection: Selection | null): Uint8Array {
-  const data = new Float32Array(target.width * target.height);
-
-  for (let y = 0; y < target.height; y += 1) {
-    for (let x = 0; x < target.width; x += 1) {
-      const documentPoint = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
-      data[y * target.width + x] = selectionValue(documentSelection, documentPoint.x, documentPoint.y);
-    }
-  }
-
-  return coverageToTextureBytes(data);
 }
 
 export function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {

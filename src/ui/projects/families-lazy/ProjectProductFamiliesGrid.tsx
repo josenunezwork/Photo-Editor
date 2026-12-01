@@ -61,7 +61,7 @@ export interface ProjectProductFamiliesGridProps {
     extendRange: boolean,
     orderedPhotos: readonly LibraryDocumentRef[],
   ) => void;
-  readonly onOpenPhoto: (photo: LibraryDocumentRef) => void;
+  readonly onOpenPhoto: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
   readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number) => void;
@@ -158,7 +158,7 @@ export function ProjectProductFamiliesGrid({
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
   const savingRef = useRef(false);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
-  const renameTargetRef = useRef<LibraryDocumentRef | null>(null);
+  const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const activeReceipt = undoReceipt?.projectId === projectId ? undoReceipt : null;
@@ -371,7 +371,7 @@ export function ProjectProductFamiliesGrid({
     } else if (key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      if (photo.source.kind !== 'placeholder') onOpenPhoto(photo);
+      if (photo.source.kind !== 'placeholder') onOpenPhoto(photo, event.currentTarget);
     } else if (key === 'F2') {
       event.preventDefault();
       event.stopPropagation();
@@ -461,7 +461,7 @@ export function ProjectProductFamiliesGrid({
             className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
             data-project-photo-target={photo.id}
             onClick={event => onActivatePhoto(photo, event, orderedPhotos)}
-            onDoubleClick={() => { if (!working && !isPlaceholder) onOpenPhoto(photo); }}
+            onDoubleClick={event => { if (!working && !isPlaceholder) onOpenPhoto(photo, event.currentTarget); }}
             onKeyDown={event => onTileKeyDown(event, photo)}
             tabIndex={tabStop ? 0 : -1}
             type="button"
@@ -530,10 +530,21 @@ export function ProjectProductFamiliesGrid({
                 align="end"
                 className="z-50 min-w-[200px] max-w-[280px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
                 onCloseAutoFocus={event => {
-                  if (renameTargetRef.current?.id !== photo.id) return;
-                  renameTargetRef.current = null;
-                  event.preventDefault();
-                  onRenamePhoto(photo);
+                  const action = menuAction.current;
+                  if (action?.photoId !== photo.id) return;
+                  menuAction.current = null;
+                  if (action.kind === 'rename') {
+                    event.preventDefault();
+                    onRenamePhoto(photo);
+                  } else {
+                    const opener = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
+                      .find(node => node.dataset.projectPhotoTarget === photo.id);
+                    if (!opener) return;
+                    // Restore focus before the switch starts watching for departure from its opener.
+                    event.preventDefault();
+                    opener.focus({ preventScroll: true });
+                    onOpenPhoto(photo, opener);
+                  }
                 }}
                 sideOffset={4}
               >
@@ -543,7 +554,7 @@ export function ProjectProductFamiliesGrid({
                 <DropdownMenu.Item
                   className={MENU_ITEM_CLASS}
                   disabled={isPlaceholder}
-                  onSelect={() => { if (!isPlaceholder) onOpenPhoto(photo); }}
+                  onSelect={() => { menuAction.current = { photoId: photo.id, kind: 'open' }; }}
                 >
                   {PROJECT_OPEN_SESSION_COPY.savedSource}
                 </DropdownMenu.Item>
@@ -555,7 +566,7 @@ export function ProjectProductFamiliesGrid({
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   className={MENU_ITEM_CLASS}
-                  onSelect={() => { renameTargetRef.current = photo; }}
+                  onSelect={() => { menuAction.current = { photoId: photo.id, kind: 'rename' }; }}
                 >
                   {PROJECT_GRID_COPY.renameOne}
                 </DropdownMenu.Item>

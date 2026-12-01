@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook } from './lightBackground';
+import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook } from './lightBackground';
 
 function photo(backdrop: readonly number[] = [250, 249, 248]) {
   const width = 80, height = 60, data = new Uint8Array(width * height * 4);
@@ -55,6 +55,73 @@ it('protects a smooth light studio sweep with a 28-level lighting gradient', () 
   expect(mask.alpha[0]).toBe(0);
   expect(mask.alpha.at(-1)).toBe(0);
   expect(mask.alpha[30 * 80 + 40]).toBe(255);
+});
+
+function squareSample(size: number, white = 255) {
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([white, white, white, 255], i);
+  return { width: size, height: size, data };
+}
+
+function paint(sample: ReturnType<typeof squareSample>, box: readonly [number, number, number, number], rgb: readonly number[]) {
+  const left = Math.round(box[0] * sample.width), top = Math.round(box[1] * sample.height);
+  const right = Math.round(box[2] * sample.width), bottom = Math.round(box[3] * sample.height);
+  const color = [...rgb, 255];
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+    sample.data.set(color, (y * sample.width + x) * 4);
+  }
+}
+
+describe('flat backdrop beyond product edges', () => {
+  it.each([128, 256, 1000])('finds the same white reference at %i px with legs and lettering in the border', size => {
+    const sample = squareSample(size);
+    paint(sample, [0.29, 0.025, 0.73, 0.84], [12, 97, 135]);
+    for (const x of [0.30, 0.43, 0.56, 0.69]) paint(sample, [x, 0.84, x + 0.022, 1], [10, 60, 90]);
+    for (const y of [0.95, 0.968, 0.986]) for (let column = 0; column < 24; column++) {
+      const x = 0.745 + column * 0.01;
+      paint(sample, [x, y, x + 0.004, y + 0.009], [25, 25, 25]);
+    }
+    paint(sample, [0.48, 0.47, 0.52, 0.53], [255, 255, 255]);
+    const reference = analyseLightBackground(sample);
+    expect(reference?.rgb).toEqual([255, 255, 255]);
+    const { alpha } = lightBackgroundSubjectMask(sample, reference!);
+    const center = Math.round(size / 2) * size + Math.round(size / 2);
+    expect(alpha[center]).toBe(255);
+    expect(alpha[(size - 1) * size + Math.round(size * 0.31)]).toBe(255);
+    expect(alpha[(size - 1) * size + Math.round(size * 0.35)]).toBe(0);
+    expect(alpha[0]).toBe(0);
+    if (size === 256) {
+      const lettering = new Uint8Array(size * size);
+      lettering[0] = 255;
+      lettering[center] = 255;
+      const refined = excludeFlatBackdropFromLettering(sample, lettering);
+      expect(refined[0]).toBe(0);
+      expect(refined[center]).toBe(255);
+    }
+  });
+
+  it('still accepts a subject that divides the backdrop and preserves the exact reference', () => {
+    const sample = squareSample(256);
+    paint(sample, [0.375, 0, 0.625, 1], [12, 97, 135]);
+    expect(analyseLightBackground(sample)).toEqual({ rgb: [255, 255, 255], borderFraction: 417 / 481 });
+  });
+
+  it('rejects seams that repeat across an otherwise flat pale surface', () => {
+    const sample = squareSample(256, 246);
+    for (let row = 1; row < 16; row++) {
+      const edge = row / 16;
+      paint(sample, [0, edge, 1, edge + 1 / 256], [100, 100, 100]);
+    }
+    expect(analyseLightBackground(sample)).toBeNull();
+  });
+
+  it('rejects texture between pixels that all match the backdrop tone', () => {
+    const sample = squareSample(256, 248);
+    for (let y = 0; y < sample.height; y++) for (let x = y % 2; x < sample.width; x += 2) {
+      sample.data.set([236, 236, 236, 255], (y * sample.width + x) * 4);
+    }
+    expect(analyseLightBackground(sample)).toBeNull();
+  });
 });
 
 it('intersects the light-background mask with the exact live selection when expanded', () => {

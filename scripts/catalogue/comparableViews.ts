@@ -14,16 +14,14 @@ export function isComparableViewKey(value: unknown): value is string {
   return parts.length === 2 && parts.every(part => part.length <= 64 && role.test(part));
 }
 
-export async function readComparableViews(
+export async function readComparableViewLabels(
   path: string,
-  sources: readonly { path: string; productGroup: string | null }[],
-): Promise<ReadonlyMap<string, string | null>> {
+  sourcePaths: ReadonlySet<string>,
+): Promise<ReadonlyMap<string, string>> {
   refuseComparableViewPath(await batchInput(refuseComparableViewPath(path)));
   const value: unknown = JSON.parse((await batchRead(path)).toString('utf8'));
   if (!Array.isArray(value) || !value.length) throw new Error('Comparable views must be a nonempty JSON array');
-  const byPath = new Map(sources.map(source => [source.path, source.productGroup]));
-  const views = new Map<string, string | null>();
-  const mixed = new Set<string>();
+  const views = new Map<string, string>();
   for (const row of value) {
     if (!isRecord(row) || Object.keys(row).length !== 3 || typeof row.path !== 'string'
       || typeof row.view !== 'string' || typeof row.finish !== 'string'
@@ -31,12 +29,20 @@ export async function readComparableViews(
       throw new Error('Each comparable view needs path, view and finish, with lowercase hyphenated role labels');
     }
     const source = refuseComparableViewPath(row.path);
-    if (!byPath.has(source)) throw new Error('Unknown comparable view source: ' + source);
+    if (!sourcePaths.has(source)) throw new Error('Unknown comparable view source: ' + source);
     if (views.has(source)) throw new Error('Duplicate comparable view source: ' + source);
     views.set(source, row.view + '/' + row.finish);
-    const group = byPath.get(source);
-    if (group) mixed.add(group);
   }
+  return views;
+}
+
+export async function readComparableViews(
+  path: string,
+  sources: readonly { path: string; productGroup: string | null }[],
+): Promise<ReadonlyMap<string, string | null>> {
+  const labels = await readComparableViewLabels(path, new Set(sources.map(source => source.path)));
+  const views = new Map<string, string | null>(labels);
+  const mixed = new Set(sources.filter(source => labels.has(source.path)).map(source => source.productGroup));
   // An unknown view in a declared cohort cannot inherit the old SKU-wide subject target.
   for (const { path, productGroup } of sources) {
     if (productGroup && mixed.has(productGroup) && !views.has(path)) views.set(path, null);

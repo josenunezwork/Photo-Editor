@@ -890,6 +890,8 @@ describe('Ask after a request (UX10)', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.clarification(request));
+    // A first request has nothing to revise yet.
+    expect(screen.getByRole('status').textContent).not.toMatch(/\brevis/iu);
     expect(onReply).toHaveBeenLastCalledWith(ASK_COPY.clarification(request), false);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.writeReply }));
     expect(document.activeElement).toBe(screen.getByRole('textbox'));

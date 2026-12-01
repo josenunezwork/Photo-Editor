@@ -3,8 +3,12 @@ import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './encode';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
 import type { ExportBackground } from './summary';
+import { clampExportScale } from './workspace';
 
-export type QuickExportSize = { kind: 'full' } | { kind: 'long-edge' | 'square'; pixels: number };
+export type QuickExportSize =
+  | { kind: 'full' }
+  | { kind: 'long-edge' | 'square'; pixels: number }
+  | { kind: 'scale'; value: number };
 export interface QuickExportPreset {
   id: string;
   name: string;
@@ -42,18 +46,30 @@ interface AuthoredExportMetadata extends ExportMetadataOwner {
 // Last used can repeat authorship within the open document. A filename in storage cannot establish that ownership.
 let lastAuthoredMetadata: AuthoredExportMetadata | undefined;
 
+function isStoredScale(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 8;
+}
+
+function parseQuickExportSize(value: unknown): QuickExportSize | null {
+  if (!isRecord(value)) return null;
+  if (value.kind === 'full') return { kind: 'full' };
+  if (value.kind === 'scale') return isStoredScale(value.value) ? { kind: 'scale', value: value.value } : null;
+  if ((value.kind !== 'long-edge' && value.kind !== 'square') || typeof value.pixels !== 'number'
+    || !Number.isSafeInteger(value.pixels) || value.pixels < 1 || value.pixels > 32768) return null;
+  return { kind: value.kind, pixels: value.pixels };
+}
+
 function parsePreset(value: unknown): QuickExportPreset | null {
   if (!isRecord(value) || typeof value.id !== 'string' || !value.id || value.id.length > 80
     || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 160
     || !['jpeg', 'png', 'webp', 'avif', 'tiff', 'bmp', 'pdf'].includes(String(value.format))
     || typeof value.quality !== 'number' || !Number.isFinite(value.quality) || value.quality < .01 || value.quality > 1
     || !['white', 'black', 'transparent'].includes(String(value.background))
-    || !['keep', 'strip-location', 'strip-all'].includes(String(value.metadataPolicy)) || !isRecord(value.size)) return null;
-  const size = value.size;
-  if (size.kind !== 'full' && ((size.kind !== 'long-edge' && size.kind !== 'square')
-    || typeof size.pixels !== 'number' || !Number.isSafeInteger(size.pixels) || size.pixels < 1 || size.pixels > 32768)) return null;
+    || !['keep', 'strip-location', 'strip-all'].includes(String(value.metadataPolicy))) return null;
+  const size = parseQuickExportSize(value.size);
+  if (!size) return null;
   if (value.scope !== undefined && !['document', 'selection', 'active-layer'].includes(String(value.scope))) return null;
-  if (value.scopedScale !== undefined && (typeof value.scopedScale !== 'number' || !Number.isFinite(value.scopedScale) || value.scopedScale <= 0 || value.scopedScale > 8)) return null;
+  if (value.scopedScale !== undefined && !isStoredScale(value.scopedScale)) return null;
   if (value.bitDepth !== undefined && value.bitDepth !== 8 && value.bitDepth !== 16) return null;
   if (value.fileName !== undefined && (typeof value.fileName !== 'string' || value.fileName.length > 512)) return null;
   if (value.sourceName !== undefined && (typeof value.sourceName !== 'string' || value.sourceName.length > 512)) return null;
@@ -62,10 +78,9 @@ function parsePreset(value: unknown): QuickExportPreset | null {
     ...(value.sourceName ? { sourceName: value.sourceName as string } : {}),
     ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}),
     ...(value.scope ? { scope: value.scope as QuickExportPreset['scope'] } : {}),
-    ...(value.scopedScale !== undefined ? { scopedScale: value.scopedScale as number } : {}),
+    ...(value.scopedScale !== undefined ? { scopedScale: value.scopedScale } : {}),
     ...(value.bitDepth ? { bitDepth: value.bitDepth as 8 | 16 } : {}), id: value.id, name: value.name, format: value.format as ExportFormat, quality: value.quality,
-    background: value.background as ExportBackground, metadataPolicy: value.metadataPolicy as ExportMetadataPolicy,
-    size: size.kind === 'full' ? { kind: 'full' } : { kind: size.kind as 'long-edge' | 'square', pixels: size.pixels as number } };
+    background: value.background as ExportBackground, metadataPolicy: value.metadataPolicy as ExportMetadataPolicy, size };
 }
 function read(key: string): unknown {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; }
@@ -111,16 +126,31 @@ export function saveLastExportPreset(preset: QuickExportPreset, authored?: Autho
   return true;
 }
 export function quickExportScale(preset: QuickExportPreset, width: number, height: number): number {
-  return preset.size.kind === 'full' ? 1 : preset.size.pixels / Math.max(width, height);
+  const { size } = preset;
+  if (size.kind === 'full') return 1;
+  if (size.kind === 'scale') return size.value;
+  const scale = size.pixels / Math.max(width, height);
+  return size.kind === 'long-edge' ? Math.min(1, scale) : scale;
+}
+
+export function quickExportSizeForTarget({ scale, squareSize, repeatLongEdge }: {
+  scale: number;
+  squareSize?: number;
+  repeatLongEdge?: number;
+}): QuickExportSize {
+  if (squareSize !== undefined) return { kind: 'square', pixels: squareSize };
+  if (repeatLongEdge !== undefined) return { kind: 'long-edge', pixels: repeatLongEdge };
+  return scale === 1 ? { kind: 'full' } : { kind: 'scale', value: scale };
 }
 
 export function quickExportSizeMatches(size: QuickExportSize, output: {
   scale: number;
   squareSize?: number;
-  width: number | null;
-  height: number | null;
+  repeatLongEdge?: number;
 }): boolean {
   if (size.kind === 'square') return output.squareSize === size.pixels;
   if (output.squareSize !== undefined) return false;
-  return size.kind === 'full' ? output.scale === 1 : Math.max(output.width ?? 0, output.height ?? 0) === size.pixels;
+  if (size.kind === 'long-edge') return output.repeatLongEdge === size.pixels;
+  if (output.repeatLongEdge !== undefined) return false;
+  return output.scale === (size.kind === 'scale' ? clampExportScale(size.value) : 1);
 }

@@ -14,9 +14,10 @@ function mountKeyboard(overrides: Partial<CanvasKeyboardInteractionPorts> = {}):
   const ports: CanvasKeyboardInteractionPorts = {
     isAutomationWorkspaceTarget: () => false,
     isEditableTarget: () => false,
+    isCanvasPointerTarget: (target) => target instanceof HTMLCanvasElement,
     getViewState: () => ({
       compareEffectsEnabled: false, compareEffectsPeek: false,
-      hubOpen: false, effectSoloTarget: null, document: {},
+      hubOpen: false, effectSoloTarget: null, document: {}, automationDocumentIsolationActive: false,
     }),
     spacePressedRef: { current: false },
     setSpacePanning: vi.fn(),
@@ -41,6 +42,32 @@ function pressSpace(target: Element): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
   target.dispatchEvent(event);
   return event;
+}
+
+function releaseSpace(target: Element): KeyboardEvent {
+  const event = new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function clickToFocus(control: HTMLElement): void {
+  control.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+  control.focus();
+  control.click();
+}
+
+function appendToolRailControls(...controls: HTMLElement[]): void {
+  const rail = document.createElement('aside');
+  rail.id = 'editor-tool-rail';
+  rail.append(...controls);
+  document.body.append(rail);
+}
+
+function hoverCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  document.body.append(canvas);
+  canvas.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+  return canvas;
 }
 
 describe('canvas Space ownership', () => {
@@ -75,7 +102,7 @@ describe('canvas Space ownership', () => {
     expect(ports.setSpacePanning).toHaveBeenLastCalledWith(true);
     expect(ports.spacePressedRef.current).toBe(true);
 
-    canvas.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true }));
+    releaseSpace(canvas);
     expect(ports.setSpacePanning).toHaveBeenLastCalledWith(false);
     expect(ports.spacePressedRef.current).toBe(false);
   });
@@ -89,12 +116,163 @@ describe('canvas Space ownership', () => {
     expect(ports.spacePressedRef.current).toBe(true);
     expect(ports.setSpacePanning).toHaveBeenLastCalledWith(true);
   });
+
+  it.each(['button', 'summary', 'role=button', 'role=switch', 'role=tab'])(
+    'claims Space over the canvas after pointer focus on %s, even if the control stops bubbling',
+    (kind) => {
+      const ports = mountKeyboard();
+      const control = document.createElement(kind.startsWith('role=') ? 'div' : kind);
+      if (kind.startsWith('role=')) control.setAttribute('role', kind.slice(5));
+      control.tabIndex = 0;
+      control.addEventListener('keydown', (event) => event.stopPropagation());
+      control.addEventListener('keyup', (event) => event.stopPropagation());
+      appendToolRailControls(control);
+      clickToFocus(control);
+      hoverCanvas();
+      expect(document.activeElement).toBe(control);
+
+      expect(pressSpace(control).defaultPrevented).toBe(true);
+      expect(ports.spacePressedRef.current).toBe(true);
+      expect(ports.setSpacePanning).toHaveBeenLastCalledWith(true);
+      expect(releaseSpace(control).defaultPrevented).toBe(true);
+      expect(ports.spacePressedRef.current).toBe(false);
+      expect(ports.setSpacePanning).toHaveBeenLastCalledWith(false);
+    },
+  );
+
+  it('claims Space after a mouse-driven menu hands focus back to its trigger', () => {
+    const ports = mountKeyboard();
+    const trigger = document.createElement('button');
+    const menuBar = document.createElement('header');
+    menuBar.setAttribute('data-editor-menu-bar', 'true');
+    menuBar.append(trigger);
+    const item = document.createElement('div');
+    item.setAttribute('role', 'menuitem');
+    item.tabIndex = -1;
+    document.body.append(menuBar, item);
+    clickToFocus(item);
+    trigger.focus();
+    hoverCanvas();
+
+    expect(pressSpace(trigger).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+  });
+
+  it('lets a click give the canvas priority even when the control already had keyboard focus', () => {
+    const ports = mountKeyboard();
+    const control = document.createElement('button');
+    appendToolRailControls(control);
+    control.focus();
+    clickToFocus(control);
+    hoverCanvas();
+    control.dispatchEvent(new KeyboardEvent('keydown', { key: ']', code: 'BracketRight', bubbles: true }));
+
+    expect(pressSpace(control).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+  });
+
+  it('preserves Space activation after keyboard navigation, even while the pointer is over the canvas', () => {
+    const ports = mountKeyboard();
+    const clicked = document.createElement('button');
+    const next = document.createElement('button');
+    appendToolRailControls(clicked, next);
+    clickToFocus(clicked);
+    hoverCanvas();
+    clicked.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true }));
+    next.focus();
+
+    expect(pressSpace(next).defaultPrevented).toBe(false);
+    expect(releaseSpace(next).defaultPrevented).toBe(false);
+    expect(ports.setSpacePanning).not.toHaveBeenCalled();
+  });
+
+  it('preserves Space activation when the pointer has left the canvas', () => {
+    const ports = mountKeyboard();
+    const control = document.createElement('button');
+    const viewBar = document.createElement('div');
+    viewBar.setAttribute('data-canvas-bottom-controls', 'true');
+    viewBar.append(control);
+    document.body.append(viewBar);
+    clickToFocus(control);
+    const canvas = hoverCanvas();
+    canvas.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: control }));
+
+    expect(pressSpace(control).defaultPrevented).toBe(false);
+    expect(releaseSpace(control).defaultPrevented).toBe(false);
+    expect(ports.setSpacePanning).not.toHaveBeenCalled();
+  });
+
+  it.each(['editable', 'automation'])('leaves Space to a pointer-focused control inside the %s boundary', (boundary) => {
+    const control = document.createElement('button');
+    const ports = mountKeyboard({
+      isEditableTarget: (target) => boundary === 'editable' && target === control,
+      isAutomationWorkspaceTarget: (target) => boundary === 'automation' && target === control,
+    });
+    appendToolRailControls(control);
+    clickToFocus(control);
+    hoverCanvas();
+
+    expect(pressSpace(control).defaultPrevented).toBe(false);
+    expect(ports.spacePressedRef.current).toBe(false);
+  });
+
+  it('preserves the automation isolation keyboard boundary before other capture listeners run', () => {
+    const ports = mountKeyboard({ getViewState: () => ({
+      compareEffectsEnabled: false, compareEffectsPeek: false,
+      hubOpen: false, effectSoloTarget: null, document: {}, automationDocumentIsolationActive: true,
+    }) });
+    const control = document.createElement('button');
+    appendToolRailControls(control);
+    clickToFocus(control);
+    hoverCanvas();
+
+    expect(pressSpace(control).defaultPrevented).toBe(false);
+    expect(ports.spacePressedRef.current).toBe(false);
+  });
+
+  it('lets a focused canvas overlay handle Space even when the pointer is on the photo', () => {
+    const ports = mountKeyboard();
+    const annotation = document.createElement('button');
+    const openAnnotation = vi.fn((event: KeyboardEvent) => event.preventDefault());
+    annotation.addEventListener('keydown', openAnnotation);
+    document.body.append(annotation);
+    clickToFocus(annotation);
+    hoverCanvas();
+
+    pressSpace(annotation);
+    expect(openAnnotation).toHaveBeenCalledOnce();
+    expect(ports.setSpacePanning).not.toHaveBeenCalled();
+  });
+
+  it.each(['blur', 'visibilitychange'])('clears the Space latch on %s without a keyup', (eventType) => {
+    const ports = mountKeyboard();
+    const canvas = hoverCanvas();
+    pressSpace(canvas);
+    expect(ports.spacePressedRef.current).toBe(true);
+
+    if (eventType === 'blur') {
+      window.dispatchEvent(new Event('blur'));
+    } else {
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+      } finally {
+        visibility.mockRestore();
+      }
+    }
+
+    expect(ports.spacePressedRef.current).toBe(false);
+    expect(ports.setSpacePanning).toHaveBeenLastCalledWith(false);
+    expect(releaseSpace(canvas).defaultPrevented).toBe(false);
+    expect(ports.setSpacePanning).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('canvas image paste ownership', () => {
   it('opens a Hub paste without changing its hidden document', () => {
     const ports = mountKeyboard({ getViewState: () => ({
       compareEffectsEnabled: false, compareEffectsPeek: false, effectSoloTarget: null, document: {}, hubOpen: true,
+      automationDocumentIsolationActive: false,
     }) });
     expect(pasteImage(document.body).defaultPrevented).toBe(true);
     expect(ports.openImage).toHaveBeenCalledWith(expect.any(File), 'open');
@@ -123,6 +301,7 @@ describe('canvas image paste ownership', () => {
       getViewState: () => ({
         compareEffectsEnabled: false, compareEffectsPeek: false,
         hubOpen: false, effectSoloTarget: null, document: hasDocument ? {} : null,
+        automationDocumentIsolationActive: false,
       }),
     });
     const canvas = document.createElement('canvas');
