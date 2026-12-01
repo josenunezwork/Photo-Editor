@@ -168,6 +168,27 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertLessEqual(average_seam(repaired), average_seam(mirrored) + 0.2)
         np.testing.assert_array_equal(repaired, self.run_edit(marked)["pixels"])
 
+    def test_oblique_grain_preserves_its_own_wavelength(self):
+        self.mask[:] = False
+        self.mask[42:109, 34:113] = True
+        yy, xx = np.indices(self.mask.shape)
+        noise = np.random.default_rng(245).normal(0, 0.7, self.mask.shape)
+        self.source[..., :3] = np.rint(173 + 1.9 * np.sin(0.85 * (xx + yy / 4)) + noise)[..., None]
+        marked = self.source.copy()
+        marked[self.mask, :3] = (220, 35, 60)
+        with patch.object(removal, "_removal_directional_grain", return_value=None):
+            mirrored = self.run_edit(marked)["pixels"]
+        repaired = self.run_edit(marked)["pixels"]
+
+        def correlation(image, axis, lag):
+            samples = np.moveaxis(image[48:103, 40:107, 0].astype(float), axis, 0)
+            return np.corrcoef(samples[lag:].ravel(), samples[:-lag].ravel())[0, 1]
+
+        expected = correlation(self.source, 0, 28)
+        self.assertLess(abs(correlation(repaired, 0, 28) - expected),
+                        abs(correlation(mirrored, 0, 28) - expected))
+        self.assertAlmostEqual(correlation(repaired, 1, 7), correlation(self.source, 1, 7), delta=0.25)
+
     def test_grain_transfer_preserves_the_one_pixel_exclusion(self):
         marked = self.directional_grain_scene()
         self.mask[88, 99] = False

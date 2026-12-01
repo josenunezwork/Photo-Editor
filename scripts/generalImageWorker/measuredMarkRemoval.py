@@ -3,7 +3,7 @@
 from zlib import crc32
 
 import numpy as np
-from scipy import fft, ndimage, spatial
+from scipy import fft, ndimage, signal, spatial
 
 _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
 _MEASURED_REMOVAL_VENT_GUARD = False
@@ -17,11 +17,44 @@ def _removal_grain_correlation(field, dy, dx):
     return float(np.vdot(a, b) / norm) if norm else 0.0
 
 
+def _removal_grain_spectrum(fields, size, period):
+    # Measure on the same physical lags in each strip. Downweight large offsets with few paired samples.
+    h, w = fields[0].shape
+    dy, dx = np.mgrid[1 - h:h, 1 - w:w]
+    overlap = (h - np.abs(dy)) * (w - np.abs(dx))
+    supported = (np.abs(dy) < size[0] // 2) & (np.abs(dx) < size[1] // 2) & (overlap >= 64)
+    indices = (dy[supported], dx[supported])
+    covariance = np.zeros(size, dtype=np.float32)
+    for field in fields:
+        correlation = signal.fftconvolve(field, field[::-1, ::-1])
+        covariance[indices] += correlation[supported] / overlap[supported]
+    covariance /= covariance[0, 0]
+    tapered = np.zeros_like(covariance)
+    tapered[indices] = covariance[indices] * np.minimum(overlap[supported] / (0.4 * h * w), 1)
+    power = np.maximum(0, fft.rfft2(tapered).real)
+    power /= power.max()
+
+    # Finite strips broaden a narrow spectral peak. Sharpen it only when that reproduces
+    # the measured short lags and long-range continuity more faithfully in the combined sample.
+    neighborhood = supported & (dy ** 2 + dx ** 2 <= 7 ** 2)
+    local = (dy[neighborhood], dx[neighborhood])
+    across = np.arange(2, min(h, w) - 3)
+    transverse = (np.zeros_like(across), across) if period[0] else (across, np.zeros_like(across))
+
+    def fit_error(candidate):
+        reconstructed = fft.irfft2(candidate, s=size)
+        reconstructed /= reconstructed[0, 0]
+        difference = reconstructed - covariance
+        return np.mean(difference[local] ** 2) + np.mean(difference[transverse] ** 2) + difference[period] ** 2
+
+    return np.sqrt(min((power, power ** 2, power ** 4), key=fit_error))
+
+
 def _removal_directional_grain(rgb, residual, far, med, box, strip_shape):
     y0, y1, x0, x1 = box
     h, w = rgb.shape[:2]
     shape = (y1 - y0, x1 - x0)
-    if shape[0] * shape[1] > 512 ** 2:
+    if max(shape) > 1024 or shape[0] * shape[1] > 512 ** 2:
         return None
 
     # Compare the imposed mirror period with two independent strips running along that axis.
@@ -42,7 +75,7 @@ def _removal_directional_grain(rgb, residual, far, med, box, strip_shape):
         return None
 
     fields, profiles, scales, gains = [], [], [], []
-    offsets = ((0, 1), (1, 0), (1, 1), (1, -1), (0, 2), (2, 0), (2, 2), (2, -2))
+    offsets = ((0, 1), (1, 0), (1, 1), (1, -1), (0, 2), (2, 0), (2, 2), (2, -2), period)
     for strip, corridor in zip(strips, corridors):
         samples = rgb[corridor]
         # A small coherent brightness step can pass the span check but belongs to the substrate geometry.
@@ -78,23 +111,14 @@ def _removal_directional_grain(rgb, residual, far, med, box, strip_shape):
             or np.max(np.abs(gains[0] - gains[1])) > 0.20):
         return None
 
-    # A tapered autocorrelation gives the noise filter its shape. Padding keeps wraparound
-    # out of the crop, and a local seed avoids repeating one saved noise tile across edits.
-    radius = 7
-    size = tuple(fft.next_fast_len(side + 2 * radius) for side in shape)
-    covariance = np.zeros(size, dtype=np.float32)
-    for dy in range(-radius, radius + 1):
-        for dx in range(-radius, radius + 1):
-            lag = np.hypot(dy, dx)
-            if lag > radius:
-                continue
-            taper = np.cos(np.pi / 2 * max(0.0, lag - 2) / (radius - 2)) ** 2
-            covariance[dy, dx] = taper * sum(_removal_grain_correlation(f, dy, dx) for f in fields) / 2
-    spectrum = np.sqrt(np.maximum(0, fft.rfft2(covariance).real))
+    # Padding separates opposing edges and keeps measured lags away from circular wraparound.
+    padding = max(period)
+    size = tuple(fft.next_fast_len(side + 2 * padding) for side in shape)
+    spectrum = _removal_grain_spectrum(fields, size, period)
     seed = crc32(rgb[strips[1]].tobytes(), crc32(rgb[strips[0]].tobytes()))
     white = np.random.default_rng(seed).standard_normal(size, dtype=np.float32)
     filtered = fft.irfft2(fft.rfft2(white) * spectrum, s=size)
-    grain = filtered[radius:radius + shape[0], radius:radius + shape[1]]
+    grain = filtered[padding:padding + shape[0], padding:padding + shape[1]]
     sigma = float(grain.std())
     if sigma == 0:
         return None
