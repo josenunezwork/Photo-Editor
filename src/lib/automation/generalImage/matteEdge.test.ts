@@ -4,7 +4,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { LayerProgram, MatteExpr, PartAtlas, PixelRect, Raster, Rgb, Source } from './layerProgramTypes';
-import { replayNativeMatteEdge, replayNativeMatteEdgeTiles, SILHOUETTE_CONTOUR_TOLERANCE } from './matteEdge';
+import { decontaminateMatteRim, replayNativeMatteEdge, replayNativeMatteEdgeTiles, SILHOUETTE_CONTOUR_TOLERANCE } from './matteEdge';
 import { runSource } from './sources';
 import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 
@@ -237,5 +237,236 @@ describe('grounded product cutout', () => {
     const [result, main] = await Promise.all([render(options), render({ ...options, baseline: true })]);
     expect(result.kept.data).toEqual(main.kept.data);
     expect(pixel(result.kept, 9)).toEqual([40, 50, 70, 255]);
+  });
+});
+
+describe('joint linear 2-side colour-line matte decontamination and 4:2:0 chroma pullback', () => {
+  const diskMask = (size = 128, radius = 38) => {
+    const cx = size / 2, cy = size / 2;
+    const soft = new Uint8Array(size * size);
+    const hard = new Uint8Array(size * size);
+    const dist = new Float32Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x;
+        const d = radius - Math.hypot(x - cx, y - cy);
+        dist[i] = d;
+        const a = Math.max(0, Math.min(1, (d + 1) / 2));
+        soft[i] = Math.round(a * 255);
+        hard[i] = a >= 0.5 ? 255 : 0;
+      }
+    }
+    return { size, soft, hard, dist };
+  };
+
+  it('unmixes a 3 px and 5 px linear background-spill rim to <= 2.5 sRGB haloRms while preserving alpha and exterior', () => {
+    for (const rimWidth of [3, 5] as const) {
+      const { size, soft, dist } = diskMask();
+      const fg: Rgb = [48, 62, 94];
+      const bg: Rgb = [246, 246, 246];
+      const fLin = fg.map(v => SRGB8_TO_LINEAR[v]!);
+      const bLin = bg.map(v => SRGB8_TO_LINEAR[v]!);
+      const src = new Uint8Array(size * size * 4);
+      const truth = new Uint8Array(size * size * 4);
+      const rimPixels: number[] = [];
+      for (let i = 0; i < size * size; i++) {
+        const a = soft[i]! / 255;
+        const d = dist[i]!;
+        // Continuous distance d starts at 0 at the 50% contour, so rimWidth pixel layers span [0, rimWidth - 0.5].
+        const inRim = a >= 0.5 && d <= rimWidth - 0.5;
+        if (inRim) rimPixels.push(i);
+        const spill = inRim ? 0.34 : 0;
+        const p = i * 4;
+        for (let c = 0; c < 3; c++) {
+          const clean = a * fLin[c]! + (1 - a) * bLin[c]!;
+          const dirtyFg = (1 - spill) * fLin[c]! + spill * bLin[c]!;
+          const dirty = a * dirtyFg + (1 - a) * bLin[c]!;
+          truth[p + c] = encodeLinear(clean);
+          src[p + c] = encodeLinear(dirty);
+        }
+        truth[p + 3] = 255;
+        src[p + 3] = 255;
+      }
+      const crop = { width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: src };
+      const res = decontaminateMatteRim(crop, soft, { rimRadiusPx: 5 });
+      expect(res.counters.reached).toBeGreaterThan(0);
+      expect(res.counters.triggered).toBeGreaterThan(0);
+      expect(res.counters.colorLineUnmixed).toBeGreaterThan(0);
+
+      let errBefore = 0, errAfter = 0;
+      for (const i of rimPixels) {
+        const p = i * 4;
+        for (let c = 0; c < 3; c++) {
+          errBefore += (src[p + c]! - truth[p + c]!) ** 2;
+          errAfter += (res.raster.data[p + c]! - truth[p + c]!) ** 2;
+        }
+      }
+      const rmsBefore = Math.sqrt(errBefore / (rimPixels.length * 3));
+      const rmsAfter = Math.sqrt(errAfter / (rimPixels.length * 3));
+      expect(rmsBefore).toBeGreaterThan(35);
+      expect(rmsAfter).toBeLessThan(rmsBefore * 0.15);
+      expect(rmsAfter).toBeLessThanOrEqual(2.5);
+      for (let i = 0; i < size * size; i++) {
+        expect(res.raster.data[i * 4 + 3]).toBe(src[i * 4 + 3]);
+        if (soft[i] === 0) {
+          expect(Array.from(res.raster.data.subarray(i * 4, i * 4 + 4))).toEqual(Array.from(src.subarray(i * 4, i * 4 + 4)));
+        }
+      }
+    }
+  });
+
+  it('recovers subpixel boundary alpha with alphaMAE <= 0.03 from a coarse binary mask', () => {
+    const { size, soft, hard, dist } = diskMask();
+    const fg: Rgb = [38, 66, 118];
+    const bg: Rgb = [244, 244, 240];
+    const fLin = fg.map(v => SRGB8_TO_LINEAR[v]!);
+    const bLin = bg.map(v => SRGB8_TO_LINEAR[v]!);
+    const src = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      const a = soft[i]! / 255;
+      const p = i * 4;
+      for (let c = 0; c < 3; c++) src[p + c] = encodeLinear(a * fLin[c]! + (1 - a) * bLin[c]!);
+      src[p + 3] = 255;
+    }
+    const crop = { width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: src };
+    const res = decontaminateMatteRim(crop, hard);
+    let maeSum = 0, boundaryCount = 0;
+    for (let i = 0; i < size * size; i++) {
+      if (Math.abs(dist[i]!) > 2) continue;
+      maeSum += Math.abs(res.alpha[i]! - soft[i]!) / 255;
+      boundaryCount++;
+    }
+    const alphaMae = maeSum / boundaryCount;
+    expect(boundaryCount).toBeGreaterThan(100);
+    expect(alphaMae).toBeLessThanOrEqual(0.03);
+  });
+
+  it('pulls back 2..4 px baked 4:2:0 JPEG chroma bleed inward while keeping linear luminance crisp', () => {
+    const { size, hard, dist } = diskMask();
+    const fg: Rgb = [128, 128, 128];
+    const bg: Rgb = [26, 188, 60];
+    const fLin = fg.map(v => SRGB8_TO_LINEAR[v]!);
+    const bLin = bg.map(v => SRGB8_TO_LINEAR[v]!);
+    const yF = 0.2126 * fLin[0]! + 0.7152 * fLin[1]! + 0.0722 * fLin[2]!;
+    const yB = 0.2126 * bLin[0]! + 0.7152 * bLin[1]! + 0.0722 * bLin[2]!;
+    const cF = fLin.map(v => v - yF);
+    const cB = bLin.map(v => v - yB);
+
+    const src = new Uint8Array(size * size * 4);
+    const truth = new Uint8Array(size * size * 4);
+    const bleedPixels: number[] = [];
+    for (let i = 0; i < size * size; i++) {
+      const inside = hard[i] === 255;
+      const d = dist[i]!;
+      const inBleed = inside && d <= 3;
+      if (inBleed) bleedPixels.push(i);
+      const beta = inBleed ? Math.max(0.15, 0.55 - 0.14 * Math.max(0, d - 1)) : 0;
+      const p = i * 4;
+      for (let c = 0; c < 3; c++) {
+        truth[p + c] = encodeLinear(inside ? fLin[c]! : bLin[c]!);
+        src[p + c] = encodeLinear(inside ? Math.max(0, Math.min(1, fLin[c]! + beta * (cB[c]! - cF[c]!))) : bLin[c]!);
+      }
+      truth[p + 3] = 255;
+      src[p + 3] = 255;
+    }
+    const crop = { width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: src };
+    const res = decontaminateMatteRim(crop, hard);
+    expect(res.counters.chromaPulledBack).toBeGreaterThan(0);
+
+    let errBefore = 0, errAfter = 0, lumaDrift = 0;
+    for (const i of bleedPixels) {
+      const p = i * 4;
+      for (let c = 0; c < 3; c++) {
+        errBefore += (src[p + c]! - truth[p + c]!) ** 2;
+        errAfter += (res.raster.data[p + c]! - truth[p + c]!) ** 2;
+      }
+      const yBefore = 0.2126 * SRGB8_TO_LINEAR[src[p]!]! + 0.7152 * SRGB8_TO_LINEAR[src[p + 1]!]! + 0.0722 * SRGB8_TO_LINEAR[src[p + 2]!]!;
+      const yAfter = 0.2126 * SRGB8_TO_LINEAR[res.raster.data[p]!]! + 0.7152 * SRGB8_TO_LINEAR[res.raster.data[p + 1]!]! + 0.0722 * SRGB8_TO_LINEAR[res.raster.data[p + 2]!]!;
+      lumaDrift += Math.abs(yAfter - yBefore);
+    }
+    const rmsBefore = Math.sqrt(errBefore / (bleedPixels.length * 3));
+    const rmsAfter = Math.sqrt(errAfter / (bleedPixels.length * 3));
+    expect(rmsBefore).toBeGreaterThan(15);
+    expect(rmsAfter).toBeLessThan(rmsBefore * 0.2);
+    expect(rmsAfter).toBeLessThanOrEqual(2.5);
+    expect(lumaDrift / bleedPixels.length).toBeLessThanOrEqual(0.01);
+  });
+
+  it('stays byte-identical on a clean cutout and rejects adversarial off-line rim structure', () => {
+    const { size, soft, dist } = diskMask();
+    const fg: Rgb = [46, 72, 126];
+    const bg: Rgb = [242, 242, 242];
+    const trim: Rgb = [225, 92, 24];
+    const fLin = fg.map(v => SRGB8_TO_LINEAR[v]!);
+    const bLin = bg.map(v => SRGB8_TO_LINEAR[v]!);
+    const tLin = trim.map(v => SRGB8_TO_LINEAR[v]!);
+
+    const clean = new Uint8Array(size * size * 4);
+    const withTrim = new Uint8Array(size * size * 4);
+    const trimPixels: number[] = [];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x;
+        const a = soft[i]! / 255;
+        const p = i * 4;
+        const isTrim = a >= 0.5 && dist[i]! <= 4 && x > 80 && Math.abs(y - 64) <= 12;
+        if (isTrim && dist[i]! >= 1.5) trimPixels.push(i);
+        for (let c = 0; c < 3; c++) {
+          clean[p + c] = encodeLinear(a * fLin[c]! + (1 - a) * bLin[c]!);
+          withTrim[p + c] = encodeLinear(a * (isTrim ? tLin[c]! : fLin[c]!) + (1 - a) * bLin[c]!);
+        }
+        clean[p + 3] = 255;
+        withTrim[p + 3] = 255;
+      }
+    }
+    const cleanRes = decontaminateMatteRim({ width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: clean }, soft);
+    expect(cleanRes.counters.colorLineUnmixed).toBe(0);
+    expect(cleanRes.counters.chromaPulledBack).toBe(0);
+    expect(cleanRes.raster.data).toEqual(clean);
+
+    const trimRes = decontaminateMatteRim({ width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: withTrim }, soft);
+    expect(trimRes.counters.adversarialRejected).toBeGreaterThan(0);
+    for (const i of trimPixels) {
+      const p = i * 4;
+      expect(Array.from(trimRes.raster.data.subarray(p, p + 3))).toEqual(Array.from(withTrim.subarray(p, p + 3)));
+    }
+  });
+
+  it('respects permission mask byte for byte and handles coloured 4:2:0 chroma bleed in refineSilhouette', async () => {
+    const { size, soft } = diskMask();
+    const src = new Uint8Array(size * size * 4);
+    const permission = new Uint8Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x;
+        if (x < size / 2) permission[i] = 255;
+        const a = soft[i]! / 255;
+        const dirty = a >= 0.5 ? 0.66 * SRGB8_TO_LINEAR[45]! + 0.34 * SRGB8_TO_LINEAR[245]! : SRGB8_TO_LINEAR[245]!;
+        const v = encodeLinear(a * dirty + (1 - a) * SRGB8_TO_LINEAR[245]!);
+        src.set([v, v, v, 255], i * 4);
+      }
+    }
+    const res = decontaminateMatteRim({ width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: src }, soft, { permission });
+    for (let i = 0; i < size * size; i++) {
+      if (!permission[i]) {
+        expect(Array.from(res.raster.data.subarray(i * 4, i * 4 + 4))).toEqual(Array.from(src.subarray(i * 4, i * 4 + 4)));
+      }
+    }
+
+    // Coloured 4:2:0 chroma bleed on an editable silhouette edge pixel (alpha >= 16) in refineSilhouette:
+    const fg: Rgb = [50, 50, 50];
+    const greenBg: Rgb = [30, 195, 60];
+    const fL = fg.map(v => SRGB8_TO_LINEAR[v]!);
+    const bL = greenBg.map(v => SRGB8_TO_LINEAR[v]!);
+    const yF = 0.2126 * fL[0]! + 0.7152 * fL[1]! + 0.0722 * fL[2]!;
+    const yB = 0.2126 * bL[0]! + 0.7152 * bL[1]! + 0.0722 * bL[2]!;
+    const bleed = (c: number) => encodeLinear(Math.max(0, Math.min(1, fL[c]! + 0.45 * ((bL[c]! - yB) - (fL[c]! - yF)))));
+    const bledFg: Rgb = [bleed(0), bleed(1), bleed(2)];
+    const working = stripes(32, 16, x => x < 12 ? [greenBg, 255] : x === 12 ? [bledFg, 128] : [fg, 0]);
+    const out = await render({ working });
+    const edgePx = pixel(out.preview, 12);
+    expect(edgePx[3]).toBeGreaterThan(200);
+    // Green channel chroma bleed pulled back near neutral foreground [50, 50, 50].
+    expect(Math.abs(edgePx[1]! - fg[1]!)).toBeLessThan(Math.abs(bledFg[1]! - fg[1]!));
   });
 });
