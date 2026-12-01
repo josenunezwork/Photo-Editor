@@ -1,0 +1,52 @@
+{
+  "mode": "full",
+  "completed": false,
+  "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "candidate": "db4b6c6e1ac484c110226e8ea7f6e87bfa2f8869",
+  "driverCommit": "ab8320983",
+  "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+  "allowChanged": [],
+  "competitionTimeoutMs": 900000,
+  "sandboxLimitBytes": 2147483648,
+  "timedOutCase": "T3-mailbox-text-02",
+  "timedOutStage": "LaMa after the third tile returned",
+  "baseArmWallSeconds": 1383.08,
+  "baseArmHostPeakRssBytes": 650821632,
+  "baseSandboxPeakBytes": 400367616,
+  "baseSandboxWallSeconds": 1328.673,
+  "baseSandboxOomEventsAtLastSample": 0,
+  "workerCalls": [
+    {
+      "stage": "remove-mark",
+      "wallSeconds": 41.995
+    },
+    {
+      "stage": "remove-mark",
+      "wallSeconds": 35.346
+    },
+    {
+      "stage": "donor-inpaint",
+      "wallSeconds": 44.044
+    },
+    {
+      "stage": "donor-inpaint",
+      "wallSeconds": 143.147
+    },
+    {
+      "stage": "lama-tile",
+      "wallSeconds": 415.049
+    },
+    {
+      "stage": "lama-tile",
+      "wallSeconds": 184.67
+    },
+    {
+      "stage": "lama-tile",
+      "wallSeconds": 441.06
+    }
+  ],
+  "completedBaselineCases": 0,
+  "candidateStarted": false,
+  "casesCompared": 0,
+  "unexpectedDifferences": null
+}

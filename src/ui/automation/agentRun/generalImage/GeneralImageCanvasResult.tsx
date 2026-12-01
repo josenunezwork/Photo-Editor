@@ -3,8 +3,9 @@ import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
+import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
-import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -89,13 +90,13 @@ export interface GeneralImageCanvasResultProps {
   readonly holdReveal?: boolean;
   readonly onKeep: () => void;
   readonly onTryAgain: (reason: string) => void;
-  readonly onRequestRetry?: () => void;
   readonly onDiscard: () => void;
   /** Optional normalized (0..10000) doubt highlight pinned over the draft photo. */
   readonly focusedDoubt?: Readonly<{ box: import('@/lib/automation/generalImage/layerProgramTypes').NormRect; note: string }> | null;
   /** Reports the result owning canvas controls; narrow sheets leave those controls in the panel. */
   readonly onPresentedChange?: (candidateId: string | null) => void;
   readonly onSwapPendingChange?: (pending: boolean) => void;
+  readonly onDraftDecodeFailed?: (requestedId: string, paintedId: string | null) => void;
 }
 
 /** Where a document rectangle sits in the canvas area: the editor viewport's own projection. */
@@ -145,6 +146,9 @@ export interface GeneralImageCanvasProgressProps {
    * that source. Each is outlined over the photo where it is; nothing is drawn that the worker did not report.
    */
   readonly regions?: readonly Readonly<{ id: string; bounds: Readonly<{ x: number; y: number; width: number; height: number }> }>[];
+  readonly groundingHoldSummary?: string | null;
+  readonly groundingPicks?: NonNullable<GeneralImageTaskView['groundingQuestion']>['picks'];
+  readonly onPickGrounding?: (pick: number) => void;
   readonly sourceSize?: Readonly<{ width: number; height: number }> | null;
 }
 
@@ -174,7 +178,11 @@ export function GeneralImageCanvasProgress({
   onPresentedChange,
   regions = [],
   sourceSize = null,
+  groundingHoldSummary = null,
+  groundingPicks = [],
+  onPickGrounding,
 }: GeneralImageCanvasProgressProps) {
+  const groundingDisclosureId = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
@@ -221,21 +229,25 @@ export function GeneralImageCanvasProgress({
   const rawPillBottom = photoFrame.top + photoFrame.height - 12;
   const pillX = hostW > 0 ? Math.min(Math.max(rawPillX, 120), Math.max(120, hostW - 120)) : rawPillX;
   const pillY = hostH > 0 ? Math.min(Math.max(rawPillBottom, 64), Math.max(64, hostH - 60)) : rawPillBottom;
-  // Regions are placed by proportion of the source they were found in, or projected from the area crop into the full photo.
-  const outlined = areaPreview.areaEdit
-    ? regions.flatMap((region, index) => {
-        const frame = generalImageAreaRegionFrame(region.bounds, areaPreview.areaEdit!);
-        return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-      })
+  const projectRegion = (bounds: Parameters<typeof generalImageRegionFrame>[0]) => areaPreview.areaEdit
+    ? generalImageAreaRegionFrame(bounds, areaPreview.areaEdit)
     : scaledPhoto !== null
-      ? regions.flatMap((region, index) => {
-          const frame = generalImageScaledRegionFrame(region.bounds, scaledPhoto);
-          return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-        })
-      : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
-          const frame = generalImageRegionFrame(region.bounds, sourceSize);
-          return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-        }) : [];
+      ? generalImageScaledRegionFrame(bounds, scaledPhoto)
+      : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize)
+        ? generalImageRegionFrame(bounds, sourceSize) : null;
+  const outlined = regions.flatMap((region, index) => {
+    const frame = projectRegion(region.bounds);
+    return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+  });
+  const picks = sourceSize && onPickGrounding && sourceCapture?.binding.revision === openDocument.revision ? groundingPicks.flatMap(({ pick, label, box }) => {
+    const frame = projectRegion({
+      x: box.left * sourceSize.width / 10_000,
+      y: box.top * sourceSize.height / 10_000,
+      width: (box.right - box.left) * sourceSize.width / 10_000,
+      height: (box.bottom - box.top) * sourceSize.height / 10_000,
+    });
+    return frame ? [{ pick, label, frame }] : [];
+  }) : [];
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={photoFrame}>
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
@@ -269,6 +281,18 @@ export function GeneralImageCanvasProgress({
       {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute rounded-sm border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.65)] animate-fade-in motion-reduce:animate-none" style={region.frame}>
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
       </div>)}
+    </div> : null}
+    {picks.length ? <div role="group" aria-label={COPY.groundingPicks} className="absolute" style={photoFrame}>
+      {picks.map(({ pick, label, frame }) => <button key={pick} type="button" style={frame}
+        className="focus-ring pointer-events-auto absolute rounded-sm border-2 border-action-border shadow-[0_0_0_1px_rgba(0,0,0,0.75)] hover:border-action focus-visible:ring-2"
+        aria-label={COPY.groundingPick(pick, label)} aria-describedby={groundingHoldSummary ? groundingDisclosureId : undefined}
+        onPointerDown={event => event.stopPropagation()}
+        onClick={() => onPickGrounding?.(pick)}>
+        <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-panel-raised px-1.5 text-[12px] font-medium leading-5 text-primary">{String(pick)}</span>
+      </button>)}
+    </div> : null}
+    {picks.length && groundingHoldSummary ? <div id={groundingDisclosureId} className="absolute bottom-2 left-2 rounded bg-panel-raised p-2">
+      <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
     {showWait ? <div data-general-image-photo-pill={photoStep} className="pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{ left: pillX, top: pillY, transform: 'translate(-50%, -100%)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
@@ -319,7 +343,7 @@ interface ResultPicture {
   readonly slot: 0 | 1;
 }
 
-function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, documentSize, onDecoded }: {
+function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, documentSize, onDecoded, onDecodeFailed }: {
   picture: ResultPicture;
   shown: boolean;
   before: boolean;
@@ -327,7 +351,8 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
   viewport: { zoom: number; panX: number; panY: number };
   bounds: { width: number; height: number };
   documentSize: { width: number; height: number };
-  onDecoded: (picture: ResultPicture | null) => void;
+  onDecoded: (picture: ResultPicture) => void;
+  onDecodeFailed: (picture: ResultPicture) => void;
 }) {
   const image = useRef<HTMLImageElement>(null);
   const { pixels } = picture;
@@ -349,10 +374,10 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
     let current = true;
     void element.decode().then(
       () => { if (current) onDecoded(picture); },
-      () => { if (current) onDecoded(null); },
+      () => { if (current) onDecodeFailed(picture); },
     );
     return () => { current = false; };
-  }, [onDecoded, picture, shown, url]);
+  }, [onDecoded, onDecodeFailed, picture, shown, url]);
 
   if (!url) return null;
   const clipPath = area.areaEdit
@@ -370,10 +395,11 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange, onSwapPendingChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
   const [bounds, setBounds] = useState({ width: 0, height: 0, barWidth: 0, barHeight: 42 });
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -382,9 +408,14 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
   const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
+  const [failed, setFailed] = useState<ResultPicture | null>(null);
   const [requested, setRequested] = useState<ResultPicture>({ candidateId, framed, pixels, capture: sourceCapture, slot: 0 });
-  if (requested.candidateId !== candidateId || requested.pixels !== pixels || requested.framed !== framed || requested.capture !== sourceCapture) {
-    setRequested({ candidateId, framed, pixels, capture: sourceCapture, slot: displayed?.slot === 0 ? 1 : 0 });
+  const isRequestedPicture = (picture: ResultPicture | null) => picture !== null && picture.candidateId === candidateId
+    && picture.pixels === pixels && picture.framed === framed && picture.capture === sourceCapture;
+  if (!isRequestedPicture(requested)) {
+    setRequested(displayed && isRequestedPicture(displayed) ? displayed
+      : { candidateId, framed, pixels, capture: sourceCapture, slot: displayed?.slot === 0 ? 1 : 0 });
+    setFailed(null);
   }
   const areaEdit = sourceCapture?.areaEdit ?? null;
   const areaFrame = areaEdit ? generalImageAreaCropFrame(areaEdit.cropRect, { width: areaEdit.documentWidth, height: areaEdit.documentHeight }) : null;
@@ -457,19 +488,25 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const shown = displayed && displayed.capture === sourceCapture && matches(displayed) ? displayed : null;
   const canPrepare = host !== null && matches(requested);
   const presented = host !== null && shown !== null;
-  const swapPending = presented && shown !== requested;
+  const swapPending = (canPrepare || presented) && shown !== requested;
+  const decodeFailure = useRef(onDraftDecodeFailed);
+  decodeFailure.current = onDraftDecodeFailed;
   useLayoutEffect(() => {
-    if (swapPending) setRevealState('settled');
-  }, [swapPending]);
-  const canReview = presented && !swapPending && controlsOnPhoto;
-  useImperativeHandle(reviewRef, () => canReview && layerRef.current
+    if (failed === requested) decodeFailure.current?.(requested.candidateId, shown?.candidateId ?? null);
+  }, [failed, requested, shown]);
+  useLayoutEffect(() => {
+    if (presented && swapPending) setRevealState('settled');
+  }, [presented, swapPending]);
+  const showControls = presented && controlsOnPhoto;
+  const canReview = showControls && !swapPending;
+  useImperativeHandle(reviewRef, () => showControls && layerRef.current
     ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held) }
     : null);
-  usePresentedReport(canReview ? candidateId : null, null, onPresentedChange);
+  usePresentedReport(showControls ? shown?.candidateId ?? null : null, null, onPresentedChange);
   usePresentedReport(swapPending, false, onSwapPendingChange);
   useDraftPresence(presented);
   useLayoutEffect(() => {
-    if (!host || !canReview) return undefined;
+    if (!host || !showControls) return undefined;
     const measure = () => {
       const bar = barRef.current;
       if (!bar) return;
@@ -482,7 +519,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     observer.observe(host);
     if (barRef.current) observer.observe(barRef.current);
     return () => observer.disconnect();
-  }, [host, canReview]);
+  }, [host, showControls]);
   if (!host || !openDocument || (!canPrepare && !shown)) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument);
   const isDownscaledDraft = scaledPhoto !== null
@@ -493,11 +530,12 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const placement = generalImageResultPlacement(frame, bounds, { width: bounds.barWidth, height: bounds.barHeight });
   const activeSplit = comparing && controlsOnPhoto && !swapPending ? split : 0;
   // Both image elements retain their URLs until the incoming one decodes; only then is the old element removed.
-  const pictures = shown && swapPending ? (canPrepare ? [shown, requested] : [shown]) : [shown ?? requested];
+  const pictures = shown ? (swapPending && canPrepare && failed !== requested ? [shown, requested] : [shown])
+    : canPrepare && failed !== requested ? [requested] : [];
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
-        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} />)}
+        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
       {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaFrame ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaFrame ?? undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
       {focusedDoubt && !before ? <div
         data-general-image-doubt-focus-box="true"
@@ -525,7 +563,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
-    {canReview ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
+    {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
       <div className="flex items-center gap-1">
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
@@ -533,9 +571,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
           onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || before || !!keepBlockedReason} onClick={onKeep}
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
+        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
           title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
         {options}
@@ -544,7 +582,16 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {viewport.zoom >= 1 && isDownscaledDraft ? <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> : null}
       {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
       {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
-      {choosingReason ? <GeneralImageRetry busy={busy} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason} onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} /> : null}
+      {choosingReason ? <div onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        setChoosingReason(false);
+        retryButtonRef.current?.focus();
+      }}>
+        <GeneralImageRetry busy={busy || swapPending} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason}
+          onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} />
+      </div> : null}
     </div> : null}
   </section>, host);
 }

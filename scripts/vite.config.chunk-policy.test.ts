@@ -1182,7 +1182,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImageAssignmentLedger.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCandidateFilmstrip.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions.tsx': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx': ['agent-run', 'agent-image-task'],

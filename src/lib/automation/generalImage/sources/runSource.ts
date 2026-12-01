@@ -1,4 +1,5 @@
 import type { RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GENERAL_IMAGE_UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
 import { assetSourcePlugin } from './assetSource';
 import { fillSourcePlugin } from './fillSource';
 import { generativeSourcePlugin } from './generativeSource';
@@ -52,6 +53,16 @@ export class SourceRegistry {
     const plugin = this.plugins.find(entry => entry.canHandle(source));
     if (!plugin) {
       throw new SourceUnavailableError(describeSourceKind(source), `No Source plugin handles ${describeSourceKind(source)}.`);
+    }
+    if ('op' in source && source.op === 'upscale') {
+      const { roi, width, height } = rgbCrop;
+      const photo = ctx.fullPhoto;
+      if (!photo || roi.x !== 0 || roi.y !== 0 || photo.width !== width || photo.height !== height
+        || alpha.some(value => value !== 255)) {
+        throw new SourceUnavailableError('op:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
+      }
+      // Geometry has no same-grid exterior to composite. Only a fully admitted photo can reach it.
+      return plugin.execute(source, rgbCrop, alpha, ring, ctx);
     }
     const produced = await plugin.execute(source, rgbCrop, alpha, ring, ctx);
     // Device arithmetic lock: a Source cannot write any byte outside `alpha`.

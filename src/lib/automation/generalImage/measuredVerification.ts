@@ -14,7 +14,15 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize, isProportionalEnlargement, planGeneralImageExpansion } from './framing';
+import {
+  generalImageFrameMarginPixels,
+  generalImageFramePreviewSize,
+  isProportionalEnlargement,
+  layerPhotoReframeSize,
+  layerPhotoReframeUsesWorkingGrid,
+  planGeneralImageExpansion,
+  sameFrameSize,
+} from './framing';
 import { planSelectiveCrop } from './selectiveCrop';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
@@ -838,23 +846,20 @@ export interface ProgramMeasuredVerificationResult {
   }>;
 }
 
-function expectedReframeSize(
+function expectedCropSize(source: Pick<Raster, 'width' | 'height'>, spec: Extract<ReframeSpec, { kind: 'crop' }>) {
+  const geometry = planSelectiveCrop(source, spec);
+  return 'transform' in geometry ? geometry.transform.output : null;
+}
+
+function expectedUpscaleSize(
   before: Pick<Raster, 'width' | 'height'>,
-  reframe: ReframeSpec,
+  reframe: Extract<ReframeSpec, { kind: 'upscale' }>,
   requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): Readonly<{ width: number; height: number }> | null {
-  if (reframe.kind === 'crop') {
-    const geometry = planSelectiveCrop(before, reframe);
-    return 'transform' in geometry ? geometry.transform.output : null;
-  }
   if (reframe.width > 0 && reframe.height > 0) {
     return { width: reframe.width, height: reframe.height };
   }
-  if (reframe.kind === 'frame' && reframe.square) {
-    const side = Math.max(before.width, before.height);
-    return { width: side, height: side };
-  }
-  if (reframe.kind === 'upscale' && reframe.scale > 0) {
+  if (reframe.scale > 0) {
     return {
       width: Math.max(1, Math.round(before.width * reframe.scale)),
       height: Math.max(1, Math.round(before.height * reframe.scale)),
@@ -1075,7 +1080,9 @@ export function evaluateProgramMeasuredChecks(
     const expected = expansion ? {
       width: nativeSource.width + expansion.left + expansion.right,
       height: nativeSource.height + expansion.top + expansion.bottom,
-    } : expectedReframeSize(reframe.kind === 'upscale' || reframe.kind === 'crop' ? nativeSource : before, reframe, input.requestedOutputSize);
+    } : reframe.kind === 'upscale' ? expectedUpscaleSize(nativeSource, reframe, input.requestedOutputSize)
+      : reframe.kind === 'crop' ? expectedCropSize(nativeSource, reframe)
+        : layerPhotoReframeSize(reframe, nativeSource);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
@@ -1083,9 +1090,9 @@ export function evaluateProgramMeasuredChecks(
     if (expected) {
       const expectedPreview = expansion ? planGeneralImageExpansion(before, nativeSource, expansion)?.output
         : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
-      const previewMatches =
-        (after.width === expectedPreview?.width && after.height === expectedPreview.height)
-        || (after.width === expected.width && after.height === expected.height);
+      const workingGrid = !expansion && reframe.kind !== 'upscale' && reframe.kind !== 'crop' && layerPhotoReframeUsesWorkingGrid(reframe, before);
+      const previewMatches = (expectedPreview && sameFrameSize(after, expectedPreview))
+        || sameFrameSize(after, expected) || (workingGrid && sameFrameSize(after, before));
       const matchesRequestedSize = actualWidth === expected.width && actualHeight === expected.height && previewMatches;
       const isEnlargement = reframe.kind !== 'upscale' || isProportionalEnlargement(nativeSource, expected);
       outputSizeMatch = matchesRequestedSize && isEnlargement;

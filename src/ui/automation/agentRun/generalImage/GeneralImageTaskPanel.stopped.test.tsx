@@ -18,7 +18,6 @@ import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
-import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -139,7 +138,6 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   generalImageSessionSetup.clear();
-  setGeneralImageCandidateCount(1);
   if (!URL.createObjectURL) {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:mock') });
   }
@@ -153,7 +151,6 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   generalImageSessionSetup.clear();
-  setGeneralImageCandidateCount(1);
 });
 
 const ACCENT_TOKEN = ASK_PRIMARY_CLASS.split(/\s+/).find(token => token.startsWith('bg-ask-action')) ?? 'bg-ask-action';
@@ -221,7 +218,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(task.controller.continueWithThreeOptions).not.toHaveBeenCalled();
   });
 
-  it('Ruling 4: Start discloses 1 image ($1.50) before click, and Start Again after a failed 3-option task never dispatches more paid calls than it stated (1)', async () => {
+  it('Ruling 4: Start discloses 1 image ($1.50) before click, and Start Again after a failure also sends one image', async () => {
     const task = makeController();
     render(
       <GeneralImageTaskPanel
@@ -239,17 +236,10 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
     await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held'));
 
-    // Switch to 3 options and raise allowance to $5.00 so 3 options is admitted.
-    fireEvent.click(screen.getByRole('button', { name: '3' }));
-    const allowanceInput = screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement;
-    fireEvent.change(allowanceInput, { target: { value: '5.00' } });
-    await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('3 images · up to $4.50 held'));
-
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(task.controller.start).mock.calls[0]![0].candidateCount).toBe(3);
+    expect(vi.mocked(task.controller.start).mock.calls[0]![0].candidateCount).toBe(1);
 
-    // Task fails (non-continuable): Start Again discloses 1 image ($1.50) and MUST dispatch candidateCount: 1, NEVER 3!
     act(() => {
       task.setView({
         ...idleView,

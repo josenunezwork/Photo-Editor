@@ -177,7 +177,8 @@ function makeTaskFixture(options: Readonly<{
     createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
   });
   if (options.pace) controller.setPace(options.pace);
-  const start = () => controller.start({
+  const start = (candidateCount: 1 | 3 = 1) => controller.start({
+    candidateCount,
     goal: 'Make what you see through the locker glass look real.',
     assets: [sourceAsset, personMask],
     areaEdit: true,
@@ -190,6 +191,23 @@ function makeTaskFixture(options: Readonly<{
   });
   return { controller, worker, canvas, start };
 }
+
+it('caps a legacy three-option input at the single-turn paid image limit', async () => {
+  const f = makeTaskFixture({ criticVerdict: 'accept' });
+  const observed = new Set<number>();
+  const dispose = f.controller.subscribe(() => {
+    const count = f.controller.getSnapshot().pendingPaidTurn?.remainingImages;
+    if (count !== undefined) observed.add(count);
+  });
+  try {
+    await f.start(3);
+    expect(Math.max(...observed)).toBe(1);
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+    f.controller.dispose();
+  }
+});
 
 describe('one paid draft per Start policy (no automatic paid repair loop)', () => {
   it.each(['accept', 'revise', 'reject', 'uncertain'] as const)(

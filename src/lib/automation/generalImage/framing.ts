@@ -3,7 +3,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageByteLength } from './pixels';
 import { openaiEditAdmissible } from './wholePhotoScale';
-import type { LayerFrameExpansion } from './layerProgramTypes';
+import type { LayerFrameExpansion, ReframeSpec } from './layerProgramTypes';
 import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels, type GeneralImageSourceBinding } from './types';
 
 export const GENERAL_IMAGE_FRAME_PROGRAM_PREFIX = 'frame-photo:';
@@ -164,6 +164,25 @@ export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding
 
 export function sameFrameSize(a: Size, b: Size): boolean {
   return a.width === b.width && a.height === b.height;
+}
+
+type PhotoReframe = Extract<ReframeSpec, { kind: 'frame' | 'straighten' }>;
+
+/** Resolves the output size of subject framing and straightening against the original photo. */
+export function layerPhotoReframeSize(reframe: PhotoReframe, source: Size): Size {
+  const { width, height } = reframe;
+  if (reframe.kind === 'straighten') return { width: width || source.width, height: height || source.height };
+  if (width > 0 && height > 0) return { width, height };
+  if (!reframe.square) return { width: source.width, height: source.height };
+  const side = Math.max(source.width, source.height);
+  return { width: side, height: side };
+}
+
+/** A fully implicit reframe can reuse the captured grid when it already has the desired shape. */
+export function layerPhotoReframeUsesWorkingGrid(reframe: PhotoReframe, working: Size): boolean {
+  return reframe.width === 0 && reframe.height === 0
+    && (reframe.kind === 'straighten' || !reframe.square || working.width === working.height)
+    && generalImageByteLength(working.width, working.height) !== null;
 }
 
 /** An enlargement grows the source and preserves its proportions to within pixel rounding. */
