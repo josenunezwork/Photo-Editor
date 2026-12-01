@@ -542,7 +542,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
   });
 
   it.each([
-    { background: '#ffffff', icon: [40, 60, 80, 255], wordmark: [251, 252, 253, 255] },
+    { background: '#ffffff', icon: [40, 60, 80, 255], wordmark: [245, 246, 247, 255] },
     { background: '#181818', icon: [210, 220, 230, 150], wordmark: [35, 35, 35, 150] },
   ])('advises when a replacement icon reads but its wordmark disappears on $background paper', async ({ background, icon, wordmark }) => {
     const photo = studioProductWithCornerMark({ productBox: { x: 44, y: 24, w: 152, h: 168 } });

@@ -131,6 +131,8 @@ export interface ReplacementLogoVisibilityAdvisory {
   readonly lowContrastFraction: number;
 }
 
+export const LOCAL_METHOD_LOGO_CONTRAST_FLOOR = 12;
+
 /** Measures placed ink on the rendered paper using the exact composite delivered by the runner. */
 export function measureReplacementLogoVisibility(
   logo: { readonly box: BrandMarkBox; readonly rgba: Uint8Array },
@@ -156,9 +158,9 @@ export function measureReplacementLogoVisibility(
         || Math.abs(paper[p + 1]! - background[1]) > 4
         || Math.abs(paper[p + 2]! - background[2]) > 4) continue;
       stablePaper += weight;
-      if (Math.abs(composite[p]! - paper[p]!) <= 8
-        && Math.abs(composite[p + 1]! - paper[p + 1]!) <= 8
-        && Math.abs(composite[p + 2]! - paper[p + 2]!) <= 8) lowContrast += weight;
+      if (Math.abs(composite[p]! - paper[p]!) < LOCAL_METHOD_LOGO_CONTRAST_FLOOR
+        && Math.abs(composite[p + 1]! - paper[p + 1]!) < LOCAL_METHOD_LOGO_CONTRAST_FLOOR
+        && Math.abs(composite[p + 2]! - paper[p + 2]!) < LOCAL_METHOD_LOGO_CONTRAST_FLOOR) lowContrast += weight;
     }
   }
   // Small accents and gradient tails can blend into the paper without hiding a material part of the mark.

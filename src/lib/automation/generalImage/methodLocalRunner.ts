@@ -30,7 +30,10 @@ import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResul
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import type { RoleProgram } from './roleProgramTypes';
 import type { LayerProgram, PartAtlas, Raster as ProgramRaster, RgbCrop } from './layerProgramTypes';
-import { buildLocalMethodMarkEvidence, measureReplacementLogoVisibility, type BrandMarkSet, type ReplacementLogoVisibilityAdvisory } from './methodBrandMarks';
+import {
+  buildLocalMethodMarkEvidence, LOCAL_METHOD_LOGO_CONTRAST_FLOOR, measureReplacementLogoVisibility,
+  type BrandMarkSet, type ReplacementLogoVisibilityAdvisory,
+} from './methodBrandMarks';
 import {
   admittedMatteConfidence,
   analyzeLocalMethodPhotoMarks,
@@ -499,7 +502,7 @@ function logoVisibleOnBackground(logo: LocalMethodLogoLayer, background: readonl
       const comp = Math.round(linearToSrgbChannel(srgbToLinearChannel(logo.rgba[i + c]! / 255) * a + bgLin[c]! * (1 - a)) * 255);
       maxDiff = Math.max(maxDiff, Math.abs(comp - background[c]!));
     }
-    if (maxDiff >= 12) contrasting++;
+    if (maxDiff >= LOCAL_METHOD_LOGO_CONTRAST_FLOOR) contrasting++;
   }
   return active >= 4 && contrasting >= Math.max(4, Math.ceil(active * 0.10));
 }
