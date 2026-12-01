@@ -64,7 +64,9 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer, nati
   let grounded: Uint8Array | null = null;
   for (const ref of compositeSubjectRefs(atlas, grounding)) {
     if (!atlas.isReliable(ref)) continue;
-    const mask = atlas.getMask(ref, grid);
+    const mask = grid === 'native-roi'
+      ? atlas.getNativeSilhouette?.(ref) ?? atlas.getMask(ref, grid)
+      : atlas.getMask(ref, grid);
     if (mask?.some(Boolean)) {
       subjectRef = ref;
       grounded = mask;
@@ -82,10 +84,15 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer, nati
   if (!product?.some(Boolean)) return null;
   const exterior = product.map(value => value ? 0 : 255);
   const interior = exterior.map(value => 255 - value);
+  const workingExterior = hasMatte && !cropGrid && subjectRef && atlas.getNativeSilhouette
+    ? atlas.getMask(subjectRef, 'working')?.map(value => value ? 0 : 255) : undefined;
   return {
     interior: { size, alpha: interior },
     subjectRef: hasMatte ? subjectRef : null,
-    writeLimit: (roi, target) => projectWriteScope(exterior, size, target, roi),
+    writeLimit: (roi, target) => workingExterior && target.width === atlas.workingSize.width
+      && target.height === atlas.workingSize.height && (size.width !== target.width || size.height !== target.height)
+      ? projectWriteScope(workingExterior, atlas.workingSize, target, roi)
+      : projectWriteScope(exterior, size, target, roi),
   };
 }
 

@@ -9,7 +9,7 @@ import { projectWriteScope } from './matteExpr';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { preparePixels } from './pixelPreparation';
 import { encodeGeneralImagePixels } from './pixels';
-import { buildTier0SceneModel } from './sceneModel';
+import { buildTier0SceneModel, createScenePartMaskHandle } from './sceneModel';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 const nativeSize = { width: 465, height: 319 };
@@ -213,6 +213,59 @@ describe('native composite product protection', () => {
     assertCompositeProductBytes(original.data, kept.data, truth);
     expect(kept.data[(size.height - 2) * size.width * 4]).toBeLessThan(original.data[(size.height - 2) * size.width * 4]!);
   });
+
+  it.each([{ width: 150, height: 150 }, { width: 300, height: 300 }, { width: 301, height: 303 }])(
+    'grades the entire first floor ring through the scene atlas at $width × $height', async size => {
+      const preview = { width: 150, height: 150 };
+      const workingAlpha = new Uint8Array(preview.width * preview.height);
+      const studio = { ...preview, data: new Uint8Array(workingAlpha.length * 4).fill(255) };
+      for (let y = 0; y < preview.height; y++) {
+        for (let x = 0; x < preview.width; x++) {
+          const i = y * preview.width + x;
+          const subject = x >= 20 && x < 122 && y >= 15 && y < 117;
+          workingAlpha[i] = subject ? 255 : 0;
+          studio.data.fill(subject ? 85 : 244, i * 4, i * 4 + 3);
+        }
+      }
+      const scene = buildTier0SceneModel({
+        pixels: encodeGeneralImagePixels(preview.width, preview.height, studio.data)!, nativeSize: size, documentRevision: 'studio',
+      })!;
+      scene.registerPart({ ...scene.getPart('product')!,
+        mask: createScenePartMaskHandle({ workingAlpha, working: preview, native: size }),
+      });
+      const sceneAtlas = scene.toPartAtlas();
+      const solver = vi.fn<RunSourceFn>((_source, crop) => crop);
+      const gradingProgram = { ...program, pre: [program.pre[0]!, {
+        id: 'floor-grade', kind: 'adjust' as const, where: { part: 'whole-photo' },
+        node: { type: 'exposure' as const, params: { exposure: -0.45 } },
+      }] };
+      const execution = await executeLayerProgram({
+        program: gradingProgram, atlas: sceneAtlas, cache: createLayerRenderCache(), target: 'preview',
+        workingSource: studio, resolveMatte: adaptResolveMatteForRunner(), runSource: solver,
+      });
+      expect(solver).toHaveBeenCalledOnce();
+      for (let x = 25; x < 117; x++) expect(execution.raster.data[(117 * preview.width + x) * 4]).toBeLessThan(244);
+      const original = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(255) };
+      const truth = new Uint8Array(size.width * size.height);
+      const floorRing: number[] = [];
+      for (let y = 0; y < size.height; y++) {
+        for (let x = 0; x < size.width; x++) {
+          const wx = Math.floor((x + 0.5) * preview.width / size.width);
+          const wy = Math.floor((y + 0.5) * preview.height / size.height);
+          const i = y * size.width + x;
+          truth[i] = workingAlpha[wy * preview.width + wx]!;
+          original.data.fill(truth[i] ? 85 : 244, i * 4, i * 4 + 3);
+          if (wy === 117 && wx >= 25 && wx < 117) floorRing.push(i);
+        }
+      }
+      const operation = buildLayerProgramOperationRaster(execution);
+      const kept = renderLayerProgramPublication(original, operation.programSteps!, undefined, operation.productInterior).after;
+      assertCompositeProductBytes(original.data, kept.data, truth);
+      const shadowOnly = renderLayerProgramPublication(original, operation.programSteps!.filter(step => step.kind !== 'adjust'),
+        undefined, operation.productInterior).after;
+      expect(floorRing.filter(i => kept.data[i * 4]! < shadowOnly.data[i * 4]!).length).toBe(floorRing.length);
+    },
+  );
 
   it('uses actual selection crop dimensions when the atlas describes the full document', async () => {
     const scopedAtlas: PartAtlas = { ...atlas, nativeSize: { width: 1000, height: 902 } };

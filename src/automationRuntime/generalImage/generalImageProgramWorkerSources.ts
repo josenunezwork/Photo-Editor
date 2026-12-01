@@ -222,9 +222,11 @@ function workerSourcesForStage(
           : sceneModel?.resolvePartMask(id, photo) ?? null;
         const numberedGrounded = sceneModel?.listNumberedParts() ?? [];
         const subjectRef = stage?.compositeSubject;
-        let fullSubject = stage && subjectRef !== undefined
-          ? subjectRef && stage.atlas.getMask(subjectRef, stage.grid)
-          : resolvePart('product');
+        let fullSubject = resolvePart('product');
+        if (stage && subjectRef !== undefined) {
+          const nativeSubject = subjectRef && stage.grid === 'native-roi' ? stage.atlas.getNativeSilhouette?.(subjectRef) : null;
+          fullSubject = nativeSubject ?? (subjectRef && stage.atlas.getMask(subjectRef, stage.grid));
+        }
         let fullFloor = resolvePart('floor');
         if (!fullSubject && subjectRef === undefined) {
           const groundedSubject = numberedGrounded.find(({ part }) =>

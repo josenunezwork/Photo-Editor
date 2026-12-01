@@ -326,6 +326,8 @@ export interface PartAtlas {
   readonly workingSize: Size;
   readonly nativeSize: Size;
   getMask(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
+  /** Native contour coverage without fractional samples introduced by grid scaling. */
+  getNativeSilhouette?(ref: PartRef, roi?: PixelRect): Uint8Array | null;
   getWriteScope?(ref: PartRef): MatteWriteScope | undefined;
   /** A reframed atlas carries hard authorizations from the source grid through geometry. */
   getExactMatteWriteScope?(where: MatteExpr, exclude: boolean): MatteWriteScope;
