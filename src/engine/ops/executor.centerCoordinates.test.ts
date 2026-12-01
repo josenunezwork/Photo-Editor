@@ -1,0 +1,84 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { UniformValue } from '@/engine/gl/Program';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { OpExecutor } from './executor';
+import { createAdjustmentNode } from './registry';
+
+const windowFrame = { glOriginX: 20, glOriginY: 10, fullWidth: 160, fullHeight: 120 };
+
+function renderUniforms(
+  type: AdjustmentNode['type'],
+  params: AdjustmentNode['params'],
+  frame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null,
+) {
+  const width = 80;
+  const height = 60;
+  const texture = { bind: vi.fn(), width, height };
+  const framebuffer = { bind: vi.fn(), texture };
+  const setUniform = vi.fn<(name: string, value: UniformValue) => void>();
+  const program = vi.fn(() => ({ use: vi.fn(), setUniform }));
+  const drawFullscreen = vi.fn();
+  const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
+    pool: { acquire: () => framebuffer, release: vi.fn() },
+    program,
+    quad: { drawFullscreen },
+    applyGaussianBlur: () => framebuffer,
+  }) as unknown as OpExecutor;
+
+  const node = createAdjustmentNode(type);
+  executor.setDocumentCoordFrame(frame);
+  executor.applyEffects(texture as unknown as Parameters<OpExecutor['applyEffects']>[0], [
+    { ...node, params: { ...node.params, ...params } },
+  ], width, height);
+
+  expect(program).toHaveBeenCalledExactlyOnceWith(type, expect.any(String));
+  expect(drawFullscreen).toHaveBeenCalledTimes(1);
+  return setUniform;
+}
+
+describe('effect centers in the bottom-up WebGL frame', () => {
+  it.each(['spin', 'zoom'])('places Radial Blur (%s) at a top-based center', (mode) => {
+    const uniform = renderUniforms('radial-blur', { mode, centerX: 0.375, centerY: 0.25 });
+    expect(uniform).toHaveBeenCalledWith('uCenter', [0.375, 0.75]);
+    expect(uniform).toHaveBeenCalledWith('uMode', { kind: 'int', value: mode === 'zoom' ? 1 : 0 });
+  });
+
+  it('places Waves at a top-based center', () => {
+    const uniform = renderUniforms('waves', { centerX: 0.375, centerY: 0.25 });
+    expect(uniform).toHaveBeenCalledWith('uCenter', [0.375, 0.75]);
+  });
+
+  it('keeps Waves centered on the same document pixel in a windowed preview', () => {
+    const uniform = renderUniforms('waves', { centerX: 0.375, centerY: 0.25 }, windowFrame);
+    // The document-space GL center is (60, 90). The 80 × 60 window starts at (20, 10).
+    expect(uniform).toHaveBeenCalledWith('uCenter', [0.5, 80 / 60]);
+  });
+
+  it('places a horizontal Tilt-Shift band from the top of the whole document', () => {
+    const uniform = renderUniforms('tilt-shift', { center: 0.25 }, windowFrame);
+    expect(uniform).toHaveBeenCalledWith('uCenter', 0.75);
+    expect(uniform).toHaveBeenCalledWith('uGlOrigin', [20, 10]);
+    expect(uniform).toHaveBeenCalledWith('uDocSize', [160, 120]);
+  });
+
+  it('places a vertical Tilt-Shift band from the left', () => {
+    const uniform = renderUniforms('tilt-shift', { center: 0.25, orientation: 'vertical' });
+    expect(uniform).toHaveBeenCalledWith('uCenter', 0.25);
+    expect(uniform).toHaveBeenCalledWith('uOrient', { kind: 'int', value: 1 });
+  });
+
+  it('preserves the top-based Vignette center', () => {
+    const uniform = renderUniforms('vignette', { centerX: 0.375, centerY: 0.25 }, windowFrame);
+    expect(uniform).toHaveBeenCalledWith('uCenter', [0.375, 0.75]);
+    expect(uniform).toHaveBeenCalledWith('uDocSize', [160, 120]);
+  });
+
+  it.each([
+    ['radial-blur', [0.5, 0.5]],
+    ['waves', [0.5, 0.5]],
+    ['tilt-shift', 0.5],
+  ] as const)('preserves the default midpoint for %s', (type, center) => {
+    expect(renderUniforms(type, {})).toHaveBeenCalledWith('uCenter', center);
+  });
+});
