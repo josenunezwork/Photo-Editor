@@ -1,4 +1,5 @@
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
+import { HOMOGRAPHY_MIN_W, invertHomography, type Homography } from '@/lib/homography';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
@@ -39,6 +40,10 @@ function inverse(transform: GeneralImageFrameTransform, source: Size, output: Si
 
 /** The same placement renders the draft, its comparison reference, and the native Keep. */
 export function renderGeneralImageFrame(source: RgbaImage, output: Size, transform: GeneralImageFrameTransform, matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height }, padding?: readonly [number, number, number]): Uint8Array {
+  if (transform.perspective) {
+    if (matte || padding) throw new Error('Perspective crops sample only the original photo.');
+    return renderPerspectiveCrop(source, output, transform.perspective, strip);
+  }
   const result = new Uint8Array(output.width * strip.height * 4);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
   const taps = Math.max(1, Math.min(4, Math.ceil(Math.max(Math.hypot(a, c), Math.hypot(b, d)) - 1e-9)));
@@ -87,10 +92,79 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
   return result;
 }
 
+function renderPerspectiveCrop(
+  source: RgbaImage, output: Size, inverseMap: Homography, strip: { y: number; height: number },
+): Uint8Array {
+  const [a, b, c, d, e, f, g, h, i] = inverseMap;
+  const { width, height } = source;
+  const footprint = Math.max(width / output.width, height / output.height);
+  const taps = Math.max(1, Math.min(4, Math.ceil(footprint - 1e-9)));
+  const result = new Uint8Array(output.width * strip.height * 4);
+  const totals = new Float64Array(4);
+  for (let row = strip.y; row < strip.y + strip.height; row++) {
+    for (let col = 0; col < output.width; col++) {
+      totals.fill(0);
+      for (let ty = 0; ty < taps; ty++) {
+        const t = (row + (ty + 0.5) / taps) / output.height;
+        for (let tx = 0; tx < taps; tx++) {
+          const s = (col + (tx + 0.5) / taps) / output.width;
+          const w = g * s + h * t + i;
+          if (w <= HOMOGRAPHY_MIN_W) continue;
+          const u = width * (a * s + b * t + c) / w, v = height * (d * s + e * t + f) / w;
+          if (u < 0 || v < 0 || u >= width || v >= height) continue;
+          const x = Math.max(0, Math.min(width - 1, u - 0.5)), y = Math.max(0, Math.min(height - 1, v - 0.5));
+          const left = Math.floor(x), top = Math.floor(y);
+          const fx = x - left, fy = y - top;
+          for (let sy = 0; sy < 2; sy++) {
+            const rowStart = Math.min(height - 1, top + sy) * width;
+            const wy = sy ? fy : 1 - fy;
+            for (let sx = 0; sx < 2; sx++) {
+              const p = (rowStart + Math.min(width - 1, left + sx)) * 4;
+              const alpha = wy * (sx ? fx : 1 - fx) * source.data[p + 3]! / 255;
+              totals[0]! += alpha * SRGB8_TO_LINEAR[source.data[p]!]!;
+              totals[1]! += alpha * SRGB8_TO_LINEAR[source.data[p + 1]!]!;
+              totals[2]! += alpha * SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+              totals[3]! += alpha;
+            }
+          }
+        }
+      }
+      const dst = ((row - strip.y) * output.width + col) * 4;
+      const alpha = totals[3]!;
+      for (let channel = 0; channel < 3; channel++) {
+        result[dst + channel] = alpha > 0 ? encodeLinear(totals[channel]! / alpha) : 0;
+      }
+      result[dst + 3] = Math.round(alpha * 255 / (taps * taps));
+    }
+  }
+  return result;
+}
+
+function projectPerspectiveMask(mask: Uint8Array, source: Size, output: Size, inverseMap: Homography): Uint8Array {
+  const out = new Uint8Array(output.width * output.height);
+  const [a, b, c, d, e, f, g, h, i] = inverseMap;
+  for (let row = 0; row < output.height; row++) {
+    const t = (row + 0.5) / output.height;
+    for (let col = 0; col < output.width; col++) {
+      const s = (col + 0.5) / output.width;
+      const w = g * s + h * t + i;
+      if (w <= HOMOGRAPHY_MIN_W) continue;
+      const x = Math.floor(source.width * (a * s + b * t + c) / w);
+      const y = Math.floor(source.height * (d * s + e * t + f) / w);
+      if (x >= 0 && y >= 0 && x < source.width && y < source.height) out[row * output.width + col] = mask[y * source.width + x]!;
+    }
+  }
+  return out;
+}
+
 export function warpGeneralImageFrameMaskOnto(
   mask: Uint8Array, transform: GeneralImageFrameTransform, source: Size, output: Size, inward = false,
 ): Uint8Array {
   if (mask.length !== source.width * source.height) throw new Error('The mask does not match the frame source.');
+  if (transform.perspective) {
+    if (inward) throw new Error('Perspective frames do not admit regional edits.');
+    return projectPerspectiveMask(mask, source, output, transform.perspective);
+  }
   const out = new Uint8Array(output.width * output.height);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
   const padX = inward ? (Math.abs(a) + Math.abs(b)) / 2 : 0;
@@ -174,6 +248,16 @@ export function renderGeneralImageFrameExtension(
 export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): { mask: Uint8Array; retained: number } {
   const { source, output, centerX: x, centerY: y } = transform;
   const out = warpGeneralImageFrameMaskOnto(mask, transform, source, output);
+  if (transform.perspective) {
+    const sourceCoverage = unwarpGeneralImageFrameMask(new Uint8Array(output.width * output.height).fill(255), transform);
+    let covered = 0, kept = 0;
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
+      covered++;
+      if (sourceCoverage[i]) kept++;
+    }
+    return { mask: out, retained: covered === 0 ? 1 : kept / covered };
+  }
   const { cos, sin } = rotationComponents(transform.rotation);
   let covered = 0, kept = 0;
   for (let index = 0; index < mask.length; index++) {
@@ -190,6 +274,11 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
 /** Maps a mask from the framed grid back to the original photo for a source-bound worker call. */
 export function unwarpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): Uint8Array {
   const { source, output, centerX, centerY, scale, rotation } = transform;
+  if (transform.perspective) {
+    const forward = invertHomography(transform.perspective);
+    if (!forward) throw new Error('The perspective transform cannot be inverted.');
+    return projectPerspectiveMask(mask, output, source, forward);
+  }
   const { cos, sin } = rotationComponents(rotation);
   const result = new Uint8Array(source.width * source.height);
   for (let y = 0; y < source.height; y += 1) {
