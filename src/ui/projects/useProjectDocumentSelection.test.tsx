@@ -51,7 +51,7 @@ it('returns focus to the photo when Escape removes selection controls', () => {
   function Detail() {
     const selection = useProjectDocumentSelection(projectId, documents, { claim: () => true, release: () => {}, busy: () => false });
     return <div data-project-detail={projectId}>
-      {selection.ids.size > 0 ? <div data-project-selection-sticky="true">
+      {selection.ids.size > 0 ? <div data-project-selection-bar="true">
         <button type="button">{COPY.clearSelection}</button>
       </div> : null}
       <div data-project-doc-tile="first">

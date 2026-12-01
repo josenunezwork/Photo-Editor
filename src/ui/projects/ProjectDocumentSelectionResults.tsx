@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { batchExportBaseName } from '@/lib/library/batchExport';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
@@ -26,7 +26,7 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   </>;
 }
 
-export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, triggerRef, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
+export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
   notice = null, onUndo, exportProjectName = projectName, exportProgressShown = false }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
@@ -35,7 +35,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   exportProgressShown?: boolean;
   progress: { done: number; total: number } | null;
   busy: boolean; retryAvailable: boolean;
-  triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
+  returnFocusFallback: () => HTMLElement | null; isCurrentView: () => boolean;
   onRetry: () => void; onDismiss: () => void; onConfirm: () => Promise<boolean>; onClose: () => void;
   /** Shown once a batched rating or flag has been undone and its results closed. */
   notice?: string | null;
@@ -45,20 +45,24 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   const cancel = useRef<HTMLButtonElement>(null);
   const removalTitle = removal?.targets.length === 1 ? COPY.removeOneTitle : COPY.removeTitle;
   const heading = useRef<HTMLHeadingElement>(null);
-  const confirmedFocus = useRef<{ source: HTMLButtonElement; focused: Element | null; targets: readonly ProjectDocumentTarget[] } | null>(null);
-  useLayoutEffect(() => {
-    const handoff = confirmedFocus.current;
-    if (!handoff) return;
-    if (!isCurrentView()) { confirmedFocus.current = null; return; }
-    if (removal?.targets === handoff.targets) return;
-    confirmedFocus.current = null;
+  const confirmedRemoval = useRef<{ targets: readonly ProjectDocumentTarget[]; isCurrentView: () => boolean } | null>(null);
+  const removalResultFocus = () => {
+    const handoff = confirmedRemoval.current;
+    confirmedRemoval.current = null;
+    if (!handoff?.isCurrentView() || removal !== null) return null;
     if (result?.operation.kind !== 'remove' || result.outcomes.length !== handoff.targets.length
-      || !result.outcomes.every((outcome, index) => outcome.target === handoff.targets[index])) return;
-    const document = handoff.source.ownerDocument;
-    if (document.activeElement !== handoff.focused && document.activeElement !== handoff.source
-      && document.activeElement !== document.body) return;
-    (heading.current ?? triggerRef.current)?.focus();
-  }, [result, removal, isCurrentView, triggerRef]);
+      || !result.outcomes.every((outcome, index) => outcome.target === handoff.targets[index])) return null;
+    return heading.current;
+  };
+  const projectFocus = () => isCurrentView() ? returnFocusFallback() : null;
+  const dismissResults = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) projectFocus()?.focus();
+    onDismiss();
+  };
+  const cancelRemoval = () => {
+    confirmedRemoval.current = null;
+    onClose();
+  };
   const projection = useMemo(() => {
     const outcomes = new Map<string, ProjectDocumentOutcome>(result?.outcomes.map(outcome => [outcome.target.id, outcome]) ?? []);
     const entries = result?.outcomes ?? [];
@@ -117,10 +121,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
           </div>
         </details>
         <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-          disabled={busy} onClick={event => {
-            if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
-            onDismiss();
-          }} type="button">{COPY.dismiss}</button>
+          disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded border border-border bg-panel p-3">
       <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
@@ -146,14 +147,12 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
             {isExport ? PROJECT_BATCH_EXPORT_COPY.resume : COPY.retry}
           </button>
         ) : null}
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={event => {
-          if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
-          onDismiss();
-        }} type="button">{COPY.dismiss}</button>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : null}
     <Dialog description={removal ? COPY.removeBody(removal.targets.length, projectName) : undefined} dismissable={!busy} initialFocusRef={cancel}
-      onOpenChange={open => { if (!open) onClose(); }} open={removal !== null} role="alertdialog" showCloseButton={!busy}
+      onOpenChange={open => { if (!open) cancelRemoval(); }} open={removal !== null} returnFocusFallback={projectFocus}
+      returnFocusTarget={removalResultFocus} role="alertdialog" showCloseButton={!busy}
       title={removalTitle}>
       {removal ? <details className="mt-2">
         <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{COPY.removeDetails}</summary>
@@ -161,15 +160,15 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       </details> : null}
       <p aria-live="polite" className="mt-2 text-[11px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : null}</p>
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onClose} ref={cancel} type="button">{COPY.cancel}</button>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>
         <button className={'focus-ring-danger rounded border border-danger bg-danger-action px-3 text-[12px] text-white hover:bg-danger-action-hover disabled:opacity-50 ' + DIALOG_ACTION_HEIGHT_CLASS}
-          disabled={busy || removal?.targets.length === 0} onClick={event => {
+          disabled={busy || removal?.targets.length === 0} onClick={() => {
             if (!removal || !isCurrentView()) return;
-            const handoff = { source: event.currentTarget, focused: event.currentTarget.ownerDocument.activeElement, targets: removal.targets };
-            confirmedFocus.current = handoff;
+            const handoff = { targets: removal.targets, isCurrentView };
+            confirmedRemoval.current = handoff;
             void onConfirm().then(published => {
-              if (!published && confirmedFocus.current === handoff) confirmedFocus.current = null;
-            }, () => { if (confirmedFocus.current === handoff) confirmedFocus.current = null; });
+              if (!published && confirmedRemoval.current === handoff) confirmedRemoval.current = null;
+            }, () => { if (confirmedRemoval.current === handoff) confirmedRemoval.current = null; });
           }} type="button">{removalTitle}</button>
       </div>
     </Dialog>

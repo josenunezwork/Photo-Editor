@@ -2313,7 +2313,11 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   const proposal = modelProposal(reviewed, request);
   const operationAllowlist = resolveGeneralImageTypedFamilyAllowlist(request.operationScene?.enabledTypedFamilies);
   if (!generalImageOperationReplyAllowed(proposal, request.operationScene, request.goal, operationAllowlist)) throw notAllowed(proposal);
-  if (!generalImageLayerProgramReplyAllowed(proposal, request.layerProgram, request.imageServicesAllowed)) throw notAllowed(proposal);
+  let layerRejection: string | undefined;
+  if (!generalImageLayerProgramReplyAllowed(proposal, request.layerProgram, request.imageServicesAllowed,
+    reason => { layerRejection = reason; })) {
+    throw layerRejection ? new GeneralImageModelTurnError('invalid-proposal', null, layerRejection) : notAllowed(proposal);
+  }
   if (request.operationScene || request.layerProgram) return proposal;
   const refusal = generalImageContinuationRefusal(request.actionAdmission, generalImageContinuationBase(proposal), proposal.kind);
   if (refusal) throw new GeneralImageModelTurnError('invalid-proposal', null, refusal);

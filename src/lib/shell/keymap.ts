@@ -14,6 +14,7 @@ import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { CULL_SHORTCUT_HINTS } from '@/lib/shell/cullKeys';
 import { ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
@@ -672,6 +673,9 @@ function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
 }
 
 export function shouldIgnoreGlobalEditorKeymapEvent(event: EditorKeymapEvent): boolean {
+  // A focusout with no destination can leave the event aimed at the body
+  // while a modal still owns the keyboard.
+  if (hasOpenModalLayer()) return true;
   if (isAutomationWorkspaceTarget(event.target)) return !askSharesEditorCommand(event);
   const controlTarget = editorControlShortcutTarget(event.target);
   if (!controlTarget) return false;
@@ -710,7 +714,7 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
-  return isStandardEditableTarget(target) || editorControlShortcutTarget(target) !== null;
+  return isStandardEditableTarget(target) || editorControlShortcutTarget(target) !== null || hasOpenModalLayer();
 }
 
 function isStandardEditableTarget(target: EventTarget | null): boolean {

@@ -301,10 +301,11 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
       return !signal.aborted && response.ok && response.kind === 'prepare-recolor' ? response.result : null;
     },
 
-    async prepareMarkRemoval(source: BrandMarkRaster, target: MarkRemovalRequest, signal: AbortSignal) {
+    async prepareMarkRemoval(source: BrandMarkRaster, target: MarkRemovalRequest, signal: AbortSignal, markedArea: Uint8Array | null = null) {
+      // Like the source pixels, the marked area is transferred: callers build both for this one request.
       const response = await callWorker(id => ({
-        request: { id, kind: 'mark-removal', source, target },
-        transfer: source.rgba.buffer instanceof ArrayBuffer ? [source.rgba.buffer] : [],
+        request: { id, kind: 'mark-removal', source, target, markedArea },
+        transfer: [source.rgba.buffer, markedArea?.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer),
       }), signal);
       return response?.ok && response.kind === 'mark-removal' ? response.patch : null;
     },

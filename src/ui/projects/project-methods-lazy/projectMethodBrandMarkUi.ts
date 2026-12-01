@@ -15,7 +15,7 @@ import {
 import { resolveReplacementMarkInsets } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { deriveClassicalSubject, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { inspectPlainPngBase64, probeStillLogoHeader } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -216,7 +216,7 @@ export async function decodeReplacementLogoFile(
   if (file.size > MAX_LOGO_UPLOAD_BYTES) {
     return { ok: false, error: 'too-large-bytes', message: COPY.logoTooLargeBytes(LIMIT_KB, maxDimension) };
   }
-  const probed = await probeImageDimensionsFast(file).catch(() => null);
+  const probed = await probeImageMetadataDimensionsFast(file).catch(() => null);
   if (probed && (probed.width > maxDimension || probed.height > maxDimension)) {
     return {
       ok: false,

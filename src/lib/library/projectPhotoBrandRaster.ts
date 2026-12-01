@@ -1,4 +1,4 @@
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { BRAND_MARK_LEARN_MAX_EDGE, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import { loadProjectDocumentFittedComposite, type ProjectSnapshotResourceCache } from './projectDocuments';
 import type { LibraryDocumentRef } from './types';
@@ -62,7 +62,7 @@ export async function decodeProjectPhotoForBrandMarks(ref: Pick<LibraryDocumentR
     try {
       if (!verifiedFile && await ref.source.handle.queryPermission?.({ mode: 'read' }) !== 'granted') return null;
       const file = verifiedFile ?? await ref.source.handle.getFile();
-      const probed = await probeImageDimensionsFast(file).catch(() => null);
+      const probed = await probeImageMetadataDimensionsFast(file).catch(() => null);
       if (probed && probed.width * probed.height > MAX_LEARN_HANDLE_PIXELS) return null;
       return await decodeHandleBitmapToRgba(file, BRAND_MARK_LEARN_MAX_EDGE);
     } catch {

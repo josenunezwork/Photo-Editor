@@ -23,23 +23,26 @@ const PROTECTED = /\b(?:except|only|protect|preserv(?:e|ing))\b|\b(?:without|do 
 const COMPOUND_SEPARATOR = /,\s*(?:and (?:then )?|then )?|[;.!?]\s+|\s+(?:and (?:then |also )?|then )(?=(?:please\s+)?(?:(?:slightly|gently)\s+)?(?:straighten|align|level|make|set|fix|correct|adjust|reduce|undo|crop|brighten|darken|raise|increase|lower|lift)\b)/u;
 const CONSTRAINT = /\b(?:but|keep|retain|leave|without|selection|selected|marked (?:area|region)|do not|don't|no)\b/u;
 const CLEAN_CROP_SUFFIX = /\s+and crop (?:cleanly )?(?:with no blank corners|to avoid blank corners)$/u;
+// A description of the existing tilt can follow the request without adding a second edit.
+const TILT_REASON = /(?:,\s*(?:because )?| because )(?:the|my|our|this|these) (?:[\p{L}'-]+ ){1,8}(?:(?:is|are|looks?|appear(?:s)?) (?:(?:slightly|visibly) )?(?:leaning|tilted|slanted|crooked|not straight)|lean(?:s)?|slant(?:s)?)(?: (?:inward|outward|to the (?:left|right)))?$/u;
 const WHOLE_PHOTO_TONE = /^(?:(?:slightly |gently )?(?:brighten|darken)(?: (?:it|(?:the |this )?(?:whole |entire )?(?:photo|image)))?|(?:raise|increase|reduce|lower|lift) (?:the )?(?:overall )?(?:brightness|exposure|contrast|shadows|highlights))(?: (?:a little|slightly))?$/u;
 const OUTPUT_CROP = /^crop(?: (?:it|(?:the |this )?(?:photo|image)))? to (\d{1,5})\s*[×x]\s*(\d{1,5})(?:\s*(?:px|pixels?))?$/u;
 
 const explicitPerspective = (text: string) => (ALIGN.test(text) && VERTICALS.test(text)) || FIX.test(text);
-const blocked = (text: string) => EXCLUDED.test(text) || PROTECTED.test(text);
+const blocked = (text: string) => EXCLUDED.test(text) || PROTECTED.test(text) || CONSTRAINT.test(text) || ANOTHER_ACTION.test(text);
 
 export function readPerspectiveStraightenRequest(text: string): 'crop' | 'unsupported-scope' | PerspectiveCompoundRequest | null {
   const words = stripConversationalEdgesV1(text).replace(CLEAN_CROP_SUFFIX, '');
-  const clauses = words.split(COMPOUND_SEPARATOR).map(clause => clause.replace(/^please\s+/u, ''));
+  const edit = words.replace(TILT_REASON, reason => blocked(reason) ? reason : '');
+  const clauses = edit.split(COMPOUND_SEPARATOR).map(clause => clause.replace(/^please\s+/u, ''));
   const geometryIndex = clauses.findIndex(explicitPerspective);
   if (geometryIndex < 0 && !explicitPerspective(words)) return null;
   if (clauses.length === 1) {
-    return /[;,.!?]/u.test(words) || blocked(words) || CONSTRAINT.test(words) || ANOTHER_ACTION.test(words) ? 'unsupported-scope' : 'crop';
+    return /[;,.!?]/u.test(edit) || blocked(words) ? 'unsupported-scope' : 'crop';
   }
   if (clauses.length !== 2 || geometryIndex < 0) return 'unsupported-scope';
   const geometry = clauses[geometryIndex]!;
-  if (blocked(geometry) || CONSTRAINT.test(geometry) || ANOTHER_ACTION.test(geometry)) return 'unsupported-scope';
+  if (blocked(geometry)) return 'unsupported-scope';
   const second = clauses[1 - geometryIndex]!;
   if (WHOLE_PHOTO_TONE.test(second)) return { kind: 'tone', position: geometryIndex === 0 ? 'post' : 'pre' };
   const crop = geometryIndex === 0 ? OUTPUT_CROP.exec(second) : null;

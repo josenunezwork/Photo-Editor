@@ -11,7 +11,7 @@ import {
   type LayerProgramWireScene,
 } from './layerProgramContract';
 import { parseGeneralImageModelRequest, parseGeneralImageProposalForRole } from './protocol';
-import type { Doubt, LayerProgram } from './layerProgramTypes';
+import type { Doubt, Layer, LayerProgram, ReframeSpec } from './layerProgramTypes';
 import { nextRepair } from './layerProgramRepair';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -45,6 +45,15 @@ const planContext: GeneralImageLayerProgramContext = {
   refusedRungs: [],
 };
 
+const studioShadow: Layer = {
+  id: 'shadow', kind: 'patch', where: { part: 'backdrop' }, detail: 'none',
+  source: { op: 'studio-shadow', params: {} },
+};
+const studioFrame: ReframeSpec = {
+  kind: 'crop', box: { left: 0, top: 0, right: 9000, bottom: 10_000 },
+  width: 900, height: 900, margin: 0, padding: 'refuse',
+};
+
 describe('layerProgramContract', () => {
   it('offers the studio shadow to the planner on a plain backdrop and enforces its parameter bounds', () => {
     const plan = (params: Record<string, unknown>) => parseGeneralImageLayerProgramReply({
@@ -62,6 +71,63 @@ describe('layerProgramContract', () => {
     const schema = JSON.stringify(generalImageLayerProgramSchema(planContext, false, true));
     expect(schema).toContain('"studio-shadow"');
     expect(schema.length).toBeLessThan(55 * 1024);
+  });
+
+  it('checks the effective frame and shadow order of a diff', () => {
+    const currentProgram: LayerProgram = {
+      programId: 'studio', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
+      pre: [], reframe: null, post: [studioShadow],
+      intent: [{ id: 'contact', layerId: studioShadow.id, say: 'Ground the product.' }],
+    };
+    const context = { ...planContext, mode: 'diff' as const, currentProgram };
+    const diff = {
+      kind: 'layer-program-diff', queries: [], removeLayerIds: [], upsertPre: [], upsertPost: [],
+      reframe: studioFrame, keepReframe: false, summary: 'Crop the photo.',
+      intent: [{ id: 'crop', layerId: 'reframe', say: 'Crop the photo.' }],
+    };
+    expect(generalImageLayerProgramReplyAllowed(diff, context, false)).toBe(false);
+    const moved = {
+      ...diff, removeLayerIds: [studioShadow.id], upsertPre: [studioShadow],
+      intent: [...diff.intent, ...currentProgram.intent],
+    };
+    expect(generalImageLayerProgramReplyAllowed(moved, context, false)).toBe(true);
+
+    const framed = { ...context, currentProgram: { ...currentProgram, pre: [studioShadow], reframe: studioFrame, post: [] } };
+    const appended = {
+      ...diff, reframe: null, keepReframe: true, upsertPost: [{ ...studioShadow, id: 'new-shadow' }],
+    };
+    expect(generalImageLayerProgramReplyAllowed(appended, framed, false)).toBe(false);
+  });
+
+  it('checks a replacement shadow against the retained frame in single and grouped repairs', () => {
+    const tone: Layer = { id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } };
+    const currentProgram: LayerProgram = {
+      programId: 'studio', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
+      pre: [], reframe: studioFrame, post: [tone],
+      intent: [{ id: 'tone', layerId: tone.id, say: 'Brighten the product.' }],
+    };
+    const doubt: Doubt = { layerId: tone.id, primitive: 'surface', about: 'what', box: null,
+      from: 'review', gating: false, note: 'The product needs grounding.' };
+    const repair = { targetLayerId: tone.id, doubt, triedRungs: [], frozenLayerIds: ['reframe'], replayLayerIds: [] };
+    const context = { ...planContext, mode: 'repair' as const, currentProgram, repair };
+    const operation = { queries: [], reframe: null, replacementLayers: [studioShadow] };
+    const reply = { ...operation, kind: 'layer-program-repair', targetLayerId: tone.id, summary: 'Ground the product.' };
+    expect(generalImageLayerProgramReplyAllowed(reply, context, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(reply, {
+      ...context, currentProgram: { ...currentProgram, pre: [tone], post: [] },
+      repair: { ...repair, frozenLayerIds: [], replayLayerIds: ['reframe'] },
+    }, false)).toBe(true);
+
+    const finding = { findingId: 'contact', targetLayerId: tone.id, doubt };
+    const reasons: string[] = [];
+    const grouped = {
+      kind: 'layer-program-repair-findings', summary: reply.summary,
+      decisions: [{ findingId: finding.findingId, decision: 'fix-with-operation', operation }],
+    };
+    expect(generalImageLayerProgramReplyAllowed(grouped, {
+      ...context, repair: { ...repair, openFindings: [finding] },
+    }, false, reason => reasons.push(reason))).toBe(false);
+    expect(reasons).toEqual([expect.stringMatching(/studio-shadow.*before reframe.*\bpre\b/)]);
   });
 
   it('admits a selective crop without image services or a whole-product matte', () => {

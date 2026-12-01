@@ -1336,7 +1336,8 @@ export function createGeneralImageTaskController(
     },
     async repairLayerProgramDoubt(doubt) {
       if (
-        disposed
+        doubt.groundedMarkTargetId !== undefined
+        || disposed
         || stopTeardown
         || modelTurns.invalidReceipt
         || lifecycle.keeping

@@ -14,6 +14,8 @@ export interface ProbedImageDimensions {
   readonly height: number;
 }
 
+type DimensionBasis = 'display' | 'metadata';
+
 function hasRange(bytes: Uint8Array, offset: number, length: number, limit = bytes.byteLength): boolean {
   return offset >= 0 && length >= 0 && Number.isSafeInteger(offset) && offset + length <= limit;
 }
@@ -186,7 +188,7 @@ function readUint24LE(bytes: Uint8Array, offset: number): number {
     | ((bytes[offset + 2] ?? 0) << 16);
 }
 
-function parseWebpDisplayDimensions(bytes: Uint8Array, totalByteLength: number): ProbedImageDimensions | null {
+function parseWebpDimensions(bytes: Uint8Array, totalByteLength: number, basis: DimensionBasis): ProbedImageDimensions | null {
   if (!hasRange(bytes, 0, 12) || asciiFour(bytes, 0) !== 'RIFF' || asciiFour(bytes, 8) !== 'WEBP') {
     return null;
   }
@@ -240,6 +242,9 @@ function parseWebpDisplayDimensions(bytes: Uint8Array, totalByteLength: number):
       if (!hasRange(bytes, payloadOffset, chunkSize)) return null;
       sawExif = true;
       orientation = readExifOrientation(bytes, payloadOffset, payloadOffset + chunkSize);
+      // WebP decoders can ignore EXIF. Let the browser resolve an axis swap before
+      // either the preview or the full decode is resized to fit the document.
+      if (basis === 'display' && orientation !== null && orientation >= 5 && orientation <= 8) return null;
       if (width > 0 && height > 0) {
         return applyExifOrientation(width, height, orientation);
       }
@@ -257,14 +262,10 @@ function parseWebpDisplayDimensions(bytes: Uint8Array, totalByteLength: number):
   return null;
 }
 
-/**
- * Parses display-oriented dimensions from PNG, JPEG, or WebP headers without
- * spawning an `<img>` decode. Returns `null` when a container is unknown or its
- * orientation metadata lies past the bounded prefix so callers fall back to DOM decode.
- */
-export function parseImageDisplayDimensionsFromPrefix(
+function parseImageDimensionsFromPrefix(
   bytes: Uint8Array,
-  totalByteLength = bytes.byteLength,
+  totalByteLength: number,
+  basis: DimensionBasis,
 ): ProbedImageDimensions | null {
   try {
     if (matchesBytes(bytes, 0, PNG_SIGNATURE)) {
@@ -274,7 +275,7 @@ export function parseImageDisplayDimensionsFromPrefix(
       return parseJpegDisplayDimensions(bytes);
     }
     if (bytes.byteLength >= 12 && asciiFour(bytes, 0) === 'RIFF' && asciiFour(bytes, 8) === 'WEBP') {
-      return parseWebpDisplayDimensions(bytes, totalByteLength);
+      return parseWebpDimensions(bytes, totalByteLength, basis);
     }
   } catch {
     return null;
@@ -282,13 +283,41 @@ export function parseImageDisplayDimensionsFromPrefix(
   return null;
 }
 
-export async function probeImageDimensionsFast(blob: Blob): Promise<ProbedImageDimensions | null> {
+/**
+ * Parses display dimensions without a browser decode. Returns `null` when the
+ * format, prefix, or WebP orientation leaves the decoded dimensions unknown.
+ */
+export function parseImageDisplayDimensionsFromPrefix(
+  bytes: Uint8Array,
+  totalByteLength = bytes.byteLength,
+): ProbedImageDimensions | null {
+  return parseImageDimensionsFromPrefix(bytes, totalByteLength, 'display');
+}
+
+/** Reads the dimensions declared by the metadata for size checks that are independent of axis order. */
+export function parseImageMetadataDimensionsFromPrefix(
+  bytes: Uint8Array,
+  totalByteLength = bytes.byteLength,
+): ProbedImageDimensions | null {
+  return parseImageDimensionsFromPrefix(bytes, totalByteLength, 'metadata');
+}
+
+async function probeDimensions(blob: Blob, basis: DimensionBasis): Promise<ProbedImageDimensions | null> {
   if (!blob || typeof blob.slice !== 'function' || blob.size < 12) return null;
   try {
     const slice = blob.slice(0, Math.min(blob.size, MAX_FAST_PROBE_BYTES));
     const bytes = new Uint8Array(await slice.arrayBuffer());
-    return parseImageDisplayDimensionsFromPrefix(bytes, blob.size);
+    return parseImageDimensionsFromPrefix(bytes, blob.size, basis);
   } catch {
     return null;
   }
+}
+
+export function probeImageDimensionsFast(blob: Blob): Promise<ProbedImageDimensions | null> {
+  return probeDimensions(blob, 'display');
+}
+
+/** Bounds pixel count or the largest edge without needing a browser's orientation decision. */
+export function probeImageMetadataDimensionsFast(blob: Blob): Promise<ProbedImageDimensions | null> {
+  return probeDimensions(blob, 'metadata');
 }
