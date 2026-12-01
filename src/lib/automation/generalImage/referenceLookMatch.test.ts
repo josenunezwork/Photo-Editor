@@ -102,12 +102,26 @@ describe('reference look match', () => {
     expect(other.outputDigest).not.toBe(preview.outputDigest);
   });
 
-  it('keeps an already matching photo and ignores a neutral-looking paint swatch without comparable evidence', () => {
+  it('keeps an already matching photo and declines a reference without comparable evidence', () => {
     expect(planReferenceLookMatch(source, source)).toEqual([]);
     const clipped = photo([255, 255, 255], [36, 57, 91], [161, 171, 178]);
     const empty = photo([255, 255, 255], [36, 57, 91], [161, 171, 178]);
     empty.data.fill(255);
     expect(measureReferenceLook(empty)).toBeNull();
     expect(planReferenceLookMatch(clipped, empty)).toEqual([]);
+  });
+
+  it('matches a near-white studio sweep without using the paint of a product near the frame edge', () => {
+    const cropped = { ...source, data: source.data.slice() };
+    for (let y = 241; y < 300; y++) for (let x = 120; x < 177; x++) {
+      cropped.data.set([36, 57, 91, 255], (y * 300 + x) * 4);
+    }
+    const clipped = photo([251, 253, 253], [172, 124, 86], [172, 124, 86]);
+    expect(measureReferenceLook(cropped)?.backdropRgb).toBeDefined();
+    expect(measureReferenceLook(clipped)?.backdropWhiteBalance).toBe(false);
+    const tones = planReferenceLookMatch(cropped, clipped);
+    expect(tones).toHaveLength(1);
+    expect(tones[0]?.mask[20 * 300 + 20]).toBe(255);
+    expect(tones[0]?.mask[297 * 300 + 145]).toBe(0);
   });
 });

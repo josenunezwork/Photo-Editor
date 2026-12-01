@@ -4,7 +4,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { labelComponents } from '@/lib/marketplace/morphology';
 import { chooseMarketplaceCutout, estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { luma, meanOne, type ToneAnchor, type ToneRgb } from '@/lib/marketplace/toneAnchorEvidence';
+import { luma, meanOne, measureToneBackdrop, type ToneAnchor, type ToneRgb } from '@/lib/marketplace/toneAnchorEvidence';
 import { extractToneAnchors, planAnchorToneMatch, type ToneAnchorEvidence } from '@/lib/marketplace/toneAnchors';
 import { buildToneChannelLuts, planBackdropToneCorrection } from '@/lib/marketplace/toneMatch';
 import type { CurveControlPoint } from '@/model/AdjustmentNode';
@@ -14,7 +14,6 @@ import { localMethodWorkingSource } from './methodLocalSubject';
 
 const CHANNELS = ['red', 'green', 'blue'] as const;
 const CODES = Array.from({ length: 33 }, (_, i) => Math.round(i * 255 / 32));
-const identity = [1, 1, 1] as const;
 const rgb = (channel: (index: 0 | 1 | 2) => number): ToneRgb => [channel(0), channel(1), channel(2)];
 
 interface ReferenceLookMeasurement {
@@ -23,6 +22,7 @@ interface ReferenceLookMeasurement {
   readonly subject: Uint8Array;
   readonly backdrop: Uint8Array | null;
   readonly backdropRgb: ToneRgb | null;
+  readonly backdropWhiteBalance: boolean;
 }
 
 export interface ReferenceLookAdjustment {
@@ -50,21 +50,25 @@ export function measureReferenceLook(source: Raster): ReferenceLookMeasurement |
   const grid = localMethodWorkingSource({ width: source.width, height: source.height, rgba: source.data }, 600);
   const hasAlpha = grid.data.some((value, index) => index % 4 === 3 && value < 255);
   const cutout = hasAlpha ? null : chooseMarketplaceCutout(grid, null);
-  const subject = hasAlpha ? Uint8Array.from({ length: grid.width * grid.height }, (_, i) => grid.data[i * 4 + 3]!) : cutout?.alpha;
-  if (!subject) return null;
   const sweep = hasAlpha ? null : cutout?.sweep ?? estimateStudioSweepField(grid);
+  const subject = hasAlpha ? Uint8Array.from({ length: grid.width * grid.height }, (_, i) => grid.data[i * 4 + 3]!) : cutout?.alpha;
+  if (!subject && !sweep) return null;
+  const subjectOrEmpty = subject ?? new Uint8Array(grid.width * grid.height);
   const border = sweep ? null : cutoutBorderStatistics(grid);
-  const clean = sweep?.cleanSweep ?? (border && Uint8Array.from(subject, (coverage, i) => Number(!coverage
+  const clean = sweep?.cleanSweep ?? (border && Uint8Array.from(subjectOrEmpty, (coverage, i) => Number(!coverage
     && border.mean.every((level, channel) => Math.abs(level - grid.data[i * 4 + channel]!) <= 12))));
-  const backdrop = clean && backdropMask(grid, subject, clean);
-  let clipped = false;
+  const backdrop = clean && backdropMask(grid, subjectOrEmpty, clean);
   const evidence = extractToneAnchors({
-    width: grid.width, height: grid.height, rgba: grid.data, subjectAlpha: subject,
+    width: grid.width, height: grid.height, rgba: grid.data, subjectAlpha: subject ?? null,
     ...(backdrop ? { backdrop: { uniformFraction: 1, cleanSweep: backdrop } } : {}),
-  }, diagnostic => { clipped = diagnostic.clippedSweep; });
-  if (evidence.frameKind !== 'product') return null;
-  const anchor = evidence.anchors.find(item => item.kind === 'backdrop');
-  return { grid, evidence, subject, backdrop, backdropRgb: anchor ? anchorRgb(anchor) : clipped ? identity : null };
+  });
+  const paper = backdrop && measureToneBackdrop(grid.data, backdrop, grid.width, grid.height);
+  if (evidence.frameKind !== 'product'
+    && (!paper?.appearance || !backdrop || backdrop.reduce((count, coverage) => count + Number(coverage > 0), 0) >= subjectOrEmpty.length * 0.98)) return null;
+  const appearance = paper?.appearance;
+  // Near-white clipped channels still show the backdrop brightness. They cannot measure its illuminant.
+  const backdropRgb = appearance ? paper.anchor ? appearance : rgb(() => luma(appearance)) : null;
+  return { grid, evidence, subject: subjectOrEmpty, backdrop, backdropRgb, backdropWhiteBalance: Boolean(paper?.anchor) };
 }
 
 function curves(map: (channel: 0 | 1 | 2, code: number) => number, anchor: ToneRgb): AdjustmentNodeValue {
@@ -120,7 +124,7 @@ function backdropTone(source: ReferenceLookMeasurement, reference: ReferenceLook
   if (!backdrop || !from || !to) return null;
   const correction = planBackdropToneCorrection(from, {
     targetLuminance: luma(to), targetNeutralPoint: meanOne(to), referenceCount: 1,
-  }, { matchWhiteBalance: from !== identity });
+  }, { matchWhiteBalance: source.backdropWhiteBalance });
   if (!correction || correction.identity) return null;
   const gain = rgb(c => correction.wbGains[c] * 2 ** correction.exposureEv);
   const toCode = (channel: 0 | 1 | 2, code: number) => encodeLinear(SRGB8_TO_LINEAR[code]! * gain[channel]);
