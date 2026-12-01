@@ -461,7 +461,7 @@ function sliceRgbCrop(raster: Raster, roi: PixelRect): RgbCrop {
   return { width: roi.width, height: roi.height, data, roi };
 }
 
-function clampMatteToUserMask(
+export function clampMatteToUserMask(
   matte: ResolvedMatte,
   rasterSize: Size,
   userMask: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined,
@@ -1033,6 +1033,24 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
   });
 }
 
+export function limitLocalRemovalWrites(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  matte: ResolvedMatte,
+  raster: Raster,
+  scope: Uint8Array | undefined,
+  selection: LayerProgramRunnerDeps['userPermissionMask'],
+) {
+  if (!scope) return { limit: undefined, surface: null };
+  const selected = selection
+    ? limitWriteAlpha(scope, projectWriteScope(selection.alpha, selection.size, raster, matte.roi)
+      .map(value => value === 255 ? 255 : 0))
+    : scope;
+  const surface = 'inpaint' in layer.source
+    ? measureContinuousSurface(sliceRgbCrop(raster, matte.roi), limitWriteAlpha(matte.alpha, selected),
+      !layer.protect && !layer.over) : null;
+  return { limit: surface ? excludeContinuousSurface(selected, matte.roi, raster, surface) : selected, surface };
+}
+
 /**
  * Executes a `LayerProgram` (`pre` -> optional `reframe` -> `post`) with `(parentDigest, layerHash)` caching,
  * strict device-owned matte clamping, user-mask preservation, detail transfer, and `steerEpoch` fencing.
@@ -1180,17 +1198,16 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
       const seam = layer.kind === 'patch' && 'fill' in layer.source && layer.source.fill === 'continue-seam';
-      const strictSelection = (seam || target === 'preview' && markTarget) && permission;
-      const userScoped = scoped && strictSelection
+      const strictSelection = (seam || target === 'preview' && markTarget) ? permission : undefined;
+      const localRemoval = markTarget && layer.kind === 'patch'
+        ? limitLocalRemovalWrites(layer, permittedMatte, current, scoped, strictSelection) : null;
+      const surface = localRemoval?.surface;
+      const userScoped = localRemoval ? localRemoval.limit : scoped && strictSelection
         ? limitWriteAlpha(scoped, projectWriteScope(strictSelection.alpha, strictSelection.size, current, permittedMatte.roi)
           .map(value => value === 255 ? 255 : 0))
         : scoped && collarUserScope
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
-      const surface = markTarget && userScoped && layer.kind === 'patch' && 'inpaint' in layer.source
-        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped),
-          !layer.protect && !layer.over) : null;
-      const scopedWriteLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
-        : measuredCollar && userScoped
+      const scopedWriteLimit = measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
       const groundComposite = isGroundCompositeLayer(layer);
       const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current);

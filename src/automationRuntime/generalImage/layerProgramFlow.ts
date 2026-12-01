@@ -60,6 +60,7 @@ import {
   type CompetitionAlternative,
 } from '@/lib/automation/generalImage/layerProgramRepair';
 import {
+  clampMatteToUserMask,
   computeLayerHash,
   computeMatteDigest,
   computeRasterDigest,
@@ -67,6 +68,7 @@ import {
   executeLayerProgram,
   independentLayerProgramSuffix,
   LayerSourceRefusedError,
+  limitLocalRemovalWrites,
   localRemovalTarget,
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
@@ -1521,20 +1523,25 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   const productLimit = product?.writeLimit(effectiveMatte.roi, runningBase);
                   const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
-                    const markTarget = localRemovalTarget(activeProgram, { ...layer, source }, sectionAtlas, input.goal);
-                    const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask, markTarget);
+                    const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask);
                     if (!scope) return productLimit;
-                    let limit = markTarget ? undefined : limits.get(softEdges);
+                    let limit = limits.get(softEdges);
                     if (!limit) {
                       limit = scope(stage.grid, effectiveMatte.roi, undefined, softEdges);
-                      if (!markTarget) limits.set(softEdges, limit);
+                      limits.set(softEdges, limit);
                     }
-                    if (productLimit) limit = limitWriteAlpha(limit, productLimit);
-                    if ('fill' in source && isStructuralRemovalFill(source.fill) && sectionPermissionMask) {
-                      const selection = projectWriteScope(sectionPermissionMask.alpha, sectionPermissionMask.size, runningBase, effectiveMatte.roi);
-                      return limitWriteAlpha(limit, selection.map(value => value === 255 ? 255 : 0));
-                    }
-                    return limit;
+                    return productLimit ? limitWriteAlpha(limit, productLimit) : limit;
+                  };
+                  const localRemovalScope = (source: typeof layer.source) => {
+                    const candidate = { ...layer, source };
+                    const target = localRemovalTarget(activeProgram, candidate, sectionAtlas, input.goal);
+                    if (!target) return undefined;
+                    const permitted = clampMatteToUserMask(rawMatte, runningBase, sectionPermissionMask);
+                    const scope = layerWriteScope(activeProgram, candidate, rawMatte, sectionAtlas, writePermissionMask, target);
+                    const scoped = scope?.(stage.grid, permitted.roi, undefined, admitsSoftWithin(source));
+                    const { limit: removalLimit } = limitLocalRemovalWrites(candidate, permitted, runningBase, scoped, sectionPermissionMask);
+                    const limit = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;
+                    return { matte: limit ? { ...permitted, alpha: limitWriteAlpha(permitted.alpha, limit) } : permitted, limit };
                   };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
                   const competed = await runLayerCompetition({
@@ -1559,6 +1566,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     targetsPerson: matteExprTargetsPerson(layer.where, personPartIdsForCompete, personPicksForCompete),
                     userPermissionMask: sectionPermissionMask,
                     writeLimit,
+                    localRemovalScope,
                     signal,
                   });
                   const postCompeteHalted = checkLive(program);
@@ -1634,25 +1642,26 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         costMicros: 0,
                       });
                     }
-                    const winningLayer = Object.freeze({
+                    const candidateLayer = ({ proposal }: typeof competed.winner) => Object.freeze({
                       ...layer,
-                      source: competed.winner.proposal.source,
-                      detail: competed.winner.proposal.detail,
+                      source: proposal.source,
+                      detail: proposal.detail,
                     });
+                    const cacheCandidate = async (candidate: typeof competed.winner) => {
+                      const { raster, crop, alpha, nativeReplay, preserveCoverage, writeScope } = candidate;
+                      const renderedLayer = candidateLayer(candidate);
+                      const matteDigest = await computeMatteDigest(writeScope.matte, writeScope.limit);
+                      return {
+                        parentDigest: runningDigest,
+                        layerHash: computeLayerHash(renderedLayer, matteDigest, 'preview', runSource.cacheKey?.(renderedLayer.source)),
+                        entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
+                      };
+                    };
+                    const winningLayer = candidateLayer(competed.winner);
                     // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
                     if (!recolorTargets.has(layer.id)) {
-                      const fitScope = competed.winner.seamFitScope;
-                      const winningLimit = fitScope ? fitScope.limit : writeLimit(winningLayer.source);
-                      const winningMatte = fitScope?.matte ?? (
-                        'fill' in winningLayer.source && winningLayer.source.fill === 'extrude-rail' && winningLimit
-                          ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte);
-                      const matteDigest = await computeMatteDigest(winningMatte, winningLimit);
-                      const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
-                      cache.set(runningDigest, winningLayerHash, {
-                        raster: competed.winner.raster, patch: competed.winner.crop,
-                        patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay,
-                        preserveCoverage: competed.winner.preserveCoverage,
-                      });
+                      const cached = await cacheCandidate(competed.winner);
+                      cache.set(cached.parentDigest, cached.layerHash, cached.entry);
                     }
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
@@ -1663,20 +1672,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     if (canRetainLocalVariants && (terminal && input.onLocalVariants || canDefer)) {
                       const distinct = [competed.winner.raster.data];
                       for (const runner of terminal ? passingRunners : rankedRunners) {
-                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal, seamFitScope } = runner;
+                        const { raster, nativeReplay, proposal } = runner;
                         if (canDefer && (nativeReplay?.kind === 'recolor' || recolorTargets.has(layer.id))) continue;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
-                        const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
                         // Named paint must use the runner's stricter write scope before it can be kept.
-                        const runnerLimit = seamFitScope ? seamFitScope.limit : writeLimit(proposal.source);
-                        const runnerMatte = seamFitScope?.matte ?? effectiveMatte;
-                        const cached = nativeReplay?.kind === 'recolor' ? null : {
-                          parentDigest: runningDigest,
-                          layerHash: computeLayerHash(runnerLayer,
-                            await computeMatteDigest(runnerMatte, runnerLimit), 'preview', runSource.cacheKey?.(proposal.source)),
-                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
-                        };
+                        const cached = nativeReplay?.kind === 'recolor' ? null : await cacheCandidate(runner);
                         const alternative = {
                           program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
                           option: proposal.id.slice(layer.id.length + 1),
