@@ -10,6 +10,7 @@
  * comparison. Catalogue and the full contender set run in nightly mode.
  * With no mode flag, the full comparison remains available for nightly runs.
  * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
+ * --truth-audit scores routed and oracle drafts on the prepared development banks.
  * --competition runs separately from --landing. It records production sandbox replies on
  * serial main and replays identical requests through candidate dispatch, comparing every
  * draft and reporting worker-call overlap by case.
@@ -30,7 +31,7 @@ const exec = promisify(execFile);
 const here = import.meta.dirname;
 
 // Only the fixed replay drivers are shared. The engine, worker Python and runtime code come from each export.
-const DRIVERS = ['mainIdentityArm.ts', 'rehearseStructuredRemoval.ts', 'removalPhysicsBank.ts'];
+const DRIVERS = ['mainIdentityArm.ts', 'mainIdentityTruth.ts', 'rehearseStructuredRemoval.ts', 'removalPhysicsBank.ts'];
 
 export function compareMainIdentity(base: IdentityArm, candidate: IdentityArm, allowed: ReadonlySet<string>) {
   const cases = new Set([...Object.keys(base.removals), ...Object.keys(base.catalogue)]);
@@ -74,7 +75,9 @@ async function exportArm(repo: string, scratch: string, name: string, revision: 
   const snapshot = join(scratch, name);
   const tar = join(scratch, `${name}.tar`);
   await mkdir(snapshot);
-  await run('git', ['archive', '--format=tar', '--output', tar, revision], repo);
+  // The driver opens only the named external development inputs for both arms.
+  await run('git', ['archive', '--format=tar', '--output', tar, revision, '--',
+    'src', 'scripts', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts'], repo);
   await run('tar', ['-xf', tar, '-C', snapshot], repo);
   await rm(tar);
   const dependencies = join(repo, 'node_modules');
@@ -99,12 +102,14 @@ async function main() {
     'catalogue-only': { type: 'boolean' }, 'skip-catalogue': { type: 'boolean' },
     'prepared-retained': { type: 'string' }, landing: { type: 'boolean' },
     'v1-only': { type: 'boolean' }, 'v2-only': { type: 'boolean' }, 'sam-fixtures-v2': { type: 'string' },
+    'truth-audit': { type: 'boolean' },
   } });
   if (!values['photo-root'] || !values['docker-image'] || !values.out) {
     throw new Error('Supply --photo-root, --docker-image and --out. See the usage note in checkMainIdentity.ts.');
   }
   const v1Only = values['v1-only'] === true, v2Only = values['v2-only'] === true;
   const landing = values.landing === true;
+  const truthAudit = values['truth-audit'] === true;
   const catalogueOnly = values['catalogue-only'] === true, skipCatalogue = values['skip-catalogue'] === true;
   if (landing && values.competition) throw new Error('--landing and --competition require separate runs.');
   if (values['reuse-replies'] && !values.competition) throw new Error('Only competition can reuse recorded replies.');
@@ -114,6 +119,10 @@ async function main() {
   }
   if (landing && (v1Only || v2Only || !values.prepared || !values['prepared-v2'] || !values['prepared-retained'])) {
     throw new Error('--landing requires --prepared, --prepared-v2 and --prepared-retained for all three saved banks.');
+  }
+  if (truthAudit && (v1Only || v2Only || catalogueOnly || values.competition
+    || !values.prepared || !values['prepared-v2'] || !values['prepared-retained'])) {
+    throw new Error('--truth-audit requires all three prepared removal banks.');
   }
   if ((v1Only && (v2Only || values['prepared-v2'] || values['sam-fixtures-v2']))
     || (v2Only && (values.prepared || values['prepared-retained']))) throw new Error('The prepared paths and selected case banks must agree.');
@@ -165,7 +174,7 @@ async function main() {
     if (registered && !preparedRetained) {
       await run('python3', [join(here, 'replayMarkRemoval.py'), 'prepare', '--out', registered, '--photo-root', join(photos, 'smb')], repo);
     }
-    const replyCache = landing ? join(scratch, 'reply-cache') : '';
+    const replyCache = landing || truthAudit ? join(scratch, 'reply-cache') : '';
     if (replyCache) await mkdir(replyCache);
     const replay = async (name: string, sha: string) => {
       const root = await exportArm(repo, scratch, name, sha, drivers);
@@ -178,7 +187,7 @@ async function main() {
         prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt, physics, samV2,
         landing ? 'landing' : 'full', replyCache,
         values.competition ? (name === 'candidate' ? '3' : '1') : '',
-        catalogueOnly ? 'only' : skipCatalogue ? 'skip' : '', recordedReplies], root);
+        catalogueOnly ? 'only' : skipCatalogue ? 'skip' : '', recordedReplies, truthAudit ? 'truth' : ''], root);
       console.log(`${name} replay wall time: ${((performance.now() - armStarted) / 1000).toFixed(2)} s`);
       return JSON.parse(await readFile(receipt, 'utf8')) as IdentityArm;
     };
@@ -186,6 +195,10 @@ async function main() {
     const before = await replay('base', base);
     const after = await replay('candidate', candidate);
     const result = compareMainIdentity(before, after, allowed);
+    if (truthAudit) {
+      const observations = Object.values(after.truth ?? {});
+      console.log(`Boundary flux: ${observations.filter(row => row.witnesses !== undefined).length} traced, ${observations.filter(row => (row.witnesses ?? 0) >= 6).length} met the evidence floor.`);
+    }
     if (values.competition) {
       let overlapped = 0;
       let dispatched = 0;

@@ -18,6 +18,7 @@ import {
   type CompetitionIdentityTrace, type RehearsalCase, type RemovalIdentity,
 } from './rehearseStructuredRemoval';
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
+import { observeRemovalTruth, type RemovalTruthObservation } from './mainIdentityTruth';
 import { GeneralImageDockerRunner } from '../generalImageWorker/dockerRunner';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
@@ -27,11 +28,12 @@ export interface IdentityArm {
   readonly removals: Record<string, RemovalIdentity>;
   readonly catalogue: Record<string, string>;
   readonly competition?: Readonly<Record<string, CompetitionIdentityTrace>>;
+  readonly truth?: Readonly<Record<string, RemovalTruthObservation>>;
 }
 
 const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, mode, cache,
-  concurrencyArg, catalogueArg, recordedReplies] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?, string?, string?, string?, string?];
+  concurrencyArg, catalogueArg, recordedReplies, truthArg] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?, string?, string?, string?, string?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
@@ -60,6 +62,7 @@ function retainedPath(id: string, path: string) {
 
 const removals: Record<string, RemovalIdentity> = {};
 const competition: Record<string, CompetitionIdentityTrace> = {};
+const truth: Record<string, RemovalTruthObservation> = {};
 const concurrency = concurrencyArg === '3' ? 3 : 1;
 const workerMemory = '2048m';
 const competitionTimeoutMs = 900_000;
@@ -82,6 +85,13 @@ function captureCompetition(id: string) {
   const trace: CompetitionIdentityTrace = { concurrency, calls: 0, peak: 0 };
   competition[id] = trace;
   return { competition: trace };
+}
+
+function captureTruth(item: RehearsalCase, directory: string) {
+  if (!truthArg) return {};
+  return { onCompetition: async (frame: Parameters<typeof observeRemovalTruth>[1]) => {
+    truth[item.id] = await observeRemovalTruth(item, frame, directory, physics!);
+  } };
 }
 
 async function recordedWorker(directory: string) {
@@ -183,7 +193,7 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
         seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
       };
       const capture: { sourcePath: string; result?: RemovalIdentity } = {
-        sourcePath: await developmentPath(sourcePath), ...captureCompetition(id),
+        sourcePath: await developmentPath(sourcePath), ...captureCompetition(id), ...captureTruth(item, prepared),
       };
       if (concurrencyArg) console.log(`Rendering retained input ${id}`);
       await rehearseCase(item, prepared, retained.worker, { kind: 'classical' }, capture, competitionTimeoutMs,
@@ -208,7 +218,7 @@ async function replayBank(directory: string, sam: string, bank: readonly Rehears
       const maskMode = rehearsalMaskMode(item, sam);
       if (!item.id.startsWith('v2-') && maskMode.kind === 'fixture') await developmentPath(join(sam, `${item.id}.json.gz`));
       const capture: { sourcePath: string; result?: RemovalIdentity } = {
-        sourcePath: await developmentPath(join(caseDir, 'marked.png')), ...captureCompetition(item.id),
+        sourcePath: await developmentPath(join(caseDir, 'marked.png')), ...captureCompetition(item.id), ...captureTruth(item, caseDir),
       };
       await rehearseCase(item, caseDir, backend.worker, maskMode, capture, competitionTimeoutMs,
         landingNativeId ? { nativeKeep: item.id === landingNativeId } : undefined);
@@ -286,4 +296,5 @@ await writeFile(output, JSON.stringify({
   removals: recordedReplies ? byId(removals) : removals,
   catalogue,
   ...(concurrencyArg ? { competition: byId(competition) } : {}),
+  ...(truthArg ? { truth: byId(truth) } : {}),
 } satisfies IdentityArm, null, 2) + '\n');

@@ -37,6 +37,7 @@ import { fillAgreedSurround } from './fillSource';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
+import { pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -143,6 +144,7 @@ export interface LayerCompetitionResult {
   readonly usedReviewer: boolean;
   readonly contactSheet: CandidateContactSheetResult | null;
   readonly rankDecision: CandidateRankDecision | null;
+  readonly boundaryFluxWitnesses?: number;
 }
 
 /** True strictly for on-device Sources (never paid generative image-service Sources). */
@@ -616,9 +618,10 @@ export async function runLayerCompetition(
     }
   }
 
-  // Default winner: highest `$0` measured composite score (tie-breaking in proposal order so baseline wins exact ties).
+  // Keep proposal order for exact score ties.
   const byMeasured = [...distinct].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
   let winner: RenderedLayerCandidate | undefined = byMeasured[0];
+  let boundaryFluxWitnesses: number | undefined;
   let usedReviewer = false;
   let contactSheet: CandidateContactSheetResult | null = null;
   let rankDecision: CandidateRankDecision | null = null;
@@ -686,6 +689,11 @@ export async function runLayerCompetition(
       rankDecision = null;
       if (rendered.length === CANDIDATE_LABELS.length) rendered.pop();
       rendered.push(continuation);
+    } else if (winner?.score.passedHardChecks && distinct.length > 1 && !contactSheet) {
+      // A fitted seam or rail retains priority, as does a comparison shared with a reviewer.
+      const witnesses = traceBoundaryFlux(input.baseRaster, input.matte);
+      boundaryFluxWitnesses = witnesses.length;
+      winner = pickBoundaryFluxDraft(winner, distinct, witnesses);
     }
   }
   if (!winner) return null;
@@ -698,5 +706,6 @@ export async function runLayerCompetition(
     usedReviewer,
     contactSheet,
     rankDecision,
+    ...(boundaryFluxWitnesses !== undefined ? { boundaryFluxWitnesses } : {}),
   });
 }
