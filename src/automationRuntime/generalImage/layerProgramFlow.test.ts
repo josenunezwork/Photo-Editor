@@ -16,16 +16,17 @@ import { projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/m
 import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair';
 import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/generalImage/layerProgramRepair';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
-import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import { applyLayerPhotoResize, createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import * as layerSources from '@/lib/automation/generalImage/sources';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
 import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { ModelAdmissionError } from './generalImageModelTurns';
-import { adaptResolveMatteForRunner, computeRasterMeanAbsError, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, computeRasterMeanAbsError, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow } from './layerProgramFlow';
 
 const okGroundQuery: PartQueryResolver = entry => Object.freeze({
   kind: 'resolved' as const,
@@ -115,6 +116,103 @@ it.each([[9, 10], [31, 34], [33, 34]])('keeps scene ambiguity with picks %i and 
 });
 
 describe('runLayerProgramFlow', () => {
+  it.each([
+    { name: 'protected boundary', target: 'badge', sourceX: 58, outputX: 39, violations: 46 },
+    { name: 'adjacent background', target: 'badge', sourceX: 60, outputX: 40, violations: 0 },
+    { name: 'explicit person edit', target: 'person:0', sourceX: 58, outputX: 39, violations: 0 },
+  ])('measures a post-resize patch on the $name', async ({ target, sourceX, outputX, violations }) => {
+    const source = makeSolidRaster(100, 99, 40, 40, 40);
+    const native = makeSolidRaster(200, 198, 40, 40, 40);
+    const size = { width: 67, height: 66 };
+    const resized = applyLayerPhotoResize(source, size, native)!;
+    const personMask = makeBoxMask(100, 99, 20, 0, 59, 99);
+    const targetMask = makeBoxMask(100, 99, sourceX, 15, sourceX + 1, 84);
+    const scene: LayerProgramWireScene = {
+      ...baseScene, working: source, native,
+      parts: [...baseScene.parts, {
+        pick: 3, id: 'person:0', kind: 'person', label: 'Person',
+        box: { left: 2000, top: 0, right: 5900, bottom: 10_000 }, reliable: true,
+      }],
+    };
+    const atlas = { ...makeAtlas(100, 99, { [target]: targetMask }, {}), nativeSize: native };
+    const program: LayerProgram = {
+      programId: 'resized-post-patch', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], intent: [], queries: [], attempts: [],
+      reframe: { kind: 'frame', ...size, square: false, margin: null, marginPixels: null, padding: 'transparent' },
+      post: [{ id: 'patch', kind: 'patch', where: { part: target }, source: { fill: [220, 40, 40] }, detail: 'none' }],
+    };
+    const execution = await executeLayerProgram({
+      program, workingSource: source, atlas, target: 'preview', cache: createLayerRenderCache(),
+      retainedReframe: () => resized.frame, resolveMatte: adaptResolveMatteForRunner(), runSource,
+    });
+    expect(execution.postReframeRaster?.data).toEqual(resized.raster.data);
+    expect(execution.raster.data).toEqual(paintBox(resized.raster, outputX, 10, outputX + 1, 56, 220, 40, 40).data);
+
+    const { measured } = measureLayerProgramExecution({
+      program, execution, workingSource: source, scene, atlas, resolveMatte, personMask,
+    });
+    const personDoubts = measured.doubts.filter(doubt => /protected person mask/.test(doubt.note));
+    expect(measured.measurements.personProtection?.violatedPixels).toBe(violations);
+    expect(measured.fastFailed).toBe(violations > 0);
+    expect(violations > 0 ? measured.failedCheckIds : measured.passedCheckIds).toContain('patch:person-protected');
+    expect(personDoubts).toEqual(violations > 0
+      ? [expect.objectContaining({ layerId: 'patch', gating: true })] : []);
+    if (target === 'badge' && violations === 0) {
+      const steps = buildLayerProgramOperationRaster(execution).programSteps!;
+      expect(renderLayerProgramPublication(native, steps).after).toEqual(execution.raster);
+    }
+  });
+
+  it('rejects post-resize competition candidates before offering a draft for Keep', async () => {
+    const source = makeSolidRaster(100, 99, 40, 40, 40);
+    const size = { width: 67, height: 66 };
+    const resized = applyLayerPhotoResize(source, size, source)!;
+    const personMask = makeBoxMask(100, 99, 20, 0, 59, 99);
+    const targetMask = makeBoxMask(100, 99, 58, 15, 59, 84);
+    const onDraftArrived = vi.fn();
+    const onVerdict = vi.fn<(verdict: Verdict) => void>();
+    const compete = vi.spyOn(layerSources, 'runLayerCompetition');
+    try {
+      const outcome = await runLayerProgramFlow({
+        programId: 'resize-competition', sourceSha256: 'a'.repeat(64), workingSource: source,
+        scene: { ...baseScene, working: source, native: source },
+        atlas: makeAtlas(100, 99, { badge: targetMask }, { 2: targetMask }),
+        pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
+        isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery, personMask, resolveMatte,
+        retainedReframe: () => resized.frame,
+        runSource: (src, crop) => ({
+          ...crop, data: makeSolidRaster(crop.width, crop.height, 'fill' in src ? 220 : 180, 40, 40).data,
+        }),
+        competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+        onDraftArrived, onVerdict,
+        review: async () => ({ state: 'clean', doubts: [] }),
+        propose: async ({ mode }) => mode === 'plan' ? {
+          kind: 'layer-program-plan', queries: [], pre: [], summary: 'Fill the strip.',
+          intent: [{ id: 'fill', say: 'Fill the strip.', layerId: 'patch' }],
+          reframe: { kind: 'frame', ...size, square: false, margin: null, marginPixels: null, padding: 'transparent' },
+          post: [{ id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        } : {
+          kind: 'layer-program-cannot-meet', layerId: 'patch', reason: 'Overlaps the person.',
+          deliverBestDraft: false, summary: 'Overlaps the person.',
+        },
+      });
+
+      expect(compete).toHaveBeenCalledOnce();
+      const competition: Awaited<ReturnType<typeof layerSources.runLayerCompetition>> = await compete.mock.results[0]?.value;
+      const candidates = competition?.candidates ?? [];
+      expect(candidates).toHaveLength(2);
+      expect(candidates.map(candidate => candidate.score.personProtection?.violatedPixels)).toEqual([46, 46]);
+      expect(candidates.map(candidate => candidate.score.passedHardChecks)).toEqual([false, false]);
+      expect(onVerdict.mock.calls.flatMap(([verdict]) => verdict.doubts)).toContainEqual(
+        expect.objectContaining({ primitive: 'protected-detail', note: expect.stringMatching(/46 changed pixel.*protected person mask/), gating: true }),
+      );
+      expect(onDraftArrived).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({ status: 'cannot-meet', execution: null, deliverBestDraft: false });
+    } finally {
+      compete.mockRestore();
+    }
+  });
+
   it.each([true, false])('overlaps warmup with planning only with preview sharing (%s)', async sharePreviews => {
     let finishPlanning!: (value: null) => void;
     let failWarmup!: (error: Error) => void;

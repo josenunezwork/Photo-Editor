@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
@@ -18,7 +18,7 @@ import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/reco
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
-import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
+import { warpRetainedFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   describeLayerProgramRejection,
@@ -601,7 +601,7 @@ export function measureLayerProgramExecution(input: Readonly<{
       resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal, recolorTargets.get(layer.id) ?? null),
     personMask,
     postPersonMask: postFrame && postSize && personMask
-      ? warpGeneralImageFrameMaskOnto(personMask, postFrame.crop?.transform ?? postFrame.transform, atlas.workingSize, postSize)
+      ? warpRetainedFrameMaskOnto(personMask, postFrame, atlas.workingSize, postSize)
       : null,
   });
   return { measured, mattes, postMattes };
@@ -1688,11 +1688,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     });
                     // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
                     if (!recolorTargets.has(layer.id)) {
-                      const fitScope = competed.winner.seamFitScope;
+                      const fitScope = competed.winner.structuralFitScope;
                       const winningLimit = fitScope ? fitScope.limit : writeLimit(winningLayer.source);
-                      const winningMatte = fitScope?.matte ?? (
-                        'fill' in winningLayer.source && winningLayer.source.fill === 'extrude-rail' && winningLimit
-                          ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte);
+                      const winningMatte = fitScope?.matte ?? effectiveMatte;
                       const matteDigest = await computeMatteDigest(winningMatte, winningLimit);
                       const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
                       cache.set(runningDigest, winningLayerHash, {
@@ -1710,14 +1708,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     if (canRetainLocalVariants && (terminal && input.onLocalVariants || canDefer)) {
                       const distinct = [competed.winner.raster.data];
                       for (const runner of terminal ? passingRunners : rankedRunners) {
-                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal, seamFitScope } = runner;
+                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal, structuralFitScope } = runner;
                         if (canDefer && (nativeReplay?.kind === 'recolor' || recolorTargets.has(layer.id))) continue;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
                         // Named paint must use the runner's stricter write scope before it can be kept.
-                        const runnerLimit = seamFitScope ? seamFitScope.limit : writeLimit(proposal.source);
-                        const runnerMatte = seamFitScope?.matte ?? effectiveMatte;
+                        const runnerLimit = structuralFitScope ? structuralFitScope.limit : writeLimit(proposal.source);
+                        const runnerMatte = structuralFitScope?.matte ?? effectiveMatte;
                         const cached = nativeReplay?.kind === 'recolor' ? null : {
                           parentDigest: runningDigest,
                           layerHash: computeLayerHash(runnerLayer,
@@ -1836,7 +1834,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const postAtlas = postFrame ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postBase) : atlas;
             const postPermission = postFrame ? reframeLayerProgramPermission(userPermissionMask, postFrame, postBase) : userPermissionMask;
             const postPersonMask = postFrame && effectivePersonMaskForCompete
-              ? warpGeneralImageFrameMaskOnto(effectivePersonMaskForCompete, postFrame.crop?.transform ?? postFrame.transform, atlas.workingSize, postBase)
+              ? warpRetainedFrameMaskOnto(effectivePersonMaskForCompete, postFrame, atlas.workingSize, postBase)
               : effectivePersonMaskForCompete;
             const postCompete = await runCompetitionSection('post', postBase, postAtlas, postPermission, postPersonMask, postFrame);
             if (postCompete.halted) return postCompete.halted;

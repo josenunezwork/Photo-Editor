@@ -27,6 +27,7 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
     if (entry.isDirectory()) {
       // The pinned digests predate recovery state. All existing outputs and reports are still included.
       if (entry.name === '.batch-locks' || entry.name === '.batch-pending' || entry.name === '.batch-thumbnails') continue;
+      if (entry.name === '.separation-checkpoints') continue;
       files[path] = await outputDigest(root, input, reportHash, path);
     } else if (/\.(png|jpe?g|rgba|alpha|bin)$/iu.test(path)) {
       files[path] = digest(await readFile(join(root, path)));

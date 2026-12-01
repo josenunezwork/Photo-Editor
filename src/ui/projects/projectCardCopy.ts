@@ -13,6 +13,7 @@ export const PROJECT_CARD_COPY = {
   ready: (count: number) => `${count} ready to keep`,
   cardReady: (count: number) => `${count} ready`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
+  leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {
     const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} a check`;

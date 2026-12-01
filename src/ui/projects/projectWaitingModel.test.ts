@@ -1,8 +1,10 @@
 import { expect, it } from 'vitest';
+import { readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
+import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos } from './projectPhotoQueryModel';
 import {
   projectCullWaiting,
   projectMethodWaiting,
@@ -32,9 +34,9 @@ function rows(...states: ('changed' | 'kept' | 'undone' | 'skipped' | 'pending')
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
-  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
-  expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
+  expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
   const completed = rows('kept', 'kept', 'undone', 'skipped', 'skipped');
   expect(projectMethodWaiting(application('succeeded'), completed)).toEqual({ label: COPY.checks(2), destination: { kind: 'review', jobId: 'a', section: 'checks' } });
   expect(projectMethodWaiting(application('succeeded'), rows('kept', 'kept', 'undone', 'kept', 'undone'))).toBeNull();
@@ -244,6 +246,37 @@ function reviewItems(documents: readonly LibraryDocumentRef[], checkCount: numbe
 function readyItems(documents: readonly LibraryDocumentRef[]): AutomationJobItem[] {
   return documents.map((ref, ordinal) => ({ ...rows('changed')[0]!, ordinal, documentRefId: ref.id }));
 }
+
+it.each(['cancelled', 'paused', 'interrupted'] as const)('counts only the five completed checks from a %s 120-photo run, matching its photo filter', async status => {
+  const documents = Array.from({ length: 120 }, (_, index) => reviewPhoto(`photo-${index}`));
+  const project = { id: 'project', createdAt: 1, name: 'Catalogue', updatedAt: 1, documents };
+  const base = finishedRun('stopped', 2, documents);
+  const run = { ...base, lease: null,
+    plan: { ...base.plan, kind: 'project-method-v1', target: { kind: 'project', projectId: project.id } },
+    batchSummary: { total: 120, completed: 12, processed: 7, skipped: 5, needsCheck: 5, exported: 0,
+      nextOrdinal: 12, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
+  } satisfies Pick<AutomationJobRecord, 'lease' | 'plan' | 'batchSummary'>;
+  const job: AutomationJobRecord = status === 'cancelled'
+    ? { ...run, status, outcome: { kind: 'cancelled', completedAt: 3, reason: 'Stopped by the person.' } }
+    : { ...run, status, outcome: null };
+  const items = documents.map((ref, ordinal) => {
+    const [item] = rows(ordinal < 7 ? 'changed' : ordinal < 12 ? 'skipped' : 'pending');
+    return { ...item!, ordinal, documentRefId: ref.id, startedAt: ordinal < 12 ? 2 : null };
+  });
+  const database = {
+    list: async () => ({ jobs: [job], corruptCount: 0 }),
+    listItems: async () => ({ items, corruptCount: 0 }),
+  };
+  const lookStates = await readProjectPhotoLookStates(project, database);
+  expect(filterProjectPhotos(documents, { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'needs-check' }, lookStates))
+    .toEqual(documents.slice(7, 12));
+  expect(filterProjectPhotos(documents, { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'none' }, lookStates))
+    .toEqual(documents.slice(12));
+  const selection = await resolveProjectWaitingReview([job], database.listItems, undefined, project);
+  expect(selection.waiting?.label).toBe(COPY.ready(7));
+  expect(selection.waiting?.leftToProcess).toBe(108);
+  expect(selection.secondaryWaiting).toEqual({ label: COPY.checks(5), destination: { kind: 'review', jobId: job.id, section: 'checks' } });
+});
 
 it.each(['same run', 'older run'])('offers checks alongside Ready when the checks are in the %s', async location => {
   const ready = reviewPhoto('ready');

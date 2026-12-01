@@ -1,10 +1,14 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../graphicsPack/decode';
+import * as marketplaceDecode from '../marketplaceBatch/decode';
+import * as marketplaceEncode from '../marketplaceBatch/exportImage';
+import * as marketplaceSegmentation from '../marketplaceBatch/segmentation';
 import { BatchJournal, batchInput, refuseHeldOutPath } from './batchJournal';
 import { hash, parseListings, type Listing } from './identity';
+import * as framing from './presentationFrameProgram';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
 import { builtinStages } from './stages';
@@ -30,6 +34,125 @@ async function catalogueFixture(root: string, ids: string[], imagesPerListing = 
   await writeListings(listings);
   return { options, listings, writeListings };
 }
+
+it('reuses CPU separation across a branding revision and reruns placement and encoding', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-separation-'));
+  const decode = vi.spyOn(marketplaceDecode, 'decodeSourceSrgb');
+  const segment = vi.spyOn(marketplaceSegmentation, 'segmentSource');
+  const frame = vi.spyOn(framing, 'runPresentationFrame');
+  const encode = vi.spyOn(marketplaceEncode, 'encodeOutput');
+  try {
+    const { options, writeListings } = await catalogueFixture(root, []);
+    const width = 251, height = 221;
+    const images = ['product.png', 'adjacent.png'];
+    for (const [index, path] of images.entries()) {
+      const data = new Uint8Array(width * height * 4).fill(255);
+      const box = index === 0 ? { left: 99, top: 37, right: 151, bottom: 185 } : { left: 28, top: 15, right: 222, bottom: 205 };
+      for (let y = box.top; y < box.bottom; y++) for (let x = box.left; x < box.right; x++) {
+        data.set([25, 55, 90, 255], (y * width + x) * 4);
+      }
+      await writeFile(join(options.assets, path), encodeRgba8Png({ width, height, data }));
+    }
+    await writeListings(images.map((path, i) => ({ id: 'product-' + i, title: 'Product', images: [{ path }] })));
+    const original = JSON.parse(await readFile(options.spec, 'utf8'));
+    const spec = {
+      ...original, format: 'jpeg', sizes: [{ name: 'hero', width, height }, { name: 'mini', width: 31, height: 39 }],
+      framing: { rule: 'centre', margin: 0.04 }, blockingQc: [],
+      mark: { file: 'shop-mark.png', anchor: 'bottom-right', opacity: 75,
+        mode: 'relative', widthFraction: 0.2, insetFraction: 0.04, minHeightPx: 10 },
+    };
+    await writeFile(options.spec, JSON.stringify(spec));
+    const before = (await runCatalogue(options, () => {}))!;
+    // Triage thumbnails use their own cache and quality setting. Count the marketplace and final image encodes.
+    const counts = () => [decode.mock.calls.length, segment.mock.calls.length, frame.mock.calls.length,
+      encode.mock.calls.filter(([, , , , quality]) => quality !== 74).length];
+    const clear = () => [decode, segment, frame, encode].forEach(spy => spy.mockClear());
+    expect(counts()).toEqual([2, 2, 2, 6]);
+    const same = (await runCatalogue({ ...options, resume: true }, () => {}))!;
+    expect(same.rows).toEqual(before.rows);
+    expect(counts()).toEqual([2, 2, 2, 6]);
+
+    const revised = { ...spec, mark: { ...spec.mark, opacity: 88 } };
+    await writeFile(options.spec, JSON.stringify(revised));
+    clear();
+    const warm = (await runCatalogue({ ...options, resume: true }, () => {}))!;
+    expect(counts()).toEqual([0, 0, 2, 6]);
+    clear();
+    const cold = (await runCatalogue({ ...options, out: join(root, 'clean') }, () => {}))!;
+    expect(counts()).toEqual([2, 2, 2, 6]);
+    const outcomes = (rows: ImageRow[]) => rows.map(row => ({
+      status: row.status, approved: row.approvedForRelease,
+      segmentation: row.marketplace?.verdict,
+      reasons: row.exceptions.map(({ stage, reason, blocking }) => ({ stage, reason, blocking })),
+      outputs: row.outputs.map(({ size, sha256 }) => ({ size, sha256 })),
+    }));
+    expect(outcomes(warm.rows)).toEqual(outcomes(cold.rows));
+    for (const [index, warmRow] of warm.rows.entries()) {
+      for (const [outputIndex, output] of warmRow.outputs.entries()) {
+        const cleanOutput = cold.rows[index]!.outputs[outputIndex]!;
+        expect(await readFile(join(options.out, output.path))).toEqual(await readFile(join(root, 'clean', cleanOutput.path)));
+      }
+    }
+    expect(warm.rows[0]!.outputs[0]!.sha256).not.toBe(before.rows[0]!.outputs[0]!.sha256);
+    expect(warm.rows[0]!.outputs[0]!.evidence).toMatchObject({ markPolicy: { applied: true } });
+    expect(warm.rows[1]!.outputs[0]!.evidence).toMatchObject({ markPolicy: { applied: false, reviewReason: 'mark-clearance' } });
+    expect(warm.rows[1]!.outputs[0]!.sha256).toBe(before.rows[1]!.outputs[0]!.sha256);
+
+    const checkpointDirectory = join(options.out, '.separation-checkpoints');
+    const files = await readdir(checkpointDirectory);
+    expect(files).toHaveLength(2);
+    const [first, second] = files.map(file => join(checkpointDirectory, file)) as [string, string];
+    const bytes = await readFile(first);
+    // A valid payload under the wrong key and an intact payload with a bad digest both require cold work.
+    await writeFile(second, bytes);
+    bytes[0] = bytes[0]! ^ 1;
+    await writeFile(first, bytes);
+    await writeFile(options.spec, JSON.stringify(spec));
+    clear();
+    const repaired = (await runCatalogue({ ...options, resume: true }, () => {}))!;
+    expect(counts()).toEqual([2, 2, 2, 6]);
+    expect(outcomes(repaired.rows)).toEqual(outcomes(before.rows));
+
+    const source = join(options.assets, images[0]!);
+    const replacement = await decodeSource(await readFile(source));
+    replacement.data[0] = 252;
+    await writeFile(source, encodeRgba8Png(replacement));
+    clear();
+    const changed = (await runCatalogue({ ...options, resume: true }, () => {}))!;
+    expect(counts().slice(0, 3)).toEqual([1, 1, 1]);
+    expect(changed.rows[0]!.sourceSha256).not.toBe(repaired.rows[0]!.sourceSha256);
+    expect(changed.rows[1]).toEqual(repaired.rows[1]);
+
+    // A tone stage can change the consumed raster without changing the original file identity.
+    const tone = vi.spyOn(builtinStages.tone.get('none')!, 'run').mockImplementationOnce(async (path, context) => {
+      const toned = await decodeSource(await readFile(path));
+      toned.data.set([230, 230, 230, 255]);
+      const destination = join(context.directory, 'toned-source.png');
+      await writeFile(destination, encodeRgba8Png(toned));
+      return destination;
+    });
+    await writeFile(options.spec, JSON.stringify(revised));
+    clear();
+    const retone = (await runCatalogue({ ...options, resume: true }, () => {}))!;
+    expect(counts().slice(0, 3)).toEqual([1, 1, 2]);
+    expect(retone.rows[0]!.sourceSha256).toBe(changed.rows[0]!.sourceSha256);
+    tone.mockRestore();
+
+    const matted = await decodeSource(await readFile(source));
+    matted.data[3] = 0;
+    await writeFile(source, encodeRgba8Png(matted));
+    clear();
+    const matteRevision = (await runCatalogue({ ...options, resume: true }, () => {}))!;
+    expect(counts().slice(0, 2)).toEqual([1, 1]);
+    expect(segment.mock.calls[0]?.[0].alphaMask?.[0]).toBe(0);
+    expect(matteRevision.rows[0]!.sourceSha256).not.toBe(retone.rows[0]!.sourceSha256);
+    expect(matteRevision.rows[1]).toEqual(retone.rows[1]);
+  } finally {
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 240_000);
 
 it('updates price snapshots and only reruns stages for a changed dependency, damaged output or unproven legacy row', async () => {
   await mkdir('.tmp', { recursive: true });

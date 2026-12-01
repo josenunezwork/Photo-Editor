@@ -8,6 +8,7 @@ import {
 import { continueCatalogueEdges } from './catalogueEdgeContinuation';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
+import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 
 export interface CohortSupport {
@@ -26,9 +27,11 @@ interface CatalogueRemovalOptions {
   readonly continueEdges?: boolean;
   readonly railExtrusion?: boolean;
   readonly ghostSuppression?: boolean;
+  readonly toneHarmonisation?: boolean;
 }
 
 type GhostMetrics = ReturnType<typeof suppressCatalogueInkGhosts>['stats'];
+type ToneMetrics = ReturnType<typeof harmoniseCatalogueTone>['metrics'];
 
 export async function groundCatalogueRemoval(item: RehearsalCase, directory: string, path: string,
   mode: RemovalGroundingMode = { kind: 'classical' }) {
@@ -46,6 +49,7 @@ export async function runCatalogueRemoval(
   let railExtrusion: RailMetrics | undefined;
   let ghostSuppression: { preview: GhostMetrics; native: GhostMetrics } | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
+  let toneHarmonisation: { preview: ToneMetrics; native: ToneMetrics; seconds: number } | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
   let previewAudits = 0, nativeAudits = 0, nativeReplays = 0;
@@ -138,7 +142,23 @@ export async function runCatalogueRemoval(
             throw new Error('Ink suppression wrote outside the supplied mask.');
           }
           ghostSuppression = { preview: preview.stats, native: nativeGhost.stats };
+          previewResult = preview.raster;
           result = nativeGhost.raster;
+        }
+        if (options.toneHarmonisation && hardChecks) {
+          signal?.throwIfAborted();
+          const toneStart = performance.now();
+          const preview = harmoniseCatalogueTone({ source: working, draft: previewResult,
+            permission: atlases.work, protectedPixels: atlases.workProtected });
+          const nativeTone = fullSize && previewResult === result ? preview
+            : harmoniseCatalogueTone({ source: native, draft: result,
+              permission: atlases.limit, protectedPixels: support?.protectedPixels });
+          if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, nativeTone.raster, atlases.limit)) {
+            throw new Error('Tone harmonisation wrote outside the supplied mask.');
+          }
+          toneHarmonisation = { preview: preview.metrics, native: nativeTone.metrics, seconds: (performance.now() - toneStart) / 1000 };
+          reference = result;
+          result = nativeTone.raster;
         }
       }
     },
@@ -151,7 +171,7 @@ export async function runCatalogueRemoval(
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
     excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, ghostSuppression,
-    refusal: attempts.routed?.reason };
+    ...(toneHarmonisation ? { toneHarmonisation } : {}), refusal: attempts.routed?.reason };
   return { result, reference, stats };
 }
 
