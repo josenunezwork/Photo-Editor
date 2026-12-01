@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -16,6 +16,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
+import * as brandMarks from './projectMethodBrandMarks';
 import { handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { serializeProjectLookFile } from './projectMethodShare';
@@ -91,6 +92,11 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
 
 function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
+}
+
+function holdBrandMarkLearning() {
+  const learn = vi.spyOn(brandMarks, 'learnProjectBrandMarks').mockImplementation(() => new Promise(() => {}));
+  onTestFinished(() => { learn.mockRestore(); });
 }
 
 it('returns focus to the project when a section review has no connected opener', async () => {
@@ -507,6 +513,7 @@ it('counts smaller photos only inside a fixed group and keeps the look-wide expo
 });
 
 it('pre-fills the smaller size group with the donor margin, background, shadow and lighting reference', async () => {
+  holdBrandMarkLearning();
   const donorVersion = await handBuiltMethodVersion({
     name: 'Mailbox look', request: COPY.requestDefault, margin: 0.14,
     background: '#f2f2f2', shadow: 'remove', size: { width: 1000, height: 1000 },
@@ -538,7 +545,8 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }).checked).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   fireEvent.click(await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' }));
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(75));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.mixedSizesGroupSummary(75, 320, 320), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(320, 320) })).toHaveProperty('selected', true);
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
@@ -622,6 +630,7 @@ it('explains plainly when saved looks come from a newer version and offers no de
 });
 
 it('suppresses mixed-size split for a fixed scope or imported look and steps Back through the chooser', async () => {
+  holdBrandMarkLearning();
   const { method: fileMethod } = await catalogue();
   const lookJson = await serializeProjectLookFile(fileMethod, fileMethod.versions[0]!);
   const donorVersion = await handBuiltMethodVersion({
@@ -652,7 +661,10 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   expect(screen.getByRole('button', { name: COPY.applySelected })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.newMethod }));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(6));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
+  const fixedOptions = screen.getAllByRole('button').flatMap(button => button.getAttribute('data-project-method-sample-option') ?? []);
+  expect(fixedOptions).toHaveLength(4);
+  expect(fixedOptions.every(id => fixedGroup.includes(id))).toBe(true);
   scopedRender.unmount();
 
   mount({ project: mixedProject, selectedIds: [] });
@@ -661,7 +673,8 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   expect(screen.getByRole('button', { name: COPY.openLookFile })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Start with the 43' }));
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(43));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.mixedSizesGroupSummary(43, 1000, 1000), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   expect(document.querySelector('[data-project-method-size-split]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
@@ -673,7 +686,8 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   fireEvent.change(input, { target: { files: [new File([lookJson], 'look.json', { type: 'application/json' })] } });
   await screen.findByText(COPY.importedLookBanner(fileMethod.name));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.scope(118, false), { exact: false })).toBeTruthy();
 });
 
 it('scopes Try Again from a need-check group to just those photos through proof, run, and return to review', async () => {
