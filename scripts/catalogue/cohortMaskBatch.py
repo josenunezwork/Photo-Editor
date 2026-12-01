@@ -158,6 +158,10 @@ def validate(out, arm):
             review["ringSurfaceAccepted"] = accepted
             if not accepted:
                 review["reason"] = "ring-fill-crosses-surface"
+        if accepted and stats.get("route") == "inpaint:donor":
+            # Residual checks cannot tell whether the donor imported unrelated detail.
+            accepted = False
+            review["reason"] = "donor-content-needs-review"
         results[case] = {**review, "accepted": accepted, "outsideWrites": outside}
     write_json(out / f"{arm}-validation.json", results)
 
