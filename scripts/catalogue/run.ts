@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join, relative } from 'node:path';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { qualifyEncodedProductImage } from '@/lib/marketplace/qualification';
 import type { Rect } from '@/lib/marketplace/types';
@@ -7,6 +8,7 @@ import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
+import { crop } from '../studioAssets/images';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
@@ -15,7 +17,7 @@ import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, typ
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
+import { BatchJournal, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
@@ -192,23 +194,31 @@ function exception(row: ImageRow, stage: string, reason: string, evidence: unkno
   row.exceptions.push({ imageId: row.imageId, listingId: row.listingId, sourceImage: row.sourceImage, stage, reason, blocking, evidence });
 }
 
+const brandingDetailFile = (size: string) => `branding-detail-${size}.png`;
+
 function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriagePhoto['detail'] {
   if (!isRecord(output.evidence) || !isRecord(output.evidence.mark)) return;
   const marked = output.evidence.mark;
   const receipt = isRecord(marked.mark) ? marked.mark : marked;
-  if (receipt.status !== 'delivered' || typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name
-    || typeof receipt.sourceSha256 !== 'string' || !isRecord(receipt.inspectionBox) || !isRecord(receipt.outputSize)) return;
+  if (receipt.status !== 'delivered' || !isRecord(receipt.inspectionBox) || !isRecord(receipt.outputSize)) return;
   const { x, y, width, height } = receipt.inspectionBox;
   const { width: imageWidth, height: imageHeight } = receipt.outputSize;
   if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
     || typeof imageWidth !== 'number' || typeof imageHeight !== 'number') return;
-  // Marking keeps the framed raster on the same grid as the final export. The original photo can have a different frame.
+  const detail = { box: { x, y, width, height }, size: { width: imageWidth, height: imageHeight }, afterSha256: output.sha256 };
+  if (typeof marked.beforeDetailSha256 === 'string' && basename(output.size) === output.size) {
+    return {
+      ...detail,
+      before: join(root, evidenceDirectory, brandingDetailFile(output.size)),
+      beforeSha256: marked.beforeDetailSha256,
+      beforeIsCrop: true,
+    };
+  }
+  if (typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name || typeof receipt.sourceSha256 !== 'string') return;
   return {
-    box: { x, y, width, height },
-    size: { width: imageWidth, height: imageHeight },
+    ...detail,
     before: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name),
     beforeSha256: receipt.sourceSha256,
-    afterSha256: output.sha256,
   };
 }
 
@@ -460,13 +470,23 @@ async function processRow(
             }
           }
 
+          let beforeDetailSha256: string | undefined;
+          // Triage shows the first retained output. Preserve its native close-up without another full-frame encode.
+          if (marked && row.outputs.length === 0) {
+            const detail = crop({ width: renderedSize.width, height: renderedSize.height, data: marked.result.unmarked },
+              marked.evidence.mark.inspectionBox);
+            const bytes = encodeRgba8Png(detail);
+            await batchWrite(root, join(row.evidenceDirectory, brandingDetailFile(renderedSize.name)), bytes);
+            beforeDetailSha256 = hash(bytes);
+          }
+
           row.outputs.push({
             size: renderedSize.name,
             path: relative(root, path),
             sha256: finalSha256,
             encoder: encoded.encoder,
             evidence: {
-              ...(marked ? { mark: marked.evidence } : {}),
+              ...(marked ? { mark: { ...marked.evidence, ...(beforeDetailSha256 ? { beforeDetailSha256 } : {}) } } : {}),
               ...(markPolicy ? { markPolicy } : {}),
               ...(baseline ? { baseline } : {}),
               ...(cropAnchor ? { cropAnchor } : {}),

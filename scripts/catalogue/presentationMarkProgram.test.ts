@@ -187,7 +187,7 @@ it('shares one corner box across clearance and the native render for three artwo
 
 it('checks packed mark clearance against the native support of the exact graphics transform', () => {
   const master = { width: 17, height: 17, data: new Uint8Array(17 * 17 * 4).fill(255), alpha: new Float32Array(17 * 17) };
-  const target = { id: 'odd', width: 15, height: 9 };
+  const target = { id: 'odd', width: 15, height: 9, background: 'white' } as const;
   const transform = planFit({ width: master.width, height: master.height, format: 'png' }, target).transform;
   master.alpha[8 * master.width + 13] = 0.1;
   const reference = resampleComposite({ foreground: master, alpha: master.alpha, transform });

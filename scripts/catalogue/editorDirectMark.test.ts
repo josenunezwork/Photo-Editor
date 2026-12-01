@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
+import type { Rect } from '@/lib/marketplace/types';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../graphicsPack/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
@@ -114,7 +115,8 @@ it.each(['png', 'jpeg'] as const)('writes each branded %s variant once and reuse
   const outputs = manifest.rows.flatMap(row => row.outputs);
   expect(outputs.map(output => output.sha256)).toEqual(stagedDigests[format]);
   expect(manifest.rows.map(row => row.status)).toEqual(['held', 'held']);
-  const pngCalls = vi.mocked(encodeRgba8Png).mock.calls.length;
+  const pngCalls = vi.mocked(encodeRgba8Png).mock.calls.filter(([{ width, height }]) =>
+    sizes.some(size => size.width === width && size.height === height)).length;
   const jpegCalls = vi.mocked(encodeOutput).mock.calls.filter(([, width, height, outputFormat, quality]) =>
     outputFormat === 'jpeg' && quality === 95 && sizes.some(size => size.width === width && size.height === height)).length;
   const diskReopens = vi.mocked(redecode).mock.calls.filter(([image]) => image.encoder.name === 'disk-reopen');
@@ -227,4 +229,36 @@ it.each(['format', 'qualification'] as const)('retains the first output and a fa
   expect(retained.exceptions).toContainEqual(expect.objectContaining({
     stage, reason: error.message, evidence: expect.objectContaining({ size: 'wide' }),
   }));
+});
+
+it('retains the original framed branding detail and hides it when the crop bytes change', async () => {
+  const { out, run } = await fixture('png');
+  editor.renderCandidate.mockImplementation(frame);
+  const manifest = (await run())!;
+  const row = manifest.rows[0]!;
+  const output = row.outputs[0]!;
+  const proof = join(out, row.evidenceDirectory, `branding-detail-${output.size}.png`);
+  const bytes = await readFile(proof);
+  expect(output.evidence).toMatchObject({ mark: { beforeDetailSha256: hash(bytes) } });
+  const inspection = (output.evidence as { mark: { mark: { inspectionBox: Rect } } })
+    .mark.mark.inspectionBox;
+  const { x, y, width, height } = inspection;
+  const clipped = redecode({ bytes, format: 'png', encoder: { name: 'proof' } });
+  expect(clipped).toMatchObject({ width, height });
+  const [original] = vi.mocked(renderFramedPresentationMark).mock.calls[0]!;
+  for (let cropY = 0; cropY < height; cropY++) {
+    const start = ((y + cropY) * original.width + x) * 4;
+    expect(clipped.rgba.subarray(cropY * width * 4, (cropY + 1) * width * 4))
+      .toEqual(original.data.subarray(start, start + width * 4));
+  }
+  const label = `Before branding, detail, ${row.sourceImage}`;
+  expect(await readFile(join(out, 'triage.html'), 'utf8')).toContain(label);
+
+  // Change the pixels while keeping a valid PNG on the exact same grid.
+  clipped.rgba[0] = (clipped.rgba[0]! + 1) % 256;
+  await writeFile(proof, encodeRgba8Png({ data: clipped.rgba, width, height }));
+  const resumed = (await run(true))!;
+  expect(resumed.rows).toEqual(manifest.rows);
+  expect(editor.renderCandidate).toHaveBeenCalledTimes(2);
+  expect(await readFile(join(out, 'triage.html'), 'utf8')).not.toContain(label);
 });
