@@ -24,6 +24,7 @@ const exportDialogMock = vi.hoisted(() => ({
   format: null as string | null,
   fileName: null as string | null,
   changeFormat: null as ((format: 'png' | 'jpeg' | 'webp') => void) | null,
+  changeOpen: null as ((open: boolean) => void) | null,
 }));
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | { exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<ExportDeliveryOutcome> },
@@ -66,12 +67,18 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
   ContextualActionBar: () => null,
 }));
 // The dialog is stubbed down to the props this file is about: the format and file name
-// MenuBar opens it with, and the format-change callback a person's choice goes through.
+// MenuBar opens it with, and the callbacks for editing and dismissing the draft.
 vi.mock('@/ui/dialogs/ExportDialog', () => ({
-  ExportDialog: ({ exportFileName, exportFormat, onFormatChange }: { exportFileName: string; exportFormat: string; onFormatChange: (format: 'png' | 'jpeg' | 'webp') => void }) => {
+  ExportDialog: ({ exportFileName, exportFormat, onFormatChange, onOpenChange }: {
+    exportFileName: string;
+    exportFormat: string;
+    onFormatChange: (format: 'png' | 'jpeg' | 'webp') => void;
+    onOpenChange: (open: boolean) => void;
+  }) => {
     exportDialogMock.format = exportFormat;
     exportDialogMock.fileName = exportFileName;
     exportDialogMock.changeFormat = onFormatChange;
+    exportDialogMock.changeOpen = onOpenChange;
 
     return <div data-export-dialog="mounted" />;
   },
@@ -105,6 +112,7 @@ afterEach(() => {
   exportDialogMock.format = null;
   exportDialogMock.fileName = null;
   exportDialogMock.changeFormat = null;
+  exportDialogMock.changeOpen = null;
   canvasActionsMock.current = null;
   cleanup();
   vi.clearAllMocks();
@@ -139,7 +147,7 @@ describe('Export opens on the opened photo\u2019s format', () => {
     expect(exportDialogMock.format).toBe('png');
   });
 
-  it('keeps the format the person chose for the rest of the session', async () => {
+  it('uses the next photo’s format after a draft format change is canceled', async () => {
     openPhoto('image/jpeg');
     const user = userEvent.setup();
     render(<MenuBar />);
@@ -147,9 +155,12 @@ describe('Export opens on the opened photo\u2019s format', () => {
     expect(exportDialogMock.format).toBe('jpeg');
 
     act(() => exportDialogMock.changeFormat?.('png'));
-    openPhoto('image/jpeg');
+    expect(exportDialogMock.fileName).toBe('shot.png');
+    act(() => exportDialogMock.changeOpen?.(false));
+    openPhoto('image/webp');
     await openExport(user);
 
-    expect(exportDialogMock.format).toBe('png');
+    expect(exportDialogMock.format).toBe('webp');
+    expect(exportDialogMock.fileName).toBe('shot.webp');
   });
 });
