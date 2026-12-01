@@ -149,5 +149,74 @@
     "fullPaidRuntimeAndWorkerFolders": "cancelled-before-slot",
     "fullFolderQueueWaitMinutes": 60,
     "didNotRunLiveOrHeldOut": true
+  },
+  "reconciliation": {
+    "mergedMain": "6e2ad64cc33d4298cc9c4d52fb4eed6ed51586ac",
+    "candidate": "22ce298d62e949cafefded3f6cb0c3bd079d52d9",
+    "runtime": {
+      "testFiles": "38 passed (38)",
+      "tests": "552 passed (552)"
+    },
+    "library": {
+      "testFiles": "2 failed | 173 passed (175)",
+      "tests": "2 failed | 1597 passed | 1 todo (1600)",
+      "knownFailures": [
+        "layerProgramTypes.test.ts",
+        "methodLocalCatalog.test.ts"
+      ]
+    },
+    "workerBeforeGeminiFixtureCorrection": {
+      "testFiles": "1 failed | 148 passed (149)",
+      "tests": "2 failed | 1887 passed (1889)",
+      "failedCases": [
+        "crop-only return guards, invented detail=false",
+        "crop-only return guards, invented detail=true"
+      ]
+    },
+    "workerAfterGeminiFixtureCorrection": {
+      "status": "cancelled-before-slot",
+      "queuedAttempts": 2,
+      "command": "npx vitest run scripts/generalImageWorker"
+    },
+    "catalogue": {
+      "testFiles": "32 passed (32)",
+      "tests": "214 passed (214)",
+      "savedLook": "30/30",
+      "roleProgram": "30/30"
+    },
+    "packing": {
+      "testFiles": "2 passed (2)",
+      "tests": "11 passed | 10 skipped (21)",
+      "minimumHeadroomCharacters": 1500
+    },
+    "typecheck": "passed",
+    "typecheckScripts": "passed",
+    "mutations": {
+      "speculativeInitialDispatch": {
+        "expectedFailures": 2,
+        "observedFailures": 2
+      },
+      "referenceCarry": {
+        "expectedFailures": 2,
+        "observedFailures": 2
+      },
+      "nativeKeep": {
+        "expectedFailures": 1,
+        "observedFailures": 1
+      }
+    },
+    "browserStub": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "paidOffAtSetup": true,
+      "sendsBeforeWholePhotoGrant": 0,
+      "holdsBeforeWholePhotoGrant": 0,
+      "sendsAfterWholePhotoGrant": 1,
+      "documentPublications": 0
+    },
+    "paidCalls": 0,
+    "heldOutPhotosOpened": 0
   }
 }
