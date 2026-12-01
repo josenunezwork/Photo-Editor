@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { linearToSrgbChannel, lumaSrgb, srgbToLinearChannel } from '@/lib/color/color';
 import {
   deltaE2000Lab, encodeLinear, labCurve, labToLinearRgb, linearLuma709, linearRgbToLab,
   linearRgbToOklab, linearToSrgb, oklabToLinearRgb, oklabToOklch, oklchToOklab,
@@ -27,6 +28,24 @@ describe('canonical colour math', () => {
     expect(linearToSrgb(0.0031308)).toBe(0.0031308 * 12.92);
     expect(srgbToLinear(0.5)).toBeCloseTo(0.21404114048223255, 14);
     expect(linearToSrgb(0.5)).toBeCloseTo(0.7353569830524495, 14);
+  });
+
+  it('preserves the qualified transfer and luma outputs after sharing their implementations', () => {
+    const decode = (c: number) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    const encode = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+    const channels = Array.from({ length: 256 }, (_, code) => code / 255);
+    const samples = [-1, 0.0031308, 0.04045, ...channels, 2];
+    const clipped = samples.map(c => Math.min(1, Math.max(0, c)));
+    expect(SRGB8_TO_LINEAR).toEqual(Float64Array.from(channels, decode));
+    expect(channels.map(encodeLinear)).toEqual(channels.map(c => Math.round(encode(c) * 255)));
+    expect(samples.map(srgbToLinearChannel)).toEqual(clipped.map(decode));
+    expect(samples.map(linearToSrgbChannel)).toEqual(clipped.map(encode));
+    for (const r of samples) {
+      const g = 0.37, b = 0.83;
+      const expected = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      expect(linearLuma709(r, g, b)).toBe(expected);
+      expect(lumaSrgb({ r, g, b, a: 1 })).toBe(Math.min(1, Math.max(0, expected)));
+    }
   });
 
   it('joins the two CIE branches at the exact rational knee and reproduces D65 red', () => {
