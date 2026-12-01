@@ -87,6 +87,10 @@ are never offered for a landmark that is not there, so a skip link can never lan
 target carries `tabindex="-1"`, which is what makes focus genuinely arrive rather than being
 ignored.
 
+While **Ask** is open, **Skip to Ask** follows **Skip to canvas** and puts the cursor in Ask's box. To go back,
+press **Esc** in the empty box when nothing is waiting on the photo: focus returns to the canvas, which shows a
+blue ring while it holds keyboard focus.
+
 ### Landmarks
 
 The editor shell is built from real landmark elements, so a screen reader's landmark rotor is a

@@ -2,7 +2,23 @@ import { expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
-import { replayRehearsalCandidate, rehearsalWorkingRaster } from './rehearseStructuredRemoval';
+import { identityWorkerReplyKey, landingUsesRemovalWorker, replayRehearsalCandidate, rehearsalWorkingRaster } from './rehearseStructuredRemoval';
+
+it('bounds sandbox work on the working grid and always exercises the sandbox on the native probe', () => {
+  expect(landingUsesRemovalWorker({ width: 128, height: 128 }, false)).toBe(true);
+  expect(landingUsesRemovalWorker({ width: 129, height: 128 }, false)).toBe(false);
+  expect(landingUsesRemovalWorker({ width: 1024, height: 1024 }, true)).toBe(true);
+});
+
+it('only reuses a landing worker reply with the same image, packed program and request bytes', () => {
+  const image = 'sha256:worker';
+  const packed = JSON.stringify({ program: 'return clean', assets: [{ rgba: 'AA==' }] });
+  const key = identityWorkerReplyKey(image, packed);
+  expect(identityWorkerReplyKey(image, packed)).toBe(key);
+  expect(identityWorkerReplyKey('sha256:other-worker', packed)).not.toBe(key);
+  expect(identityWorkerReplyKey(image, packed.replace('return clean', 'return changed'))).not.toBe(key);
+  expect(identityWorkerReplyKey(image, packed.replace('AA==', 'AQ=='))).not.toBe(key);
+});
 
 it('prepares the native probe with the editor’s linear-light downsample', () => {
   const width = 2048, height = 8;

@@ -110,7 +110,7 @@ export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTa
   'budget-minor': 'Before an accepted result, the task budget or the planner ended the attempts and the best reviewed result with only minor findings was delivered.',
   'deadline-none': 'Near the deadline no reviewed result was ready; the best checked result, if any, is delivered as best effort.',
   expired: 'The task time limit was reached with nothing reviewed to deliver.',
-  'uncertain-stopped': 'The critic could not reach a verdict and the task stopped.',
+  'uncertain-stopped': 'The model review could not reach a verdict and the task stopped.',
   'stalled-no-progress': 'Consecutive revise rounds made no measurable progress and the task stopped early.',
   'people-unchecked': 'People could not be checked automatically, so the result was held for the person to review before keeping.',
   'relaxed-accepted': 'Under the opt-in relaxed accept, a revise verdict with no critical or major finding that changed the cited area ended the task.',

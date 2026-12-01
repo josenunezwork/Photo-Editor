@@ -59,7 +59,7 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
     let expert = canary, expertInspected = false, expertCalls = 0, criticCalls = 0;
     let crops: readonly GeneralImagePreview[] = [];
     for (let turn = 0; turn < GENERAL_IMAGE_LIMITS.maxInspections + 2; turn += 1) {
-      if (expert ? expertCalls >= GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS : criticCalls >= GENERAL_IMAGE_LIMITS.maxInspections + 1) return fail('The critic could not complete its review.');
+      if (expert ? expertCalls >= GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS : criticCalls >= GENERAL_IMAGE_LIMITS.maxInspections + 1) return fail(QUALITY_COPY.reviewUnfinished);
       if (expert) expertCalls += 1; else criticCalls += 1;
       const route = expert ? 'expert-critic' : 'critic';
       const ceiling = task.routingPolicy[route].maxCostMicrosPerCall;
@@ -78,10 +78,10 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
       const turnResult = await worker.propose(reviewRequest, signal, candidateDigest);
       if (!alive()) return unresolved();
       const modelReceipt = parseGeneralImageModelReceipt(turnResult.receipt);
-      if (!modelReceipt || modelReceipt.taskId !== taskId || modelReceipt.intentEpoch !== 0 || modelReceipt.policyId !== task.routingPolicy.policyId || modelReceipt.route !== route || !receiptMatchesRouteProvider(modelReceipt, task.routingPolicy, route) || modelReceipt.model !== task.routingPolicy[route].model || modelReceipt.reservedMicros > ceiling || (modelReceipt.usage === null && modelReceipt.reservedMicros !== ceiling) || (modelReceipt.usage && !isModelUsageWithinPolicy(modelReceipt.usage, task.routingPolicy, route))) return fail('The critic returned an invalid receipt.');
+      if (!modelReceipt || modelReceipt.taskId !== taskId || modelReceipt.intentEpoch !== 0 || modelReceipt.policyId !== task.routingPolicy.policyId || modelReceipt.route !== route || !receiptMatchesRouteProvider(modelReceipt, task.routingPolicy, route) || modelReceipt.model !== task.routingPolicy[route].model || modelReceipt.reservedMicros > ceiling || (modelReceipt.usage === null && modelReceipt.reservedMicros !== ceiling) || (modelReceipt.usage && !isModelUsageWithinPolicy(modelReceipt.usage, task.routingPolicy, route))) return fail(QUALITY_COPY.reviewReceiptInvalid);
       const proposal = turnResult.proposal;
       if (proposal.kind === 'inspect') {
-        if ((expert && expertInspected) || counters.inspections >= GENERAL_IMAGE_LIMITS.maxInspections || !proposal.views.length || proposal.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) return fail('The critic could not complete its inspection.');
+        if ((expert && expertInspected) || counters.inspections >= GENERAL_IMAGE_LIMITS.maxInspections || !proposal.views.length || proposal.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) return fail(QUALITY_COPY.inspectionUnfinished);
         counters.inspections += 1;
         if (expert) expertInspected = true;
         crops = await Promise.all(proposal.views.map(({ assetId, rect }) => {
@@ -94,13 +94,13 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
         if (!alive()) return unresolved();
         continue;
       }
-      if (proposal.kind !== 'critique') return fail('The critic returned an invalid review.');
+      if (proposal.kind !== 'critique') return fail(QUALITY_COPY.reviewInvalid);
       const quality = retainGeneralImageHostQualityReview(proposal, reviewRequest.qualityEvidence, task.visualRequirements);
       if ((reviewRequest.qualityEvidence || proposal.qualityEvidence) && !quality) return fail(QUALITY_COPY.invalid);
       if (proposal.verdict === 'uncertain' && proposal.uncertainReason === 'ambiguous-result' && !expert) { expert = true; crops = []; continue; }
       const ids = task.visualRequirements.map(requirement => requirement.id);
       const met = proposal.metRequirementIds ?? [], unmet = proposal.unmetRequirementIds ?? [];
-      if ([...met, ...unmet].some(id => !ids.includes(id)) || new Set([...met, ...unmet]).size !== met.length + unmet.length) return fail('The critic returned an invalid review.');
+      if ([...met, ...unmet].some(id => !ids.includes(id)) || new Set([...met, ...unmet]).size !== met.length + unmet.length) return fail(QUALITY_COPY.reviewInvalid);
       if (proposal.verdict === 'revise' || proposal.verdict === 'reject' || proposal.verdict === 'uncertain') {
         const rejected = { ...fail(reviewFinding(proposal.summary), false, true), ...(quality ?? {}) };
         if (input.kind === 'collection' && input.collectNegative && proposal.verdict !== 'uncertain') {
@@ -117,6 +117,6 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
       if (!alive()) return unresolved();
       return { status: 'ready', taskId, ...preparedResult(), ...(quality ?? {}), pixels, candidateDigest, measurement, summary: proposal.summary, reviewReceiptId };
     }
-    return fail('The critic could not complete its review.');
+    return fail(QUALITY_COPY.reviewUnfinished);
   } catch { return unresolved(); }
 }

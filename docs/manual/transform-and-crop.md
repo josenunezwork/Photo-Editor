@@ -560,7 +560,7 @@ document can always be made smaller.
 Crop to Selection was invoked with nothing selected.
 
 **A corner handle stops following the pointer.**
-The candidate shape would be degenerate — collinear, self-intersecting, or otherwise unsolvable. The
+The proposed shape would be degenerate — collinear, self-intersecting, or otherwise unsolvable. The
 app refuses rather than clamping, and keeps the last valid shape. There is no message; back the
 pointer off and the handle resumes.
 

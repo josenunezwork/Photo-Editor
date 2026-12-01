@@ -381,6 +381,7 @@ export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
 
 export interface LayerRenderCacheEntry {
   readonly raster: Raster;
+  readonly reframe?: import('./framing').GeneralImageRetainedFrame;
   /** Keep replays the raw Source output through the matte at native size. */
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
@@ -537,6 +538,7 @@ export type RunSourceFn = (
     grid: MatteGrid;
     frame: import('./framing').GeneralImageRetainedFrame | null;
     compositeSubject?: PartRef | null;
+    where?: MatteExpr;
   }>,
 ) => RgbCrop | Promise<RgbCrop>;
 

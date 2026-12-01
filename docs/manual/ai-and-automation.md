@@ -64,7 +64,7 @@ treatment before previewing.** Every assistive path in this lane is explicitly n
 
 - The local goal advisory adds *"A local goal advisory is local advice only; choose yourself."*
 - **Optional Region Suggestions** *"never adds, previews, or executes a cleanup itself."*
-- A local segmentation candidate *"cannot select a treatment, approve a result, or send imagery to a
+- A local segmentation mask proposal *"cannot select a treatment, approve a result, or send imagery to a
   provider."*
 - Reused geometry from a previous photo is *"percentage-position drafts, not semantic localization
   for this photo."*
@@ -546,7 +546,7 @@ With 13 or more previewable selected targets, the preview section changes from *
 to **Adaptive Project Analysis**: *"For this larger selection, GIMPshop Web samples bounded local
 thumbnails into one or two low-resolution contact sheets. Preparing them does not contact Gemini."*
 
-At most two 6 × 6 sheets are built from at most 72 candidates, with the representative pinned first,
+At most two 6 × 6 sheets are built from at most 72 selected photos, with the representative pinned first,
 and the counts are shown exactly: *"Sampled local overview: n included of m selected; k omitted."*
 **Show Local Sample Roster** maps the opaque position tokens (such as `S1-A1`) back to local titles,
 for your review only; no title, id, path, EXIF, file handle, original, non-sampled thumbnail, or
@@ -617,8 +617,8 @@ project/target identifiers, tool arguments, capability-gap text, and operator-no
 Importing a second valid Project Intent Plan while reviewing one stages it locally and keeps the
 current plan, annotations, and prepared handoff intact. **Plan Comparison** shows safe aggregate
 target and lane changes plus allowlisted replayable step changes; it is never provider input,
-approval, or execution authority. For an identical candidate choose **Dismiss Comparison**; for a
-changed one choose **Keep Current Plan** or **Replace Current Plan**, which revalidates the candidate
+approval, or execution authority. For an identical imported plan choose **Dismiss Comparison**; for a
+changed one choose **Keep Current Plan** or **Replace Current Plan**, which revalidates the imported plan
 and project at that moment and, if still current, replaces the plan, starts fresh **Unreviewed**
 annotations, and clears the old handoff, review feedback, and local Model Activity. Nothing is sent,
 queued, or run by either action.
@@ -633,10 +633,10 @@ downloading; stale state fails safely and leaves the current plan unchanged.
 **Review Candidate Plan** opens a modal labelled **Local Review**, **Unverified Proposal**, and
 **Current Plan Unchanged** that identifies a **Local Companion Proposal** or **Imported Plan** and
 shows the requested outcome (or the imported-plan fallback), scope totals, allowlisted replayable
-steps, and a correlation-only fingerprint. The exact candidate JSON stays out of the page until you
+steps, and a correlation-only fingerprint. The exact proposal JSON stays out of the page until you
 choose **Show Exact Candidate JSON** — read its warning first, because the payload may include
 identifiers, model-authored text, arguments, capability-gap prose, and paths already present in the
-candidate. **Copy Candidate JSON** revalidates the comparison and writes the canonical bytes to the
+proposal. **Copy Candidate JSON** revalidates the comparison and writes the canonical bytes to the
 clipboard ("Copied locally" means the browser's clipboard-write promise resolved, not that the
 operating system persisted it); **Download Candidate JSON** saves the fixed file
 `gimpshop-project-intent-candidate.json`. Revealing, copying, closing, or downloading never
@@ -786,8 +786,8 @@ Once the exact Source preview has loaded, a **Local Segmentation Mask** panel ap
 > Runs on this device with the bundled same-origin model. It makes a preview candidate only; it
 > cannot select a treatment, approve a result, or send imagery to a provider.
 
-Nothing from this step — source pixels, model inputs, logits, the candidate, or the mask — goes to a
-provider. If it cannot make a useful candidate, continue with the manual rectangle workflow.
+Nothing from this step — source pixels, model inputs, logits, the proposed mask, or the kept mask — goes to a
+provider. If it cannot make a useful mask, continue with the manual rectangle workflow.
 
 Choose a **Candidate** — **Subject**, **Background**, **Skin**, or **Experimental Sky Estimate** —
 set a **Threshold** between 0.35 and 0.80, and press **Generate Candidate**. The overlay shows the
@@ -806,10 +806,10 @@ Two things to know:
   one, so a device's first use transfers roughly 26 MB raw for the selected loader/runtime plus
   model, while the full static set — both JavaScript loaders and the notice included — is
   35,621,077 bytes (about 35.6 MB). This is local inference, not a provider image request, and not
-  a promise that a candidate will be accurate for your image. Model source, SHA-256, and licence
+  a promise that a proposed mask will be accurate for your image. Model source, SHA-256, and licence
   attribution are in [`src/assets/models/README.md`](../../src/assets/models/README.md).
-- **Background candidates are narrower than the others.** Choose **Regional Blur** before accepting
-  a Background candidate. Only that accepted Background handle can enter the Regional Blur path: it
+- **Background masks are narrower than the others.** Choose **Regional Blur** before accepting
+  a Background mask. Only that accepted Background handle can enter the Regional Blur path: it
   retains the reviewed subject mask and applies its *complement* only for that blur. It cannot
   choose Content-Aware Fill or Opaque Cover — anything else is refused with *"Background inversion
   is available only for reviewed Regional Blur. Choose Regional Blur or use manual regions."* — and
@@ -818,8 +818,8 @@ Two things to know:
   redaction.
 
 **Experimental Sky Estimate** is flagged as what it is: *"a local top-edge heuristic, not a semantic
-model class. Review it carefully."* Changing the source, candidate, or threshold discards the
-candidate and asks for a fresh one.
+model class. Review it carefully."* Changing the source, mask type, or threshold discards the
+proposed mask and asks for a fresh one.
 
 ### Reusing geometry between photos
 
@@ -1010,11 +1010,11 @@ again."**
 The LiteRT runtime or the model could not run here. Manual rectangles still work.
 
 **"The Source changed. Generate a fresh local candidate before using a mask."**
-A candidate is bound to one exact source. Regenerate.
+A proposed mask is bound to one exact source. Regenerate.
 
 **"Background inversion is available only for reviewed Regional Blur. Choose Regional Blur or use
 manual regions."**
-A Background candidate cannot authorize Content-Aware Fill or Opaque Cover.
+A Background mask cannot authorize Content-Aware Fill or Opaque Cover.
 
 **"Optional region suggestions are unavailable."**
 Expected outside a local development build, and whenever the companion is not reachable. Mark and
