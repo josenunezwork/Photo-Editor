@@ -67,6 +67,13 @@ function maxOutsideMatteDelta(a: Raster, b: Raster, roi: PixelRect, alpha: Uint8
   return maxDelta;
 }
 
+const spatialNodes: readonly AdjustmentNodeValue[] = [
+  { type: 'gaussian-blur', params: { stdDevX: 2.4, stdDevY: 1.1 }, opacity: 0.8 },
+  { type: 'unsharp-mask', params: { stdDev: 2, scale: 0.8 } },
+  { type: 'sharpen', params: { stdDev: 0.75, scale: 1 } },
+  { type: 'clarity', params: { radius: 16, amount: 0.8 } },
+];
+
 describe('applyAdjustmentNodeToRaster', () => {
   it('mixes adjacent black-and-white hue weights while preserving alpha and the exterior', () => {
     const source: Raster = { width: 5, height: 1, data: Uint8Array.of(
@@ -268,5 +275,40 @@ describe('applyAdjustmentNodeToRaster', () => {
       params: { stdDev: 2.0, scale: 1.0, threshold: 10 },
     });
     expect(suppressed.data).toEqual(source.data);
+  });
+
+  describe.each([
+    { grid: 'working', width: 100, height: 90, roi: { x: 18, y: 17, width: 38, height: 41 } },
+    { grid: 'odd native', width: 211, height: 197, roi: { x: 153, y: 1, width: 57, height: 85 } },
+  ])('$grid grid and fixed write support', ({ width, height, roi }) => {
+    it.each(spatialNodes)('matches full-frame sampling for $type', node => {
+      const source = makeGradientRaster(width, height);
+      const fullRoi = { x: 0, y: 0, width, height };
+      const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+      const fullAlpha = new Uint8Array(width * height);
+      const transparent = ((roi.y + 2) * width + roi.x + 2) * 4;
+      source.data[transparent + 3] = 0;
+      for (let ry = 0; ry < roi.height; ry += 1) {
+        const row = (roi.y + ry) * width + roi.x;
+        // Contrast outside the ROI must affect sampling without giving the filter permission to write there.
+        source.data.set([252, 247, 238, 255], (row - 1) * 4);
+        // This in-ROI neighbour is excluded despite having the same source colour as the adjacent edit.
+        source.data.copyWithin(row * 4, (row + 1) * 4, (row + 2) * 4);
+        alpha[ry * roi.width] = 0;
+        alpha[ry * roi.width + 1] = 96;
+        fullAlpha.set(alpha.subarray(ry * roi.width, (ry + 1) * roi.width), row);
+      }
+      const below = (roi.y + roi.height) * width + roi.x;
+      source.data.fill(250, below * 4, (below + roi.width) * 4);
+
+      const tight = applyAdjustmentNodeToRaster(source, roi, alpha, node);
+      const full = applyAdjustmentNodeToRaster(source, fullRoi, fullAlpha, node);
+      expect(meanDeltaInRect(source, full, roi)).toBeGreaterThan(0);
+      expect(maxOutsideMatteDelta(source, tight, roi, alpha)).toBe(0);
+      expect(tight.data.slice(transparent, transparent + 4)).toEqual(source.data.slice(transparent, transparent + 4));
+      expect(tight.data.filter((_, index) => index % 4 === 3))
+        .toEqual(source.data.filter((_, index) => index % 4 === 3));
+      expect(maxOutsideMatteDelta(tight, full, roi, new Uint8Array(alpha.length))).toBe(0);
+    });
   });
 });

@@ -1176,11 +1176,13 @@ export function renderScaledPreviewWithPlan(
   requestWidth: number,
   requestHeight: number,
   overlay = false,
+  protectedAlpha?: Uint8Array,
 ): Readonly<{ previewRgba: Uint8Array; changePlan: WholePhotoChangePlan }> | null {
   if (
     previewBaseRgba.byteLength !== previewWidth * previewHeight * 4
     || workingSourceRgba.byteLength !== requestWidth * requestHeight * 4
     || workingCandidateRgba.byteLength !== requestWidth * requestHeight * 4
+    || (protectedAlpha && protectedAlpha.length !== previewWidth * previewHeight)
   ) {
     return null;
   }
@@ -1204,7 +1206,22 @@ export function renderScaledPreviewWithPlan(
   );
   const strip = compositor.compositeStrip(previewBaseRgba, 0, previewHeight);
   // Transparent unchanged pixels reveal the native canvas detail behind the bounded draft.
-  const previewRgba = overlay && strip.opaqueOverlayEligible ? strip.overlayStripRgba : strip.compositedStripRgba;
+  const transparent = overlay && strip.opaqueOverlayEligible;
+  const previewRgba = transparent ? strip.overlayStripRgba : strip.compositedStripRgba;
+  if (protectedAlpha) {
+    for (let i = 0; i < protectedAlpha.length; i += 1) {
+      if (!protectedAlpha[i]) continue;
+      const offset = i * 4;
+      if (transparent) {
+        previewRgba.fill(0, offset, offset + 4);
+        continue;
+      }
+      previewRgba[offset] = previewBaseRgba[offset]!;
+      previewRgba[offset + 1] = previewBaseRgba[offset + 1]!;
+      previewRgba[offset + 2] = previewBaseRgba[offset + 2]!;
+      previewRgba[offset + 3] = previewBaseRgba[offset + 3]!;
+    }
+  }
   return Object.freeze({ previewRgba, changePlan });
 }
 

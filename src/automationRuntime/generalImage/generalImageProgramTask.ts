@@ -1,3 +1,4 @@
+import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { coverReviewChanges, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
@@ -419,6 +420,9 @@ export function createGeneralImageProgramTask<RequestToken>(
 
     const nativeGrid = captured.nativeSourceSize ?? captured.canonicalRegion ?? source;
     const nativeSize = { width: nativeGrid.width, height: nativeGrid.height };
+    const areaWriteScope = captured.areaEdit && captured.binding
+      ? await canvas.readAreaWriteScope?.(captured.binding, signal) : null;
+    if (!current()) return;
     let session = ports.session();
     if (session?.taskId !== taskId) session = null;
     if (!session) {
@@ -621,7 +625,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           parts: Object.freeze(parts),
           ...(wireQualifiedMethods.length > 0 ? { qualifiedMethods: Object.freeze(wireQualifiedMethods) } : {}),
         });
-        const baseAtlas = sceneModel?.toPartAtlas() ?? null;
+        const baseAtlas = sceneModel?.toPartAtlas(undefined, areaWriteScope?.size) ?? null;
         const hasNumberedParts = numberedParts.length > 0;
         const fullMask = () => new Uint8Array(source.width * source.height).fill(255);
         atlas = {
@@ -632,6 +636,8 @@ export function createGeneralImageProgramTask<RequestToken>(
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask();
             return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask();
           },
+          ...(baseAtlas?.nativeSilhouetteSize ? { nativeSilhouetteSize: baseAtlas.nativeSilhouetteSize } : {}),
+          getNativeSilhouette: (ref, roi) => baseAtlas?.getNativeSilhouette?.(ref, roi) ?? null,
           getWriteScope: ref => baseAtlas?.getWriteScope?.(ref),
           getMarkCore: (ref, grid, roi) => baseAtlas?.getMarkCore?.(ref, grid, roi) ?? null,
           isReliable: ref => {
@@ -1321,8 +1327,6 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
 
     const canonical = captured.canonicalRegion;
-    const areaWriteScope = captured.areaEdit && captured.binding
-      ? await canvas.readAreaWriteScope?.(captured.binding, signal) : null;
     const writePermissionMask = areaWriteScope ?? (canonical
       && (!captured.areaEdit || captured.nativeSourceSize)
       && canonical.width === nativeSize.width && canonical.height === nativeSize.height
@@ -1356,6 +1360,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
       if (!encoded) return null;
       const pixels = Object.freeze(encoded);
+      if (execution.productInterior) bindCompositeProductPreview(pixels, execution.productInterior);
       const measurement =
         execution.raster.width === source.width && execution.raster.height === source.height
           ? measureGeneralImageCandidate(source, pixels, userMask)
@@ -1626,6 +1631,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         cache: activeSession.cache,
         target: 'preview',
         workingSource: workingRaster,
+        goal: captured.goal,
         resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
         runSource: runSourceFn,
         readToneReference,

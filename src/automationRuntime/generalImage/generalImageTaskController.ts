@@ -1089,6 +1089,24 @@ export function createGeneralImageTaskController(
     followupLocalProgramKeep(candidateId, overrides) {
       return resolveLocalProgramKeep(candidateId ?? view.selectedCandidateId, overrides);
     },
+    retainCompositeKeep(candidate) {
+      const taskId = view.taskId;
+      const binding = input?.binding;
+      const origin = candidateOrigins.get(candidate.id);
+      const draft = view.candidates.find(entry => entry.id === candidate.id && entry.pixels === candidate.pixels);
+      if (!taskId || !binding || !draft || draft.hardChecks !== 'passed'
+        || origin?.taskId !== taskId || origin.intentRevision !== view.intentRevision
+        || !candidatePrograms.get(draft.id) || paidImageCandidateIds.has(draft.id)
+        || !framedCandidates.get(draft.pixels)?.operationRaster?.productInterior) return null;
+      // Refinement can replace the visible candidate list. Keep carries the selected draft's own receipt.
+      const retained = {
+        candidate: draft,
+        effectiveMask: candidateEffectiveMasks.get(draft.id) ?? null,
+        localScope: resolveLocalProgramKeep(draft.id),
+      };
+      return async review => input?.binding === binding && view.taskId === taskId && !taskRetired()
+        ? keep(review, retained) : { status: 'invalid' };
+    },
     followupCandidateGate(candidate, purpose) {
       if (purpose === 'keep') return keepGateStatus(candidate);
       if (candidate.upscale) {
