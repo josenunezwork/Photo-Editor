@@ -1,8 +1,9 @@
 """Unit tests for same-photo periodic donor patching (donorInpaint.py)."""
 import unittest
+from unittest.mock import patch
 import numpy as np
 
-from donorInpaint import _clean_donor_taps, _has_solid_opaque_mark, donor_inpaint, edit
+from donorInpaint import _clean_donor_taps, _donor_exposed_surface, _has_solid_opaque_mark, donor_inpaint, edit
 
 
 class DonorInpaintTest(unittest.TestCase):
@@ -204,6 +205,16 @@ class DonorInpaintTest(unittest.TestCase):
         self.assertLess(mae, 2.5, f"Expected clean causal periodic propagation, got MAE={mae:.3f}")
 
         excluded = np.zeros_like(mask)
+        excluded[10, 10] = True
+        with patch("donorInpaint._donor_exposed_surface", wraps=_donor_exposed_surface) as restore:
+            clean = donor_inpaint(marked, mask, donor_exclusion=excluded)
+        self.assertEqual(clean["measurements"]["donorVerified"], 1)
+        self.assertEqual(clean["measurements"]["donorPeriodic"], 1)
+        restore.assert_called_once()
+        self.assertTrue(restore.call_args.args[3].any())
+        np.testing.assert_array_equal(clean["pixels"][~mask], marked[~mask])
+
+        excluded.fill(False)
         excluded[30:65, 16:24] = True
         marked[excluded, :3] = (250, 24, 224)
         # The blocked rays lack independent source support even after excluding the sticker.
