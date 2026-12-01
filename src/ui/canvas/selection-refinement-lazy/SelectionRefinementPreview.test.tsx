@@ -25,7 +25,7 @@ it('cancels a superseded GPU preview and publishes only the current worker resul
   const source = rasterizeRectangle({ x: 1, y: 1, w: 7, h: 6 }, size);
   const view: SelectionRefinementView = {
     id: 1, token: {}, decision: {}, kind: 'edge', radii: { edge: 8, feather: 8, grow: 2, shrink: 2, border: 2, smooth: 2 },
-    source, preview: null, previewBusy: true, mode: 'overlay', name: 'Photo', width: 12, height: 10,
+    source, preview: null, previewBusy: true, applied: false, mode: 'overlay', name: 'Photo', width: 12, height: 10,
     bounds: source.bounds, feather: 0, hasSelection: true, ready: true, message: null,
   };
   const emit = (data: RefinementWorkerResponse) => worker.onmessage?.(new MessageEvent('message', { data }));

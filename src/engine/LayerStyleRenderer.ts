@@ -230,6 +230,26 @@ void main() {
 }
 `;
 
+const styledLayerFadeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uBackdrop;
+uniform sampler2D uStyled;
+uniform float uOpacity;
+out vec4 outColor;
+void main() {
+  vec4 backdrop = texture(uBackdrop, vUv);
+  vec4 styled = texture(uStyled, vUv);
+  if (all(equal(backdrop, styled))) {
+    outColor = backdrop;
+    return;
+  }
+  vec4 faded = mix(vec4(backdrop.rgb * backdrop.a, backdrop.a), vec4(styled.rgb * styled.a, styled.a), uOpacity);
+  outColor = faded.a > 0.0 ? vec4(faded.rgb / faded.a, faded.a) : vec4(0.0);
+}
+`;
+
 
 /** Owns layer-style shaders, passes, and pooled intermediate resources. */
 export class LayerStyleRenderer {
@@ -242,6 +262,7 @@ export class LayerStyleRenderer {
   private readonly styleInnerGlowProgram: Program;
   private readonly styleBevelProgram: Program;
   private readonly styleBevelOverProgram: Program;
+  private readonly styledLayerFadeProgram: Program;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -268,6 +289,7 @@ export class LayerStyleRenderer {
     this.styleInnerGlowProgram = new Program(gl, fullscreenVertexShader, styleInnerGlowFragmentShader);
     this.styleBevelProgram = new Program(gl, fullscreenVertexShader, styleBevelFragmentShader);
     this.styleBevelOverProgram = new Program(gl, fullscreenVertexShader, styleBevelOverFragmentShader);
+    this.styledLayerFadeProgram = new Program(gl, fullscreenVertexShader, styledLayerFadeFragmentShader);
   }
 
   dispose(): void {
@@ -280,6 +302,7 @@ export class LayerStyleRenderer {
     this.styleInnerGlowProgram.destroy();
     this.styleBevelProgram.destroy();
     this.styleBevelOverProgram.destroy();
+    this.styledLayerFadeProgram.destroy();
   }
 
   private styleColorLinear(hex: string): [number, number, number] {
@@ -544,7 +567,8 @@ export class LayerStyleRenderer {
 
       const layerResult = this.pool.acquire(width, height);
       try {
-        this.drawTextureLayer(acc, layerResult, effected, layer, document, false, clipBase);
+        const fullOpacityLayer = layer.opacity < 1 ? { ...layer, opacity: 1 } : layer;
+        this.drawTextureLayer(acc, layerResult, effected, fullOpacityLayer, document, false, clipBase);
       } catch (error) {
         this.pool.release(layerResult);
         throw error;
@@ -592,7 +616,20 @@ export class LayerStyleRenderer {
         advance(next);
       }
 
-      this.copyTexture(acc.texture, target.texture);
+      if (layer.opacity < 1) {
+        // Keep the real backdrop in the style and layer passes so blend modes and Blend If see it.
+        // Mixing the completed composite once prevents overlapping styles from stacking opacity.
+        target.bind();
+        this.styledLayerFadeProgram.use();
+        base.texture.bind(0);
+        acc.texture.bind(1);
+        this.styledLayerFadeProgram.setUniform('uBackdrop', { kind: 'sampler2D', value: 0 });
+        this.styledLayerFadeProgram.setUniform('uStyled', { kind: 'sampler2D', value: 1 });
+        this.styledLayerFadeProgram.setUniform('uOpacity', layer.opacity);
+        this.quad.drawFullscreen(this.styledLayerFadeProgram);
+      } else {
+        this.copyTexture(acc.texture, target.texture);
+      }
       return true;
     } finally {
       if (acc !== base) {
