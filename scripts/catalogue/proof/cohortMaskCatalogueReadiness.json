@@ -1,0 +1,1548 @@
+{
+  "criteria": "The full export retains the product geometry, hardware and labels. It has no readable trace of the removed mark or visible replacement artifact. Inspect plausible cases at 1:1, withhold visible defects.",
+  "singleReviewer": true,
+  "photos": 275,
+  "ordinary": {
+    "accepted": 0,
+    "shopReady": 0
+  },
+  "cohort": {
+    "accepted": 170,
+    "previousAutomaticAccepts": 196,
+    "fullImagePairsReviewed": 196,
+    "nativeFollowUps": 80,
+    "shopReady": 0
+  },
+  "review": [
+    {
+      "id": "v2-catalogue-mask-0003",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "016de77b401afb87da2563b0732be13c4a8e02e0a4f174d291444036ffce6815",
+      "exportSha256": "f9bb5e43120af858114b5247e66f14a2d2400cf99c74a66cdfad7b9f66d4bca4",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0012",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "042c44192d9467cec09f1a76acd4a07ab0e0e4d3c1a5263ab59aff8895ce1150",
+      "exportSha256": "cc5009abc072a8cc4912fc8dc8eb4d2032a7eb51e0373ee97f72b3d0c691fdce",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0013",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "0530c08fdeb474e9ecf7ef044294c0c051ffa50802156894fe8dd128d200d5b0",
+      "exportSha256": "2d6a879a038f1645f6ac11f287c551f96c701931bfeb20bd7ec2201c7326c427",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Visible ghost around the trim and a chipped case edge."
+    },
+    {
+      "id": "v2-catalogue-mask-0020",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "075f4db2769176289058dd45c490a1bf624c021a1a579f905cb1b930f7086ced",
+      "exportSha256": "2d83c5ec4044c344aede1d48c94e24eedbd443a1c4e3c02a96a29557dcefedaa",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0026",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "0bdbe66cffaa6fd4a826ae82eba0e9a259262b9d5a10fa6218c77362bf80159c",
+      "exportSha256": "acb64cfbc18d87dbd3ab63d194f2ab3207fe26e0d9067ad1da0f2ef6653aa3cb",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Scarred shelf edges in the cavity and chipped right trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0027",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "0d19141f4d41a5272360cc33976240496cf849ed88f445dff3669045aa98a995",
+      "exportSha256": "aa4422b400ccb65968adf3e5f68a9d81251004187575792de326afa451e11f32",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0030",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "0e16206380075bded512c0c9faef735b86ee6600595642b9ddf6b3b154956bec",
+      "exportSha256": "4c7b2135a9dad228496ac48f04a8979c47deb14ef419b5413681d5efb9d8ccdf",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0035",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "0ea35ebe145bb398e7c7c76716af6cf59c93e36574445555c1a43911f6575e45",
+      "exportSha256": "5ea83ae5e08b5e6b2b3e92f3e3399e7d1257404df86db14a1f7d2d8d199924dc",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Legible outlined M remains on white and trim around the slot is chipped."
+    },
+    {
+      "id": "v2-catalogue-mask-0039",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "103f6795192e2f9391fa60dad3d8c13c0e27ee1c8c2ff6538150aafa99764755",
+      "exportSha256": "339fbf9f5aa30d7dd6aa85a3d366f9a1ac093f0b45cb2c78e4adaa5beb9c3d6b",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0044",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "13283f02d6dc39d567f4420e3e7a2614b30111a1137080362dedfd527c989709",
+      "exportSha256": "88b2c8ae863c9106cb4ead550739ddb0dd5391e3edead11f11f47b04f89e5dfe",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Broken left trim, chipped lower rail and pale word fragments."
+    },
+    {
+      "id": "v2-catalogue-mask-0046",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "14f5c5b0bcb889e613cbdbbafbdb60c728e8b587ef96f5a428e9c820d72a5cf7",
+      "exportSha256": "c2e52bcc9bb249bf0856bd811c3965606c30fa16d4f99121a6b0067fa53daad6",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Visible distortion around the 4P badge and letter outlines on the white field."
+    },
+    {
+      "id": "v2-catalogue-mask-0048",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "159a7971870603ca96f0f9b02e77074e9d199ebb20d1035f8aa24342beda0f82",
+      "exportSha256": "11e85ca737ad22c0c513d774215a82e606e390db309ab0a47ce487f3b7c75cc5",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0055",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "1735daddaf98425a14e33a4b954ac9b3ff7862268ed184521adb05534c0140e4",
+      "exportSha256": "4adf6afcd75bfbee909ae0b050bf8b96c3dc18d506ec9f0c95ca8c5757df1f07",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0058",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "19ca8cc3b75658f80e4ed547d4053046adcc4a06889cdd57474332ad57dacd61",
+      "exportSha256": "d12626e964bb4ec6fb0f708f261b5345af1928e0d8af461b820e98bde2ee2514",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0060",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "1a0474919b9f4e860f871c3d0af6bf9cee7bfccdf930a5fd6e6b57c601dd1b8c",
+      "exportSha256": "c3b02a65236dcec7b7053e68083394ebe1f8e7a9dca73005fc2b129c80194c37",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Dark scratches in the recess and brightened chips below the slot."
+    },
+    {
+      "id": "v2-catalogue-mask-0061",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "1a2c217c34ebce7c7d3193e0cac3eacb9597f0723636071215be320ef35d36d6",
+      "exportSha256": "55941734a784e510e5ce89d1f95b9f95adb44e5361b903e707b31541f864ad86",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Broken rail near 1P and an obvious diagonal patch on the silver door."
+    },
+    {
+      "id": "v2-catalogue-mask-0064",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "1af3039ddd9850443a8f470179fa1ed50f31614b16f899f209c13d69834bcd20",
+      "exportSha256": "a63fe3720509bdcb20c37af517487e59fd4b9922b6ecc75816b4756c0e58af48",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0065",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "1b064ffbf68196e57e99b64aef6b3e5aae0ed524a1a5d42a6a1ec6c51e50752b",
+      "exportSha256": "6a8c9c0deafe3d25a6c57e4b4518715c191be32753982e9a9fa5b11c2c67b3a2",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0067",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "1beefbc3f364a0985558bfdd79112f06ebb9a611b457c206a4f6793b09c31798",
+      "exportSha256": "5cfb6e579009c5088018f7b887064c5800c7e98db000ed58883adda8d834befd",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "A black crescent remains inside the recess and right trim is chopped."
+    },
+    {
+      "id": "v2-catalogue-mask-0070",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "1d08748863b5a59474aab4b6fd4e384c281d13a197c2fbae02408ba493e2b39e",
+      "exportSha256": "69fc74859a40bbe483e5fbd3d5306a04b1e996af83264bf9d229b49ffba94ee3",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0078",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "1f11b434b3f5c7429a6ca57d59a1d880b4430a9a558d91cab51d787b1b70b2c7",
+      "exportSha256": "d4ea2029ce1b389ce2b4f1be65388394439385b862c5f5affacec6df02c303a1",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0079",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "1fbbd26d648fb1d7e1a76ab91e65651bc2d83a6ca27c2be7293fb8019ae57cdd",
+      "exportSha256": "e19f19906ad29240f5052a7ebfc759b0e88708cd3b8d909256a885229965c5fd",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "The panel and slot lip have conspicuous white chips."
+    },
+    {
+      "id": "v2-catalogue-mask-0081",
+      "artwork": "custom-configurations",
+      "sourceSha256": "1ff29f007a9fb00aebb2575ff86a14fd55da95782cd3294bd98bd26182d12c9e",
+      "exportSha256": "1feed95e01d03a45c67c9ee5bd86d43a69c72e9f0587e5155721e263410a6045",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0096",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2337bd0526e2c0fe31cbc708965b55be794eb3afcb0dcdf26f00d2c8c430e5a7",
+      "exportSha256": "ad25ea532d02fe6225692415d331f68e08911b0a4cf041ce5817a4949aa0408a",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0106",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2528b01ca75bdb37d1e286584fcf75551ca413cd4afd27927fb18302358fe23e",
+      "exportSha256": "fa3348c89c6cb0a21e965964becf6e253934c1bb68fde40363b3eaf96da6e10a",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0110",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "2616f70fcdf3187c6a5c38ef0e8fa739acb4ffb4826f3a4dd156dd502b6157c0",
+      "exportSha256": "8149a1e71d2328a417e4aab8f630aea9863c1e5d9dc362050d61122d03d73d4b",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Bright scalloped chip on the left enclosure and a cut interior edge."
+    },
+    {
+      "id": "v2-catalogue-mask-0111",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2649a38d379b065684822ee6cb81927a1acb14d13daf2c806ed9b34bbb580468",
+      "exportSha256": "457fd58373a712d2126d15e563de8ec88f6bea041ac8872162cf4a93754c6ec3",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0112",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "267f01851435f91a9b56a00e9ecf72ef25667e6b7a9cd28af70f4bae914cd9b9",
+      "exportSha256": "d5a5cf5b0f92ade3471e4202c86c108071d51ef726c273e9b1acffbf2041f4c3",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0113",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "270ab992e16ceafaa0ae811498abe2b70dbdd6828cfbccf9f5e8ba0fb84956a2",
+      "exportSha256": "4d424953179f046f977ba8fede6f034d726db7a27e29840721da59ba7c6945bb",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "The US Mail plate and adjacent door outlines lose detail."
+    },
+    {
+      "id": "v2-catalogue-mask-0120",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2810772392a46995278fa2a8386309e16abd88a79db1167ad5e06cfb398ebba9",
+      "exportSha256": "9f6f783abf15eafcbe731ce9bebb9ced0549f1932f3d05edf57d481b4d3f7e8b",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Chipped outer rails and a pale ghost band at the left."
+    },
+    {
+      "id": "v2-catalogue-mask-0122",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "29d73e807b4d15e464cc8ecdb9ad019537c390b8edd62075d64237829a7dfdfc",
+      "exportSha256": "c405f2b990db624129eacaabe8f075222793b2b9988e900947e67fa85ffb4632",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0124",
+      "artwork": "custom-diagonal-usto",
+      "sourceSha256": "2a12413fd3b7c9cd378278650e03cfcd9eec76d231d38149217c695d9634ec97",
+      "exportSha256": "71279c73163b3f3800fb3d422518658e6e8836f3bb2a5ce41500c37987e5c7d0",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Blue-gray patch inside the cavity and readable pale outline on white."
+    },
+    {
+      "id": "v2-catalogue-mask-0125",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2a8dd856614858ae4306004e0d255d2ba1efb87dd182cc2f9f4770b2c53b1534",
+      "exportSha256": "662bb88080a48336ef34dca464427c831ecb9790b3ff1c0e780449c82c39bc0c",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0126",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2ad41b79e904faba0614addb50b1c9a7744686a4cbe2780b98721ad29fe0f511",
+      "exportSha256": "97cb1c2dcfe6d354a2b62457ea9e79ab3ef931babaae5ce91aa2f377ba1cd788",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "White cuts on both sides and ragged number-plate backgrounds."
+    },
+    {
+      "id": "v2-catalogue-mask-0135",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "2d43c2040697fb00999c3655c89233676f246640aa7b28e9d674cdeb159bb3e8",
+      "exportSha256": "9f37e5eca3f3ba0693b2e481197e809ccefca3a99b20523cdb2cd5ebc28b45a4",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0138",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2e52ffb1ae4a2e2ebacbf0bbe86ad7cbe6d28f04d7ec3691a8694346d0d72259",
+      "exportSha256": "c0fadd00a136eb9dc53fbc65a5c2d6959cf5cbf15f99db9008e35f843bf81189",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Chipped rail and visible shadow patches next to hardware."
+    },
+    {
+      "id": "v2-catalogue-mask-0141",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2edcb4265ed8f81d5271c57f9fa089827a8b4704c3ccbd7c071f708b20d5d327",
+      "exportSha256": "754d69cbeb65945f378a09f4f29e046ec8fd43fbd049ef7c0864d8b02190592e",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "White chips under the no. 2 slot and on the lower frame."
+    },
+    {
+      "id": "v2-catalogue-mask-0149",
+      "artwork": "custom-diagonal-usto",
+      "sourceSha256": "319a25b46e7f085af5669e03aa087cb49a89c47ef7818c3f5a8ed546b5f643cd",
+      "exportSha256": "b60fccaf2b60c459440e2910037c3a0f45bdb8221d423265f7cb10f22340cb73",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Blotches cover dark shelving and a pale outline survives on white."
+    },
+    {
+      "id": "v2-catalogue-mask-0151",
+      "artwork": "custom-diagonal-usto",
+      "sourceSha256": "32a0f8714ddae41a0f94ce6f032eef476bb84143b6843b21c03f4f941dabdeaa",
+      "exportSha256": "a2e32cc18de4ac758944b874f953bd4dfd39f116de1bcec8a7f2332ca3de0a3f",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Blotches in the dark recess and a legible faint outline on white."
+    },
+    {
+      "id": "v2-catalogue-mask-0152",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "32f8804d4f1de9da4c6b8d22a8807a40879a73f304ac6b36295a73cf1220ac49",
+      "exportSha256": "580dccc96030c95f5271ba6a65cbb3f8bb8a92c1e0771f5972dafbd4ad503564",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Legible outlined M remains on white and pale tracks interrupt the trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0155",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "345c3afbc4637801dfd3828f530b3e9454758922523cb7e9429a2c1f9c549f13",
+      "exportSha256": "9a6a399395bd2c4e13c6be90d4981fead3c6023384534b9d51f9096b46932569",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0156",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "3476793710280ceaee6a512e028db32a72258c1bcc280ada887673a26065f6e5",
+      "exportSha256": "21657d8e6bd21e5cbde7dde736289479236a1acf37b31469bcfbd54867237f2f",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0157",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "348841178f1756d86c5c607880474df6ff292261a09b2694de3bdd18f5c8612d",
+      "exportSha256": "15b80df8ade8ed4dbe9401db3a119eadc51d8edc66ffbdf309faf592f4448b32",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0162",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "351c6aea1f2e4df0b3ad95c77a5606622b285de13c1ab86129ae381389f3288b",
+      "exportSha256": "d60c96c6cbb8f49b6733daea10ba54281d9e3be182c819cf2445267030c723ba",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0173",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "3810bf04adbcf6ee8a87f8a2d57c22ea656cf4698790bc4f86509ce8bcb3f3e8",
+      "exportSha256": "070faa09cb6724be3f0203de994ec55980f91edef5c71360972ee217e168c959",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0180",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "39424056097eb14917e050e25260b4a8717de5a9a09e5227b56f08df3742f360",
+      "exportSha256": "9c4d57fcdaebd6a99b651dd181ad9f879bddd70cade74032f9143b2aacbefcd2",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0182",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "3991ee1dbbc3880450dfa24561ecd173895dc2e53862912c3ca381229fa93ede",
+      "exportSha256": "31ed56ac5515b0e91b24045ea2786de03bb4209d99805c6777d835f9ea248952",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Part of the left door rail and a shelf edge are missing."
+    },
+    {
+      "id": "v2-catalogue-mask-0188",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "3cb7bcd5dc971ce181fb5d04c2d47f086506e1f54b9fa3cff2d7a4e2c9feed6a",
+      "exportSha256": "636c5be1d351990ad3e9485a03639064376c7d33cf6e93f351ffbd33bad33a38",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Legible gray letter fragments and white chips around several door edges."
+    },
+    {
+      "id": "v2-catalogue-mask-0189",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "3de96649beb1c0d9ad24bcf6c04a4d04582f97f4ebf18e4da22d3c50b687685e",
+      "exportSha256": "ed3f459aff22d47d5365bcab9c391fe29ae76c030e82da6a134443dee50313a1",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0193",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "3f3f8ee5e271134650fc4f863a814cbc1f59c01795747cbdbae75b2495fe2b24",
+      "exportSha256": "5046b539d2a506a6d49103fb2a695cb70ca8353abba4a40e89a97d8d51195a31",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0203",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "4253b553219d30facf8726fe98d29e6bc87b010b4d43b88e11c5384d7b5164f4",
+      "exportSha256": "45b28ab281f0d2d095160e581ff702f073e7d8dfb9d9dec65448075f9bc5e956",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0209",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "443dc9bf42c23e0741e27e9bf9f4a8460984f1c03ac743a6957802d5874d788c",
+      "exportSha256": "2bf9e54f42d267e1b0f3de59975da193bc202a0c80d30ec3c3f474d555334ff7",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0215",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "454b385c1c85d864e2b3548d2469eb7dc3ea862bca7ad57ae1be96723dc39086",
+      "exportSha256": "bee0dbe18c1c470ad4f78bf338fe13354ed6b7785745b6defebf58d850b36986",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0219",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "46bdf2b192d016fdac0366fdcd4d61b824db9bcbcd55e725302647725e00f6e8",
+      "exportSha256": "f6bf39c998ffec3d7e8c75c9f799ed01fd768e2c3ed0ce2a37e84af3a2cc9229",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0221",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "46e040f489398d334b70ee9423a63794fc68699119e9e0e561bc8e18e6311e92",
+      "exportSha256": "fce3a82fa0455836c844401d3d7831accb2592e3f1061f1fd201cefddcb143f6",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Purple discoloration around the US Mail plate and softening in the cavity."
+    },
+    {
+      "id": "v2-catalogue-mask-0229",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "49ed7e32c910dafc562619f1d4806c13d60d65f9c1ff2d32470937513276fdda",
+      "exportSha256": "922b8ca5bb2678a93af905a5469957aa4e59180f4a5f8fd6bd93fdf66e6ca3b6",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "White flecks and gaps in the tiered frame and outer rail."
+    },
+    {
+      "id": "v2-catalogue-mask-0233",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "4b0185910f662e4d4e96f33fced189aa05ec410154ce4c62ecef8b0db1ec2d68",
+      "exportSha256": "6155846284f44e78bd2fca7d2862ffbc04bc095aea2e713b7f0b66f916cfab81",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0234",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "4cd62382e172192fae6ad0e532a31dbd7ff8b5a15e25ee7f2a6d456923c5919c",
+      "exportSha256": "61ef066b55f1d4169137d08b9fd1d14ba60f3d0b1d6a960f06aa37708ea56da4",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Broken door edge, marks on the tan finish and a recognizable letter rim."
+    },
+    {
+      "id": "v2-catalogue-mask-0239",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "4ec9350a5f5f2e1ca32986543f25316a2098f0cb6b3bea5f3acfc030d77dbf55",
+      "exportSha256": "c5bea4d2398864ead677a9edb79e8d463135a1155c2dd821d9062fe383271b49",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0242",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "50eb50e4e0397ebfcbe2c6646aaf7db166df99a36eca6b21fc41108012155cd4",
+      "exportSha256": "8872cd1cc7e11e3f6c335d4b26443faa3e3dae2bf6baf803575432a08bda8bab",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "The large outlined M remains on white."
+    },
+    {
+      "id": "v2-catalogue-mask-0267",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "58541f4ababbf01620fe8a7b4e4d14418e6a047a9a95b1e12e9219687b2333d2",
+      "exportSha256": "2386861d1c86117c7a2c8ec82c8f9d05a47ea9abb54eba1c76401167d5af1b98",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Crescent letter shadows, white specks and color patches along the doors."
+    },
+    {
+      "id": "v2-catalogue-mask-0268",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "58bcbaf07aa3e765b6ceba9ac9ecaf0d721a37a2a28eedc3390152956c23d40c",
+      "exportSha256": "7858828ae4bef4955d886a3fae22f3aba6026d73d177c2d106ba35cb71c7cf55",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Dark shading changes in the cavity, damaged slot edges and a faint letter rim."
+    },
+    {
+      "id": "v2-catalogue-mask-0269",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "58c8da8e6c48964cdf457c9876b7dabb1fc9e7f27993be461ee6edd003903529",
+      "exportSha256": "fdb574c8f43dc3be1f07587c0dfd5eac39a5278022ba8a45eb9337fd30131897",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0270",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "591e99353b8dc1b8f94ebf926f8d88c2ab4bee79e6482c44eefd6e1b74d2218f",
+      "exportSha256": "d89286777e4fd88aaa398ad95b8cdd69586e4e76e8b8102a8aea0f2ff3983043",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Scalloped patches on the left wall and discontinuities in the doors."
+    },
+    {
+      "id": "v2-catalogue-mask-0273",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "5a1ac24b4caff392ab29a047ea077e5e8c716364c3e1df5f9aefafb955deee79",
+      "exportSha256": "b2da8f29f9e6bf97b3cf5e73cdc738a6fea19ec0cbbd5851efc05056e5da9dcf",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0277",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "5af36a6cc649851b0be9b8a86134a16fae61aaa006501bb7d6c789aa553a3c90",
+      "exportSha256": "3c2f4f3fe27bb0a3591a629628180ee89a5098a0ec1449d497b3a32e5e9324db",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0284",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "5e0ead2dde23615a5455db5578badd4ce5cbfa034670db809c7f8c00624861bd",
+      "exportSha256": "ae336a36eea7c873cc000b9d4ca298fb1abaddb2c29f6772d24153dfd820f535",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0292",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "5f183fbda517386b438c245f1ce716711072068597c7ce5b1c25a4b6b10b593d",
+      "exportSha256": "ed4289a712b3bbf3d5d13fb1287d5236b201f57a3153e3c64f982286000c1972",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0295",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "60316a92112e035224c15a99b40eb84a081dfb87a54d211b16cc07b56db42740",
+      "exportSha256": "a15596d381d6e66431812e17d679769447bab33eb18db653da32d6afc8e206d2",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Disrupted no. 4 badge and streaked tan rail."
+    },
+    {
+      "id": "v2-catalogue-mask-0296",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "60b30f5a426c25039859b56ca9e557f25ce917d1f5bba3f4327bcd14b5dd2ab6",
+      "exportSha256": "aa8fba5952eb950d5c122a7ce3444bd2527dbe5ec9e0ba21fcc891c02791ccf7",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0300",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "61f17c27fd842c0350aa05a5e824f0442286974d174e158242d34907e523e8f6",
+      "exportSha256": "bde5b5117343b8985865098a0d2d5a0d04c3224993cfb34cf33e0c9d10464422",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Scars around no. 4 and the cavity shelf, and a visible ghost on white."
+    },
+    {
+      "id": "v2-catalogue-mask-0302",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "623d4a4efa6305febf45573bfaf1bbdf938bc4c368b7fb952062f8e814e7aeb4",
+      "exportSha256": "ae55a6bebd270fe61174c9d1981ff901d38dd3a2b433c3407ed3f69aec6e3512",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0308",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "64ac223b5d71c1f3dddc21ee7c199fc0d4c6d6a67c26a24056b2c2db7173d987",
+      "exportSha256": "4344a8ad28eb1c95631b9fc5ca78aa276f987bf9f82c951ff9de0dcacf35b3eb",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Missing vertical details and ragged housing and door trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0335",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "6b8568efffb5968b1e146d0fd85b9c16649dc11f82c177f69b59476fe71ec5bc",
+      "exportSha256": "57e719dd4abf14ab1b2cdecdf465cae2bfb213e80d02d211161a73f7be281c7d",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0345",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "6d6c56789366ccf60406ddf7000591de2d420433b12fc471293b3ce6d38367ac",
+      "exportSha256": "21936411bd0b0a43b7b3871f04083833495b51f01829fcf7a1f7fc0ad9c6ffe4",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Recognizable dark letter loops remain in the cavity."
+    },
+    {
+      "id": "v2-catalogue-mask-0348",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "6ea39e2cf8e6021e2cb6250234f5fb4be33772602cd58116e80b432351fdb9b3",
+      "exportSha256": "db76775a5418115cb50cb88da46c4dc796a12bc8d323ccb6077a261e29fa66e9",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "The large outlined M and adjacent diagonal letter strokes remain on white."
+    },
+    {
+      "id": "v2-catalogue-mask-0351",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "6f2c2f239cda887a9212b36343c55c9f024a4822e4b7b13320536729587957da",
+      "exportSha256": "0a95559c754953a00d3bd054234b9fd15a3ba7f8d62fe87ee5533cbabe211eb9",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0352",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "6f4d7b901c3cccfd5f3cdbdd6ad8a7bdfee0902c6e9ad35644b93abf4426cddb",
+      "exportSha256": "af4b93d08cbf66df783285882f841bd88df9364f1c61fb0b3b05683c58575dcc",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0355",
+      "artwork": "custom-configurations",
+      "sourceSha256": "7057d29c76aa2d5d745d120950653af8c404d73bb8b76558dd4d65f719445c46",
+      "exportSha256": "3a0217753451a20e8b7999f04c8cbf78327dc35fa836ba3304925e599699817d",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0361",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "7320198049b14a4f3a3b672c9f172c5e55b28fa5152ff86ef513a1e835a032d6",
+      "exportSha256": "77730154c627d06db1b72534bad1b79bc0bc94a783cc019a08e862c58c2ec0d5",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Trim, fasteners and badge edges are stippled and exterior letter trails remain."
+    },
+    {
+      "id": "v2-catalogue-mask-0364",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "7419f54a4ba45db37454aa71b5dd314774e25c0b93413f418e5be056ff11a8b5",
+      "exportSha256": "135b7a58607846407cde469c1d760b55b6db7d14f727a0e645bde975fdea9557",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Broken left trim and bright chips next to the 1P door rail."
+    },
+    {
+      "id": "v2-catalogue-mask-0381",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "7ba77bf62f2bccea92165f22d175fa666e8ad2af89c2644e07bd95fc4231b1bc",
+      "exportSha256": "c360d378cee0462ca5d9e660a1b3bf88f61eb4fd25649e586b0332fc6c5f521d",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0400",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "816a901350277170fc4d21882101191f5e510900b6ba416d46c5fe8a03515d51",
+      "exportSha256": "c43878fd0f2cb3b0d30bf4ebdbc872ff3561486ae3a5e47e3cf859cb198e5e10",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "The large M remains outlined on white and the gray case edge is mottled."
+    },
+    {
+      "id": "v2-catalogue-mask-0402",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "823d09b73ac265d88626478c329cb1adfc88cecc663e01c4afc66cc62a6196b1",
+      "exportSha256": "7d9613af8c001daa888e94216e51a05b02b98564331394a8bc99381391fa8291",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Dark shelf cavity is visibly smeared and the front rail is chipped."
+    },
+    {
+      "id": "v2-catalogue-mask-0403",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "8250079925dfad6202627be000ec24b4dfe45f5d1865c13d351a704df215aa2e",
+      "exportSha256": "c4f870b98d938a191dcb3fdeefd06f9f1d2d2259f8c8b39f7a59520301ee63ff",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0415",
+      "artwork": "custom-diagonal-usto",
+      "sourceSha256": "87a01c4ff01b5522a7782c99d5163ee81cedf7db07334a45d624d9c377826457",
+      "exportSha256": "fb82682e297f078ebee48800badef940a80e029db8c46ad17d7e90af739e9791",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Mottling across the dark recess and color patches around door edges."
+    },
+    {
+      "id": "v2-catalogue-mask-0419",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "898e3a422a08fb3d7567859c0dffacdfe1cb78d08b64d65f164021694d9e62fa",
+      "exportSha256": "60bf8808845e54f04094ccb4d10d310fbc6b9dee919bf708e3e72803e2dfa14f",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Large bright chips where the exterior meets the cavity."
+    },
+    {
+      "id": "v2-catalogue-mask-0421",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "89f51c393f25cc6d3d837dee7574dbf305298e67b8cf380c59ee7a0947dc96ca",
+      "exportSha256": "1c08275cc75fe79121eef31dfda808d0f1d04c5a7ab4b626b8f25053a6e5b15b",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Torn trim and bright scuffs where the lettering met the outer rails."
+    },
+    {
+      "id": "v2-catalogue-mask-0427",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "8bb567c72713476edf00f5a794b7657a84a5afe32272cd686235e87bb0b21730",
+      "exportSha256": "325c0b4861444fbf1134f0c5fdd23ceeda228a7c8284351fee180b44b9e8673b",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0428",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "8bc138cf236ffb06d4bfe9bf92b2ed28593e2e39a9fbbcd3dee1d0ce57714126",
+      "exportSha256": "8f9da2056b1487080e31b6f8ac5818285e8980ecef2f1f951a9bdb43feefce68",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Bright chips near the 1P rail and a scalloped left panel."
+    },
+    {
+      "id": "v2-catalogue-mask-0429",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "8c1846208624145ceda2b1bd241700929b70d00222a4e720ff1810979da519bb",
+      "exportSha256": "2fe838d8eb833cca075482e4c3655e75e2ba53157d30355cb45a4cb9f59283ea",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0434",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "8d6182535d38c952b500da9859b8585841eba6aaf238c5441bfff31adb7f80f1",
+      "exportSha256": "ddf61befdf147c08208479f994a2cf68aa06455766f0deb54958dd3cd4af186b",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Chips along the tan trim and dark smear inside the shelf recess."
+    },
+    {
+      "id": "v2-catalogue-mask-0448",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "94485a15f34293b0f43edb4863fc9b8440b17a62d12fae123002d7bd22e93834",
+      "exportSha256": "6dcec8473d6f70ccc6bf39c504fac555d680b18ab8da5e4867395b6a22a86f14",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Wrong color around US Mail plate and patches on dark shelving."
+    },
+    {
+      "id": "v2-catalogue-mask-0452",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "96171a00789f4d833af755d4f7351dc8ac15b3824eb172478eb288fbeb6a98c8",
+      "exportSha256": "d5c1ad0245f4acf5684445370af546bdedc5e555c2627b47e36c9ea0cbce06e7",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0454",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "96b00c2d4bef5acb22fb942b979a78e01f4b5e04cd5d3e294d6092b51574402a",
+      "exportSha256": "24b888e9e07b82223ccf77f9a6538563cf0eb2d36e0ecdae05af987082db0d35",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Visible chipping on the right face and faded outer trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0461",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "97e391b54bdcd9346cdc65f96513fe922a2dfeef820248891c0128a0b4f43240",
+      "exportSha256": "7516ff90709b1f95ce531cfbfa4ff8f20401cbc67d55d867e4b29a6de2b227fe",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Scalloped patches and bright breaks on the vertical frame."
+    },
+    {
+      "id": "v2-catalogue-mask-0465",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "98813f1019f570e3028123a958831255c48445c76a8fccbc0b0fe444da2b1bda",
+      "exportSha256": "4c4650356e4326c42af4437023a1f5289e37b9b8f8c0c28c4b44ebf41e139f80",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Broken tan trim at the base and around the plate, with faint exterior letters."
+    },
+    {
+      "id": "v2-catalogue-mask-0469",
+      "artwork": "custom-configurations",
+      "sourceSha256": "99824823b1fb688be97dc9d6ff9725fd2a7b23a01e0af7ce7bbcd0439dcf4544",
+      "exportSha256": "18476bc4bc1a1d04f64f0548db1cbd3e247210d7df406c5765f18e6a683612d4",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Scuffs along seams and stippled dark shelf edge."
+    },
+    {
+      "id": "v2-catalogue-mask-0478",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "9c36ba5dcca1c77ff46be3b168e942adf8b1ed2a4ea67e8a1ee39ca3efd222c8",
+      "exportSha256": "59c12d671dbb9c3edda0ff79d090d7b0f159951eaf2ec0a88ee6fb57f9ef7ae0",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Legible black letter shadows remain through the dark recess."
+    },
+    {
+      "id": "v2-catalogue-mask-0480",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "9c614f6187e696c52be8a25b9b3c3a3ee43580e8e5c7764f303f464ffda47bdd",
+      "exportSha256": "d33c8fa514a0d2f0bb7949be0112c214059430a7c7bd21cb90260175f3c6382e",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Visible color loss at the corner of the door and shelf, and faint exterior traces."
+    },
+    {
+      "id": "v2-catalogue-mask-0482",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "9ca63b7d854ff0f2a9ce9b30288d291e64872292914d7d59aafa977c339299de",
+      "exportSha256": "6117fa794e4d2b268772bf348623430056e3c17ced4e01ad5e5c8475954436ce",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Visible chips below the side plate and along the trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0485",
+      "artwork": "custom-configurations",
+      "sourceSha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+      "exportSha256": "0ed8f43d88ccd76962a5ab935d363f1f852bd91780d951999856a7323a94ae46",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Dark blotches and torn shelf edges inside the open recess."
+    },
+    {
+      "id": "v2-catalogue-mask-0487",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "9dc935f0ff32159debef1edaafaf1bcbaa1f003c5c6b42297d090d001f8730d0",
+      "exportSha256": "9e80c5bfc22f748d57f351ee9a61d3a32a880cd60ec82c9641e2c537a06d77e5",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0489",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "9e3cd1db77201644df46c7f7425261e0a6fec34187d52d098b3756e5f0773508",
+      "exportSha256": "ce4270b3e79ef032ac4f61103af60f932a48d23049230054e0aa441dfeb937b2",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0492",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "a06fd05c4dd7f3be946f7741a365780556cab5f227990b346af97d19a9306f09",
+      "exportSha256": "8aba764f3f8fc0d02074ab3b6d2edb15d822e2253ec946173f045a7d3d9c044a",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Gray glyph outlines and white-edged scars on the door and shelf opening."
+    },
+    {
+      "id": "v2-catalogue-mask-0501",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "a3151c692396cf3930ab696d62bdf408d12ff595014267d696d6cc38980e6127",
+      "exportSha256": "deb8b668359d6962fd237306d2ce7755db07726a21040d03f4ba9fae7e639bea",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Right frame interrupted and shelves stippled."
+    },
+    {
+      "id": "v2-catalogue-mask-0505",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "a45076c2424b90ca3d5128bb1601920df3c7c1b33d80b6226da0542a61bfe37b",
+      "exportSha256": "fb53441c190c8bb9925b91223e4a43977992d2429ab517d076baba5e1f90b3c0",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "The large M remains outlined on white and the lower edge has chipped trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0507",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "a4c9f8e50d2dddaaf8caec7eb4038110ef3b57dc9fdafc35f17a382263df6eaa",
+      "exportSha256": "b15f213ff004d4771fe2791b97ceedcebaec8fc17a42703d7ceec4e4ecc21b95",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0516",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "a8672e1e74b83857506fc8f156a84c56687d558a5614c6c26388dacbeebf98ac",
+      "exportSha256": "2aa40827fcaf36a34313c2ca0e64ec7866bb961cca315eaf82070d278fb2a9e7",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0518",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "a89552cb3f7e1c25f62070b905dce960ea2777024dff519db32d5955c386ca2f",
+      "exportSha256": "ed04002b1a7e63e7eeb8375384a0417e561c4804332f290fda62c449c8d7e74c",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0522",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "aa2864eef3df273eb3ae08359b829c407f40268dd0c8dfdff0d681a31665b219",
+      "exportSha256": "99dc70535da73eb61c316e9de418494b50b1a226c82e60cdd948bbd39f8ecceb",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0524",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "aaeeb1f422c468524dfd626e6ef8eb2e0ab293596836b742afdca0a933a7991c",
+      "exportSha256": "88c229ae992ffc73b758ad1999985de517a62976efe7d78a1187d8b0a3860d00",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0526",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "ab2ae79919417a87e6de1c1dee0eded75bae640307b0249b9ccdadaee344333b",
+      "exportSha256": "d5af226a968bf3352d3dfdebfb9ba3eea2c680d4ff1e9b333d474e012777acb2",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Colored streaks cover the number plates and shelf rails."
+    },
+    {
+      "id": "v2-catalogue-mask-0527",
+      "artwork": "custom-diagonal-usto",
+      "sourceSha256": "abe03092edd8e2bafaaf76f2e11cdb3b06e74f8e5ff590a118cf009c8bb2fc2f",
+      "exportSha256": "0bd990eb63f3ea678a0ff488f2142de2ffa668a32e3026e9219b0cdbac9303b0",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Shelf edges blend into blotches and the exterior letter outline remains."
+    },
+    {
+      "id": "v2-catalogue-mask-0529",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "ad026a053f67cafeed62d4ba9c8f91d5601f714f1a4155966a275edab09f8d66",
+      "exportSha256": "2b30858d0abcbe71f37f86f62d4c2b4bf1d1199d4511cea47b74860ba29a35db",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0530",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "ad7966754ac3d6e956d5ba63782e8f8e534f88b19ff9dc81af744bb1ac1b82a4",
+      "exportSha256": "d9cd2cdbbf0943e7c74020863908406b08f4050a1dd2e56dd7e0c82048ee46af",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0542",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "b295cd95470d0c31f22685d684bce59abfe91da186438e58d520c13a216cb852",
+      "exportSha256": "23a1b9f2b6a335369cfed89a01258e165f77e2fec15d7bb4827a1131295ea048",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0546",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "b3a17c54c97023b507fd0a3976e293142ab6196700ff82c6202b6844dcd69a60",
+      "exportSha256": "32ab067701b6531ca7e213d941f028dc4bce43da333240e3b1d227e236e30505",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0549",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "b523fbfe2379198b474cf1656daafc2488712b71a2e7d2dc27ca663e7b6e217c",
+      "exportSha256": "67c761d27724abf6b4796720a158a00e2561051bb39e08a1e9cec02b7075b4f1",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0555",
+      "artwork": "custom-diagonal-usto",
+      "sourceSha256": "b6298d4e622870c4406fe7afc88a6c2ad3c88d4e801046e1ae9b3389bffae4c3",
+      "exportSha256": "6876bd54f94d734e3b9a464996386ef9e8299d33f741c03d2e27c6b9dfe10e48",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Smears obscure cavity structure and leave an exterior outline."
+    },
+    {
+      "id": "v2-catalogue-mask-0560",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "b7ebfb67a744034d82d7de40e40047327f43c718500b4f915085ee557a03d318",
+      "exportSha256": "f493bf7136e2b158baa099343e8c8ec0fb7b19c501ff9333495fe2d98540da51",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Bright chips and stair steps cross the horizontal rails and side."
+    },
+    {
+      "id": "v2-catalogue-mask-0564",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "ba3ddc2d31bcdcf61656b648d353c43cf4f11fd74e702fcfb7670d9e46779c8f",
+      "exportSha256": "512dacd480be305f02eeb59609c5349502c5b468ffee82e5fa26bff2cc218ec2",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0565",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "bab31beb251b9a299359631c05c67d4013171d979747a526a42bcad414405bf1",
+      "exportSha256": "be9261cce173848ce85ee56ae65a4cdf01b80430f4dfb36aca7020fe006240c6",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0570",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "bc489cecf934a7b95c52325fba1653ec688830f3cf58ce0fa8cf9e607fb81360",
+      "exportSha256": "7ccd37dad9a466d3d898fd33f0a5b9e3624efd33ac118315d9025d6888cd3338",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Horizontal tan trim and latch details are interrupted."
+    },
+    {
+      "id": "v2-catalogue-mask-0574",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "bcfa81ea6ea3f4aa3f99d53a6b063d9720118673c060caafb73b92c30b22e3f5",
+      "exportSha256": "65c198a27ef9f676ecc7664bf29da8aa0624db7191daa6e402a4d0450156cb4c",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0585",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "bfdc3efd5027352d541ba9f061bf3340e1c3a6db04dae2235bce02d1739a705c",
+      "exportSha256": "a8b9e7a53eb0ae4481580e9a07eb8056c51bc460e247ad871b3c606198424661",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Scars on the interior shelf edge and missing color along the left rail."
+    },
+    {
+      "id": "v2-catalogue-mask-0586",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "c00c25aaeeafd5aa2046b88db5072e8514caf3afe2d2ea8824d11f1ecb6e6841",
+      "exportSha256": "81d14a1db02178d58b6bd13741b4193289a4fc4a8cc9675e4205f7b4f0925f4f",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0589",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "c06a78b77c82c816cfdfbd712fcbb06a889f97cb3d54c2e79f66a5449bf7d02b",
+      "exportSha256": "3e24bf8e4757dcf506ae31376fc9131e3df9d785a3ba546d07d4af3fbd9e39c9",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0596",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "c321f68868f8681cd78003babc39ea7b96e3bc4f35164f6ddb8182c231360c79",
+      "exportSha256": "e102d7da5cad261bd90189591ce7e90c01695493b04d135af6340818fcdb7a0c",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0597",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "c372fbdd699adf736064846a96df195fd097460b79c5a9e62980d4ce5b4fad53",
+      "exportSha256": "d1c6a2f0a4d6889b00419ee98ad053ee26b01d3c70a57e6fa1fc3dadf3463bc5",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0603",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "c4d9066e16662f0ab749f2eb2c246a14850506aaef492af837071f663299fe25",
+      "exportSha256": "666e7aa473820264152308d4a47c7c5ad2c538cd1f812abd2aa4e4fcad21480b",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Material is cut out of the vertical trim at multiple spots."
+    },
+    {
+      "id": "v2-catalogue-mask-0609",
+      "artwork": "custom-configurations",
+      "sourceSha256": "c88bb5297bbf17370b82d443548ac97e496680bdbb1ce87be0d2485204e9f630",
+      "exportSha256": "a41822e742e0fafcbda7fe1b886a7998d4f5ac3e756f1b3eb94059eedd714ca7",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0616",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "cae641e72bdd76bdada89b7627e8d963e66a763121e54613597324a1e550ec1f",
+      "exportSha256": "6e69fab9d2f119ca55ed5b59bd3606ef0881d4eadb2773e0543f3a0413fd0e94",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Trim is split and the plate and background show remaining edge traces."
+    },
+    {
+      "id": "v2-catalogue-mask-0621",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "cc07f5ce7698f0400ff375e73e128b525c70ddb37c9b24c76627ba9d0396ebbf",
+      "exportSha256": "54e14bdb05d7303d444eb138c1cf0b546620ab4183fe7581a4cda6868937a131",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0625",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "ccdb167bd76ee90a41d3851aff22ea9ce76537dc5b4d6ae964dc6cde072478c8",
+      "exportSha256": "3e4094d50e99fcd8d89a10c354a78474587eb8dca73db3d45ced1432b1bb5e36",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Pale letter traces and discolored latches in the black recess."
+    },
+    {
+      "id": "v2-catalogue-mask-0636",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "cf84d011b59b5ee0484e02527d8d0ac8fdcd25574ae5b5af86e433d6aabc1f57",
+      "exportSha256": "906f1516d1990054e1191445fd6ab9a0517e1cdbe2d71292d40ac9c9bab10627",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Faint outlined letters on white and divided panel trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0643",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "d333b754eaee93fa6c33a0337398e3ff76f78ace292d6a7fc8a526d11d9a3a11",
+      "exportSha256": "f84fe1d435b85e7336e1cd8249da337d1e7da8a11894644c881837dccbe434cd",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0647",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "d4589fcde0245435415273f2f23954a44cc747b7b99424152645a849ba8a3503",
+      "exportSha256": "6fba9aceee90950e847dac5bc343c7121a8a51e8f8218ca9791f950a785fdaf3",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Sharp white chips and small but visible gaps in the door-frame trim."
+    },
+    {
+      "id": "v2-catalogue-mask-0648",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "d516a90172a8eab6a71d5e5af491234a32ad22b98762c923ef26fe99ef5537ae",
+      "exportSha256": "29892757d71620f6ac5160571ab179e1448da2f840d9591d0ab5092fb94a2f92",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0650",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "d5c6a815a912805a860631fb154f4ffaa6a806a5c797e740e792ebbc31a0dc76",
+      "exportSha256": "3b3c6f330b35b2295026e0ec07b318c7b363ba09eaefb9bb2488906b214b73cb",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0655",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "d6e6336b9698e9168e0b92534785db5034d6d7ad6310d39bd4946a36e725a169",
+      "exportSha256": "3ea95cca70a558f8853482923e65afac7b963c5389d0f77d53bd7152b39493f9",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Chipping and speckling around the outgoing slot and right-hand plate."
+    },
+    {
+      "id": "v2-catalogue-mask-0658",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "d8bf8c8cdb701f6452faa4dc17e7db51a23467022710b7115d97e63faa3762e8",
+      "exportSha256": "61f9d8e0dbde6d30cfbd213408b52527b4ddb1772e8f87a6dfcce06b0e8384e0",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Black ghost outlines and gouges inside the open recess."
+    },
+    {
+      "id": "v2-catalogue-mask-0661",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "db1862c311ec51f385755a2f47b6b996ef1d1c8e50acfbfc565dbbee2c370edd",
+      "exportSha256": "03576c4db28a31be147dbdd98baa7f3521ce2259fd160c6c6858f6d3c17cecb9",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Bright scalloped chips and a broken outgoing-letter slot."
+    },
+    {
+      "id": "v2-catalogue-mask-0664",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "dc30edf31e5ffc8d48c83626e677bc7cb886fa9a0080a6f0c455370685b441d2",
+      "exportSha256": "1cd7c8906b813f53b012ebd924133b5a9dafa3e8b4270dd1e7d6896f019c33f1",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0665",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "dc93746b5533a928c1cc893a9f7112afac220024ac8f49e427023e7e43ee2f66",
+      "exportSha256": "2d736bf1d57833689395654413278ede9c6dd1ab51d28573db08ea443afeadfc",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Streaked metal trim through the outgoing slot and faint letter trails."
+    },
+    {
+      "id": "v2-catalogue-mask-0668",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "dd0f162350ccd5a58fcb22840f383263d0bf08db82a14ec1a9dded1b3b195c62",
+      "exportSha256": "8139d3ce1f67e9b2c70d4dffd9a2bd2b9e8c91044acb839b1e24c8ea684b2713",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Color fringes and ragged detached lines around doors and shelves."
+    },
+    {
+      "id": "v2-catalogue-mask-0670",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "dd81f3597d01109f77c3e31d6319a63cdeaceae58dee1610381691da120ef60f",
+      "exportSha256": "27439f7e821981a7420504694e53c5a484e402dfa7a0ac96def7a4da3de36ae6",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0678",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "e01fb76d47836a8385a4f2c290726cc592f7e319b9355f6e7b9e97f178415bcc",
+      "exportSha256": "0381038c5ff8822f959125e8eb0454608eeabb8fa8dbfda0b7c3f87e8db0aeda",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "White scuff below the slot and dark streaks beside a latch."
+    },
+    {
+      "id": "v2-catalogue-mask-0681",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "e0950e3efb6d46a265e6c1f385086b073ea3d3e607fc10b187f59e0ea815e98d",
+      "exportSha256": "9c75b64621097e417e9179258aa449e60167fee3664c977c74319da67893ec60",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0686",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "e22e247e579282e05340001c1c170be86be77a1fc70effde4562eeb27f967c87",
+      "exportSha256": "1f8d4130d5345eb57c65db1b7591a57ad6daa5da552ef13b1637d5f31084a654",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Patch and rail gaps show on the left and lower frame."
+    },
+    {
+      "id": "v2-catalogue-mask-0688",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "e32920333a10f595cd0e7eff54443217a886b4f0ad6a6cf47d317eea16d1a595",
+      "exportSha256": "76cb38b627ff1d51bc8273215b424b35c3827fbfdaf8feff292adb4e0fd573de",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0689",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "e34fad235ef23f5d302abc7b29b05505033c0b3019443a3725420d460c5b5cad",
+      "exportSha256": "4fdeaec81a17d1c543e201fb55352de4be41b08e09ce247ac52f458b2aa00923",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0693",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "e3ce82dfcff201d940de908456bd2be4a34bf59e02785f73bf57c526d0ecaafe",
+      "exportSha256": "ef74d8837391ba3f062794ecf053e6186a60991ec862074652e04f012aec688e",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Long pale diagonal patch remains on the right door and the vertical trim is split."
+    },
+    {
+      "id": "v2-catalogue-mask-0697",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "e43c1c30ff9f20ac5b1bb6d253c5f40f1402f0f11f5de0cff04415ccf7b9afc1",
+      "exportSha256": "7d2bf26fdec76982ee37e73289d474a877c69d64ff506cff67df9874a9974357",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0703",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "e6ba09f473f89668c118bdbd892ce15cf06fc1070cbdd2c2d1f76df0aa60205c",
+      "exportSha256": "89207e45fb2b3136a1bd39b5f004b11233a591ee89b97b5b63f0298c919819be",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0707",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "e72cc4fc6394529bb46362331dfbb162aec27bdfc0e1d78bf717e42aa7074431",
+      "exportSha256": "28227a40ead1ece0c5b7ea4845791d86ad1e79563174fda1c0dbafefa13a25b9",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0710",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "e77262244a6ea42c040f434cf5a22efbcf9981595c388bd9388c0e2107f276e0",
+      "exportSha256": "e962c9168d891ded070f09b25873d8273fd31bdcfeb920084eb89da3baec7fa0",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0714",
+      "artwork": "custom-diagonal-ustom",
+      "sourceSha256": "e89655c763a3fa2e7454e47c62f1c5a2dfc1304f9308a1b94cc677da3836ec0a",
+      "exportSha256": "d5334d2a45e900115f1d9d5cdb3974d9531bdfab418756df8fdafa208b4bd6a1",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0728",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "ecba2df6e55ccf55698553914709d3eb178674a8d3d1db44b1c9a111a6e8900b",
+      "exportSha256": "1d732fb3ef5e269f291a1ddbe6462d4d941748d84df0ad6e75443ab58bc7f4eb",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0731",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "ed5de041c3ae652350d281ca3c261e5a4a49263cc8f24ceac1e6a0c62463c568",
+      "exportSha256": "d419372b503274d437b6aeaa2c1aa0dbca6c96c02df0ff373b515024b6c16cb2",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "White chips on the cavity and slot edges at native size, despite a clean overview."
+    },
+    {
+      "id": "v2-catalogue-mask-0741",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "f05f5d13f4aa8b5b2fcf6b6797d80004a98007c39869a54e319f58f2f9216ac1",
+      "exportSha256": "255e08abacdabbcbd843b53aaa8a8245b4ff17295258a1a36c4343491d6ba747",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Slot edge and tamper details remain brightened and broken."
+    },
+    {
+      "id": "v2-catalogue-mask-0745",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "f2f5806e9ae0789a3b2e3206973fb84a0d2ca0e341572e70bfb885c8ec4b6dcb",
+      "exportSha256": "6474d8268061c55533290037279720bdd8bf5ec55508d6dbe04bc117164d3dd6",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0752",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "f48710b441fe999119867881d392bbfeeae87c72ea6837b75eab720268fbe757",
+      "exportSha256": "7d9586ff0cbfd654a41856262589f09b2f60704dbd190da1fadf806e86141216",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "White scar beside the left cavity rail and interior residue."
+    },
+    {
+      "id": "v2-catalogue-mask-0754",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "f52ef0bc887fec275c29e6f7d8bbd744b8e2c98ff06b259601ae62882a66acc3",
+      "exportSha256": "aac5cbf448cf75adbb23a7b606a24fdf075c3fe4497114aad54386cc0b5586b8",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Patches obscure part of the shelf and door seams, with a faint exterior outline."
+    },
+    {
+      "id": "v2-catalogue-mask-0761",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "f778592ce72b41dcbaa31b056e54488565419dc6dc88e1979fbe72d3c52d8a5d",
+      "exportSha256": "178f111fcc8631472a10032b38bfa4b147b2a1f8194f4354c8361cb4a5ed6d69",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0770",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "f962fd64c904304489b5b048a4d7da9893578a970c38bb40a8c31f09b16231f3",
+      "exportSha256": "22d863a4aa847f6901463e85edf8ba7893b7c274aa37731ccfce98e2253a0cac",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Bright irregular chips on the right edge and a distorted parcel plate."
+    },
+    {
+      "id": "v2-catalogue-mask-0778",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "fc6fc008b59e9887f828d921186f4556e93cfbe1be3307f990eb50cda6fa5d88",
+      "exportSha256": "c9248a8152ffab65e5b0aeb849cb8a1974401eb2f9e9c0d0811f7b51773c0103",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Dark scratches and letter-shaped residue across the interior."
+    },
+    {
+      "id": "v2-catalogue-mask-0780",
+      "artwork": "custom-configurations",
+      "sourceSha256": "fcad9a9580accce4fbf1ac47e9afd49ac9347b1d85ba0f7a0a4ed520d5a8bb89",
+      "exportSha256": "7057e493c686070de503f7c1d943105cbe79466a1ff2214f1f4822fc854c6f0c",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0790",
+      "artwork": "custom-configurations-available",
+      "sourceSha256": "ff3469db74ed9b92a86a24b3c5dc98834fa0243f7b7190bd6e72aa536529d6cb",
+      "exportSha256": "20f073734edd6a5d1e7341a1823683e7ec9f155361c9a02d28272d234b893a4e",
+      "review": "whole-image-comparison",
+      "shopReady": false,
+      "finding": "Visible residual mark or product repair artifact in the whole-image comparison."
+    },
+    {
+      "id": "v2-catalogue-mask-0792",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "ffe5c24fb60097367699ac63a3601f4f64bcd6bdf76254f8d3a62724156907d7",
+      "exportSha256": "fd86089194075c2c7396ef58a6b8e44cd566461c04bc7f5ff722e943e66b0657",
+      "review": "six-native-crops",
+      "shopReady": false,
+      "finding": "Bright white scars on the outgoing slot, trim and lower corner."
+    }
+  ]
+}
