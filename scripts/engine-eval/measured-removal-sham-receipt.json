@@ -199,5 +199,17 @@
     "packing": 11,
     "typecheck": "pass",
     "typecheckScripts": "pass"
+  },
+  "independentRealMarkComparison": {
+    "casesRequested": 144,
+    "status": "No complete receipt",
+    "reason": "The shared test slot wait lasted about 77 minutes. The paired 168-case run started late and was stopped after 22 minutes of execution at lane close."
+  },
+  "catalogue": {
+    "savedLookParity": "30/30",
+    "roleProgramParity": "30/30",
+    "testFiles": 1,
+    "tests": 4,
+    "scope": "Ran before replacing the per-channel range with the nearest-colour comparison."
   }
 }
