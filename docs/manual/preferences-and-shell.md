@@ -1,6 +1,6 @@
 # Preferences, the action bar, and handoff
 
-**Quick start:** open **File ▸ Preferences…** to change the workspace, use **Window ▸ Reset Workspace** only when the saved layout is unusable, and treat handoff text and notifications as summaries rather than project files.
+**Quick start:** open **Edit ▸ Preferences…** to change the workspace, use **Window ▸ Reset Workspace** only when the saved layout is unusable, and treat handoff text and notifications as summaries rather than project files.
 
 Four small surfaces that the rest of the manual only mentions in passing: the **Preferences**
 dialog, the **contextual action bar** that floats over the canvas in Essentials, the **Editor
@@ -18,9 +18,8 @@ and Linux, **Cmd** reads as **Ctrl** throughout.
 
 ### Opening it
 
-Choose **Edit ▸ Preferences…**. There is no keyboard shortcut. From the command palette
-(**Cmd/Ctrl+K**) search `preferences` — the palette strips the trailing ellipsis, so the entry is
-titled **Preferences** under the **Edit** group, and it also answers to the aliases *settings*,
+Choose **Edit ▸ Preferences…** from Start or the editor. You can also open **Search Commands**
+(**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
 
 The dialog is titled **Preferences**. Close it with **Done**, the footer's one button, the **✕** in the header
@@ -115,8 +114,10 @@ touch the document, and it does not delete presets or saved colours.
 ### Colors
 
 Two colour wells, **Foreground** and **Background**, each printing its current hex value.
-**Reset Colors**, on the Colors section's heading row, restores the defaults — foreground **#F2F2F4**, background
-**#17171A** — which is the same action as pressing **D** on the canvas. **X** swaps the two.
+Changing a colour here sets the working colour immediately and saves it for the next time you open the editor.
+**Reset Colors** restores both the working and saved defaults, foreground **#F2F2F4** and background **#17171A**.
+Picking colours outside Preferences, pressing **D** to reset on the canvas, and pressing **X** to swap
+the two are changes to the current session.
 
 Setting a colour here adds it to the Color panel's recent colours, exactly as picking a colour
 anywhere else does. See [Colour, profiles, and scopes](color-management.md) for palettes and the
@@ -131,7 +132,7 @@ picker.
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
-| Foreground and background colour | No — back to the defaults above |
+| Foreground and background colour | Yes — changes made in Preferences are saved locally |
 
 Saved-locally means this browser profile on this device. Nothing here travels in a `.gimpshop`
 project file, and nothing here is uploaded. See

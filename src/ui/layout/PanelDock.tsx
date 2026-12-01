@@ -470,9 +470,10 @@ export function PanelDock({
         return true;
       }
 
-      if (request.effect) {
-        const { documentId, layerId, nodeId } = request.effect;
-        if (state.document?.id !== documentId || state.activeLayerId !== layerId || state.selectedEffectId !== nodeId) {
+      const destination = request.target;
+      if (destination) {
+        if (state.document?.id !== destination.documentId || state.activeLayerId !== destination.layerId
+          || (destination.kind === 'effect' && state.selectedEffectId !== destination.nodeId)) {
           state.acknowledgePanelDockFocus(requestGeneration);
           return true;
         }
@@ -480,11 +481,22 @@ export function PanelDock({
         const viewport = dock?.querySelector<HTMLElement>(
           state.experienceMode === 'essentials' ? '[data-essential-panel-scroll="properties"]' : '[data-pro-dock-scroll="inspector"]',
         );
-        const editor = viewport?.querySelector<HTMLElement>('[data-effect-editor]');
-        if (!viewport || !canFocusPanelDockTarget(editor) || editor.dataset.effectEditor !== nodeId) return false;
-        editor.focus({ preventScroll: true });
-        if (document.activeElement !== editor) return false;
-        revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
+        if (!viewport) return false;
+
+        if (destination.kind === 'effect') {
+          const editor = viewport.querySelector<HTMLElement>('[data-effect-editor]');
+          if (!canFocusPanelDockTarget(editor) || editor.dataset.effectEditor !== destination.nodeId) return false;
+          editor.focus({ preventScroll: true });
+          if (document.activeElement !== editor) return false;
+          revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
+        } else {
+          const disclosure = viewport.querySelector<HTMLElement>(`[data-inspector-section="${destination.id}"]`);
+          const button = disclosure?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="true"]');
+          if (!disclosure || !canFocusPanelDockTarget(button)) return false;
+          button.focus({ preventScroll: true });
+          if (document.activeElement !== button) return false;
+          revealProPanelDockTarget(viewport, disclosure, state.experienceMode === 'essentials' ? 0 : undefined);
+        }
         state.acknowledgePanelDockFocus(requestGeneration);
         return true;
       }

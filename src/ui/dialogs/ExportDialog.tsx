@@ -78,7 +78,10 @@ import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSu
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { useEditorStore } from '@/state/editorStore';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { loadQuickExportPresets, loadLastExportPreset, saveQuickExportPreset, quickExportScale, quickExportSizeMatches, type QuickExportPreset } from '@/lib/export/quickPresets';
+import {
+  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, quickExportScale, quickExportSizeMatches,
+  saveQuickExportPreset, type QuickExportPreset,
+} from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportQuickPresetLabel } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
@@ -246,7 +249,7 @@ export function ExportDialog({
   const { receipt: deliveryReceipt, publish: publishDeliveryReceipt, clear: clearDeliveryReceipt } = useExportDeliveryReceipt(runRecord);
   const [previewRetryGeneration, setPreviewRetryGeneration] = useState(0);
   const [metadataPolicy, setMetadataPolicy] = useState<ExportMetadataPolicy>('strip-location');
-  const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
+  const [metadataDraft, setMetadataDraft] = useState<{ replacementEpoch: number; values: ExportMetadata } | null>(null);
   const [metadataOpen, setMetadataOpen] = useState(false);
   const [completionDetailsOpen, setCompletionDetailsOpen] = useState(false);
   const [primaryTooltipOpen, setPrimaryTooltipOpen] = useState(false);
@@ -338,6 +341,8 @@ export function ExportDialog({
   const deliveryMetadataSupported = deliveryFormats.some(formatCarriesExportMetadata);
   const deliveryQualitySupported = deliveryFormats.some((format) => exportFormatUsesQuality(format, exportBackground));
   const companionTransparency = deliveryFormats.length > 1 && deliveryFormats.some((format) => format === 'png' || format === 'webp');
+  const exportMetadata = sourceCurrent && metadataDraft && metadataDraft.replacementEpoch === review.expectation.replacementEpoch
+    ? metadataDraft.values : EMPTY_EXPORT_METADATA;
   const hasMetadata = metadataPolicy !== 'strip-all' && exportMetadataHasValues(exportMetadata);
   const metadataFieldCount = (['author', 'copyright', 'description'] as const).filter((field) => (
     Boolean(exportMetadata[field]?.trim())
@@ -364,10 +369,24 @@ export function ExportDialog({
     setQueue(seedExportQueue([{ scale, suffix: '' }]));
     setExportScope(scope);
     setScopeFallbackNotice(notice);
-    if (preset.metadata) setExportMetadata(preset.metadata);
+    if (preset.id === 'last-used') {
+      const { replacementEpoch } = review.expectation;
+      const values = loadLastExportMetadata({ documentId: review.summary.documentId, replacementEpoch });
+      if (values) setMetadataDraft({ replacementEpoch, values });
+    }
     setBitDepth(preset.bitDepth ?? 8);
     setQuickPresetId(preset.id);
     setPresetSaveNotice('');
+
+    if (preset.id === 'last-used') {
+      const { maxBytes } = preset;
+      setByteLimitDraft(maxBytes === undefined ? INITIAL_EXPORT_BYTE_LIMIT_DRAFT : {
+        ...INITIAL_EXPORT_BYTE_LIMIT_DRAFT,
+        enabled: true,
+        value: maxBytes.toString(),
+        unit: 'bytes',
+      });
+    }
   };
   const chooseFormat = (format: ExportFormat) => {
     rememberFormatDraft();
@@ -693,7 +712,7 @@ export function ExportDialog({
     setExportScope('document');
     setScopeFallbackNotice(null);
     setMetadataPolicy('strip-location');
-    setExportMetadata(EMPTY_EXPORT_METADATA);
+    setMetadataDraft(null);
     setMetadataStatusMessage('');
     setBitDepth(8);
     setQuickPresetId('');
@@ -1148,14 +1167,15 @@ export function ExportDialog({
     presetInventory.announce(exportPresetApplied(preset.name, Boolean(scopeResolution.notice), id.startsWith('session:')));
   };
   const updateExportMetadata = (field: keyof ExportMetadata, value: string) => {
+    if (!sourceIsCurrent(review)) return;
     setMetadataStatusMessage('');
-    setExportMetadata((current) => ({ ...current, [field]: value }));
+    setMetadataDraft({ replacementEpoch: review.expectation.replacementEpoch, values: { ...exportMetadata, [field]: value } });
   };
   const clearExportMetadata = () => {
     if (!hasMetadata) {
       return;
     }
-    setExportMetadata(EMPTY_EXPORT_METADATA);
+    setMetadataDraft(null);
     setMetadataStatusMessage('Metadata cleared.');
   };
   // ── 6. Export Batch Recovery ─────────────────────────────────────────────────
@@ -1949,7 +1969,7 @@ export function ExportDialog({
                         </button>
                       </div>
                       <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
-                      <fieldset className="space-y-2" disabled={!deliveryMetadataSupported}>
+                      <fieldset className="space-y-2" disabled={!sourceCurrent || !deliveryMetadataSupported}>
                         <legend className="sr-only">Copyright and authorship metadata</legend>
                         <label className="block">
                           <span className="mb-1 block text-[10px] text-muted">Author</span>

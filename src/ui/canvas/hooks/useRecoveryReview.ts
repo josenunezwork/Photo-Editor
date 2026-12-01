@@ -10,6 +10,7 @@ import {
   type RecoveryInventoryReadResult,
   type StoredSession,
 } from '@/lib/platform/sessionRecovery';
+import { forgetRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, RECOVERY_STARTUP_NOTICE_COPY as noticeCopy, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
@@ -32,6 +33,7 @@ export interface RecoveryReviewRow {
   key: string;
   summary: string;
   age: string;
+  mayMissLatestEdits: boolean;
   selected: boolean;
   refreshIdentity: string | null;
 }
@@ -53,10 +55,18 @@ const CLOSED_REVIEW: ReviewState = { open: false, phase: 'ready', inventory: 'un
  * back a direct restore; `single` names the one checkpoint when exactly one was offered.
  */
 type StartupNotice =
-  | { kind: 'read'; visit: object; single: { name: string; age: string } | null }
+  | { kind: 'read'; visit: object; single: { name: string } | null; message: string; missing: string[] }
   | { kind: 'unavailable' | 'unconfirmed'; visit: object };
 
-/** The presented startup notice: one line, Restore (or Review after a failed read) and Dismiss. */
+function startupMessage(notice: StartupNotice): string {
+  return notice.kind === 'read' ? notice.message : noticeCopy[notice.kind];
+}
+
+function startupActionLabel(notice: StartupNotice): string {
+  return notice.kind === 'read' && notice.missing.length === 0 ? noticeCopy.restore : noticeCopy.review;
+}
+
+/** The presented startup notice offers Restore or Review and Dismiss. */
 export interface RecoveryStartupNoticeView {
   kind: StartupNotice['kind'];
   message: string;
@@ -100,7 +110,12 @@ function refreshIdentity(session: StoredSession): string | null {
   return witness ? JSON.stringify([witness.tabId, witness.tileDocumentId, witness.checkpointId, session.savedAt]) : null;
 }
 
-function rowsFor(sessions: readonly StoredSession[], selected: ReadonlySet<string> = new Set<string>(), inventory: readonly StoredSession[] = sessions): RecoveryReviewRow[] {
+function rowsFor(
+  sessions: readonly StoredSession[],
+  selected: ReadonlySet<string> = new Set<string>(),
+  inventory: readonly StoredSession[] = sessions,
+  departure = readRecoveryDeparture(),
+): RecoveryReviewRow[] {
   const now = Date.now();
   const identityCounts = new Map<string, number>();
   for (const session of inventory) {
@@ -110,10 +125,14 @@ function rowsFor(sessions: readonly StoredSession[], selected: ReadonlySet<strin
   return sessions.map((session) => {
     const key = checkpointKey(session);
     const modernIdentity = refreshIdentity(session);
+    const checkpoint = identity(session);
+    const expectedCheckpoints = departure.get(checkpoint.recordKey);
     return {
       key,
       summary: recoverySummary(session),
       age: recoveryAgeLabel(session.savedAt, now),
+      mayMissLatestEdits: expectedCheckpoints !== undefined
+        && (checkpoint.checkpointId === null || !expectedCheckpoints.includes(checkpoint.checkpointId)),
       selected: selected.has(key),
       refreshIdentity: modernIdentity !== null && identityCounts.get(modernIdentity) === 1 ? modernIdentity : null,
     };
@@ -148,13 +167,12 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   }, []);
   // Startup never opens the review: it tells. With the editor on screen (no Hub), the existing
   // toast carries the same line and action into the notification history.
-  const presentStartup = useCallback((notice: StartupNotice, single: { name: string; age: string } | null = null, count = 0) => {
+  const presentStartup = useCallback((notice: StartupNotice) => {
     setStartupNotice(notice);
     const announceStartup = controllerRef.current.announce;
     if (!announceStartup || useEditorStore.getState().hubOpen) return;
-    const message = notice.kind === 'read' ? (single ? noticeCopy.single(single.name, single.age) : noticeCopy.waiting(count)) : noticeCopy[notice.kind];
-    announceStartup(message, notice.kind === 'unconfirmed' ? 'error' : 'info',
-      { label: notice.kind === 'read' ? noticeCopy.restore : noticeCopy.review, run: () => controllerRef.current.noticeRestore() });
+    announceStartup(startupMessage(notice), notice.kind === 'unconfirmed' ? 'error' : 'info',
+      { label: startupActionLabel(notice), run: () => controllerRef.current.noticeRestore() });
   }, [setStartupNotice]);
 
   useLayoutEffect(() => {
@@ -177,6 +195,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   const observeHandled = useCallback((session: StoredSession) => {
     if (!controllerRef.current.lifetime) return;
     const checkpoint = identity(session);
+    forgetRecoveryDeparture([checkpoint.recordKey]);
     const handled = controllerRef.current.handled;
     handled.delete(checkpoint.recordKey);
     handled.set(checkpoint.recordKey, checkpoint);
@@ -242,10 +261,13 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         seen.add(key);
         return true;
       });
-      if (startup && eligible.length === 0) return;
+      const departure = readRecoveryDeparture();
+      const inventoryTabIds = new Set(inventory.map((session) => identity(session).recordKey));
+      const missing = [...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && !tabIsOpen(tabId));
+      if (startup && eligible.length === 0 && missing.length === 0) return;
       controllerRef.current.offered = eligible;
       const chosenIdentities = new Set(previousRows.flatMap((row) => row.selected && row.refreshIdentity !== null ? [row.refreshIdentity] : []));
-      const rows = rowsFor(eligible, new Set<string>(), inventory);
+      const rows = rowsFor(eligible, new Set<string>(), inventory, departure);
       for (const row of rows) {
         row.selected = row.refreshIdentity !== null && chosenIdentities.has(row.refreshIdentity);
         if (row.selected) controllerRef.current.selected.add(row.key);
@@ -253,15 +275,21 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       if (startup) {
         // Offers are held for a direct restore; the review itself stays closed until asked for.
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
-        const single = eligible.length === 1 ? { name: eligible[0]!.name, age: rows[0]!.age } : null;
-        presentStartup({ kind: 'read', visit: request, single }, single, eligible.length);
+        const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
+        const message = [
+          single ? noticeCopy.single(single.name, rows[0]!.age) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
+          rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies) : '',
+          missing.length > 0 ? noticeCopy.missing(missing.length) : '',
+        ].filter(Boolean).join(' ');
+        presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message, missing });
         return;
       }
       setState({
         open: true,
         phase: 'ready',
         inventory: 'read',
-        notice: inventory.length > 0 && eligible.length === 0 ? RECOVERY_REVIEW_NONE_AVAILABLE : copy.inventoryRead,
+        notice: missing.length > 0 ? noticeCopy.missing(missing.length)
+          : inventory.length > 0 && eligible.length === 0 ? RECOVERY_REVIEW_NONE_AVAILABLE : copy.inventoryRead,
         rows,
         visit: request,
       });
@@ -356,6 +384,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       const rows = await deleteSelectedRecoveryCheckpoints(deletion.rows);
       if (controller.lifetime !== lifetime || controller.request !== visit || controller.deletion?.identity !== deletionId) return;
       const cleared = new Set(rows.filter((row) => row.outcome === 'cleared').map((row) => row.key));
+      forgetRecoveryDeparture(controller.offered.filter((session) => cleared.has(checkpointKey(session))).map((session) => identity(session).recordKey));
       controller.offered = controller.offered.filter((session) => !cleared.has(checkpointKey(session)));
       for (const key of cleared) controller.selected.delete(key);
       controller.deletion = { identity: deletionId, rows };
@@ -489,8 +518,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     const controller = controllerRef.current;
     const notice = controller.startupNotice;
     if (!notice || controller.operation) return;
+    if (notice.kind === 'read') forgetRecoveryDeparture(notice.missing);
     setStartupNotice(null);
-    // Dismiss only hides; it releases the held offers exactly as Not Now does, deleting nothing.
+    // Like Not Now, Dismiss releases held offers without touching checkpoint storage.
     if (controller.request === notice.visit) {
       controller.request = null;
       controller.offered = [];
@@ -501,14 +531,13 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   }, [setStartupNotice]);
 
   const noticeVisible = startupNotice !== null && !state.open
-    && (startupNotice.kind !== 'read' || (state.visit === startupNotice.visit && state.rows.length > 0));
+    && (startupNotice.kind !== 'read'
+      || (state.visit === startupNotice.visit && (state.rows.length > 0 || startupNotice.missing.length > 0)));
   const single = startupNotice?.kind === 'read' ? startupNotice.single : null;
   const startupNoticeView: RecoveryStartupNoticeView | null = noticeVisible ? {
     kind: startupNotice.kind,
-    message: startupNotice.kind !== 'read' ? noticeCopy[startupNotice.kind]
-      : single && state.phase === 'restoring' ? noticeCopy.restoring(single.name)
-        : single ? noticeCopy.single(single.name, single.age) : noticeCopy.waiting(state.rows.length),
-    actionLabel: startupNotice.kind === 'read' ? noticeCopy.restore : noticeCopy.review,
+    message: single && state.phase === 'restoring' ? noticeCopy.restoring(single.name) : startupMessage(startupNotice),
+    actionLabel: startupActionLabel(startupNotice),
     busy: state.phase !== 'ready',
     onRestore: () => controllerRef.current.noticeRestore(),
     onDismiss: dismissNotice,
