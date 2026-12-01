@@ -1720,6 +1720,13 @@ interface CachedWandPreview {
 const WAND_WORKER_PIXEL_THRESHOLD = 1_000_000;
 const WAND_PROGRESS_HINT_DELAY_MS = 200;
 const GRADIENT_MIN_DRAG_CSS_PIXELS = 4;
+/** Screen travel before a Free Transform press outside every handle starts rubber-banding the box. */
+const TRANSFORM_BOX_MIN_DRAG_CSS_PIXELS = 4;
+
+function transformBoxPressIsDrag(draft: TransformInteraction, clientX: number, clientY: number): boolean {
+  const press = draft.pendingPressClient;
+  return !press || Math.hypot(clientX - press.x, clientY - press.y) >= TRANSFORM_BOX_MIN_DRAG_CSS_PIXELS;
+}
 
 function snapshotRasterLayerGeometry(layer: Layer): RasterLayerGeometry {
   return {
@@ -5162,11 +5169,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         commitQuadTransform(draft);
       } else if (draft.mode === 'rotate') {
         commitRotation(draft);
+      } else if (draft.pendingPressClient) {
+        // A box press that never moved is a click: its rect is the layer's own
+        // box, and committing it would round a fractional offset or size into
+        // a stray undoable edit.
+        setInteraction(null);
       } else {
         commitTransform(draft.rect);
       }
     },
-    [commitQuadTransform, commitRotation, commitTransform],
+    [commitQuadTransform, commitRotation, commitTransform, setInteraction],
   );
 
   /** Abandon a Free Transform. Escape was likewise the only route out. */
@@ -6116,9 +6128,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const handle = transformHandle;
 
-      // No handle under the pointer: keep the pre-quad behavior of rubber-banding
-      // the layer box from a click anywhere. On a quad layer the box is superseded,
-      // so that drag would be a silent no-op — do nothing instead.
+      // No handle under the pointer: a drag keeps the pre-quad behavior of
+      // rubber-banding the layer box from its offset to the pointer. On a quad
+      // layer the box is superseded, so that drag would be a silent no-op — do
+      // nothing instead.
       if (!handle && layer.quad) {
         event.preventDefault();
         return;
@@ -6162,14 +6175,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         current: docPoint,
         // A quad layer's rotate arc spins its corners instead of the scalar angle.
         ...(rotate && layer.quad ? { startCorners: corners, corners, handleIndex: handle?.index ?? 0 } : {}),
-        rect: rotate
-          ? rect
-          : {
-              x: layer.offset.x,
-              y: layer.offset.y,
-              w: Math.max(1, docPoint.x - layer.offset.x),
-              h: Math.max(1, docPoint.y - layer.offset.y),
-            },
+        // The box is the layer's own until the pointer travels: the press point
+        // alone is not a size, or one click outside the box would resize it
+        // (and a click above or left of the offset would collapse it to 1×1).
+        ...(rotate ? {} : { pendingPressClient: { x: event.clientX, y: event.clientY } }),
+        rect,
         startRotation: layer.rotation,
         rotation: layer.rotation,
       });
@@ -6523,8 +6533,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Screen distance, so hand shake stays a click at any zoom. Once the press
+      // becomes a drag it stays one, even if the pointer comes back.
+      if (!transformBoxPressIsDrag(interaction, event.clientX, event.clientY)) {
+        event.preventDefault();
+        return;
+      }
+
       setInteraction({
         ...interaction,
+        pendingPressClient: undefined,
         current: docPoint,
         rect: normalizedRect(interaction.start, docPoint, event.shiftKey, false),
       });
@@ -6917,8 +6935,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
       commitRotation(interaction);
     } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
-      if (rectHasArea(interaction.rect)) {
-        commitTransform(interaction.rect);
+      // A drag commits the box its last move previewed, so pressing or letting
+      // go of Shift between that move and the release cannot reshape it. A
+      // press still pending is a click and commits nothing, unless the release
+      // itself is past jitter: the browser skipped the last move, so the
+      // release supplies the endpoint.
+      const rect = !interaction.pendingPressClient
+        ? interaction.rect
+        : transformBoxPressIsDrag(interaction, event.clientX, event.clientY)
+          ? normalizedRect(interaction.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)), event.shiftKey, false)
+          : null;
+      if (rect && rectHasArea(rect)) {
+        commitTransform(rect);
       } else {
         setInteraction(null);
       }
