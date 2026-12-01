@@ -11,8 +11,14 @@ type Interval = Readonly<{ start: number; end: number }>;
 type Window = Readonly<{ x: Interval; y: Interval }>;
 const EPSILON = 1e-8;
 
-export function groundedCropMarks(parts: readonly PartAtlasPartMeta[]): readonly NormRect[] {
-  return parts.filter(part => part.reliable && ['mark', 'text', 'label', 'logo'].includes(part.kind)).map(part => part.box);
+export function groundedCropMarks(parts: readonly PartAtlasPartMeta[], working: Size): readonly NormRect[] {
+  const grid = GENERAL_IMAGE_REMOVAL_GRID;
+  // Leave room for a bilinear tap on the working grid when a crop excludes a mark at its edge.
+  const dx = Math.ceil(grid / working.width), dy = Math.ceil(grid / working.height);
+  return parts.filter(part => part.reliable && ['mark', 'text', 'label', 'logo'].includes(part.kind)).map(({ box }) => ({
+    left: Math.max(0, box.left - dx), top: Math.max(0, box.top - dy),
+    right: Math.min(grid, box.right + dx), bottom: Math.min(grid, box.bottom + dy),
+  }));
 }
 
 function greatestCommonDivisor(a: number, b: number): number {

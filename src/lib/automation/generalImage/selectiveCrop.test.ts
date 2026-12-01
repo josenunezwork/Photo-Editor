@@ -49,6 +49,24 @@ describe('selective crop geometry and retained replay', () => {
     expect(planSelectiveCrop(source, spec, [{ ...caption, top: 8000, bottom: 9000 }])).toEqual(planSelectiveCrop(source, spec));
   });
 
+  it('leaves a resampling margin outside a grounded mark even when its raw box starts at the crop edge', () => {
+    const width = 100, height = 100;
+    const source = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
+    for (let y = 66; y < 72; y++) {
+      for (let x = 49; x < 58; x++) source.data.set([20, 30, 50, 255], (y * width + x) * 4);
+    }
+    const box = { left: 3000, top: 3500, right: 7000, bottom: 6500 };
+    const mark = { left: 4900, top: 6600, right: 5800, bottom: 7200 };
+    const spec = { ...base, box, width: 80, height: 80 };
+    const marks = groundedCropMarks([{ id: 'logo', kind: 'logo', label: 'Logo', box: mark, reliable: true,
+      coverage: 1, dominantRgb: [20, 30, 50] }], source);
+    const unguarded = applyLayerReframe(source, spec, null, 'preview', source, [mark]).raster;
+    expect(unguarded.data.some(value => value !== 255)).toBe(true);
+    const { raster, frame } = applyLayerReframe(source, spec, null, 'preview', source, marks);
+    expect(raster.data.every(value => value === 255)).toBe(true);
+    expect(renderRetainedOperationFrame(source, frame!.requestedSize!, frame!)).toEqual(raster);
+  });
+
   it('includes the complete grounded mark touching the subject at preview and native Keep', async () => {
     const source = { width: 101, height: 79, data: new Uint8Array(101 * 79 * 4).fill(255) };
     const box = { left: 2000, top: 2000, right: 6000, bottom: 6000 };
@@ -81,21 +99,21 @@ describe('selective crop geometry and retained replay', () => {
       resolveMatte: () => { throw new Error('Unexpected matte'); },
       runSource: () => { throw new Error('Unexpected Source'); },
     });
-    expect(groundedCropMarks(parts)).toEqual([mark]);
+    expect(groundedCropMarks(parts, source)).toEqual([{ left: 5642, top: 3773, right: 6600, bottom: 5227 }]);
     expect((await render([])).raster).toMatchObject({ width: 41, height: 41 });
     const preview = await render(parts);
-    expect(preview.raster).toMatchObject({ width: 46, height: 46 });
+    expect(preview.raster).toMatchObject({ width: 47, height: 47 });
     const frame = preview.reframeFrame!;
     const keep = renderRetainedOperationFrame(source, frame.requestedSize!, frame);
     const { centerX, centerY } = frame.crop!.transform;
-    const left = centerX - 23;
-    const top = centerY - 23;
+    const left = centerX - 23.5;
+    const top = centerY - 23.5;
     expect(left).toBe(20);
-    expect(left + keep.width).toBe(66);
-    const expected = new Uint8Array(46 * 46 * 4);
-    for (let row = 0; row < 46; row++) {
+    expect(left + keep.width).toBe(67);
+    const expected = new Uint8Array(47 * 47 * 4);
+    for (let row = 0; row < 47; row++) {
       const offset = ((row + top) * source.width + left) * 4;
-      expected.set(original.subarray(offset, offset + 46 * 4), row * 46 * 4);
+      expected.set(original.subarray(offset, offset + 47 * 4), row * 47 * 4);
     }
     expect(preview.raster.data).toEqual(expected);
     expect(keep.data).toEqual(expected);

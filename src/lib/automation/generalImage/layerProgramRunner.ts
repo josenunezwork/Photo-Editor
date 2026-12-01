@@ -764,7 +764,7 @@ export function resolveGenerativeProgramRegion(
   if (post.length === 0) return alpha;
   const spec = program.reframe;
   const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
-    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize, spec.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? []) : []));
+    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize, spec.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : []));
   if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
   const postAlpha = frame
     ? unwarpRetainedFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working'),
@@ -965,7 +965,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
   }
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
-  const cropMarks = program.reframe?.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? []) : [];
+  const cropMarks = program.reframe?.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : [];
   if (program.reframe?.kind === 'crop') requireCropGeometry(atlas.nativeSize, program.reframe, cropMarks);
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
