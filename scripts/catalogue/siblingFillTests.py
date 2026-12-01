@@ -68,7 +68,7 @@ class SiblingFillTests(unittest.TestCase):
         self.assertGreater(trials[0]['checkSamples'], 100)
         self.assertLess(trials[0]['final']['edgeP90'], trials[0]['initial']['edgeP90'])
         mask, excluded = artwork_planes(packed, target)
-        draft, stats = tone_and_fill(target, donor, accepted[0][3], mask, excluded)
+        draft, stats = tone_and_fill(target, donor, accepted[0][3], mask, excluded, packed[..., 2])
         self.assertIsNotNone(draft, stats)
         self.assertGreater(stats['changedPixels'], 1000)
         self.assertLess(np.mean(np.abs(draft[mask].astype(float) - clean[mask])), 12)
@@ -82,7 +82,7 @@ class SiblingFillTests(unittest.TestCase):
             target[size//2, size//2, 3] = 180
             mask, excluded = artwork_planes(packed, target)
             self.assertTrue(np.any(packed[..., 0][packed[..., 3] == 0]))
-            draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded)
+            draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded, packed[..., 2])
             self.assertIsNotNone(draft, stats)
             self.assertGreater(stats['changedPixels'], 1000)
             np.testing.assert_array_equal(draft[~mask], target[~mask])
@@ -103,7 +103,7 @@ class SiblingFillTests(unittest.TestCase):
         target, packed = mark(donor)
         mask, excluded = artwork_planes(packed, target)
         donor[mask, 3] = 120
-        draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded)
+        draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded, packed[..., 2])
         self.assertIsNone(draft)
         self.assertEqual(stats['reason'], 'donor-mask-coverage')
         self.assertEqual(stats['nativeRingP90'], 0)
@@ -111,7 +111,7 @@ class SiblingFillTests(unittest.TestCase):
     def test_refuses_uncatalogued_donor_with_the_same_red_mark(self):
         target, packed = mark(plant())
         mask, excluded = artwork_planes(packed, target)
-        draft, stats = tone_and_fill(target, target, np.eye(3), mask, excluded)
+        draft, stats = tone_and_fill(target, target, np.eye(3), mask, excluded, packed[..., 2])
         self.assertIsNone(draft)
         self.assertEqual(stats['reason'], 'donor-repeats-red-artwork')
         self.assertEqual(stats['nativeRingP90'], 0)
@@ -124,7 +124,7 @@ class SiblingFillTests(unittest.TestCase):
         clean[product, :3] -= 19
         target, packed = mark(clean)
         mask, excluded = artwork_planes(packed, target)
-        draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded)
+        draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded, packed[..., 2])
         self.assertIsNotNone(draft, stats)
         self.assertGreater(stats['backgroundFitSamples'], 150)
         self.assertLess(stats['toneOffset'][0], -12)
@@ -132,6 +132,20 @@ class SiblingFillTests(unittest.TestCase):
         self.assertGreater(white_interior.sum(), 3000)
         np.testing.assert_array_equal(draft[white_interior], clean[white_interior])
         np.testing.assert_array_equal(draft[~mask], target[~mask])
+
+    def test_rejects_a_donor_erasing_rails_visible_through_translucent_ink(self):
+        clean = plant()
+        target, packed = mark(clean)
+        mask, excluded = artwork_planes(packed, target)
+        target[mask, :3] = np.rint(.42 * clean[mask, :3] + .58 * np.array([189, 37, 12]))
+        packed[mask, 2] = 148
+        donor = clean.copy()
+        donor[148:178, 118:191, :3] = 153
+        draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded, packed[..., 2])
+        self.assertIsNone(draft)
+        self.assertEqual(stats['reason'], 'donor-changes-visible-structure')
+        self.assertEqual(stats['nativeRingP90'], 0)
+        self.assertGreater(stats['unmatchedVisibleEdges'], 24)
 
     def test_rejects_reserved_path_and_symlink_without_opening_files(self):
         with tempfile.TemporaryDirectory(dir='.tmp') as tmp:

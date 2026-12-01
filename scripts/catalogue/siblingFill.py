@@ -10,7 +10,7 @@ from time import monotonic
 
 import numpy as np
 from PIL import Image, ImageCms, ImageOps
-from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.ndimage import distance_transform_edt, gaussian_filter, maximum_filter, minimum_filter
 
 from cohortMaskBatch import load
 from cohortText import child, digest, safe, write_json
@@ -136,7 +136,38 @@ def neutral_background(rgb):
     return (rgb.min(axis=1) >= 245) & (np.ptp(rgb, axis=1) <= 7)
 
 
-def tone_and_fill(source, donor, matrix, mask, excluded):
+def visible_structure(source, donor, matrix, distance, matte):
+    # A flat patch of translucent ink attenuates a product edge without moving or reversing it.
+    matte_range = maximum_filter(matte, size=7) - minimum_filter(matte, size=7)
+    y, x = np.nonzero((distance >= 5) & (matte_range <= 6))
+    inside = (x >= 3) & (x < source.shape[1] - 3) & (y >= 3) & (y < source.shape[0] - 3)
+    y, x = y[inside], x[inside]
+    gray = gaussian_filter(luma(source), .65)
+    horizontal = gray[y, x + 2] - gray[y, x - 2]
+    vertical = gray[y + 2, x] - gray[y - 2, x]
+    across = np.abs(horizontal) >= np.abs(vertical)
+    slope = np.where(across, horizontal, vertical)
+    distinct = np.abs(slope) >= 14
+    y, x, slope = y[distinct], x[distinct], slope[distinct]
+    dx, dy = across[distinct].astype(int), (~across[distinct]).astype(int)
+    donor_gray = gaussian_filter(luma(donor), .65)
+
+    def at(offset):
+        return sample(donor_gray, project(matrix, coordinates(x + offset * dx, y + offset * dy, distance.shape)))
+
+    predicted = np.stack([(at(offset + 2) - at(offset - 2)) * np.sign(slope) for offset in (-1, 0, 1)])
+    aligned = np.max(np.nan_to_num(predicted, nan=0), axis=0) >= np.maximum(8, .55 * np.abs(slope))
+    failed_blocks = 0
+    for shift in (0, 24):
+        cells = ((y + shift) // 48) * (distance.shape[1] // 48 + 2) + (x + shift) // 48
+        support = np.bincount(cells)
+        missing = np.bincount(cells, weights=~aligned)
+        failed_blocks += int(np.count_nonzero((missing >= 24) & (missing > .30 * support)))
+    return {"visibleEdges": len(slope), "unmatchedVisibleEdges": int((~aligned).sum()),
+            "incompatibleEdgeBlocks": failed_blocks}
+
+
+def tone_and_fill(source, donor, matrix, mask, excluded, matte):
     """Estimate the colour change on the clean ring and write only authorised pixels."""
     y, x = native_ring(mask, excluded)
     if len(y) < 150:
@@ -172,8 +203,12 @@ def tone_and_fill(source, donor, matrix, mask, excluded):
     original = source[y, x, :3]
     if repeated_red_mark(original, rgb[:, :3], ring[valid], donor_ring[valid, :3]):
         return None, {**stats, "reason": "donor-repeats-red-artwork"}
+    distance = distance_transform_edt(mask)
+    stats.update(visible_structure(source, donor, matrix, distance, matte))
+    if stats['incompatibleEdgeBlocks']:
+        return None, {**stats, "reason": "donor-changes-visible-structure"}
     # A narrow internal feather preserves the untouched ring, even beside protected ink.
-    feather = np.clip((distance_transform_edt(mask)[y, x] + .6) / 2.5, 0, 1)[:, None]
+    feather = np.clip((distance[y, x] + .6) / 2.5, 0, 1)[:, None]
     corrected = rgb[:, :3] * gain + offset
     if white_offset is not None:
         # White sweep backgrounds do not inherit the lighting or finish of the product.
@@ -264,7 +299,8 @@ def run(root, batch, listings, out, plan_sha):
                 raise ValueError('Cohort mask source raster does not match the listing photo')
         mask_path = child(directory, 'cohort-mask.png')
         with Image.open(mask_path) as image:
-            mask, excluded = artwork_planes(np.asarray(image), source)
+            packed = np.asarray(image)
+        mask, excluded = artwork_planes(packed, source)
         item['maskSha256'] = digest(mask_path.read_bytes())
         if row['supportPixels'] != int(mask.sum()):
             raise ValueError('Cohort support pixel count disagrees with the plan')
@@ -281,7 +317,7 @@ def run(root, batch, listings, out, plan_sha):
             except (OSError, ImageCms.PyCMSError):
                 trial['reason'] = 'incompatible-donor-profile'
                 continue
-            draft, metrics = tone_and_fill(source, photo, matrix, mask, excluded)
+            draft, metrics = tone_and_fill(source, photo, matrix, mask, excluded, packed[..., 2])
             trial.update(metrics)
             if draft is None:
                 continue
