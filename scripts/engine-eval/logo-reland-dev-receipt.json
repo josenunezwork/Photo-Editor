@@ -1,0 +1,80 @@
+{
+  "sourceRevision": "8908d3474ff0b7ff71ccdb05e13a84ff8b3c6230",
+  "originalRevert": "eacd3cdfbe05bcc8e3bfe9504eac83cdd0566139",
+  "developmentOnly": true,
+  "providerCalls": 0,
+  "chromium": {
+    "sourceBank": "smb/mailboxes (numbered 01–40)",
+    "assets": [
+      {
+        "variant": "crop",
+        "prepared": [
+          236,
+          51
+        ]
+      },
+      {
+        "variant": "transparent",
+        "prepared": [
+          243,
+          59
+        ]
+      }
+    ],
+    "measurement": "Compare restored speck admission with the pre-speck detector using the same photos, artwork and renderer.",
+    "total": 80,
+    "reachedMeasuredMark": 78,
+    "retainedPreview": 78,
+    "retainedNative": 78,
+    "askPreview": 78,
+    "askNative": 76,
+    "withheld": [
+      "11:crop",
+      "11:transparent"
+    ],
+    "directNativeRefusals": [
+      "04:crop",
+      "04:transparent"
+    ],
+    "changedFittedCorners": 0,
+    "excludedOldInkPixelsAcrossVariants": 2036,
+    "outsideWrites": 0,
+    "alphaChanges": 0,
+    "ui": {
+      "mismatchWarning": [
+        1440,
+        900
+      ],
+      "surfaceMatchPreview": [
+        1440,
+        900
+      ],
+      "canvasAnchorKeyboardResize": [
+        1280,
+        720
+      ]
+    },
+    "texture": {
+      "photograph": "adapter-d1-1.jpg",
+      "size": [
+        4000,
+        4000
+      ],
+      "detectionMs": 2.199999988079071,
+      "nativeRenderMs": 56.89999997615814,
+      "changed": 41664,
+      "outside": 0,
+      "outsideQuad": 0,
+      "alphaChanged": 0,
+      "observation": "A rectangular texture transition is visible inside the repaired label."
+    },
+    "fullAuditSha256": "0a8fb09e822a4c5309cc93f88511f19170c92bc79cd2df8f551153999c83832c",
+    "screenshots": {
+      "aspect-1440.png": "79e1fa9ee30e533b77ec5c6e7e99d112e1a153da7b1d8166b89c88b9c5a13ffe",
+      "matched-1440.png": "f84200ba55a7589a292f253776e18604d45aeda8e1918e70a6e010ce0680d6c8",
+      "anchor-1280.png": "fed9ec72cf74f20d242605e0dd6031143bdf0b9391ec63b05b0d04ad91aa800f",
+      "02-transparent-new.png": "8230e7f0f5b208c9692a11423ca133c9d4858851f60e8dd71ed75a2654186c9f",
+      "texture-after.png": "df28488e8ed056d23f73a4f2cb414ce844ffba34249bb6b20d3d70ef7967fa30"
+    }
+  }
+}
