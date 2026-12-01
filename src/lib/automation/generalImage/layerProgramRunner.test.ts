@@ -41,6 +41,7 @@ import { encodeGeneralImagePixels } from './pixels';
 import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
 import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
+import { fitSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { registerMarkCollar } from './markCollarRepair';
 import { registerPaidMarkSource } from './paidMarkFootprint';
 
@@ -336,6 +337,43 @@ const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
     reliable: true,
   };
 };
+
+it('requires a native write limit before retaining a cached smooth-surface candidate', async () => {
+  const source = makePhoto(33, 29);
+  const roi = { x: 0, y: 0, width: source.width, height: source.height };
+  const mark = { x: 9, y: 9, width: 14, height: 10 };
+  const alpha = rectMask(source.width, source.height, mark);
+  const permit = alpha.slice();
+  const protectedPixel = 13 * source.width + 14;
+  permit[protectedPixel] = 0;
+  for (let i = 0; i < alpha.length; i++) {
+    const tone = alpha[i] ? 20 : 90 + i % source.width + Math.floor(i / source.width) * 2;
+    source.data.set([tone, tone, tone, 255], i * 4);
+  }
+  const crop = { ...source, roi };
+  const witness = fitSmoothSurface(crop, alpha)!;
+  const fill = renderSmoothSurface(crop, alpha, permit, witness)!;
+  const cache = { get: vi.fn(() => ({
+    raster: fill.crop, patch: fill.crop, patchAlpha: fill.alpha, preserveCoverage: true as const,
+    nativeReplay: { kind: 'smooth-surface' as const, witness },
+  })), set: vi.fn() };
+  const program: LayerProgram = {
+    programId: 'smooth', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' }],
+    post: [], intent: [], queries: [], attempts: [], reframe: null,
+  };
+  const input = {
+    program, atlas: makeTestAtlas(source, { mark }), cache, workingSource: source,
+    target: 'preview' as const, resolveMatte: resolveTestMatte, runSource,
+  };
+  await expect(executeLayerProgram(input)).rejects.toThrow('The smooth surface has no native write scope.');
+  const execution = await executeLayerProgram({ ...input, userPermissionMask: { alpha: permit, size: source } });
+  expect(cache.get).toHaveBeenCalledTimes(2);
+  expect(execution.retainedPatches[0]?.nativeReplay?.kind).toBe('smooth-surface');
+  const publication = renderLayerProgramPublication(source, buildLayerProgramOperationRaster(execution).programSteps!);
+  expect(publication.after.data).toEqual(fill.crop.data);
+  expect(publication.after.data.slice(protectedPixel * 4, protectedPixel * 4 + 4)).toEqual(new Uint8Array([20, 20, 20, 255]));
+});
 
 describe('LayerProgram runner, cache, and slider steering', () => {
   it('replays a bounded resize on native pixels and projects odd-axis masks by the full source footprint', async () => {
