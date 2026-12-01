@@ -86,15 +86,17 @@ describe('layerProgramContract', () => {
       intent: [{ id: 'crop', layerId: 'reframe', say: 'Crop the photo.' }],
     };
     expect(generalImageLayerProgramReplyAllowed(diff, context, false)).toBe(false);
-    expect(generalImageLayerProgramReplyAllowed({
+    const moved = {
       ...diff, removeLayerIds: [studioShadow.id], upsertPre: [studioShadow],
       intent: [...diff.intent, ...currentProgram.intent],
-    }, context, false)).toBe(true);
+    };
+    expect(generalImageLayerProgramReplyAllowed(moved, context, false)).toBe(true);
 
     const framed = { ...context, currentProgram: { ...currentProgram, pre: [studioShadow], reframe: studioFrame, post: [] } };
-    expect(generalImageLayerProgramReplyAllowed({
+    const appended = {
       ...diff, reframe: null, keepReframe: true, upsertPost: [{ ...studioShadow, id: 'new-shadow' }],
-    }, framed, false)).toBe(false);
+    };
+    expect(generalImageLayerProgramReplyAllowed(appended, framed, false)).toBe(false);
   });
 
   it('checks a replacement shadow against the retained frame in single and grouped repairs', () => {
@@ -118,10 +120,13 @@ describe('layerProgramContract', () => {
 
     const finding = { findingId: 'contact', targetLayerId: tone.id, doubt };
     const reasons: string[] = [];
-    expect(generalImageLayerProgramReplyAllowed({
+    const grouped = {
       kind: 'layer-program-repair-findings', summary: reply.summary,
       decisions: [{ findingId: finding.findingId, decision: 'fix-with-operation', operation }],
-    }, { ...context, repair: { ...repair, openFindings: [finding] } }, false, reason => reasons.push(reason))).toBe(false);
+    };
+    expect(generalImageLayerProgramReplyAllowed(grouped, {
+      ...context, repair: { ...repair, openFindings: [finding] },
+    }, false, reason => reasons.push(reason))).toBe(false);
     expect(reasons).toEqual([expect.stringMatching(/studio-shadow.*before reframe.*\bpre\b/)]);
   });
 
