@@ -422,6 +422,20 @@ describe('follow-up phrasing families in intentCompiler', () => {
 
     await say('Make it warmer');
     expect(coordinator.client.getView().brief?.clauses.some(clause => clause.wording === 'not that much')).toBe(false);
+    const beforeSteering = temperature(coordinator.client.getView().currentDraft!.graph);
+    await say('warmer');
+    const warmer = temperature(coordinator.client.getView().currentDraft!.graph);
+    expect(warmer).toBeGreaterThan(beforeSteering);
+    await say('too far, back off slightly');
+    const backedOff = temperature(coordinator.client.getView().currentDraft!.graph);
+    expect(backedOff).toBeGreaterThan(beforeSteering);
+    expect(backedOff).toBeLessThan(warmer);
+    await say('warmer');
+    const warmerAgain = temperature(coordinator.client.getView().currentDraft!.graph);
+    expect(warmerAgain).toBeGreaterThan(backedOff);
+    expect(warmerAgain).toBeLessThan(warmer);
+    for (let n = 0; n < 3; n++) await say('undo that');
+    expect(temperature(coordinator.client.getView().currentDraft!.graph)).toBe(beforeSteering);
     await say('More contrast');
     const curView = coordinator.client.getView();
     coordinator.host.notify({
