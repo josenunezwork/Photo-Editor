@@ -1,5 +1,10 @@
 # Cohort-mask measurement
 
+**Verdict.** Keep the cohort mask experimental for batch removal. Under
+the native visual review, zero of the 275 development photos produced a
+shop-ready export in either arm. The cohort mask improves the drafts and
+produced 170 machine accepts after the export guards.
+
 ## Pre-mortem
 
 | Failure | Check required before interpreting results |
@@ -403,3 +408,16 @@ byte-for-byte. All 768 other catalogue rows and their decisions matched
 exactly. The exported count fell to 170/275 (52/80 aligned diagonal,
 16/50 aligned stacked). The raw drafts remain available for inspection.
 [Before-and-after publication receipt](cohortMaskDonorPublication.json)
+
+### Shop-ready export review
+
+I reviewed all 196 originally accepted exports against their inputs in
+whole-image pairs. The donor guard keeps 26 of those from export. Of the
+remaining 170, 90 had visible defects in the whole-image comparison and I
+checked six 1:1 crops for each of the other 80. I withheld any export that
+still showed legible lettering, a visible replacement artifact, or altered
+product geometry, hardware or labels. Each of the 80 had a visible defect
+in the native crops. The strongest drafts retained useful product detail
+and still needed retouching at the seams, labels, slots or dark recesses.
+This was a single-reviewer development assessment.
+[Shop-ready review and individual native findings](cohortMaskCatalogueReadiness.json)
