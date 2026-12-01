@@ -52,11 +52,19 @@ export type SteerableProgramControl =
       suffix: '°';
     }>;
 
-export type ProgramSteerEdit =
+export type ProgramParameterSteerEdit =
   | Readonly<{ kind: 'adjust-param'; layerId: string; paramName: string; value: AdjustmentParamValue }>
   | Readonly<{ kind: 'adjust-opacity'; layerId: string; opacity: number }>
   | Readonly<{ kind: 'reframe-margin'; margin: number }>
   | Readonly<{ kind: 'reframe-rotation'; rotationDegrees: number }>;
+
+export type ProgramSteerEdit = ProgramParameterSteerEdit | Readonly<{ kind: 'program-strength'; factor: number }>;
+
+export function canSteerProgramStrength(program: LayerProgram | null | undefined): boolean {
+  if (!program || (program.reframe && program.pre.length > 0)) return false;
+  const layers = [...program.pre, ...program.post];
+  return layers.length > 0 && layers.every(layer => layer.kind === 'adjust');
+}
 
 export interface LayerProgramDiff {
   readonly earliestStage: 'none' | 'pre' | 'reframe' | 'post';
@@ -225,7 +233,7 @@ function updateAdjustLayer(
  * immutable program with `steerEpoch + 1` or `null` when the edit is invalid or unknown.
  * Upstream layers before the edited layer remain structurally identical and hit cache on replay.
  */
-export function steerProgramParam(program: LayerProgram, edit: ProgramSteerEdit): LayerProgram | null {
+export function steerProgramParam(program: LayerProgram, edit: ProgramParameterSteerEdit): LayerProgram | null {
   if (edit.kind === 'reframe-margin') {
     if (program.reframe?.kind !== 'frame' || program.reframe.expand || !Number.isFinite(edit.margin) || edit.margin < 0 || edit.margin > 0.45) {
       return null;

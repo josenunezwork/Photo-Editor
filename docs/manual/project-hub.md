@@ -171,7 +171,7 @@ file is recognised too, but it is a *project* archive and is routed into the Lib
 than a document tab (see *Portable project archives*).
 
 Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported. A decoder
-candidate was technically qualified, but it is not included until its modified LibRaw
+was technically qualified, but it is not included until its modified LibRaw
 binary has a distribution-cleared corresponding-source build. Project pickers and folder
 scans do not admit RAW files, and the app never opens an embedded preview while claiming
 the RAW itself was decoded.

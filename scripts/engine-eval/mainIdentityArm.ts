@@ -13,7 +13,10 @@ import { runCatalogue } from '../catalogue/run';
 import hardTasks from './tasks.json';
 import { ADDITIONAL_EVAL_TASKS } from './taskSets';
 import { loadRemovalRouteTasks } from './removalTasks';
-import { offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner, type CompetitionIdentityTrace, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+import {
+  offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner,
+  type CompetitionIdentityTrace, type RehearsalCase, type RemovalIdentity,
+} from './rehearseStructuredRemoval';
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 import { GeneralImageDockerRunner } from '../generalImageWorker/dockerRunner';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
@@ -26,8 +29,9 @@ export interface IdentityArm {
   readonly competition?: Readonly<Record<string, CompetitionIdentityTrace>>;
 }
 
-const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, concurrencyArg, catalogueArg, recordedReplies] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string, string?, string?, string?, string?, string?];
+const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, mode, cache,
+  concurrencyArg, catalogueArg, recordedReplies] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?, string?, string?, string?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
@@ -57,6 +61,10 @@ function retainedPath(id: string, path: string) {
 const removals: Record<string, RemovalIdentity> = {};
 const competition: Record<string, CompetitionIdentityTrace> = {};
 const concurrency = concurrencyArg === '3' ? 3 : 1;
+const workerMemory = '2048m';
+const competitionTimeoutMs = 900_000;
+const landingNativeId = mode === 'landing' ? 'v2-native-3' : undefined;
+const replyCache = cache ? await developmentPath(cache) : undefined;
 
 async function forCases<T>(items: readonly T[], run: (item: T) => Promise<void>) {
   // Each photo still uses main's serial candidate loop. Independent recordings share the
@@ -112,14 +120,14 @@ async function recordedWorker(directory: string) {
       const file = join(replies, `${key}.json`);
       try {
         try {
-          const response = JSON.parse(await readFile(file, 'utf8')) as GeneralImageExperimentOutcome;
+          const response = JSON.parse(await readFile(await developmentPath(file), 'utf8')) as GeneralImageExperimentOutcome;
           reused++;
           return checkReply(response);
         } catch (error) {
           if (!docker || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
         const response = checkReply(await docker.experiment(request, signal));
-        await writeFile(file, JSON.stringify(response), { flag: 'wx' });
+        await writeFile(await developmentPath(file, true), JSON.stringify(response), { flag: 'wx' });
         recordings++;
         return response;
       } catch (error) {
@@ -140,8 +148,8 @@ async function recordedWorker(directory: string) {
 
 type RehearsalWorker = ReturnType<typeof startRehearsalWorker>;
 
-function startRehearsalWorker(memory?: string) {
-  const backend = startOfflineRunner(image, context, memory);
+function startRehearsalWorker() {
+  const backend = startOfflineRunner(image, context, workerMemory, replyCache);
   return {
     worker: offlineWorker(backend.runner),
     assertHealthy: backend.assertHealthy,
@@ -156,11 +164,13 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
   const liveTasks = [...registeredTasks, ...plantedTasks];
   if (registeredTasks.length !== 9 || plantedTasks.length !== 5) throw new Error('The required retained removal corpus is incomplete.');
 
-  const cases = JSON.parse(await readFile(join(prepared, 'cases.json'), 'utf8')) as RehearsalCase[];
-  if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52) throw new Error('Expected all 52 distinct real-SAM cases.');
+  const cases = JSON.parse(await readFile(await developmentPath(join(prepared, 'cases.json')), 'utf8')) as RehearsalCase[];
+  if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52 || cases.some(item => !/^[a-z][a-z0-9-]+$/.test(item.id))) {
+    throw new Error('Expected all 52 distinct real-SAM cases.');
+  }
   // Retained photos include full-resolution donor requests. Give them a fresh sandbox
   // with room for the entire input, independent of the fixed working-grid rehearsal.
-  const retained = recorded ?? startRehearsalWorker('1024m');
+  const retained = recorded ?? startRehearsalWorker();
   try {
     await forCases(liveTasks, async task => {
       const { id } = task;
@@ -172,9 +182,12 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
         id, group: 'retained', erodedSam: false, grounding: noun ? 'find' : 'mark-stroke', noun,
         seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
       };
-      const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath, ...captureCompetition(id) };
+      const capture: { sourcePath: string; result?: RemovalIdentity } = {
+        sourcePath: await developmentPath(sourcePath), ...captureCompetition(id),
+      };
       if (concurrencyArg) console.log(`Rendering retained input ${id}`);
-      await rehearseCase(item, prepared, retained.worker, { kind: 'classical' }, capture);
+      await rehearseCase(item, prepared, retained.worker, { kind: 'classical' }, capture, competitionTimeoutMs,
+        landingNativeId ? { nativeKeep: false } : undefined);
       if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
       retained.assertHealthy();
       removals[id] = capture.result!;
@@ -184,15 +197,21 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
     if (!recorded) await retained.close();
   }
 
-  await replayBank(prepared, fixtures, cases, undefined, recorded);
+  await replayBank(prepared, fixtures, cases, recorded);
 }
 
-async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], memory?: string, recorded?: RehearsalWorker) {
-  const backend = recorded ?? startRehearsalWorker(memory);
+async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], recorded?: RehearsalWorker) {
+  const backend = recorded ?? startRehearsalWorker();
   try {
     await forCases(bank, async item => {
-      const capture: { result?: RemovalIdentity } = { ...captureCompetition(item.id) };
-      await rehearseCase(item, join(directory, item.id), backend.worker, rehearsalMaskMode(item, sam), capture);
+      const caseDir = await developmentPath(join(directory, item.id));
+      const maskMode = rehearsalMaskMode(item, sam);
+      if (!item.id.startsWith('v2-') && maskMode.kind === 'fixture') await developmentPath(join(sam, `${item.id}.json.gz`));
+      const capture: { sourcePath: string; result?: RemovalIdentity } = {
+        sourcePath: await developmentPath(join(caseDir, 'marked.png')), ...captureCompetition(item.id),
+      };
+      await rehearseCase(item, caseDir, backend.worker, maskMode, capture, competitionTimeoutMs,
+        landingNativeId ? { nativeKeep: item.id === landingNativeId } : undefined);
       backend.assertHealthy();
       removals[item.id] = capture.result!;
       console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
@@ -206,7 +225,7 @@ const recording = recordedReplies ? await recordedWorker(recordedReplies) : unde
 try {
   if (prepared) await replayHistoricalBanks(recording);
   if (physics && samV2) {
-    await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics), '1024m', recording);
+    await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics), recording);
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Identity replay failed.');
@@ -218,8 +237,9 @@ try {
 async function replayCatalogue() {
   const e15 = ADDITIONAL_EVAL_TASKS.find(task => task.id === 'E15-ten-photo-catalogue');
   if (!e15 || e15.photoPaths.length !== 10) throw new Error('The E15 catalogue fixture is incomplete.');
-  const input = join(photos, 'smb', dirname(e15.photoPaths[0]!));
+  const input = await developmentPath(join(photos, 'smb', dirname(e15.photoPaths[0]!)));
   const sources = e15.photoPaths.map(path => basename(path));
+  await Promise.all(sources.map(source => developmentPath(join(input, source))));
   const savedLook = await handBuiltMethodVersion({
     name: 'E15 Catalogue Framing', request: e15.prompt, size: { width: 1000, height: 1000 },
     margin: 0.08, background: '#ffffff', shadow: 'remove', logos: { policy: 'remove' },
@@ -250,7 +270,17 @@ async function replayCatalogue() {
   return catalogue;
 }
 
-const catalogue = (catalogueArg === 'only' || (prepared && catalogueArg !== 'skip')) ? await replayCatalogue() : {};
+if (landingNativeId) {
+  const outputs = Object.entries(removals);
+  const nativeOutputs = outputs.filter(([, removal]) => removal.nativeKeepSha256);
+  if (outputs.length !== 94 || nativeOutputs.length !== 1 || nativeOutputs[0]?.[0] !== landingNativeId
+      || !removals[landingNativeId]?.nativeWriteAlphaSha256
+      || removals[landingNativeId].nativeKeepSha256 === removals[landingNativeId].inputRgbaSha256) {
+    throw new Error(`Expected 94 removal observations and a changed native Keep raster for ${landingNativeId}.`);
+  }
+  console.log(`Landing coverage: ${outputs.length} removal observations, ${outputs.filter(([, removal]) => removal.routedRgbaSha256).length} pixel outputs, native Keep ${landingNativeId}.`);
+}
+const catalogue = (catalogueArg === 'only' || (prepared && !landingNativeId && catalogueArg !== 'skip')) ? await replayCatalogue() : {};
 const byId = <T>(record: Record<string, T>) => Object.fromEntries(Object.keys(record).sort().map(key => [key, record[key]!]));
 await writeFile(output, JSON.stringify({
   removals: recordedReplies ? byId(removals) : removals,

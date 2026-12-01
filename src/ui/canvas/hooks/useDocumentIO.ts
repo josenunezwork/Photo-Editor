@@ -680,6 +680,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           ],
         },
         historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
+        history: useEditorStore.getState().history,
       });
 
       if (!placeAdmission.admitted) {

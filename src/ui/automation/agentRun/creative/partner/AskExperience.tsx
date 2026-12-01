@@ -1,7 +1,6 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
-import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ASK_SET_COPY } from './askSetCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
@@ -946,8 +945,11 @@ export function AskExperience(props: AskExperienceProps) {
     const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
     if (action === 'leave-field') {
-      if (!draftOnPhoto || !draftBarRef.current) return;
-      event.preventDefault(); draftBarRef.current.focus({ preventScroll: true });
+      if (draftOnPhoto && draftBarRef.current) { event.preventDefault(); draftBarRef.current.focus({ preventScroll: true }); return; }
+      // With nothing on the photo to review, Esc in the empty box returns the keyboard to the canvas it came from.
+      const canvas = activeAskArea.toolMode === 'idle' ? document.getElementById('canvas-workspace') : null;
+      if (!canvas) return;
+      event.preventDefault(); canvas.focus({ preventScroll: true });
     } else if (action === 'discard') {
       const options = optionsRef.current;
       if (options?.open && event.target instanceof Node && options.contains(event.target)) { event.preventDefault(); closeOptions(); return; }
@@ -1152,6 +1154,7 @@ export function AskExperience(props: AskExperienceProps) {
         submitLabel={needsAnswer ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
         onSubmit={submitComposer} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
+        holdSendWhileReloading={hasOpenPhoto && view.sourceStatus === 'changed' && view.publication !== 'uncertain'}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }} />
@@ -1184,7 +1187,6 @@ export function AskExperience(props: AskExperienceProps) {
           {!setReviewOpen && props.subjectBackgroundDraft ? slots?.sourceActions : null}
           {!setReviewOpen && !simplifiedEmpty ? slots?.optionActions : null}
           {optionsOpen && !taskWorkspaceActive && !nativeSpotRequest ? slots?.engineStatus : null}
-          {hasOpenPhoto && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={composing} /> : null}
           {slots?.legacySwitch}
           {slots?.advanced}
           <details data-ask-keys="true" className="text-[12px] leading-5">

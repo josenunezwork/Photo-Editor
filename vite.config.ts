@@ -1157,7 +1157,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Ask renders these controls and reads their state before the image task is opened.
   // Colocate these dependencies so mounting Ask does not load the image task.
   ...([
-    'src/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions.tsx',
     'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx',
     'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',

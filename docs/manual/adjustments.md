@@ -142,8 +142,8 @@ presets; they are not adjustment nodes.
 
 Select the destination effect and choose **Use Settings From…** where available. The review finds
 compatible installed effects of the same type in the current document, including other layers.
-Source labels identify both layer and effect-stack positions. Search and paging show 11 source
-candidates at a time; a separately chosen source stays available when it is off the current page.
+Source labels identify both layer and effect-stack positions. Search and paging show 11 possible
+sources at a time; a separately chosen source stays available when it is off the current page.
 
 Choose a source, then compare **Current**, **Source** and **Result** for each parameter. Changed
 parameters start selected; clear any **Reuse** checkbox whose current value you want to keep.
@@ -356,7 +356,7 @@ remains available. Enter three- or six-digit HEX, or choose a captured Foregroun
 Saved color, latest readout or pinned readout. These choices copy stored colors without sampling
 the image or changing your working palette. Their values stay fixed for that review.
 
-Compare the original and candidate swatches, use **Restore Original**, then **Apply** or **Cancel**.
+Compare the original and new swatches, use **Restore Original**, then **Apply** or **Cancel**.
 A changed Apply uses one native effect edit and Undo step; an unchanged normalized color does
 nothing. Document, effect, editing-context or presentation changes retire the review. An uncertain
 result asks you to inspect the current state before opening another review. Imported originals that
@@ -364,7 +364,7 @@ are not supported six-digit opaque HEX remain untouched and cannot use this revi
 
 ### Reviewing a Gradient Map ramp
 
-With a Gradient Map selected, choose **Edit Ramp…** to compare the original and candidate ramp.
+With a Gradient Map selected, choose **Edit Ramp…** to compare the original and new ramp.
 Choose a stop, edit its position, opacity or color, and add or remove stops within the 2–32 limit.
 Add Stop copies the chosen stop's color and opacity at the position you specify. Stops at the same
 position retain their order.
@@ -470,7 +470,7 @@ or changing tabs waits for an explicit decision, then requires a new user attemp
 ### Reviewing a complete Channel Mixer recipe
 
 Select a Channel Mixer and choose **Edit Channel Mix…**. The review keeps all nine input weights
-visible with original/candidate values and descriptive output totals. Monochrome uses the Red
+visible with original/new values and descriptive output totals. Monochrome uses the Red
 output row as the grayscale recipe; Green and Blue stay stored for later color output. Totals do
 not normalize the weights. **Reset Output Row** restores that row's identity mix, while **Restore
 Original** restores the captured recipe. Drafting and cancelling do not edit the document.

@@ -19,6 +19,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   methodRequirementsUnmet: 'Method requirements remain unmet. An image result or visual critique does not establish that a reusable method was tested or reused successfully.',
   /** An action the panel itself refused while the request is not failed; the words of that refusal are never shown here. */
   safeError: 'The last action did not go through.',
+  retrySharing: (recipient: string | null) => `Try Again sends the same request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. It uses the same photo sharing choices.`,
   /** The one fact the old generic advice carried that nothing else shows; it sits in Details. */
   retryNotGuaranteed: 'Whether trying again will succeed is not known in advance.',
   guidance: {
@@ -31,8 +32,9 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
     proceed: 'Choose Keep Going to work on the parts of your request that are still open.',
     expired: 'The time limit was reached. Look over any result it kept, then narrow the request and choose New Request.',
     publicationUncertain: 'Publication is uncertain. Inspect the document and History before making another change; repeating the action could apply it twice.',
-    workerChanged: 'The engine or its model changed. Pair again, then start the request again.',
-    workerUnavailable: 'Check that the engine is running, then pair again.',
+    workerChanged: 'The engine or its model changed during the request. Pair again before starting a new request.',
+    workerDisconnected: 'The editor lost its connection to the engine. Check that it’s running, then pair again.',
+    workerUnavailable: 'The paired engine is unavailable. Check that it’s running, then pair again.',
     retirementFailed: 'Pair the engine again before starting another request; the previous one could not be closed.',
     freshTask: 'This request cannot take more directions. Choose New Request to review the photo, sharing and spending limit, then choose Start; opening it starts nothing.',
     continuationRefused: 'The follow-up did not start: the current photo or selection could not be carried forward safely. Review them, then choose New Request.',
@@ -45,11 +47,11 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
       'request-too-large': 'Shorten the request or use a smaller photo, then choose New Request.',
       'call-over-limit': 'Shorten the request or use a smaller photo, then choose New Request.',
       'allowance-exhausted': 'Choose New Request and set a higher spending limit to continue.',
-      'provider-rejected': 'Trying again will not help: this is a problem to report. Inspect any retained result in the meantime.',
+      'provider-rejected': 'Change the request before trying again. You can download a diagnostic to share when asking for help.',
       'provider-auth': 'Check the model key or sign-in, restart the engine, then choose New Request.',
       'provider-rate-limited': 'Wait a few minutes, then choose Try Again.',
       'provider-unavailable': 'Choose Try Again in a moment; if it keeps happening, check that the engine is still running.',
-      'turn-deadline': 'Choose Try Again in a moment; if it keeps happening, narrow the request or choose another model.',
+      'turn-deadline': 'Choose Try Again in a moment. If it keeps happening, start a new request with fewer changes.',
     },
     /** The retryable causes when Try Again is not on offer (a partial result, or choices changed since Start). */
     modelRefusalFresh: {

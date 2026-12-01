@@ -58,3 +58,32 @@ export function planMethodEscalation(exceptions: readonly MethodException[], per
   if (!Number.isSafeInteger(totalCapMicros)) return null;
   return { recipient: 'engine', perPhotoCapMicros, requests, totalCapMicros };
 }
+
+/** Review data has no dispatch fields. A legacy queue can be opened without carrying its file paths or allowance. */
+export interface MethodReviewQueue {
+  readonly schema: 'method-engine-queue-v1';
+  readonly methodDigest: string;
+  readonly sent: 0;
+  readonly requests: readonly { readonly photo: string; readonly reasons: readonly string[] }[];
+}
+
+export function readMethodReviewQueue(value: unknown): MethodReviewQueue | null {
+  if (!record(value) || value.schema !== 'method-engine-queue-v1' || value.sent !== 0
+    || typeof value.methodDigest !== 'string' || !/^[a-f0-9]{64}$/.test(value.methodDigest)
+    || !Array.isArray(value.requests) || value.requests.length < 1 || value.requests.length > 300) return null;
+  const requests: MethodReviewQueue['requests'][number][] = [];
+  for (const request of value.requests) {
+    if (!record(request) || typeof request.photo !== 'string' || !request.photo || request.photo.length > 512) return null;
+    const reasons: unknown[] = Array.isArray(request.reasons) ? request.reasons : [request.check];
+    if (!reasons.length || reasons.length > 32 || reasons.some(reason => typeof reason !== 'string' || !reason || reason.length > 160)) return null;
+    requests.push({ photo: request.photo, reasons: reasons as string[] });
+  }
+  if (new Set(requests.map(request => request.photo)).size !== requests.length) return null;
+  return { schema: value.schema, methodDigest: value.methodDigest, sent: 0, requests };
+}
+
+export function projectRoleReviewQueue(methodDigest: string,
+  held: readonly { readonly photoId: string; readonly confidence: { readonly reasons: readonly string[] } }[]): MethodReviewQueue | null {
+  return readMethodReviewQueue({ schema: 'method-engine-queue-v1', methodDigest, sent: 0,
+    requests: held.map(row => ({ photo: row.photoId, reasons: row.confidence.reasons })) });
+}

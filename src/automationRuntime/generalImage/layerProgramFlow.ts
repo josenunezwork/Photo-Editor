@@ -3,6 +3,7 @@ import { resolveProductReviewRegion } from '@/lib/automation/generalImage/produc
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
+import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -95,6 +96,7 @@ import type {
   TrackedFinding,
   LayerProgram,
   LayerRenderCache,
+  LayerRenderCacheEntry,
   NextRepairFn,
   PartAtlas,
   PartRef,
@@ -126,7 +128,7 @@ import {
   verdictToExternalOutcome,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
 import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 
@@ -153,6 +155,10 @@ export interface LayerProgramDraftArrival {
   readonly execution: LayerProgramExecutionResult;
   readonly verdict: Verdict | null;
   readonly steerEpoch: number;
+}
+
+export interface LayerProgramLocalVariant extends LayerProgramDraftArrival {
+  readonly option: string;
 }
 
 export type LayerProgramFlowOutcome =
@@ -212,6 +218,7 @@ export interface LayerProgramFlowInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
+  readonly upscaleReframe?: LayerProgramRunnerDeps['upscaleReframe'];
   readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
   /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
@@ -269,6 +276,7 @@ export interface LayerProgramFlowInput {
   readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
   readonly onBestReviewedDraft?: (execution: LayerProgramExecutionResult, restored: boolean) => void;
   readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void | Promise<void>;
+  readonly onLocalVariants?: (winner: LayerProgramExecutionResult, variants: readonly LayerProgramLocalVariant[]) => void;
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
@@ -950,9 +958,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
     const render = (draft: LayerProgramExecutionResult) =>
-      renderLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? []).after;
+      renderNativeLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? [], signal);
     try {
-      const oldRaster = render(before), newRaster = render(after);
+      const oldRaster = (await render(before)).after;
+      const newRaster = (await render(after)).after;
       return oldRaster.width === newRaster.width && oldRaster.height === newRaster.height
         && oldRaster.data.every((value, index) => value === newRaster.data[index]);
     } catch {
@@ -1045,6 +1054,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   for (;;) {
     const preHalted = checkLive(program);
     if (preHalted) return preHalted;
+    const normalized = normalizeLayerProgramUpscale(program);
+    if (normalized !== program) {
+      program = normalized;
+      onProgram?.(program);
+    }
 
     let execution: LayerProgramExecutionResult | null = null;
     let verdict: Verdict;
@@ -1284,6 +1298,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
         return isCompetitionEnabledForKind(kind, input.competitionConfig) || (planVariants !== undefined && planVariants.length > 0);
       };
+      const localAlternatives: (
+        Readonly<{ program: LayerProgram; option: string; parentDigest: string; layerHash: string; entry: LayerRenderCacheEntry }>
+      )[] = [];
+      const canRetainLocalVariants = input.onLocalVariants && !groundingDraftReview
+        && ![...activeProgram.pre, ...activeProgram.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source);
       const hasEligiblePreCompete = activeProgram.pre.some(isCompeteEligibleLayer);
       const hasEligiblePostCompete = activeProgram.post.some(isCompeteEligibleLayer);
       if (hasEligiblePreCompete || hasEligiblePostCompete) {
@@ -1371,7 +1390,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
-                    stage,
+                    stage: { ...stage, where: layer.where },
                     proposals,
                     sandboxConcurrency: input.layerSourceConcurrency,
                     sharePreviews,
@@ -1460,6 +1479,26 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
+                    // A runner-up is a whole draft only at the end of the program. Earlier choices would require
+                    // rendering downstream operations again on a different input.
+                    if (canRetainLocalVariants && idx === sectionLayers.length - 1
+                      && (section === 'post' || (!activeProgram.reframe && activeProgram.post.length === 0))) {
+                      const distinct = [competed.winner.raster.data];
+                      for (const runner of passingRunners) {
+                        const { raster, crop, alpha, nativeReplay, proposal } = runner;
+                        if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
+                        distinct.push(raster.data);
+                        const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
+                        const runnerMatteDigest = await computeMatteDigest(effectiveMatte, writeLimit(proposal.source));
+                        localAlternatives.push({
+                          program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
+                          option: proposal.id.slice(layer.id.length + 1),
+                          parentDigest: runningDigest,
+                          layerHash: computeLayerHash(runnerLayer, runnerMatteDigest, 'preview'),
+                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay },
+                        });
+                      }
+                    }
                     onProgram?.(program);
                     runningBase = competed.winner.raster;
                     runningDigest = await computeRasterDigest(runningBase);
@@ -1532,6 +1571,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 resolveMatte,
                 runSource,
                 retainedReframe: input.retainedReframe,
+                upscaleReframe: input.upscaleReframe,
                 userPermissionMask,
                 writePermissionMask: input.writePermissionMask,
                 signal,
@@ -1578,6 +1618,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           userPermissionMask,
           writePermissionMask: input.writePermissionMask,
           retainedReframe: input.retainedReframe,
+          upscaleReframe: input.upscaleReframe,
           onPartialPreview: replayingRecipe ? undefined : onPartialPreview,
           signal,
           isSteerEpochCurrent,
@@ -1834,6 +1875,41 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
             ...(initialMeasuredDoubts.length === 0 && replayChecks ? { replayChecks } : {}),
           }));
+          if (localAlternatives.length > 0 && isLive()) {
+            const variants: LayerProgramLocalVariant[] = [];
+            for (const alternative of localAlternatives) {
+              const { program: variantProgram, option, parentDigest, layerHash, entry } = alternative;
+              const variantCache: LayerRenderCache = {
+                ...cache,
+                get: (parent, layer) => parent === parentDigest && layer === layerHash ? entry : cache.get(parent, layer),
+              };
+              let variant: LayerProgramExecutionResult;
+              try {
+                variant = await executeLayerProgram({
+                  program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
+                  goal, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
+                  writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
+                  signal, isSteerEpochCurrent,
+                });
+              } catch (error) {
+                if (error instanceof SourceUnavailableError) continue;
+                throw error;
+              }
+              if (!isLive() || variant.aborted) break;
+              const checks = measureLayerProgramExecution({
+                program: variantProgram, goal, execution: variant, workingSource, scene, atlas,
+                resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
+                personMask, resolvePersonMask: input.resolvePersonMask,
+              }).measured;
+              const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
+              if (checks.fastFailed || doubts.some(doubt => doubt.gating)) continue;
+              variants.push({
+                program: variantProgram, execution: variant, option, steerEpoch, measuredChecksPassed: true,
+                verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [] }), checks.productFacts),
+              });
+            }
+            if (variants.length && isLive()) input.onLocalVariants?.(execution, variants);
+          }
           if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
             return checkLive(program) ?? Object.freeze({ status: 'stale', program, steerEpoch, modelCalls });
           }
