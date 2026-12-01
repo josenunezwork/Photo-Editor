@@ -23,6 +23,7 @@ export interface ExportFileDescriptor extends ExportDownloadTarget {
   readonly maxBytes?: number;
   readonly metadata: Readonly<ExportMetadata> | undefined;
   readonly quality: number | undefined;
+  readonly repeatLongEdge?: number;
   readonly squareSize?: number;
   readonly metadataPolicy?: ExportMetadataPolicy;
 }
@@ -50,6 +51,7 @@ export function buildExportFormatSetPlan(input: {
   maxBytes?: number;
   metadata: ExportMetadata;
   quality: number;
+  repeatLongEdge?: { pixels: number; scale: number };
   squareSize?: number;
   metadataPolicy?: ExportMetadataPolicy;
   sizes: readonly (ExportSizeTarget & { included: boolean })[];
@@ -78,6 +80,7 @@ export function buildExportFormatSetPlan(input: {
         fileName: exportTargetFileName(input.fileName, format, size, input.sizes.length),
         width: input.squareSize ?? dimensions.width ?? 1, height: input.squareSize ?? dimensions.height ?? 1,
         ...(input.squareSize !== undefined ? { squareSize: input.squareSize } : {}),
+        ...(input.repeatLongEdge?.scale === size.scale ? { repeatLongEdge: input.repeatLongEdge.pixels } : {}),
         ...(input.metadataPolicy ? { metadataPolicy: input.metadataPolicy } : {}),
         background, bitDepth: input.bitDepth, format,
         ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
