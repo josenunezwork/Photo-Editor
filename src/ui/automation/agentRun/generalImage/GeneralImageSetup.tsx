@@ -61,7 +61,7 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
       if (!address) return;
       // Rebinding only pairs the worker. The form keeps the request and shows sharing choices before Start.
       props.onSharePreviewsChange(false);
-      props.onAllowImageServicesChange(false);
+      props.onAllowImageServicesChange(false, 'reconnect');
       props.onMaxCostMicrosChange(0);
       pairAfterAddressChange.current = true;
       setReconnectAddress(address);
@@ -129,10 +129,9 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
         <CheckRow checked={props.sharePreviews} disabled={props.locked} label={COPY.previews} onChange={props.onSharePreviewsChange} />
         {/* GIA-ASK decision 1: the image-service choice and its one sentence sit beside the previews choice only when the engine names a service. */}
         {serviceName ? <div data-general-image-image-service="true" className="grid gap-2">
-          <CheckRow checked={props.allowImageServices} disabled={props.locked} label={COPY.imageServiceConsent} meaning={COPY.imageServiceConsentMeaning(serviceName)} onChange={props.onAllowImageServicesChange} />
+          <CheckRow checked={props.allowImageServices} disabled={props.locked} label={COPY.imageServiceConsent} meaning={props.allowImageServices ? COPY.imageServiceConsentMeaning(serviceName) : undefined} onChange={props.onAllowImageServicesChange} />
           {props.allowImageServices ? <ImageLimitField id={id} {...props} /> : null}
         </div> : null}
-        {/* Each fact the sharing wording states, once. With no service named, the older image-service choice stays here, one step away as before. */}
         <details data-general-image-shared="true" className="border-t border-border">
           <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{COPY.whatIsShared}</summary>
           <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">
@@ -142,10 +141,6 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
             {routing ? <p className="break-words">{routing}</p> : null}
             <p>{COPY.previewsMeaning}</p>
             <p>{COPY.imageServicesMeaning}</p>
-            {serviceName ? null : <>
-              <CheckRow checked={props.allowImageServices} disabled={props.locked} label={COPY.imageServices} onChange={props.onAllowImageServicesChange} />
-              {props.allowImageServices ? <ImageLimitField id={id} {...props} /> : null}
-            </>}
           </div>
         </details>
       </section>

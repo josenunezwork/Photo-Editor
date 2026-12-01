@@ -16,8 +16,9 @@ import { dirname } from 'node:path';
 import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
-  INSTALLED_PROFILE, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile,
+  INSTALLED_PROFILE, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile,
   installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
+  prepareEngineLaunch,
 } from './engineSettings';
 
 const given = process.argv.slice(2);
@@ -46,9 +47,11 @@ if (given.includes('--save-settings')) {
   process.stdout.write(`Saved ${String(Object.keys(settings).length)} settings to ${path}. Start the engine with: npm run engine\n`);
   process.exit(0);
 }
-let args = mergeEngineSettings(given.filter(value => value !== '--doctor'), await readEngineSettings(path));
+const merged = mergeEngineSettings(given.filter(value => value !== '--doctor'), await readEngineSettings(path));
 const doctorPorts = engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE, AGY_CLI_DEFAULT_EXECUTABLE);
-const checks = await engineDoctor(args, doctorPorts);
+const prepared = await prepareEngineLaunch(merged, doctorPorts);
+let args = prepared.args;
+const checks = prepared.checks;
 process.stdout.write(engineDoctorReport(checks));
 if (given.includes('--doctor')) process.exit(checks.every(check => check.ok) ? 0 : 1);
 if (!checks.every(check => check.ok)) { process.stderr.write('The engine was not started. Fix the problems above, or run the raw worker with: npm run automation:image-worker\n'); process.exit(1); }

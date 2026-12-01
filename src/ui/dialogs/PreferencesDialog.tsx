@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 
 import { Check, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -15,9 +15,10 @@ import {
 } from '@/lib/shell/experienceMode';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { PREFERENCES_COLORS_STORAGE_NOTE } from './preferencesCopy';
+import { PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COLORS_STORAGE_NOTE } from './preferencesCopy';
 
 /** Why Reset Workspace is off, shown beside it rather than left to a hover. */
 const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
@@ -70,6 +71,7 @@ export function PreferencesDialog({
   // would switch workspaces before the user has read the section it sits in.
   const showAskOnPhotoOpen = useAgentWorkspaceStore(state => state.showAskOnPhotoOpen);
   const setShowAskOnPhotoOpen = useAgentWorkspaceStore(state => state.setShowAskOnPhotoOpen);
+  const paidImageGeneration = usePaidImageGenerationPreference(state => state.choice ?? true);
   const experienceSectionRef = useRef<HTMLElement>(null);
 
   return (
@@ -181,6 +183,12 @@ export function PreferencesDialog({
             onChange={onTogglePixelGrid}
           />
           <PreferenceCheck checked={showAskOnPhotoOpen} label={ASK_PHOTO_OPEN_COPY.preference} onChange={() => setShowAskOnPhotoOpen(!showAskOnPhotoOpen)} />
+          {__AGENTIC_PROVIDERS__ ? <PreferenceCheck
+            checked={paidImageGeneration}
+            description={PAID_IMAGE_GENERATION_PREFERENCE_COPY.description}
+            label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
+            onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
+          /> : null}
           <PreferenceCheck checked={showPanels} label="Show panels" onChange={onTogglePanels} />
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -237,12 +245,13 @@ function PreferenceCheck({
   label: string;
   onChange: () => void;
 }) {
+  const descriptionId = useId();
   return (
     <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary focus-within:border-accent [@media(pointer:coarse)]:min-h-11">
-      <input checked={checked} className="h-3.5 w-3.5 accent-[var(--accent)]" onChange={onChange} type="checkbox" />
+      <input aria-label={label} aria-describedby={description ? descriptionId : undefined} checked={checked} className="h-3.5 w-3.5 accent-[var(--accent)]" onChange={onChange} type="checkbox" />
       <span className="min-w-0">
         <span className="block leading-4">{label}</span>
-        {description ? <span className="block text-[10px] leading-3 text-muted">{description}</span> : null}
+        {description ? <span id={descriptionId} className="block text-[10px] leading-3 text-muted">{description}</span> : null}
       </span>
     </label>
   );

@@ -10,7 +10,7 @@ async function fresh() {
   return (await import('./generalImageSessionSetup')).generalImageSessionSetup;
 }
 
-afterEach(() => { sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
+afterEach(() => { localStorage.clear(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
 
 describe('generalImageSessionSetup (ADR 0097)', () => {
   it('reads a worker token only from an exact #engine= fragment', async () => {
@@ -46,10 +46,37 @@ describe('generalImageSessionSetup (ADR 0097)', () => {
     expect((await fresh()).get()).toEqual(withImageService);
   });
 
-  it('reads a value stored before the image-service choice existed as off', async () => {
+  it('reads a value stored before the image-service choice existed without granting consent or opting out', async () => {
     const { allowImageServices: _allow, maxImageCostMicros: _limit, imageServiceName: _name, ...older } = setup;
     sessionStorage.setItem('gimpshop.generalImage.engine', JSON.stringify(older));
-    expect((await fresh()).get()).toEqual({ ...older, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    expect((await fresh()).get()).toEqual({ ...older, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null, imageServiceChoiceUnset: true });
+    const { usePaidImageGenerationPreference } = await import('@/lib/shell/paidImageGenerationPreference');
+    expect(usePaidImageGenerationPreference.getState().choice).toBeNull();
+  });
+
+  it('keeps an explicit profile opt-out across reload and suppresses the remembered grant', async () => {
+    const session = await fresh();
+    const { usePaidImageGenerationPreference } = await import('@/lib/shell/paidImageGenerationPreference');
+    session.set(withImageService);
+    const changed = vi.fn();
+    session.subscribe(changed);
+    usePaidImageGenerationPreference.getState().setChoice(false);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(session.get()).toEqual(setup);
+    const reloaded = await fresh();
+    expect(reloaded.get()).toEqual(setup);
+    reloaded.clear();
+    expect((await import('@/lib/shell/paidImageGenerationPreference')).usePaidImageGenerationPreference.getState().choice).toBe(false);
+  });
+
+  it('preserves a legacy off record but does not turn an unavailable service into a profile opt-out', async () => {
+    (await fresh()).set({ ...setup, imageServiceChoiceUnset: true });
+    expect((await fresh()).get()?.imageServiceChoiceUnset).toBe(true);
+    const preference = async () => (await import('@/lib/shell/paidImageGenerationPreference')).usePaidImageGenerationPreference.getState().choice;
+    expect(await preference()).toBeNull();
+    sessionStorage.setItem('gimpshop.generalImage.engine', JSON.stringify(setup));
+    expect((await fresh()).get()).toEqual(setup);
+    expect(await preference()).toBe(false);
   });
 
   it('refuses a stored image-service choice that is not whole, and stores an off choice without a limit', async () => {

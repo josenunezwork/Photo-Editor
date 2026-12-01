@@ -15,23 +15,25 @@ For a connected engine's first request, the **Send to the Engine** card shows yo
 thumbnail of the photo, the named model service and the spending limit. Choose one of:
 
 - **Send, and Let It See the Photo** — also sends previews to the named model provider.
-- **Send Without Showing It** — the photo and its previews stay on this computer.
+- **Send without the preview** — the planner receives your words and metadata.
 
-Neither choice is selected for you. That send click captures the current photo and starts the
-request. The card explains that Ask keeps the choice for this tab; **Engine Options** changes it.
+The card names the image service that may receive the whole photo or a crop when paid image
+editing is enabled. This applies to either Send button. The Send click captures the current
+photo and starts the request with the choices shown. Ask remembers the request setup in this tab.
 **More Options** opens the full setup for references, masks, edit area, limits and sharing.
 
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
 used. **Limits** holds the spending limit and pace. **What Is Shared** holds
-the full disclosure; **Let the Image Service Edit This Photo** is a separate opt-in with its own
-limit ($1.00 initially). **Start** submits the captured photo with these reviewed choices;
+the full disclosure. **Let the Image Service Edit This Photo** starts enabled when a service is
+available, with a $2.00 initial task allowance. Turn it off here or turn off **Allow paid image
+generation in Ask** in **Preferences**. **Start** submits the captured photo with these reviewed choices;
 it does not capture a replacement automatically. During a request, **Details** →
 **Request setup** shows the choices that were used.
 
-After the first request, **Show Me** or a starting point can send another request using the kept
-choices. It captures the current photo, including the selected edit area, and uses the same model
-and image-service limits and pace. A changed image service requires a fresh choice.
+After the first request, **Show Me** or a starting point can reuse the kept choices. Requests
+with paid image editing show the named image service and the allowance before you send.
+A changed image service requires a fresh choice.
 **Engine Options** opens setup again; **Disconnect** forgets the connection. The connection is
 kept for the browser tab. A reload keeps it and closing the tab forgets it. If the engine stops,
 restart it and choose **Reconnect**. Ask keeps your words and opens fresh Send review so you can

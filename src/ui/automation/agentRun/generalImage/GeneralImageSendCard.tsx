@@ -220,7 +220,7 @@ export interface GeneralImageSendCardProps {
   /** An on-device picture of the open photo; it goes nowhere. Null while none can be drawn. */
   readonly photoUrl: string | null;
   readonly maxModelCostMicros: number;
-  /** Whether the person has opted into the paired image service on this card (unticked unless remembered for this service). */
+  /** The disclosed choice that applies when the person uses a Send button. */
   readonly allowImageServices?: boolean;
   readonly onAllowImageServicesChange?: (allowed: boolean) => void;
   readonly maxImageCostMicros?: number;

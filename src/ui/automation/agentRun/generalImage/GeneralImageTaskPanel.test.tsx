@@ -39,6 +39,7 @@ vi.mock('./generalImageOriginalReferenceIntake', () => ({ generalImageOriginalRe
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { generalImageConnection } from './generalImageConnection';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 import { completeAskAreaMarkedGesture, cancelAskAreaPendingRequest } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -46,7 +47,7 @@ import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); generalImageSessionSetup.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); generalImageSessionSetup.clear(); localStorage.clear(); usePaidImageGenerationPreference.setState({ choice: null }); });
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'test', providerReady: true, modelRouting: { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
@@ -72,8 +73,8 @@ function panel(pairWorker: PairWorker, initialGoal = 'Replace the sign') {
     readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
 }
 
-async function pairTask(task: GeneralImageTaskController, initialGoal = 'Replace the sign') {
-  const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+async function pairTask(task: GeneralImageTaskController, initialGoal = 'Replace the sign', status = worker) {
+  const pairWorker = vi.fn(async () => ({ controller: task, status }));
   panel(pairWorker, initialGoal);
   fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
   fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
@@ -488,11 +489,10 @@ describe('GeneralImageTaskPanel', () => {
 
   it('submits an edited model allowance separately from the image-service allowance', async () => {
     const task = controller();
-    await pairTask(task);
+    await pairTask(task, 'Replace the sign', { ...worker, imageService: { provider: 'openai', model: 'image-model', maxCostMicrosPerCall: 500_000, executionRevision: 'openai-image-png-v6' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
     await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
     fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumModelCost }), { target: { value: '3.25' } });
-    fireEvent.click(screen.getByLabelText(SETUP_COPY.imageServices));
     fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }), { target: { value: '1.5' } });
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxModelCostMicros: 3_250_000, maxImageCostMicros: 1_500_000 })));
@@ -1574,7 +1574,7 @@ describe('GeneralImageTaskPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
       await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
       fireEvent.click(screen.getByRole('button', { name: COPY.start }));
-      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: expect.any(Number), pace: 'until-accepted', ...off }));
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: expect.any(Number), pace: 'until-accepted', ...off, imageServiceChoiceUnset: true }));
     });
 
     it('pairs, captures and starts once with the remembered choices, showing one status line instead of the form', async () => {
@@ -1661,7 +1661,7 @@ describe('GeneralImageTaskPanel', () => {
 
     it('remembers the image-service choice, its $2.00 first limit and the service it named', async () => {
       const task = await handStart(serviceWorker, () => {
-        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+        expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
         expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
       });
       expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000, originalReferenceSharing: referenceIntake.sentinel }));
@@ -1670,12 +1670,12 @@ describe('GeneralImageTaskPanel', () => {
 
     it('remembers an edited image limit, and an unticked choice as off', async () => {
       await handStart(serviceWorker, () => {
-        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+        expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
         fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }), { target: { value: '2.5' } });
       });
       await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 2_500_000 })));
       cleanup(); generalImageSessionSetup.clear();
-      const task = await handStart(serviceWorker, () => undefined);
+      const task = await handStart(serviceWorker, () => fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })));
       expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 0 }));
       expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
       await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining(off)));
@@ -1725,7 +1725,7 @@ describe('GeneralImageTaskPanel', () => {
     });
 
     it('keeps the exact spend line in Details while running and once finished', async () => {
-      const task = await handStart(serviceWorker, () => fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })));
+      const task = await handStart(serviceWorker, () => undefined);
       const line = () => document.querySelectorAll('[data-general-image-spend="true"]');
       expect(line()).toHaveLength(0);
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'planning', modelCostMicros: 210_000 }));

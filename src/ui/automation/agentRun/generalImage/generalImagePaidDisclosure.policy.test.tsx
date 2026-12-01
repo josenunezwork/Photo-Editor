@@ -424,7 +424,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
       await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
       fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-      fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+      expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
       const allowanceInput = screen.getByLabelText(SETUP_COPY.maximumCost) as HTMLInputElement;
       fireEvent.change(allowanceInput, { target: { value: '5.00' } });
       await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
@@ -548,7 +548,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     fireEvent.change(screen.getByLabelText(SETUP_COPY.maximumCost), { target: { value: '6.00' } });
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
     await act(async () => {
@@ -677,7 +677,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
       fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
       fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.previews }));
-      fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+      expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
       fireEvent.change(screen.getByLabelText(SETUP_COPY.maximumCost), { target: { value: '6.00' } });
       await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
       fireEvent.click(screen.getByRole('button', { name: COPY.start }));

@@ -13,10 +13,11 @@ needs it. A running worker offers one **Connect to the Engine on This Computer**
 The existing `#engine=` link still works. Neither connection path grants permission to share or spend.
 
 The first engine request opens the existing send card, naming the provider, what is shared and the spending limit.
-The person's send button chooses whether previews go to the planning provider. Image editing remains separately
-opted in, with its named image service and limit; this decision does not enable it by default. Subsequent requests in
-the same tab use those confirmed choices. A changed image service still requires review. Worker budget enforcement
-remains authoritative; a forecast never increases an allowance.
+The person's send button chooses whether previews go to the planning provider. The card discloses the named
+image service and its limit separately. [ADR 0181](0181-paid-image-generation-default.md) supersedes this
+decision’s original opt-in default. Subsequent requests in the same tab can reuse confirmed choices.
+A changed image service still requires review. Worker budget enforcement remains authoritative; a forecast
+never increases an allowance.
 
 One small status sits beside Ask's composer: connected, working, or the exact copyable `npm run engine` command when
 absent. While a request owns the composer, the same status fits in Ask’s existing header without taking space

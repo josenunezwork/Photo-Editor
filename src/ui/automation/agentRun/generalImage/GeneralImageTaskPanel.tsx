@@ -34,6 +34,7 @@ import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImage
 import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
@@ -110,7 +111,7 @@ export interface GeneralImageTaskPanelProps {
   readonly onEditCollection?: (pairingAddress: string, projectId: string | null, goal: string, worker?: GeneralImageWorkerStatus) => void;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
-  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean) => Promise<GeneralImageCapture | null>;
+  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean, allowImageServices?: boolean) => Promise<GeneralImageCapture | null>;
   readonly createLocalUpscaleController?: () => GeneralImageTaskController;
   readonly autoStartLocalUpscale?: boolean;
   readonly localFrameCapture?: GeneralImageCapture;
@@ -150,7 +151,7 @@ interface PanelState {
 const GeneralImageMethods = retryableSurface(async () => ({ default: (await import('./GeneralImageMethods')).GeneralImageMethods }), 'Image Methods', 'inline');
 const MAX_ASSETS = 7;
 const DEFAULT_MODEL_ALLOWANCE_MICROS = 1_500_000;
-/** Default image-service allowance on first opt-in (owner decision, $2.00 covers Gemini's $1.50 minimum hold). */
+/** The first task's allowance covers Gemini's minimum reservation without raising worker caps. */
 const DEFAULT_IMAGE_ALLOWANCE_MICROS = 2_000_000;
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
@@ -258,6 +259,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // Typed requests reuse remembered choices for unpaid on-device runs; a starter or any remembered paid setup
   // always stops at the disclosed Send card so no paid call ever dispatches from an undisclosed control.
   const [expressSetup] = useState(() => express || (confirmFromAsk && !collectionHandoff && initialGoal.trim() !== '') ? generalImageSessionSetup.get() : null);
+  const paidImagePreference = usePaidImageGenerationPreference(preference => preference.choice);
+  const defaultImageServices = paidImagePreference
+    ?? (expressSetup?.allowImageServices !== false || expressSetup.imageServiceChoiceUnset === true);
   const paidExpressRequiresDisclosure = Boolean(
     expressSetup !== null && expressSetup.allowImageServices && expressSetup.maxImageCostMicros > 0,
   );
@@ -283,6 +287,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // A send button (the card's, or Let It See the Photo and Try Again): capture now, then start once the capture lands.
   const [launching, setLaunching] = useState(false);
   const launchStep = useRef<'capture' | 'start' | null>(null);
+  const launchImageService = useRef<GeneralImageWorkerStatus['imageService']>(null);
   const keptUndo = useGeneralImageKeptUndo();
   const initialCapture = sourceSeed?.capture ?? null;
   const [rememberReferencesForProject, setRememberReferencesForProject] = useState(() => !sourceSeed && generalImageProjectReferences.has(initialProjectId));
@@ -299,9 +304,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>(() => initialCapture && !initialCapture.selectionMask ? 'ignore' : 'editable');
   const [selectionNeedsRecapture, setSelectionNeedsRecapture] = useState(false);
   const [sharePreviews, setSharePreviews] = useState(expressSetup?.sharePreviews ?? false);
-  const [allowImageServices, setAllowImageServices] = useState(expressSetup?.allowImageServices ?? false);
+  const [imageServiceChoice, setImageServiceChoice] = useState<boolean | null>(null);
   const [pace, setPace] = useState<GeneralImagePace>(expressSetup?.pace ?? 'until-accepted');
-  const [maxCostMicros, setMaxCostMicros] = useState(expressSetup?.allowImageServices ? expressSetup.maxImageCostMicros : 0);
+  const [imageAllowanceLimit, setMaxCostMicros] = useState(expressSetup?.allowImageServices ? expressSetup.maxImageCostMicros : DEFAULT_IMAGE_ALLOWANCE_MICROS);
   const [expressNotice, setExpressNotice] = useState<string | null>(null);
   const [maxModelCostMicros, setMaxModelCostMicros] = useState(expressSetup?.maxModelCostMicros ?? DEFAULT_MODEL_ALLOWANCE_MICROS);
   const [allowance, setAllowance] = useState<number | null>(null);
@@ -318,6 +323,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [assignmentAllowanceInput, setAssignmentAllowanceInput] = useState<string | null>(null);
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
+  const imageService = state.worker?.imageService ?? null;
+  const startedImageChoice = state.view?.taskId ? startedWith.current?.allowImageServices : undefined;
+  const allowImageServices = imageService !== null && !localFrameCapture && !autoStartLocalUpscale
+    && (typeof startedImageChoice === 'boolean' ? startedImageChoice : (imageServiceChoice ?? (!sourceSeed && defaultImageServices)));
+  const maxCostMicros = allowImageServices ? imageAllowanceLimit : 0;
   const editorDocument = useEditorStore(state => state.document);
   const keptStep = state.view?.steps.at(-1);
   const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptStep.layerId);
@@ -428,7 +438,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
-  const imageService = state.worker?.imageService ?? null;
   const typicalImageMicros = useMemo(
     () => typicalImageCostMicros(imageService),
     // Re-read device settled receipts when the service or this task's recorded receipts change.
@@ -751,7 +760,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (sourceCapture) { setSourceCapture(null); setSelectionNeedsRecapture(true); }
     setLoadingAsset(true);
     try {
-      const capture = await captureCurrentPhoto(selection, request.signal);
+      const capture = allowImageServices
+        ? await captureCurrentPhoto(selection, request.signal, undefined, true)
+        : await captureCurrentPhoto(selection, request.signal);
       if (!mounted.current || request.signal.aborted || captureRequest.current !== request) return;
       if (!capture) { setError(COPY.noSource); return; }
       const importedMask = assets.find(asset => asset.role === 'mask');
@@ -775,8 +786,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (locked || starting || loadingAsset || sourceSeed || !sourceCapture) {
       return;
     }
-    const workerTarget = state.worker?.imageService
-      ? { ...state.worker.imageService, candidateCount: 1 as const }
+    const workerTarget = allowImageServices && imageService
+      ? { ...imageService, candidateCount: 1 as const }
       : state.worker
         ? { provider: 'python', candidateCount: 1 as const }
         : { candidateCount: 1 as const };
@@ -825,7 +836,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       generalImageConnection.paired(paired.status);
       paired.controller.setPace(pace);
       if (reviewBeforeSend && expressSetup?.allowImageServices && generalImageServiceName(paired.status) !== expressSetup.imageServiceName) {
-        setAllowImageServices(false); setMaxCostMicros(0); setExpressNotice(paired.status.imageProviderRefusal ? null : COPY.expressImageServiceChanged); setCardActive(false);
+        setImageServiceChoice(false); setMaxCostMicros(0); setExpressNotice(paired.status.imageProviderRefusal ? null : COPY.expressImageServiceChanged); setCardActive(false);
       }
       if (paired.status.imageProviderRefusal && !collectionHandoff && goal.trim()) setCardActive(true);
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
@@ -849,6 +860,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const controller = state.controller;
     const effectiveStartDisabled = startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason;
     if (!controller || startingRef.current || effectiveStartDisabled !== null || !source || !sourceCapture) return;
+    if (expressActive && allowImageServices) return;
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const submittedGoal = individualSource ? collectionIndividualRequestGoal(goal, individualCriteria) : goal;
     if (individualSource && submittedGoal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { setError(INDIVIDUAL_COPY.requestTooLong); return; }
@@ -893,6 +905,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller || startGeneration.current !== generation
         || currentIntake.source !== source || currentIntake.sourceCapture !== sourceCapture || currentIntake.assets !== assets
         || currentIntake.worker !== state.worker || currentIntake.allowImageServices !== allowImageServices) return;
+      if (!state.view?.taskId && !sourceSeed && allowImageServices && usePaidImageGenerationPreference.getState().choice === false) return;
       const liveView = controller.getSnapshot();
       // Retries and continuations keep the active assignment and its remaining allowance; only a fresh form submission starts a new assignment.
       const retryAssignmentId = liveView.assignmentId;
@@ -944,7 +957,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         const imageServiceName = generalImageServiceName(state.worker);
         const imageServiceChosen = allowImageServices && nextAllowance > 0 && imageServiceName !== null;
         if (!sourceSeed && controller.getSnapshot().taskId !== null) generalImageSessionSetup.set({ pairingAddress: pairingAddress.trim(), sharePreviews, maxModelCostMicros, pace,
-          allowImageServices: imageServiceChosen, maxImageCostMicros: imageServiceChosen ? nextAllowance : 0, imageServiceName: imageServiceChosen ? imageServiceName : null });
+          allowImageServices: imageServiceChosen, maxImageCostMicros: imageServiceChosen ? nextAllowance : 0, imageServiceName: imageServiceChosen ? imageServiceName : null,
+          ...(!imageServiceChosen && usePaidImageGenerationPreference.getState().choice !== false ? { imageServiceChoiceUnset: true } : {}) });
       }
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
@@ -1018,6 +1032,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setAskAreaToolMode('idle');
     setSharePreviews(share);
     setError(null);
+    launchImageService.current = allowImageServices ? imageService : null;
     launchStep.current = 'capture';
     setLaunching(true);
     setLoadingAsset(true);
@@ -1208,8 +1223,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setSourceCapture(null);
     setSelectionNeedsRecapture(false);
     setSharePreviews(false);
-    setAllowImageServices(false);
-    setMaxCostMicros(0);
+    setImageServiceChoice(null);
+    setMaxCostMicros(DEFAULT_IMAGE_ALLOWANCE_MICROS);
     setExpressNotice(null);
     setMaxModelCostMicros(DEFAULT_MODEL_ALLOWANCE_MICROS);
     setAllowance(null);
@@ -1267,7 +1282,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!state.controller) { generalImageSessionSetup.clear(); setExpressActive(false); return undefined; }
     // Consent to the image service named a service; a different one (or none) now hands the choice back to the form.
     if (expressSetup?.allowImageServices && generalImageServiceName(state.worker) !== expressSetup.imageServiceName) {
-      setAllowImageServices(false); setMaxCostMicros(0); setExpressNotice(COPY.expressImageServiceChanged); setExpressActive(false); return undefined;
+      setImageServiceChoice(false); setMaxCostMicros(0); setExpressNotice(COPY.expressImageServiceChanged); setExpressActive(false); return undefined;
+    }
+    if (allowImageServices) {
+      setExpressActive(false); setCardActive(true); return undefined;
     }
     if (expressStep.current === 'capture') { expressStep.current = 'start'; void capturePhoto(selectionChoice); return undefined; }
     if (expressStep.current === 'start' && startDisabledReason === null) { expressStep.current = 'done'; void start(); return undefined; }
@@ -1275,13 +1293,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return undefined;
   // The step functions are redeclared every render and read current state; the listed values are what moves a step on.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expressActive, state.error, state.controller, pairing, loadingAsset, starting, startDisabledReason]);
+  }, [expressActive, state.error, state.controller, pairing, loadingAsset, starting, startDisabledReason, allowImageServices]);
   // Remembered paid setups pause at the Send card; if the paired engine now names a different image service,
   // revoke consent and hand the choice back to the form before anything can be sent.
   useEffect(() => {
     if (!paidExpressRequiresDisclosure || !expressSetup || !state.worker || state.view?.taskId) return;
     if (generalImageServiceName(state.worker) !== expressSetup.imageServiceName) {
-      setAllowImageServices(false);
+      setImageServiceChoice(false);
       setMaxCostMicros(0);
       setExpressNotice(state.worker.imageProviderRefusal ? null : COPY.expressImageServiceChanged);
       setCardActive(!!state.worker.imageProviderRefusal);
@@ -1290,6 +1308,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   useEffect(() => {
     if (!launching || loadingAsset || starting) return;
     if (launchStep.current === 'capture') {
+      // A setting can change while the photo is being captured. Return to Send before granting a new recipient.
+      if (allowImageServices && launchImageService.current !== imageService) {
+        launchStep.current = null; setLaunching(false); return;
+      }
       if (sourceCapture && startDisabledReason === null) { launchStep.current = 'start'; void start(); return; }
       // The capture failed or the request cannot start: the form shows why, with nothing sent.
       launchStep.current = null; setLaunching(false); setCardActive(false); return;
@@ -1299,7 +1321,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // `start` and `capturePhoto` read current state; the listed values are what move the launch on. A start can settle
   // within one render (its task id arrives as `starting` clears), so the task id moves it on too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [launching, loadingAsset, starting, sourceCapture, startDisabledReason, liveTaskId, state.error]);
+  }, [launching, loadingAsset, starting, sourceCapture, startDisabledReason, liveTaskId, state.error, allowImageServices, imageService]);
   // A kept or offered connection that fails its check hands the card over to the form and its message.
   useEffect(() => { if (cardActive && state.error && !state.controller) setCardActive(false); }, [cardActive, state.error, state.controller]);
   useEffect(() => {
@@ -1448,7 +1470,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setLoadingAsset(true);
     setError(null);
     try {
-      const capture = await captureCurrentPhoto('editable', request.signal);
+      const capture = allowImageServices
+        ? await captureCurrentPhoto('editable', request.signal, undefined, true)
+        : await captureCurrentPhoto('editable', request.signal);
       const current = controller.getSnapshot();
       if (request.signal.aborted || currentController.current !== controller
         || current.taskId !== before.taskId || current.intentRevision !== before.intentRevision || current.phase !== 'needs-input') return;
@@ -1624,13 +1648,18 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     .filter(Boolean);
   const taskError = state.error ?? view?.error ?? null;
   const upscaleAdvice = selected?.upscale && (view?.phase === 'ready' || view?.phase === 'partial') ? upscaleFollowUpNotice : null;
-  function changeAllowImageServices(allowed: boolean) {
-    setAllowImageServices(allowed);
+  function changeAllowImageServices(allowed: boolean, reason?: 'reconnect') {
+    if (reason === 'reconnect' || sourceSeed) setImageServiceChoice(allowed);
+    else if (!imageService) return;
+    else {
+      usePaidImageGenerationPreference.getState().setChoice(allowed);
+      setImageServiceChoice(null);
+    }
     if (!allowed) {
       setApprovedImageReferenceIds(new Set());
     } else {
       const minHold = state.worker?.imageService?.maxCostMicrosPerCall ?? 0;
-      if (maxCostMicros === 0 || (minHold > 0 && maxCostMicros < minHold)) {
+      if (imageAllowanceLimit === 0 || (minHold > 0 && imageAllowanceLimit < minHold)) {
         setMaxCostMicros(Math.max(DEFAULT_IMAGE_ALLOWANCE_MICROS, minHold));
       }
     }
@@ -1823,6 +1852,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
           {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="text-[13px] leading-5 text-primary">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
+          {settingUp && defaultImageServices && state.worker && !imageService && !state.worker.imageProviderRefusal && !expressNotice && !sourceSeed && !localFrameCapture && !localUpscaleGoal
+            ? <p role="status" className="text-[12px] leading-5 text-secondary">{SETUP_COPY.imageServiceUnavailable}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}

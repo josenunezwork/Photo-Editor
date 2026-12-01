@@ -164,10 +164,10 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}
-    captureCurrentPhoto={async (selection, signal, localUpscale) => {
+    captureCurrentPhoto={async (selection, signal, localUpscale, allowImageServices = false) => {
       if (!actions?.generalImage) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
-      const providerTarget = workerStatus?.imageService
+      const providerTarget = allowImageServices && workerStatus?.imageService
         ? { ...workerStatus.imageService, candidateCount: 1 as const }
         : workerStatus
           ? { provider: 'python', candidateCount: 1 as const }
