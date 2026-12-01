@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import type { Layer, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
+import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
 import {
@@ -51,6 +53,133 @@ function makePeriodicStripedRaster(width: number, height: number): {
 }
 
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it('renders up to three candidates at once and preserves proposal order when they finish out of order', async () => {
+    const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
+    });
+    expect(proposals).toHaveLength(4);
+    const releases: Array<() => void> = [];
+    const gates = proposals.map(() => new Promise<void>(resolve => { releases.push(resolve); }));
+    const completed: number[] = [];
+    const source = vi.fn<RunSourceFn>(async (_source, crop) => {
+      const index = source.mock.calls.length - 1;
+      await gates[index];
+      completed.push(index);
+      return { ...crop, data: truth.data.slice() };
+    });
+    const input = {
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, runSource: source,
+      proposals, sharePreviews: false, sandboxConcurrency: 3,
+    };
+    const competition = runLayerCompetition(input);
+    const initiallyStarted = source.mock.calls.length;
+    releases[2]!();
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    const startedAfterOneFinished = source.mock.calls.length;
+    releases[3]!();
+    releases[1]!();
+    releases[0]!();
+    const result = await competition;
+    expect(initiallyStarted).toBe(3);
+    expect(startedAfterOneFinished).toBe(4);
+    expect(completed[0]).toBe(2);
+    expect(result?.candidates.map(candidate => candidate.proposal.id)).toEqual(proposals.map(proposal => proposal.id));
+    expect(result?.winner.proposal.id).toBe(proposals[0]!.id);
+  });
+
+  it('cancels all dispatched candidates and leaves queued work and review untouched', async () => {
+    const { marked, matte } = makePeriodicStripedRaster(120, 96);
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
+    });
+    expect(proposals).toHaveLength(4);
+    const controller = new AbortController();
+    const stopped = vi.fn();
+    const runSource = vi.fn<RunSourceFn>((_source, _crop, _alpha, _ring, _stage, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => { stopped(); reject(signal.reason); }, { once: true });
+      }));
+    const rankCandidates = vi.fn();
+    const pending = runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, runSource, proposals,
+      sharePreviews: true, rankCandidates, signal: controller.signal, sandboxConcurrency: 3,
+    });
+    expect(runSource).toHaveBeenCalledTimes(3);
+    controller.abort();
+    await expect(pending).resolves.toBeNull();
+    expect(stopped).toHaveBeenCalledTimes(3);
+    expect(runSource).toHaveBeenCalledTimes(3);
+    expect(rankCandidates).not.toHaveBeenCalled();
+  });
+
+  it('keeps adjoining same-colour detail outside concurrent preview and native writes', async () => {
+    const { marked, matte } = makePeriodicStripedRaster(120, 96);
+    const protectedPixel = 40 * marked.width + 44;
+    const adjoiningPixel = protectedPixel - 1;
+    marked.data.set([225, 28, 32, 255], adjoiningPixel * 4);
+    const original = marked.data.slice();
+    const limit = matte.alpha.slice();
+    limit[protectedPixel] = 0;
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
+    });
+    let active = 0;
+    let peak = 0;
+    const runSource: RunSourceFn = async (_source, crop) => {
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      const data = crop.data.map((value, index) => index % 4 === 3 ? value : 255 - value);
+      active--;
+      return { ...crop, data };
+    };
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, runSource, proposals,
+      sharePreviews: false, sandboxConcurrency: 3, writeLimit: () => limit,
+    });
+    expect(peak).toBe(3);
+    expect(marked.data).toEqual(original);
+    const native = resampleRgbaCatmullRom(marked, 240, 192);
+    const nativeLimit = resampleRetainedMask(limit, marked.width, marked.height, native.width, native.height);
+    const outsideDifferences = (before: Uint8Array, after: Uint8Array, permission: Uint8Array) =>
+      after.reduce((count, value, index) => count + Number(!permission[index >> 2] && before[index] !== value), 0);
+    expect(result?.candidates).toHaveLength(4);
+    for (const candidate of result!.candidates) {
+      expect(outsideDifferences(original, candidate.raster.data, limit)).toBe(0);
+      const kept = applyRetainedMaskedPatch(native, {
+        sourceSize: marked, roi: matte.roi, patch: candidate.crop, workingSource: marked,
+        mask: candidate.alpha, band: matte.band, detail: candidate.proposal.detail,
+        nativeReplay: candidate.nativeReplay, featherPx: 0,
+      }, nativeLimit);
+      expect(outsideDifferences(native.data, kept.data, nativeLimit)).toBe(0);
+    }
+  });
+
+  it.each([
+    { title: 'a worker without advertised capacity', width: 120, height: 96, capacity: undefined },
+    { title: 'a 16 MP render grid', width: 4000, height: 4000, capacity: 3 },
+  ])('keeps one candidate in flight for $title', async ({ width, height, capacity }) => {
+    const { matte } = makePeriodicStripedRaster(120, 96);
+    const baseRaster = { width, height, data: new Uint8Array(width * height * 4) };
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: true });
+    const controller = new AbortController();
+    const runSource = vi.fn<RunSourceFn>(async (_source, crop) => {
+      await Promise.resolve();
+      controller.abort();
+      return crop;
+    });
+    const pending = runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster, matte, runSource, proposals,
+      sharePreviews: false, signal: controller.signal, sandboxConcurrency: capacity,
+    });
+    await expect(pending).resolves.toBeNull();
+    expect(runSource).toHaveBeenCalledTimes(1);
+  });
+
   it('compares only facts measured for every candidate, including independent seam and protected-detail facts', () => {
     const { marked } = makePeriodicStripedRaster(120, 96);
     const fact = (measurement: 'rim' | 'base' | 'hardware' | 'landmarks' | 'paint', primitive: 'seam' | 'protected-detail' | 'edit-effect', note: string, concern: boolean) => ({

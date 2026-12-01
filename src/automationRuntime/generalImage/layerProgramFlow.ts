@@ -266,6 +266,7 @@ export interface LayerProgramFlowInput {
   readonly rankLayerCandidates?: CandidateRankerFn;
   /** Optional calibration/enablement overrides for per-layer candidate competition. */
   readonly competitionConfig?: LayerCompetitionConfig;
+  readonly layerSourceConcurrency?: number;
   readonly deriveChecks?: DeriveChecksFn;
   readonly rankCrops?: RankCropsFn;
   readonly nextRepair?: NextRepairFn;
@@ -1488,6 +1489,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     stage: { ...stage, where: layer.where,
                       ...(product && isGroundCompositeLayer(layer) ? { compositeSubject: product.subjectRef } : {}) },
                     proposals,
+                    sandboxConcurrency: input.layerSourceConcurrency,
                     sharePreviews,
                     rankCandidates: groundingDraftReview ? undefined : input.rankLayerCandidates,
                     personMask: sectionPersonMask && sectionPersonMask.length === runningBase.width * runningBase.height ? sectionPersonMask : null,

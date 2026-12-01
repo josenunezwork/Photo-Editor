@@ -1,0 +1,42 @@
+{
+  "dispatch": "7564f07dd",
+  "photo": "tests/fixtures/photos/stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+  "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+  "source": [
+    4000,
+    4000
+  ],
+  "workingGrid": [
+    1672,
+    1672
+  ],
+  "kind": "recolor-surface",
+  "workerCalls": 4,
+  "rendered": 4,
+  "peakActive": 3,
+  "perContainerLimitMiB": 512,
+  "sampler": "docker stats --no-stream, against the proof runner namespace only",
+  "concurrentSamplesMiB": [
+    [
+      43.67
+    ],
+    [
+      116,
+      116,
+      116
+    ],
+    [
+      151.3,
+      173.7,
+      177.8
+    ],
+    [
+      53.36
+    ],
+    [
+      143.1
+    ]
+  ],
+  "largestSampleMiB": 177.8,
+  "largestConcurrentTotalMiB": 502.8
+}
