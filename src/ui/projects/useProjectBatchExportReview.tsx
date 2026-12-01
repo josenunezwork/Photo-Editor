@@ -1,16 +1,66 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type {
   BatchExportReviewRequest,
   ConfirmedBatchExportReview,
 } from '@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog';
+import { earlierVersionCount } from './projectPhotoCardMeta';
+import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
 
 // Export Selected's settings review loads when an export is requested, not with Projects (ADR 0148).
 const ProjectBatchExportReviewDialog = retryableSurface(async () => {
   const module = await import('@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog');
   return { default: module.ProjectBatchExportReviewDialog };
 }, 'Export Selected Photos');
+
+function refreshedScopeOptions(
+  options: BatchExportReviewRequest['scopeOptions'],
+  lookStates: ReadonlyMap<string, ProjectPhotoLookState>,
+): BatchExportReviewRequest['scopeOptions'] {
+  const all = options?.find(option => option.id === 'all');
+  if (!all || !options || lookStates.size === 0) return options;
+  // The menu and appearance must use the same ledger while retaining the export's captured photos and order.
+  return options.map(option => option.id === 'edited-kept' ? {
+    ...option,
+    documents: all.documents.filter(photo => lookStates.get(photo.id) === 'kept' || earlierVersionCount(photo) > 0),
+  } : option);
+}
+
+interface ReviewProps {
+  readonly request: BatchExportReviewRequest;
+  readonly projectName: string;
+  readonly onSettle: (review: ConfirmedBatchExportReview | null) => void;
+}
+
+function Review({ request, projectName, onSettle }: ReviewProps) {
+  return (
+    <Suspense fallback={null}>
+      <ProjectBatchExportReviewDialog
+        {...request}
+        onCancel={() => onSettle(null)}
+        onConfirm={onSettle}
+        onLoadClose={() => onSettle(null)}
+        open
+        projectName={projectName}
+      />
+    </Suspense>
+  );
+}
+
+function LiveProjectReview({ project, request, ...props }: ReviewProps & { project: LibraryProject }) {
+  const live = useProjectPhotoLookStates(project);
+  const scopeOptions = useMemo(() => refreshedScopeOptions(request.scopeOptions, live), [request.scopeOptions, live]);
+  return <Review {...props} request={{ ...request, scopeOptions, lookStates: live.size ? live : request.lookStates }} />;
+}
+
+function ProjectReview({ projectId, ...props }: ReviewProps & { projectId: string }) {
+  const project = useLibraryStore(state => state.projects.find(entry => entry.id === projectId));
+  return project ? <LiveProjectReview {...props} project={project} /> : <Review {...props} />;
+}
 
 export function useProjectBatchExportReview(projectId: string, projectName: string) {
   const [pendingState, setPendingState] = useState<BatchExportReviewRequest | null>(null);
@@ -39,17 +89,8 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
         resolverRef.current = resolve;
         setPendingState(request);
       }),
-    dialog: pendingState ? (
-      <Suspense fallback={null}>
-        <ProjectBatchExportReviewDialog
-          {...pendingState}
-          onCancel={() => settle(null)}
-          onConfirm={settle}
-          onLoadClose={() => settle(null)}
-          open={true}
-          projectName={projectName}
-        />
-      </Suspense>
-    ) : null,
+    dialog: pendingState
+      ? <ProjectReview onSettle={settle} projectId={projectId} projectName={projectName} request={pendingState} />
+      : null,
   };
 }

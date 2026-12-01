@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/operationRegistry';
+import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';

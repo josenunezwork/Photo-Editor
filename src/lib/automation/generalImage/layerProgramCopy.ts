@@ -41,6 +41,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   cropTooLarge: 'The requested crop exceeds the supported canvas size.',
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
+  railCrossSectionUnavailable: 'I couldn’t match the moulding on both sides of the mark.',
   markRemovalRepairRegressed: 'The repair left more of the removed mark visible than the current draft.',
   backgroundAlpha: 'An opaque patch remains where the background should be transparent.',
   backgroundFlatFill: 'A solid rectangle covers part of the transparent background.',

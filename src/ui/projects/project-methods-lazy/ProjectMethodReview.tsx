@@ -50,7 +50,7 @@ import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
-import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
+import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
@@ -63,6 +63,7 @@ const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.ge
 interface ProjectMethodReviewProps {
   readonly jobId: string;
   readonly initialSection?: ProjectMethodReviewSection;
+  readonly focusAfterRefId?: string;
   readonly project: LibraryProject;
   readonly actions: CanvasActions | null;
   readonly footerHost: HTMLElement | null;
@@ -100,6 +101,12 @@ interface ResultMessage {
   undoneOperationId?: string;
 }
 
+interface BulkKeepSummary {
+  readonly requested: number;
+  readonly kept: number;
+  readonly notKept: readonly { ordinal: number; outcome: Exclude<ProjectMethodKeepOutcome, 'kept' | 'already-kept'> }[];
+}
+
 function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: ProjectMethodResultRow, includeStorageDetail = false): string | undefined {
   const message = messages.get(row.ordinal);
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId
@@ -123,7 +130,7 @@ function PreparedResultCard({ ordinal, onVisible, ...props }: ComponentPropsWith
   }} />;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onStopRun, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onStopRun, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -183,6 +190,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const reviewMutationInProgress = useRef(false);
   const reviewRasters = useRef<ProjectMethodReviewRasters | null>(null);
   const stopUndoAll = useRef(false);
+  const [keepSummary, setKeepSummary] = useState<BulkKeepSummary | null>(null);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
   const undoAllSummaryFocus = useRef<HTMLParagraphElement>(null);
@@ -226,6 +234,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const applyRows = useRef<{ key: string; rows: readonly ProjectMethodResultRow[] }>();
   const lastRefresh = useRef<{ terminal: boolean; updatedAt: number | undefined }>();
   const terminal = job ? !projectMethodReviewIsLive(job) : false;
+  const reviewBody = useRef<HTMLElement>(null);
   const sectionTarget = useRef<HTMLElement | null>(null);
   const reviewKeepStatus = useRef<HTMLParagraphElement>(null);
   const keepStopButton = useRef<HTMLButtonElement | null>(null);
@@ -372,11 +381,26 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       const target = sectionTarget.current;
       if (!target) return;
       focusedSection.current = true;
+      if (initialSection === 'checks' && focusAfterRefId) {
+        const cards = Array.from(target.parentElement?.querySelectorAll<HTMLElement>('[data-project-method-result]') ?? []);
+        const index = cards.findIndex(card => card.dataset.projectMethodResult === focusAfterRefId);
+        let next = cards[index + 1] ?? cards[0];
+        const anchor = index < 0 ? rows.find(row => row.documentRefId === focusAfterRefId) : undefined;
+        if (anchor && cards.length) {
+          const byRef = new Map(cards.map(card => [card.dataset.projectMethodResult, card]));
+          const following = rows.find(row => row.ordinal > anchor.ordinal && byRef.has(row.documentRefId));
+          if (following) next = byRef.get(following.documentRefId) ?? next;
+        }
+        if (next) {
+          focusProjectMethodResultCard(next);
+          return;
+        }
+      }
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'start' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [initialSection, rows]);
+  }, [focusAfterRefId, initialSection, rows, terminal]);
   const undoneCheckCurrent = useCallback((row: ProjectMethodResultRow) => {
     const check = undoneChecks.get(row.ordinal);
     return check && check.operationId === row.undoneOperationId ? check : undefined;
@@ -505,9 +529,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     reviewRasters.current = null;
     refreshVersion.current += 1;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
+    setKeepSummary(null);
     // A Keep changes what the last Undo All summary counted.
     setUndoAllSummary(null);
     setShowOnly(current => mode === 'card' && current?.kind === 'smaller-results' ? current : null);
+    let summary: BulkKeepSummary | null = null;
     try {
       const onProgress = (done: number) => setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
       const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome) => {
@@ -524,6 +550,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
           ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
         : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress);
+      if (ordinals.length > 1) {
+        summary = {
+          requested: ordinals.length,
+          kept: outcomes.filter(outcome => outcome === 'kept' || outcome === 'already-kept').length,
+          notKept: outcomes.flatMap((outcome, index) => outcome && outcome !== 'kept' && outcome !== 'already-kept'
+            ? [{ ordinal: ordinals[index]!, outcome }] : []),
+        };
+      }
       setMessages(current => {
         const next = new Map(current);
         for (let i = 0; i < outcomes.length; i++) {
@@ -548,6 +582,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       await refresh(true);
       reviewMutationInProgress.current = false;
       focusKeepStop.current = false;
+      setKeepSummary(summary);
       setActivity(null);
       keepAbort.current = null;
       markProjectMethodTiming('review.keep-complete');
@@ -557,6 +592,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     if (!actions || busy) return;
     focusReviewStatus(owner);
     setActivity({ kind: 'undo' });
+    setKeepSummary(null);
     try {
       let storageDetail: string | undefined;
       const outcome = await undoProjectMethodResult(jobId, ordinal, {
@@ -584,6 +620,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     reviewMutationInProgress.current = true;
     refreshVersion.current += 1;
     stopUndoAll.current = false;
+    setKeepSummary(null);
     setUndoAllSummary(null);
     setShowOnly(null);
     setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
@@ -870,6 +907,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   }, [lookDefinition, rows]);
   const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook && !(blockedByStaleLook && (row.state === 'pending' || row.state === 'running')));
   const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain' || row.state === 'stale');
+  const checkOrdinals = keepSummary ? new Set(checks.filter(row => row.state === 'needs-check').map(row => row.ordinal)) : null;
+  const movedToChecks = keepSummary?.notKept.filter(({ ordinal, outcome }) =>
+    outcome === 'full-size-check-failed' && checkOrdinals?.has(ordinal)).length ?? 0;
+  const shownRefs = keepSummary ? new Map([...shownPrepared, ...(activeShowOnly ? [] : checks)].map(row => [row.ordinal, row.documentRefId])) : null;
+  const firstNotKeptRef = keepSummary?.notKept.map(({ ordinal }) => shownRefs?.get(ordinal)).find(Boolean);
+  const showKeepResult = () => {
+    const card = Array.from(reviewBody.current?.querySelectorAll<HTMLElement>('[data-project-method-result]') ?? [])
+      .find(element => element.dataset.projectMethodResult === firstNotKeptRef);
+    if (card) focusProjectMethodResultCard(card);
+  };
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
   const done = rows.filter(row => !row.missing && row.state !== 'pending' && row.state !== 'running').length;
   const total = job?.plan.projectMethod?.targets.length || rows.length;
@@ -942,7 +989,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </button>
   ) : null;
   const showSmallerToggleInBanner = groupResolveNotice?.override === 'smaller-result' && smallerResultSizes.size > 0;
-  return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
+  return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'} ref={reviewBody}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
       {!terminal ? <p className="text-[12px] text-secondary" role="status">
@@ -1070,9 +1117,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           const smallerSize = smallerResultSizes.get(row.ordinal);
           const cardNotes = [...(smallerSize ? [COPY.smallerResultSize(smallerSize.width, smallerSize.height)] : []), ...cardMarks.visible].join(' · ');
           const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
-          return <PreparedResultCard className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+          return <PreparedResultCard className={`${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             ordinal={row.ordinal} onVisible={onVisible}
-            data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
+            data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal} tabIndex={-1}>
             <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
               comparison={comparison ?? null} sectionView={sectionView} title={title} />
             {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
@@ -1200,11 +1247,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           </> : null}
         </div> : null}
       </div>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
         {!terminal && onStopRun && job ? <button className={BUTTON} disabled={stoppingRun} onClick={() => void stopRun()}
           type="button">{COPY.stopRun}</button> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
-        {terminal ? <p className="focus-ring rounded pr-1 text-[12px] tabular-nums text-primary" ref={reviewKeepStatus} role="status" tabIndex={-1}>{COPY.keptCount(kept, preparedCount)}</p> : null}
+        {terminal ? <p className="focus-ring rounded pr-1 text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
+          {keepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks) : COPY.keptCount(kept, preparedCount)}
+        </p> : null}
+        {terminal && firstNotKeptRef ? <button aria-describedby="method-review-keep-status" className={BUTTON} disabled={busy}
+          onClick={showKeepResult} type="button">{COPY.showBulkKeepResult}</button> : null}
         {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
           onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
