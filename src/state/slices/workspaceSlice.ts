@@ -4,7 +4,7 @@ import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
 import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
 import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
-import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type PanelDockPanelId } from '@/lib/shell/panelDock';
+import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type InspectorDisclosureId, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { startingTextFontSize } from '@/model/Layer';
@@ -85,7 +85,7 @@ export interface WorkspaceSliceActions {
   setActiveEssentialPanel(panel: EssentialPanelDockPanelId): void;
   setAllPanelsCollapsed(collapsed: boolean): void;
   focusPanel(panel: PanelDockPanelId): void;
-  requestPanelDockFocus(panel: PanelDockPanelId, effect?: PanelDockFocusRequest['effect']): void;
+  requestPanelDockFocus(panel: PanelDockPanelId, target?: PanelDockFocusTarget): void;
   acknowledgePanelDockFocus(generation: number): void;
   setPanelWidth(width: number): void;
   togglePanel(panel: PanelDockPanelId): void;
@@ -108,10 +108,15 @@ export interface WorkspaceSliceActions {
   resetWorkspace(): void;
 }
 
+export type PanelDockFocusTarget = { documentId: string; layerId: string } & (
+  | { kind: 'effect'; nodeId: string }
+  | { kind: 'disclosure'; id: InspectorDisclosureId }
+);
+
 export interface PanelDockFocusRequest {
   generation: number;
   panel: PanelDockPanelId;
-  effect?: { documentId: string; layerId: string; nodeId: string };
+  target?: PanelDockFocusTarget;
 }
 
 export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId'> & WorkspaceSliceActions;
@@ -246,12 +251,12 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel }; }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
-    requestPanelDockFocus: (panel, effect) => set((state) => {
+    requestPanelDockFocus: (panel, target) => set((state) => {
       if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {};
       const generation = state.panelDockFocusGeneration + 1;
       return {
         panelDockFocusGeneration: generation,
-        panelDockFocusRequest: { generation, panel, ...(effect ? { effect } : {}) },
+        panelDockFocusRequest: { generation, panel, ...(target ? { target } : {}) },
       };
     }),
     acknowledgePanelDockFocus: (generation) => set((state) => (

@@ -79,7 +79,7 @@ import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } 
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
@@ -103,6 +103,7 @@ import {
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
+import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
@@ -762,6 +763,16 @@ export function MenuBar() {
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
+  const openHistogram = useCallback(() => {
+    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const layer = activeLayerOf(document);
+    if (!document || !layer) return;
+    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
+      const ask = useAgentWorkspaceStore.getState();
+      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
+    }
+    goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
+  }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // Mount gate for the lazy `menuBarDialogs` group. The union
@@ -3805,6 +3816,18 @@ export function MenuBar() {
       });
     }
 
+    paletteCommands.push({
+      id: 'human:inspector:histogram',
+      title: HISTOGRAM_COPY.title,
+      group: 'View',
+      keywords: 'tone readout',
+      humanOnly: true,
+      managesFocusOnClose: true,
+      enabled: hasActiveLayer,
+      ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? HISTOGRAM_COPY.needsLayer : menuCommandsCopy.openOrCreateDocument }),
+      run: openHistogram,
+    });
+
     for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
       paletteCommands.push({
         id: `tool:${toolId}`,
@@ -3865,7 +3888,7 @@ export function MenuBar() {
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    menusWithDisabledReasons, setActiveTool, updateToolOptions, actions, hasDocument,
+    hasActiveLayer, menusWithDisabledReasons, openHistogram, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen
