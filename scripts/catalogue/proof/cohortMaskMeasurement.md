@@ -358,3 +358,19 @@ inserted gray structures across the open door. All three passed the engine's
 hard checks and changed zero pixels outside the supplied mask. The per-photo
 acceptance test evaluated the target mark without checking whether the
 restoration imported unrelated product or caption detail.
+
+| Catalogue group | Photos | Ordinary accepts | Cohort accepts before withholding donors |
+| --- | ---: | ---: | ---: |
+| All red artwork | 275 | 0 | 196 |
+| Aligned diagonal CUSTOM | 80 | 0 | 56 |
+| Aligned stacked Custom Colors Available | 50 | 0 | 30 |
+
+All 275 cohort replays reached atlas substitution. They audited 587
+preview candidates and the same 587 native candidates, with zero raster
+writes outside the supplied mask. The first full export copied 598 file
+byte-for-byte originals. The cohort arm took 24.94 s per photo on average
+(20.80 s median and 43.88 s at the 90th percentile). The ordinary and
+cohort partitions ran under different shared loads. The fallback adds its
+own attempt after the ordinary refusal. The observed packing maximum stayed
+at 30,830, with ten resumed ordinary rows missing individual size evidence.
+[Joint publication and per-photo receipt](cohortMaskCatalogueMeasurements.json)
