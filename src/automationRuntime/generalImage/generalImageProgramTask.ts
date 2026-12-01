@@ -1470,6 +1470,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         requirementIds: Object.freeze(prog.intent.map(i => i.id)),
         metRequirementIds: Object.freeze([]),
         ...(issuedFrameKeep && execution.reframeFrame !== null ? { frame: issuedFrameKeep.frameKeep.transform } : {}),
+        ...(issuedFrameKeep?.frameKeep.resizeSource ? { resize: true as const } : {}),
         ...(generative && lastGenerativePixelLock ? { pixelLock: lastGenerativePixelLock } : {}),
         ...(activeWholePhoto
           ? { editScope: activeWholePhoto }
