@@ -5,6 +5,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import { IndexedDbTileStore, extractRgbaTiles, tileFingerprint, tileStorageKey } from './tileStore';
 import {
@@ -27,6 +28,7 @@ import {
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   recoveryAgeLabel,
+  recoveryCheckpointIdsForDeparture,
   recoveryLayoutFrames,
   migrateRecoveryDocumentMetadata,
   onRecoveryInventoryChange,
@@ -372,6 +374,51 @@ describe('IndexedDB recovery persistence', () => {
       unchangedTiles: 1,
       writtenTiles: 0,
     });
+  });
+
+  it.each([false, true])('names a matching in-flight checkpoint and checks whether it lands (commit fails: %s)', async (fails) => {
+    const tabId = 'tab-departure';
+    const before = createDocument({ name: 'Before edit', width: 2, height: 2 });
+    const after = { ...before, name: 'After edit', revision: before.revision + 1 };
+    const options = {
+      document: before,
+      tabId,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+    };
+    const leaving = (document: Document, selections = EMPTY_SAVED_SELECTIONS) =>
+      recoveryCheckpointIdsForDeparture(tabId, (captured) => captured === document, selections);
+    await expect(saveTiledRecoverySession(options)).resolves.toMatchObject({ status: 'saved' });
+    const priorCopy = await loadRecoverySession(tabId);
+    const [prior] = leaving(before);
+    expect(priorCopy).toMatchObject({ checkpointId: prior });
+    expect(prior).toBeDefined();
+    expect(leaving(after)).toEqual([]);
+    expect(leaving(before, [])).toEqual([]);
+
+    let enteredCommit!: () => void;
+    const hasEnteredCommit = new Promise<void>((resolve) => { enteredCommit = resolve; });
+    let finishCommit!: () => void;
+    const mayFinishCommit = new Promise<void>((resolve) => { finishCommit = resolve; });
+    const commit = IndexedDbTileStore.prototype.commitResourceDocument;
+    vi.spyOn(IndexedDbTileStore.prototype, 'commitResourceDocument').mockImplementationOnce(async function (this: IndexedDbTileStore, record, hashes) {
+      enteredCommit();
+      await mayFinishCommit;
+      if (fails) throw new Error('Checkpoint transaction aborted.');
+      return commit.call(this, record, hashes);
+    });
+    const saved = saveTiledRecoverySession({ ...options, document: after });
+    await hasEnteredCommit;
+    const [pending] = leaving(after);
+    finishCommit();
+
+    expect(pending).toBeDefined();
+    expect(pending).not.toBe(prior);
+    await expect(saved).resolves.toMatchObject({ status: fails ? 'failed' : 'saved' });
+    expect(leaving(after)).toEqual(fails ? [] : [pending]);
+    if (fails) await expect(loadRecoverySession(tabId)).resolves.toEqual(priorCopy);
+    else await expect(loadRecoverySession(tabId)).resolves.toMatchObject({ checkpointId: pending, name: after.name });
   });
 
   it('updates a divergent undo branch whose document revision collides with the previous checkpoint', async () => {

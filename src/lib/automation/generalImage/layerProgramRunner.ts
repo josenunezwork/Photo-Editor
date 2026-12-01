@@ -11,13 +11,14 @@ import { renderLayerSource, type CompositedLayerSource } from './sources/layerSo
 import {
   generalImageFrameMarginPixels,
   generalImageFramePreviewSize,
+  generalImageResizePreviewSize,
   layerPhotoReframeSize,
   layerPhotoReframeUsesWorkingGrid,
   parseGeneralImageFrameTransform,
   planGeneralImageExpansion,
   type GeneralImageRetainedFrame,
 } from './framing';
-import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpRetainedFrameMaskOnto } from './framingRaster';
 import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
 import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
@@ -37,6 +38,7 @@ import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
+import { downsampleWholePhotoRgba } from './wholePhotoScale';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
@@ -192,7 +194,6 @@ export interface LayerProgramRunnerDeps {
 
 export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
   const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
-  const transform = frame.crop?.transform ?? frame.transform;
   const warped = new Map<string, Uint8Array | null>();
   const projectMask = (ref: PartRef, field: 'edit' | 'mark', roi?: PixelRect) => {
     const key = 'part' in ref ? `${field}:part:${ref.part}` : `${field}:pick:${ref.pick}`;
@@ -201,7 +202,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
         warped.set(key, generalImageFrameExtensionMask(frame.transform, size));
       } else {
         const sourceMask = field === 'edit' ? atlas.getMask(ref, inputGrid) : atlas.getMarkCore?.(ref, inputGrid);
-        warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, transform, inputSize, size) : null);
+        warped.set(key, sourceMask ? warpRetainedFrameMaskOnto(sourceMask, frame, inputSize, size) : null);
       }
     }
     const mask = warped.get(key) ?? null;
@@ -218,7 +219,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     let mask = projectedScopes.get(key);
     if (!mask) {
       const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
-      mask = warpGeneralImageFrameMaskOnto(input, transform, inputSize, size, true);
+      mask = warpRetainedFrameMaskOnto(input, frame, inputSize, size, true);
       projectedScopes.set(key, mask);
     }
     return projectWriteScope(mask, size, size, roi);
@@ -290,7 +291,7 @@ export function reframeLayerProgramPermission(
 ): LayerProgramRunnerDeps['userPermissionMask'] {
   if (!permission) return null;
   return Object.freeze({
-    alpha: warpGeneralImageFrameMaskOnto(permission.alpha, frame.crop?.transform ?? frame.transform, permission.size, output, inward),
+    alpha: warpRetainedFrameMaskOnto(permission.alpha, frame, permission.size, output, inward),
     size: output,
   });
 }
@@ -672,6 +673,23 @@ function planLayerCropFrame(source: Raster, spec: SelectiveCropSpec, target: Ren
       } : {}),
     }),
   });
+}
+
+export function applyLayerPhotoResize(source: Raster, requestedSize: Size, native: Size):
+  Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame }> | null {
+  const sourceSize = { width: source.width, height: source.height };
+  const output = generalImageResizePreviewSize(sourceSize, requestedSize);
+  if (!output) return null;
+  const transform = parseGeneralImageFrameTransform({
+    source: sourceSize, output, centerX: sourceSize.width / 2, centerY: sourceSize.height / 2,
+    scale: Math.min(output.width / sourceSize.width, output.height / sourceSize.height), rotation: 0,
+  });
+  if (!transform) return null;
+  return {
+    raster: { ...output, data: downsampleWholePhotoRgba(source.data, sourceSize.width, sourceSize.height, output.width, output.height) },
+    frame: Object.freeze({ transform, requestedSize: Object.freeze({ ...requestedSize }),
+      subjectMask: null, resizeSource: Object.freeze({ width: native.width, height: native.height }) }),
+  };
 }
 
 export function planLayerReframeFrame(

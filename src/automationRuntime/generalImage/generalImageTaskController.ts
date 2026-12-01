@@ -716,7 +716,7 @@ export function createGeneralImageTaskController(
     const localCurrent = () => live(runEpoch) && view.intentRevision === revision && pendingDirection === null;
     const localCandidate = geometry ? stageMeasuredFrame(geometry, localCurrent) : null;
     if ((geometry && !localCandidate) || !live(runEpoch)) return;
-    if (localCandidate && geometry?.program.reframe.kind === 'perspective') {
+    if (localCandidate && (geometry?.program.reframe.kind === 'perspective' || localCandidate.resize)) {
       finishMeasuredDraft(localCandidate, localCurrent, true);
       return;
     }

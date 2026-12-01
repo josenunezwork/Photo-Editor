@@ -5,6 +5,7 @@ import type { Rect, RgbaImage, Size } from '@/lib/marketplace/types';
 import { type ApprovedCropAnchor, type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
 import { decodeGeneralImageBytes } from './pixels';
 import { createCropBackdropSampler, type CropExteriorSampler } from './selectiveCropBackdrop';
+import { resampleRetainedMask } from './nativeMaskReplay';
 
 function rotationComponents(rotation: number) {
   const radians = rotation * Math.PI / 180;
@@ -325,6 +326,30 @@ export function generalImageFrameExtensionMask(transform: GeneralImageFrameTrans
   return sourceCoverage;
 }
 
+export function warpRetainedFrameMaskOnto(
+  mask: Uint8Array, frame: GeneralImageRetainedFrame, source: Size, output: Size, inward = false,
+): Uint8Array {
+  if (!frame.resizeSource) return warpGeneralImageFrameMaskOnto(mask, frame.crop?.transform ?? frame.transform, source, output, inward);
+  if (mask.length !== source.width * source.height) throw new Error('The mask does not match the resize source.');
+  if (!inward) return resampleRetainedMask(mask, source.width, source.height, output.width, output.height);
+  const result = new Uint8Array(output.width * output.height);
+  for (let y = 0; y < output.height; y += 1) {
+    const top = Math.floor(y * source.height / output.height);
+    const bottom = Math.ceil((y + 1) * source.height / output.height);
+    for (let x = 0; x < output.width; x += 1) {
+      const left = Math.floor(x * source.width / output.width);
+      const right = Math.ceil((x + 1) * source.width / output.width);
+      // Every contributing source pixel must permit a write in the resampled pixel.
+      let coverage = 255;
+      for (let v = top; v < bottom && coverage; v += 1) {
+        for (let u = left; u < right && coverage; u += 1) coverage = Math.min(coverage, mask[v * source.width + u]!);
+      }
+      result[y * output.width + x] = coverage;
+    }
+  }
+  return result;
+}
+
 export function retainedFrameTransform(frame: GeneralImageRetainedFrame, source: Size, output: Size): GeneralImageFrameTransform {
   if (frame.crop) return frame.crop.transform;
   const expand = frame.nativeExpansion;
@@ -426,6 +451,10 @@ export function unwarpGeneralImageFrameMask(
 }
 
 export function unwarpRetainedFrameMask(mask: Uint8Array, frame: GeneralImageRetainedFrame): Uint8Array {
+  if (frame.resizeSource) {
+    const { output, source } = frame.transform;
+    return resampleRetainedMask(mask, output.width, output.height, source.width, source.height);
+  }
   return frame.crop
     ? unwarpGeneralImageFrameMask(mask, frame.crop.transform, frame.transform.source, frame.transform.output)
     : unwarpGeneralImageFrameMask(mask, frame.transform);
