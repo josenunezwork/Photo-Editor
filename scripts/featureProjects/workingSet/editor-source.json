@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aaab31523dcd3e8c9d02f4e7760a6645034f2144",
-  "editorRevision": "aaab31523dcd3e8c9d02f4e7760a6645034f2144",
+  "qualifiedBase": "1fca449269c00fb818992ff19a9fc37af42931c9",
+  "editorRevision": "1fca449269c00fb818992ff19a9fc37af42931c9",
   "files": [
     {
       "path": "index.html",
@@ -4740,6 +4740,11 @@
       "bytes": 30260
     },
     {
+      "path": "src/lib/automation/generalImage/backgroundReviewMeasurements.ts",
+      "sha256": "0f126c53be6ca991e42672d7de7fe8a988b6095629c0b669620dd53d0c34b228",
+      "bytes": 10340
+    },
+    {
       "path": "src/lib/automation/generalImage/base64Shape.ts",
       "sha256": "ed19d02a22fd295b5ed66a160346faecbc28488c208e04713b0c4fa3331f714d",
       "bytes": 827
@@ -5421,8 +5426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "sha256": "7ed839d7c1c2a7076d864f0f953265144f317fc37aa84242bbb493919e039637",
-      "bytes": 24601
+      "sha256": "54328261d8823dfaa2fe2e884a6aafdc8ea6d1b641f6dee895f3d3409083c812",
+      "bytes": 25170
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
@@ -5436,8 +5441,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "667c523d0f557f6c86538cd24800aad64acd5f787b6831be79c053cc6eca107e",
-      "bytes": 4808
+      "sha256": "832de73d1238804940864f453a64c150a0152052f192e0d27e07da8d7cb33969",
+      "bytes": 5063
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
@@ -5471,8 +5476,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "e621e726b3666826eeb8adcbb268d1faf312f88758e71add38985d5999e771d3",
-      "bytes": 21638
+      "sha256": "98dcc986841ee14d7ab7bc8a98fd47bb1caa4374275dd000806b536dac1051e3",
+      "bytes": 21719
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5551,8 +5556,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "71f7ff1030253255748ac23cf40ac5058fdbfc2c4fea8afb5346b55f2cacfe42",
-      "bytes": 72792
+      "sha256": "9f69887adcabe5d415eb277e3e3d01b0cb7abb73067629f9ce1c4612747e8f6a",
+      "bytes": 75033
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
