@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fd3f5c30676f04125c15c2deddf5e1c5b38a080b",
-  "editorRevision": "fd3f5c30676f04125c15c2deddf5e1c5b38a080b",
+  "qualifiedBase": "94b9024e6082105830a127aa3cef5934c4718e52",
+  "editorRevision": "94b9024e6082105830a127aa3cef5934c4718e52",
   "files": [
     {
       "path": "index.html",
@@ -4780,6 +4780,11 @@
       "bytes": 19471
     },
     {
+      "path": "src/lib/automation/generalImage/blendSpec.ts",
+      "sha256": "f3ccd83442308ee56048b5469a7cacdcee32d13a983e39acc365c7420759345c",
+      "bytes": 670
+    },
+    {
       "path": "src/lib/automation/generalImage/boundedVerification.ts",
       "sha256": "e35ea59cb862bd83b5165e39ab6e43eb40ac1115d943aff97112e7b3f5bfc154",
       "bytes": 18256
@@ -6223,6 +6228,11 @@
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
       "sha256": "7ea2863680e0ae4f7f1272b8326aa769589ca2b85464bb789a307738a1c72346",
       "bytes": 10049
+    },
+    {
+      "path": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
+      "sha256": "896d919f9dac0caa862b16a558630179cbc5c3ae9fcaa7e743b651fb1ae01cba",
+      "bytes": 14952
     },
     {
       "path": "src/lib/automation/generalImage/selectiveCrop.ts",
