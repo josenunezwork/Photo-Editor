@@ -11,7 +11,10 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 const EMPTY_LOOK_STATES: ReadonlyMap<string, ProjectPhotoLookState> = new Map();
 
 /** Tracks each photo's highest-settled look state from saved job ledgers without reading pixel bytes. */
-export function useProjectPhotoLookStates(project: LibraryProject): ReadonlyMap<string, ProjectPhotoLookState> {
+export function useProjectPhotoLookStates(
+  project: LibraryProject,
+  initialStates: ReadonlyMap<string, ProjectPhotoLookState> = EMPTY_LOOK_STATES,
+): ReadonlyMap<string, ProjectPhotoLookState> {
   const jobRevision = useAutomationJobsStore(state =>
     JSON.stringify(projectMethodJobs(state.jobs, project).map(job => [job.id, job.status, job.updatedAt])));
   const [snapshot, setSnapshot] = useState<{
@@ -28,7 +31,7 @@ export function useProjectPhotoLookStates(project: LibraryProject): ReadonlyMap<
     }, controller.signal).then(states => {
       if (!controller.signal.aborted) setSnapshot({ project, jobRevision, states });
     }).catch(() => {
-      if (!controller.signal.aborted) setSnapshot(null);
+      if (!controller.signal.aborted) setSnapshot({ project, jobRevision, states: EMPTY_LOOK_STATES });
     });
     return () => { controller.abort(); };
   }, [jobRevision, project]);
@@ -37,5 +40,5 @@ export function useProjectPhotoLookStates(project: LibraryProject): ReadonlyMap<
   // while the background ledger read refreshes, so tile pills do not flash empty.
   return snapshot?.project.id === project.id && snapshot.project.createdAt === project.createdAt
     ? snapshot.states
-    : EMPTY_LOOK_STATES;
+    : initialStates;
 }
