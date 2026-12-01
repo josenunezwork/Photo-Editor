@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1482625ec4682e96a8536ac5811dcde9436d0994",
-  "editorRevision": "1482625ec4682e96a8536ac5811dcde9436d0994",
+  "qualifiedBase": "a1ae2772d70ecdb3c3537c86ac73c5b63b550900",
+  "editorRevision": "a1ae2772d70ecdb3c3537c86ac73c5b63b550900",
   "files": [
     {
       "path": "index.html",
@@ -10456,8 +10456,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx",
-      "sha256": "1b699393f87857752aac810054e66b91e6152c345abfbd28d4974e7b4df17962",
-      "bytes": 15182
+      "sha256": "bb1bfc764a18b4f7c2679caa14f059076f48d967f1a6abc84312c9ac90165352",
+      "bytes": 16350
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
@@ -10476,8 +10476,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaState.ts",
-      "sha256": "58543f5c0b64e7ccfeed9f13a3f34d53ac4cfbc05ba8c0852c8a037a4fd1ab05",
-      "bytes": 10415
+      "sha256": "8abd10a1d8f8ebfd3a15c2d7f9ad45473b258dea3672d40764e155cf840c3885",
+      "bytes": 14016
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts",
@@ -11876,8 +11876,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx",
-      "sha256": "262a61b152090b56515ce31e3e6050060b4d9d3a8dcac072febddff8043a00f3",
-      "bytes": 19634
+      "sha256": "288dff3e96e745a56b593687bca90e844afa255755b3936ad1aa8777688a35a8",
+      "bytes": 20594
     },
     {
       "path": "src/ui/automation/agentRun/workspace/copy.ts",
@@ -12426,8 +12426,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "08b1dc0a628527f837455629cf5d82d41a51bfa2f0bac32180b890ebeed4443b",
-      "bytes": 158174
+      "sha256": "a30200d67d2554f4d3a657e4e9d021dbab24eed9ff03e1ec1ef84b0917c2cc34",
+      "bytes": 158424
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
