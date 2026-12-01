@@ -1,5 +1,7 @@
 import jpeg from 'jpeg-js';
+import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { frameSubjectOnBackground, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { studioSweepCutout } from './plainBackgroundCutout';
 import {
@@ -51,6 +53,62 @@ function createSyntheticClearBottleOnSweep() {
 }
 
 describe('post-encoding product qualification', () => {
+  it.each([
+    { location: 'clean', changed: 0, background: true },
+    { location: 'transparent hole', changed: 1_500, background: false },
+    { location: 'native backdrop inside the hole', changed: 0, background: false },
+    { location: 'padded perimeter', changed: 1, background: true },
+    { location: 'same-colour product edge', changed: 1, background: true },
+    { location: 'approved ink', changed: 1, background: true },
+  ])('qualifies a reopened PNG with $location', ({ location, changed, background }) => {
+    const width = 400, height = 400;
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    const alpha = new Float32Array(width * height);
+    for (let y = 80; y < 320; y++) {
+      for (let x = 100; x < 300; x++) {
+        const i = y * width + x;
+        alpha[i] = 1;
+        rgba.set([60, 60, 60, 255], i * 4);
+      }
+    }
+    const dirtyHole = (pixels: Uint8Array) => {
+      for (let y = 6; y < 16; y++) {
+        for (let x = 12; x < 162; x++) pixels.set([174, 174, 174, 255], (y * width + x) * 4);
+      }
+    };
+    if (location === 'native backdrop inside the hole') dirtyHole(rgba);
+    const marked = rgba.slice();
+    let nativeChangedPixels = 0;
+    for (let y = 2; y < 46; y++) {
+      for (let x = 4; x < 176; x++) {
+        if (x === 4 || x === 175 || y === 2 || y === 45) {
+          marked.set(y === 2 ? [175, 175, 175, 255] : [60, 60, 60, 255], (y * width + x) * 4);
+          nativeChangedPixels++;
+        }
+      }
+    }
+    const output = marked.slice();
+    if (location === 'transparent hole') dirtyHole(output);
+    if (location === 'padded perimeter') output[2 * 4] = 240;
+    if (location === 'same-colour product edge') output[(80 * width + 100) * 4] = 61;
+    if (location === 'approved ink') output[(2 * width + 4) * 4] = 255;
+    const encodedBytes = encodeRgba8Png({ width, height, data: output });
+    const reopened = PNG.sync.read(Buffer.from(encodedBytes));
+    const result = qualifyEncodedProductImage({
+      encodedBytes, expectedFormat: 'png',
+      decoded: { width: reopened.width, height: reopened.height, rgba: reopened.data },
+      expectedSize: { width, height }, backgroundRgb: [255, 255, 255], targetFill: 0.6,
+      canvasAlpha: alpha, segmentationStatus: 'ok', sourceBorderContact: 0,
+      markReference: { region: { x: 0, y: 0, width, height }, unmarked: rgba, marked, nativeChangedPixels },
+    });
+    expect(result.verdict).toBe(changed === 0 && background ? 'pass' : 'held');
+    expect(result.checks.find(check => check.check === 'mark')).toMatchObject({
+      passed: changed === 0, value: changed,
+      detail: `native=${nativeChangedPixels},encoded=${nativeChangedPixels},checked=160000,mismatched=${changed}`,
+    });
+    expect(result.checks.find(check => check.check === 'background')?.passed).toBe(background);
+  });
+
   it('passes a clean whole-bottle studio render after JPEG encoding and re-decoding', () => {
     const source = createSyntheticClearBottleOnSweep();
     const envelope = measureSourceObjectEnvelope(source);

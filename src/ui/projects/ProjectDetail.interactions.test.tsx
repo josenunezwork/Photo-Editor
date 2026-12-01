@@ -74,6 +74,7 @@ import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_CO
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT } from './projectMethodsRequest';
+import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
@@ -1387,7 +1388,7 @@ describe('photo manager grid', () => {
     expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeTruthy();
   });
 
-  it('shows the selection bar on the first modifier click and enables Select Shown outside selection mode', () => {
+  it('shows the selection bar on the first modifier click and keeps its controls keyboard accessible', async () => {
     const docs = Array.from({ length: 5 }, (_, index) => ({
       ...versionedDocument(),
       id: `ref-${(index + 1).toString()}`,
@@ -1417,10 +1418,13 @@ describe('photo manager grid', () => {
     expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos }).getAttribute('aria-pressed')).toBe('false');
 
     const rangeBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
+    const grid = document.querySelector('[data-project-doc-grid]')!;
+    expect(grid.compareDocumentPosition(rangeBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const consistency = within(rangeBar).getByRole('button', { name: PROJECT_METHODS_LAUNCH });
     const reason = within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
     expect(consistency.getAttribute('aria-disabled')).toBe('true');
     expect(consistency.getAttribute('aria-describedby')).toBe(reason.id);
+    expect(reason.classList).toContain('sr-only');
     fireEvent.click(consistency);
     expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
     expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
@@ -1437,6 +1441,14 @@ describe('photo manager grid', () => {
     expect((screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(5, 5))).toBeTruthy();
     expect(within(rangeBar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
+
+    const user = userEvent.setup();
+    within(rangeBar).getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).focus();
+    await user.keyboard('{Enter}');
+    const inspector = await screen.findByRole('region', { name: PROJECT_SELECTION_INSPECTOR_COPY.title });
+    expect(document.activeElement).toBe(inspector);
+    await user.tab();
+    expect(document.activeElement).toBe(within(inspector).getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.previous }));
   });
 
   it.each([1, 3])('seats Ask beside the project grid with exactly %i selected photos', (count) => {

@@ -1,8 +1,8 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { applyLayerReframe, createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
+import { applyLayerPhotoResize, applyLayerReframe, createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
-import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
@@ -100,7 +100,9 @@ export async function planLocalGeometry(
     }
     return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unavailable };
   }
-  const upscale = generalImageUpscaleRequestForSource(input.goal, source);
+  const native = input.nativeSourceSize ?? source;
+  const resize = readLocalResizeRequest(input.goal);
+  const upscale = generalImageUpscaleRequestForSource(input.goal, resize ? native : source);
   if (upscale) {
     const target = generalImageUpscaleDimensions(source, upscale);
     const bytes = decodeGeneralImagePixels(source);
@@ -114,6 +116,24 @@ export async function planLocalGeometry(
   }
   if (input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey || input.canonicalRegion
     || input.requireInitialPlan || input.selectedMethods?.length || input.originalReferenceSharing) return null;
+  if (resize) {
+    const size = localResizeDimensions(resize, native);
+    const bytes = size && decodeGeneralImagePixels(source);
+    if (!size || !bytes || signal.aborted) return null;
+    const program = await geometryProgram(bytes, input.goal, Object.freeze({
+      kind: 'frame', ...size, square: size.width === size.height,
+      margin: null, marginPixels: null, padding: 'transparent',
+    }));
+    if (signal.aborted) return null;
+    const result = applyLayerPhotoResize({ width: source.width, height: source.height, data: bytes }, size, native);
+    if (!result) return null;
+    const { raster, frame } = result;
+    const pixels = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
+    if (!pixels) return null;
+    let opaquePixels = 0;
+    for (let i = 3; i < raster.data.length; i += 4) if (raster.data[i] === 255) opaquePixels++;
+    return { kind: 'frame', program, draft: { pixels: Object.freeze(pixels), frame, measured: ['output-size'], opaquePixels } };
+  }
   const request = readLocalFrameRequest(input.goal);
   // The typed frame sets the same minimum on all four sides.
   if (!request) return null;
@@ -121,7 +141,6 @@ export async function planLocalGeometry(
     && /\b(?:longest|shortest)\s+(?:side|axis|dimension)\b/iu.test(input.goal)) return null;
   const bytes = decodeGeneralImagePixels(source);
   if (!bytes || signal.aborted) return null;
-  const native = input.nativeSourceSize ?? source;
   const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
   const ratioUnits = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
   const size = request.size ?? (aspect ? { width: ratioUnits * aspect.width, height: ratioUnits * aspect.height } : native);

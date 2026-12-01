@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
+import type { PanelDockFocusTarget } from '@/state/slices/workspaceSlice';
 import {
   agentWorkspaceDockPresentationChanged,
   agentWorkspaceLeavesDockShown,
@@ -128,7 +129,7 @@ export function usePanelNavigation(showToast: CanvasActions['showToast'] | undef
     };
   }, [retire]);
 
-  const goToPanel = useCallback((panel: PanelDockPanelId) => {
+  const goToPanel = useCallback((panel: PanelDockPanelId, target?: PanelDockFocusTarget) => {
     if (!lifecycle.current.alive) return;
     const intent = ++lifecycle.current.intent;
     if (lifecycle.current.restoreFrame !== null) window.cancelAnimationFrame(lifecycle.current.restoreFrame);
@@ -240,7 +241,7 @@ export function usePanelNavigation(showToast: CanvasActions['showToast'] | undef
       }
       owner.stage = 'requesting';
       owner.generation = owner.baseGeneration + 1;
-      useEditorStore.getState().requestPanelDockFocus(panel);
+      useEditorStore.getState().requestPanelDockFocus(panel, target);
       if (current()) owner.stage = 'pending';
     } catch {
       if (lifecycle.current.owner !== owner) return;

@@ -60,9 +60,11 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
     onExport={onExport} onFlag={onFlag} onInspect={vi.fn()} onOpenSelected={vi.fn()}
     onRating={onRating} onRemove={onRemove} onRename={vi.fn()} onReveal={vi.fn()}
     onSelectShown={vi.fn()} shown={5} total={3} triggerRef={createRef<HTMLButtonElement>()} />);
-  const sticky = document.querySelector('[data-project-selection-sticky="true"]');
-  expect(sticky?.className).toContain('sticky');
-  expect(sticky?.className).toContain('-top-4');
+  const floating = document.querySelector('[data-project-selection-floating]');
+  expect(floating?.classList).toContain('sticky');
+  expect(floating?.classList).toContain('bottom-4');
+  expect(floating?.querySelector('[data-project-selection-bar]')?.classList).toContain('floating-material');
+  expect(screen.getByRole('button', { name: SELECTION_COPY.clearSelection }).textContent).toBe('');
   expect(document.querySelector('[data-project-selection-count="true"]')?.textContent).toBe(SELECTION_COPY.selected(3, 0));
   expect(screen.getByRole('button', { name: SELECTION_COPY.ask })).toBeTruthy();
 

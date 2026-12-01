@@ -277,6 +277,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   reviewRecoveryCheckpoints?: () => void;
   startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
   editActiveTextOnCanvas?: (documentId: string, layerId: string) => boolean;
+  hasInlineTextDraft?: (documentId: string) => boolean;
   openFilePicker: () => Promise<void>;
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;

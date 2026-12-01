@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { batchExportBaseName } from '@/lib/library/batchExport';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
@@ -26,10 +27,12 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
 }
 
 export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
-  notice = null, onUndo }: {
+  notice = null, onUndo, exportProjectName = projectName, exportProgressShown = false }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
   projectName: string;
+  exportProjectName?: string;
+  exportProgressShown?: boolean;
   progress: { done: number; total: number } | null;
   busy: boolean; retryAvailable: boolean;
   returnFocusFallback: () => HTMLElement | null; isCurrentView: () => boolean;
@@ -84,6 +87,11 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   const exportNotice = result?.exportDelivery
     ? result.exportDelivery === 'zip' && projection.written > 0 ? COPY.zipNotice : null
     : COPY.exportNotice;
+  const zipReceipt = result?.exportDelivery === 'zip' && projection.written > 0
+    ? <p className="min-w-0 break-words font-medium text-primary">{COPY.zipSaved(projection.written, `${batchExportBaseName(exportProjectName)}.zip`)}</p>
+    : null;
+  const statusLine = progress && !exportProgressShown ? COPY.progress(progress.done, progress.total)
+    : result ? projection.summary : notice;
   const renderOutcome = (target: ProjectDocumentTarget) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
@@ -93,10 +101,16 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
-    {!compactExport && (progress || result || notice) ? <p aria-live="polite" aria-atomic="true" className="mt-1.5 text-[12px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : result ? projection.summary : notice}</p> : null}
+    {!compactExport && (progress || result || notice) ? <p aria-live="polite" aria-atomic="true"
+      className={statusLine ? 'mt-1.5 text-[12px] text-secondary' : 'sr-only'}>{statusLine}</p> : null}
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{result.exportDelivery ? projection.summary : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}</p>
+        <div aria-live="polite" aria-atomic="true" className="min-w-0">
+          {zipReceipt}
+          <p className={zipReceipt ? 'text-secondary' : 'font-medium text-primary'}>
+            {result.exportDelivery ? projection.summary : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}
+          </p>
+        </div>
         <p className="text-secondary">{exportScope}</p>
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
@@ -115,6 +129,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         {result.operation.kind === 'rating' ? ' · ' + (result.operation.value === null ? COPY.unrated : COPY.ratingValue(result.operation.value)) : null}
         {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
+      {zipReceipt}
       {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
       {manifestIssue ? (
         <p role={manifestIssue === 'stopped' ? undefined : 'alert'} className="mt-2 text-[11px] text-primary">

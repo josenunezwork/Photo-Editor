@@ -1,5 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
+import { Tooltip } from '@/ui/primitives';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useId, useRef, useState, type RefObject } from 'react';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
@@ -12,13 +13,14 @@ import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 const BUTTON_BASE = 'focus-ring min-h-7 rounded border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const BUTTON = BUTTON_BASE + ' border-border bg-input text-secondary hover:bg-hover hover:text-primary';
 const QUIET_BUTTON = BUTTON_BASE + ' border-transparent text-secondary hover:bg-hover hover:text-primary';
+const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 const ASK_BUTTON = BUTTON_BASE + ' border-transparent bg-ask-muted font-medium text-primary hover:bg-hover';
 const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const MENU_SEPARATOR = 'my-1 h-px bg-border';
 
 /**
- * Selection mode toggle in the project page's filter row. The toolbar below
+ * Selection mode toggle in the project page's filter row. The floating toolbar
  * appears only once a selection mode or selection exists, and its Clear falls back to this button.
  */
 export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, triggerRef, onToggle }: {
@@ -58,10 +60,24 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     setActionsOpen(false);
     if (actionsTriggerRef.current) action(actionsTriggerRef.current);
   };
-  return <div className="sticky -top-4 z-20 -mx-1 bg-app px-1 pb-1 pt-1.5" data-project-selection-sticky="true">
-    <section aria-label={COPY.select} className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-border bg-panel px-2 py-1 shadow-sm shadow-black/20" data-project-selection-bar="true">
+  const clearButton = <button aria-label={COPY.clearSelection} className={ICON_BUTTON} data-project-selection-clear="true" disabled={unavailable}
+    onClick={event => {
+      if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+      onClear();
+    }} title={COPY.clearSelection} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>;
+  const methodsButton = onMakeConsistent ? <button aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
+    className={BUTTON + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} data-project-selection-methods="true"
+    disabled={unavailable} onClick={() => { if (!needsMorePhotos) onMakeConsistent(); }} type="button">{PROJECT_METHODS_LAUNCH}</button> : null;
+  // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
+  return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
+    <section aria-label={COPY.select} className="floating-material flex flex-wrap items-center justify-between gap-1.5 rounded-[var(--radius-floating)] border border-border py-1 pl-1 pr-1.5 shadow-lg shadow-black/30" data-project-selection-bar="true">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {enabled || total > 0 ? <span aria-live="polite" aria-atomic="true" className="numeric text-[11px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span> : null}
+        {enabled || total > 0 ? <>
+          {clearButton}
+          <span aria-live="polite" aria-atomic="true" className="numeric pr-1 text-[11px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
+        </> : null}
         {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} className={BUTTON}
           onClick={event => {
             if (inspecting && total === 0 && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
@@ -69,18 +85,14 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           }} ref={inspectionTriggerRef} type="button">{PROJECT_SELECTION_INSPECTOR_COPY.title}</button> : null}
         {enabled || total > 0 ? <>
           <button className={QUIET_BUTTON} disabled={busy || shown === 0} onClick={onSelectShown} type="button">{COPY.selectShown}</button>
-          <button className={QUIET_BUTTON} disabled={unavailable} onClick={event => {
-            if (!enabled && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
-            onClear();
-          }} type="button">{COPY.clearSelection}</button>
           {hidden > 0 ? <button className={QUIET_BUTTON} disabled={busy} onClick={onReveal} type="button">{COPY.reveal}</button> : null}
         </> : null}
       </div>
       {enabled || total > 0 ? <div className="flex flex-wrap items-center gap-1.5">
         {onAskSet ? <button className={ASK_BUTTON} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
-        {onMakeConsistent ? <button aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
-          className={BUTTON + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} data-project-selection-methods="true"
-          disabled={unavailable} onClick={() => { if (!needsMorePhotos) onMakeConsistent(); }} type="button">{PROJECT_METHODS_LAUNCH}</button> : null}
+        {/* The tooltip stays mounted so the button keeps its focus when the third photo lifts the minimum. */}
+        {methodsButton ? <Tooltip content={COPY.consistencySelectionMinimum} open={needsMorePhotos ? undefined : false} side="top">{methodsButton}</Tooltip> : null}
+        {methodsButton && needsMorePhotos ? <span className="sr-only" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</span> : null}
         <button className={BUTTON} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.export}</button>
         <DropdownMenu.Root modal={false} open={actionsOpen && !unavailable} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>
@@ -90,7 +102,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" className={MENU_CONTENT} sideOffset={4}
+            <DropdownMenu.Content align="end" className={MENU_CONTENT} side="top" sideOffset={4}
               onCloseAutoFocus={event => {
                 if (suppressCloseFocusRef.current) {
                   event.preventDefault();
@@ -164,7 +176,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </div> : null}
-      {onMakeConsistent && needsMorePhotos ? <p className="basis-full text-[11px] text-secondary" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</p> : null}
     </section>
   </div>;
 }

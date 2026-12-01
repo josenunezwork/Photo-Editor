@@ -30,6 +30,27 @@ export function nativeMarkMaskInRoi(mark: SceneNativeRoiMask, roi: PixelRect): U
   return output;
 }
 
+/** Read only the measured ROI and release the draft path if its source is no longer available. */
+export async function readNativeMarkCrop(
+  port: NativeMarkRead, box: PixelRect, signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  if (signal.aborted) return null;
+  const deadline = new AbortController();
+  const readSignal = AbortSignal.any([signal, deadline.signal]);
+  const data = await new Promise<Uint8Array | null>(resolve => {
+    const stop = () => finish(null);
+    const timer = setTimeout(() => deadline.abort(), NATIVE_READ_MS);
+    const finish = (bytes: Uint8Array | null) => {
+      clearTimeout(timer);
+      readSignal.removeEventListener('abort', stop);
+      resolve(bytes);
+    };
+    readSignal.addEventListener('abort', stop, { once: true });
+    void Promise.resolve().then(() => readSignal.aborted ? null : port.read(box, readSignal)).then(finish, stop);
+  });
+  return !readSignal.aborted && data?.length === box.width * box.height * 4 ? data : null;
+}
+
 export async function groundNativeChromaticMark(input: {
   readonly port: NativeMarkRead;
   readonly near?: SceneNormalizedBox;
@@ -54,21 +75,8 @@ export async function groundNativeChromaticMark(input: {
   if (box.width <= 2 * CONTEXT_PX || box.height <= 2 * CONTEXT_PX
     || box.width > MAX_CROP_EDGE || box.height > MAX_CROP_EDGE) return null;
 
-  if (signal.aborted) return null;
-  const deadline = new AbortController();
-  const readSignal = AbortSignal.any([signal, deadline.signal]);
-  const data = await new Promise<Uint8Array | null>(resolve => {
-    const stop = () => finish(null);
-    const timer = setTimeout(() => deadline.abort(), NATIVE_READ_MS);
-    const finish = (bytes: Uint8Array | null) => {
-      clearTimeout(timer);
-      readSignal.removeEventListener('abort', stop);
-      resolve(bytes);
-    };
-    readSignal.addEventListener('abort', stop, { once: true });
-    void Promise.resolve().then(() => readSignal.aborted ? null : port.read(box, readSignal)).then(finish, stop);
-  });
-  if (readSignal.aborted || data?.length !== box.width * box.height * 4) return null;
+  const data = await readNativeMarkCrop(port, box, signal);
+  if (!data) return null;
 
   // Inspect the padded crop before clipping. A stroke continuing into a forbidden region
   // cannot corroborate a separate mark on the permitted side of the boundary.

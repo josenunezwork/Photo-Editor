@@ -166,6 +166,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   exportFailed: 'Failed',
   deliverySummary: (written: number, skipped: number, failed: number) =>
     `${written} written · ${skipped} skipped · ${failed} failed`,
+  zipSaved: (count: number, fileName: string) => `Saved ${countNoun(count, 'photo')} in “${fileName}”`,
   zipNotice: 'Check Downloads to confirm the ZIP saved.',
 
   mutationFailed: 'Could not confirm this document’s change. Review the project before trying again.',
