@@ -369,5 +369,91 @@
     "s32-fit.png": "7821ec9de233ef575bd9eb4f85c39206f456dbb3ddc1e85d1a89318bc204590d",
     "native-detail.png": "e7f1b466e1bbdf0280f7a1710a4e990947bd940f642c2c3a732d02566a91b3dd",
     "native-fit.png": "6cb26b71ca26fc4a7f361b57b5d919c47b28ac278f3749c3215cd455f81575f6"
+  },
+  "verification": {
+    "node": "v24.20.0",
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exitCode": 0
+    },
+    "spatialTests": {
+      "files": [
+        "src/lib/automation/generalImage/layerProgramAdjustments.test.ts",
+        "src/lib/automation/generalImage/layerProgramRunner.test.ts",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.layerProgram.test.ts"
+      ],
+      "command": "npx vitest run <files> --maxWorkers=1",
+      "exitCode": 0,
+      "summary": [
+        "Test Files  3 passed (3)",
+        "Tests  70 passed (70)",
+        "Duration  88.28s (transform 2.14s, setup 26ms, collect 3.28s, tests 84.12s, environment 0ms, prepare 105ms)"
+      ]
+    },
+    "packing": {
+      "command": "npm run engine:guards -- packing --maxWorkers=1",
+      "exitCode": 0,
+      "summary": [
+        "Test Files  2 passed (2)",
+        "Tests  11 passed | 10 skipped (21)",
+        "Duration  6.81s (transform 3.59s, setup 31ms, collect 6.00s, tests 334ms, environment 0ms, prepare 70ms)"
+      ]
+    },
+    "landingIdentity": {
+      "receipt": "spatial-adjustments-landing.json",
+      "mode": "landing",
+      "banks": [
+        "retained",
+        "v1",
+        "physics-v2"
+      ],
+      "pixelOutputsPerArm": 94,
+      "exactNativeKeep": "v2-native-3",
+      "unexpected": [],
+      "allowChanged": [],
+      "wallSeconds": 566.058052834
+    },
+    "workerRuntime": {
+      "command": "npx vitest run src/automationRuntime/generalImage scripts/generalImageWorker --maxWorkers=2",
+      "summary": [
+        "Test Files  1 failed | 191 passed (192)",
+        "Tests  1 failed | 2491 passed (2492)",
+        "Duration  278.49s (transform 7.32s, setup 952ms, collect 66.47s, tests 462.79s, environment 18ms, prepare 5.91s)"
+      ],
+      "runtime": {
+        "filesPassed": 41,
+        "filesFailed": 0,
+        "testsPassed": 585,
+        "testsFailed": 0
+      },
+      "worker": {
+        "filesPassed": 150,
+        "filesFailed": 1,
+        "testsPassed": 1906,
+        "testsFailed": 1
+      },
+      "isolatedCase": "service.layerProgram.process.test.ts, user-masked reframe at native size through the worker and canvas host",
+      "initialFailure": "Exceeded the 30-second deadline. This program reframes and applies a fill patch.",
+      "isolatedRecheckExitCode": 0,
+      "isolatedRecheck": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 35 skipped (36)",
+        "Duration  20.01s (transform 3.80s, setup 23ms, collect 5.77s, tests 13.80s, environment 0ms, prepare 44ms)"
+      ]
+    },
+    "catalogue": {
+      "command": "npx vitest run scripts/catalogue/roleProgramParity.test.ts --maxWorkers=1",
+      "candidate": [
+        "Test Files  1 failed (1)",
+        "Tests  2 failed | 2 passed (4)",
+        "Duration  287.37s (transform 2.63s, setup 20ms, collect 3.54s, tests 283.57s, environment 0ms, prepare 36ms)"
+      ],
+      "main": [
+        "Test Files  1 failed (1)",
+        "Tests  2 failed | 2 passed (4)",
+        "Duration  297.69s (transform 3.13s, setup 21ms, collect 4.32s, tests 292.63s, environment 0ms, prepare 49ms)"
+      ],
+      "finding": "Both revisions timed out in the 30-run saved-look and role-program cases at 180 and 90 seconds respectively. Both outlier checks passed on both revisions."
+    }
   }
 }
