@@ -1,7 +1,7 @@
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automation/generalImage/recolorLayer';
-import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
+import { requestedRecolorTarget, type RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import { comparableProductFacts } from '@/lib/automation/generalImage/productReviewRanking';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import { constrainMatteWrites, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
@@ -396,7 +396,7 @@ export interface RunLayerCompetitionInput {
   readonly intent: string;
   readonly intents?: readonly LayerIntent[];
   readonly goal?: string;
-  readonly recolorGoal?: string;
+  readonly recolorTarget?: RecolorTarget | null;
   readonly baseRaster: Raster;
   readonly matte: ResolvedMatte;
   readonly runSource: RunSourceFn;
@@ -425,9 +425,9 @@ export async function runLayerCompetition(
   }
 
   const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
-  const recolorGoal = input.recolorGoal ?? input.goal;
-  const stage = input.stage ? { ...input.stage, raster: input.baseRaster, goal: recolorGoal } : undefined;
-  const swatch = kind === 'recolor' ? requestedRecolorTarget(recolorGoal) : null;
+  const swatch = kind !== 'recolor' ? null
+    : input.recolorTarget === undefined ? requestedRecolorTarget(input.goal) : input.recolorTarget;
+  const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
 
@@ -463,8 +463,8 @@ export async function runLayerCompetition(
       kind,
       before: input.baseRaster,
       after: raster,
-      matte: layerSourceVerificationMatte(proposal.source, paintMatte, recolorGoal),
-      targetRgb: recolorReviewTarget(proposal.source, recolorGoal),
+      matte: layerSourceVerificationMatte(proposal.source, paintMatte, swatch),
+      targetRgb: recolorReviewTarget(proposal.source, swatch),
       targetLab: settings ? swatch?.lab : undefined,
       personMask: input.personMask,
       targetsPerson: input.targetsPerson,
@@ -519,7 +519,7 @@ export async function runLayerCompetition(
       const layer = { ...input.layer, source: item.cand.proposal.source };
       const region = input.stage
         ? resolveProductReviewRegion(layer, input.stage.atlas, input.baseRaster, input.matte,
-          input.intents ?? [{ layerId: layer.id, id: 'candidate-intent', say: input.intent }], input.goal, recolorGoal)
+          input.intents ?? [{ layerId: layer.id, id: 'candidate-intent', say: input.intent }], input.goal, swatch)
         : null;
       return Object.freeze({
         label: item.label,

@@ -4,6 +4,7 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
+import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/recolorLayer';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
@@ -415,7 +416,7 @@ function resolveVerificationMattes(
   resolveVerificationMatte: ResolveMatteFn,
   userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
   writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'],
-  recolorGoal?: LayerProgramRunnerDeps['recolorGoal'],
+  recolorTargets?: LayerProgramRunnerDeps['recolorTargets'],
 ): readonly ProgramMeasuredLayerInput[] {
   const personPartIds = new Set<string>(
     scene.parts.filter(part => part.kind === 'person').map(part => part.id),
@@ -441,7 +442,7 @@ function resolveVerificationMattes(
       rawMatte = { ...rawMatte, alpha };
     }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
-    const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped, recolorGoal?.(layer.id)) : clamped;
+    const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped, recolorTargets?.get(layer.id)) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
     entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson }));
   }
@@ -465,8 +466,8 @@ export function measureLayerProgramExecution(input: Readonly<{
 }>) {
   const { program, execution, workingSource, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask } = input;
   const preLayers = program.reframe ? program.pre : [...program.pre, ...program.post];
-  const recolorGoal = input.recolorGoal ?? (() => input.goal);
-  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorGoal);
+  const recolorTargets = resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
+  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorTargets);
   const postFrame = execution.reframeFrame;
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
@@ -498,7 +499,7 @@ export function measureLayerProgramExecution(input: Readonly<{
   const postAtlas = postFrame && postSize && program.post.length > 0
     ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
   const postMattes = postAtlas
-    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission, recolorGoal)
+    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission, recolorTargets)
     : Object.freeze([]);
   const personMask = resolveEffectivePersonMask(program, scene, atlas, input.personMask, input.resolvePersonMask);
   const measured = evaluateProgramMeasuredChecks({
@@ -516,7 +517,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     subjectBoxAfter,
     requireCenteredFrame: input.requireCenteredFrame,
     resolveProductReview: (layer, before, matte, post) =>
-      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal, recolorGoal(layer.id) ?? ''),
+      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal, recolorTargets.get(layer.id) ?? null),
     personMask,
     postPersonMask: postFrame && postSize && personMask
       ? warpGeneralImageFrameMaskOnto(personMask, postFrame.transform, atlas.workingSize, postSize)
@@ -1278,6 +1279,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
 
       input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
+      const recolorTargets = resolveProgramRecolorTargets(activeProgram, atlas, recolorGoal);
 
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
@@ -1373,7 +1375,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     intent: layerIntent,
                     intents: activeProgram.intent,
                     goal: input.goal,
-                    recolorGoal: recolorGoal(layer.id) ?? '',
+                    recolorTarget: recolorTargets.get(layer.id) ?? null,
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
@@ -1460,9 +1462,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       source: competed.winner.proposal.source,
                       detail: competed.winner.proposal.detail,
                     });
-                    const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
-                    const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
-                    cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
+                    // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
+                    if (!recolorTargets.has(layer.id)) {
+                      const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
+                      const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
+                      cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
+                    }
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     onProgram?.(program);
@@ -1488,7 +1493,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   cache,
                   target: 'preview',
                   goal: input.goal,
-                  recolorGoal,
+                  recolorTargets,
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
@@ -1533,7 +1538,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 cache,
                 target: 'preview',
                 goal: input.goal,
-                recolorGoal,
+                recolorTargets,
                 workingSource,
                 nativeSource,
                 resolveMatte,
@@ -1577,7 +1582,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           cache,
           target: 'preview',
           goal: input.goal,
-          recolorGoal,
+          recolorTargets,
           workingSource,
           nativeSource,
           resolveMatte,

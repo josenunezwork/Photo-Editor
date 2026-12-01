@@ -3,8 +3,8 @@ import { compositeMatteEdge, estimateMatteEdge } from './matteEdge';
 import { exactMatteScope, groundedMarkWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { detectRecolorHardware } from './recolorMaterial';
 import { recolorDiffuseSurface, type PhysicalRecolorOptions } from './recolorPhysics';
-import type { Layer, MatteExpr, MatteWriteScope, PartAtlas, PartRef, Raster, RgbCrop, Source } from './layerProgramTypes';
-import type { RecolorTarget } from './targetColorResolver';
+import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, Raster, RgbCrop, Source } from './layerProgramTypes';
+import { normalizeRecolorSubject, readRecolorRequest, type RecolorTarget } from './targetColorResolver';
 
 const HARDWARE_LABEL = /\b(?:handles?|locks?|hinges?|latches?|fasteners?|screws?|knobs?|trim)\b/iu;
 
@@ -18,6 +18,55 @@ function positiveTargets(where: MatteExpr): readonly PartRef[] {
   if ('intersect' in where) return where.intersect.flatMap(positiveTargets);
   if ('minus' in where) return positiveTargets(where.minus[0]);
   return [];
+}
+
+function namesForTarget(ref: PartRef, atlas: PartAtlas): readonly string[] {
+  if (!atlas.isReliable(ref)) return [];
+  const meta = atlas.getPartMeta?.(ref);
+  return ['part' in ref ? ref.part : `pick ${ref.pick}`, meta?.id, meta?.label]
+    .filter((name): name is string => Boolean(name)).map(normalizeRecolorSubject);
+}
+
+/** Bind compound instructions only when every recolour layer and clause can be accounted for. */
+export function resolveProgramRecolorTargets(
+  program: Pick<LayerProgram, 'pre' | 'post'>,
+  atlas: PartAtlas,
+  goalForLayer: (layerId: string) => string | undefined,
+): ReadonlyMap<string, RecolorTarget> {
+  const layersByGoal = new Map<string, Layer[]>();
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.kind !== 'patch' || !('op' in layer.source) || layer.source.op !== 'recolor-surface') continue;
+    const goal = goalForLayer(layer.id);
+    if (!goal) continue;
+    const siblings = layersByGoal.get(goal);
+    if (siblings) siblings.push(layer);
+    else layersByGoal.set(goal, [layer]);
+  }
+
+  const targets = new Map<string, RecolorTarget>();
+  for (const [goal, layers] of layersByGoal) {
+    const request = readRecolorRequest(goal);
+    if (!request) continue;
+    if (request.shared) {
+      for (const layer of layers) targets.set(layer.id, request.shared);
+      continue;
+    }
+    const { clauses } = request;
+    if (clauses.length < 2 || clauses.some(clause => !clause.target)) continue;
+    const bindings = layers.map(layer => {
+      const refs = positiveTargets(layer.where);
+      const matches = refs.map(ref => {
+        const names = namesForTarget(ref, atlas);
+        const matching = clauses.filter(clause => names.includes(clause.subject));
+        return matching.length === 1 ? matching[0] : undefined;
+      });
+      const first = matches[0];
+      return first && matches.every(match => match === first) ? first : undefined;
+    });
+    if (bindings.some(binding => !binding) || new Set(bindings).size !== clauses.length) continue;
+    for (const [index, layer] of layers.entries()) targets.set(layer.id, bindings[index]!.target!);
+  }
+  return targets;
 }
 
 export function physicalRecolorSettings(source: Source, swatch: RecolorTarget | null, hasEdge: boolean): RecolorLayerSettings | null {

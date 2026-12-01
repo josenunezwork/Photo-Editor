@@ -11,7 +11,7 @@ export const PRODUCT_REVIEW_COPY = {
   paint: (share: number, pocket: number, count: number) =>
     `${share}% of sampled paint still matches the original colour, with up to ${pocket}% in a local patch (${count} samples).`,
   swatch: (error: number, count: number) =>
-    `Median paint distance from the requested swatch is ${error.toFixed(1)} ΔE00 across ${count} samples.`,
+    `Median paint distance from the target swatch is ${error.toFixed(1)} ΔE00 across ${count} samples.`,
   hardware: (share: number, count: number) =>
     `${share}% of sampled hardware changed hue or picked up a tint (${count} samples).`,
   contact: (before: number, after: number, peer: number | null, peers: number, samples: number) =>

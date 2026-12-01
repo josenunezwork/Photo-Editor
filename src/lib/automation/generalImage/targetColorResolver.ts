@@ -125,22 +125,63 @@ export function resolveTargetColor(swatch: string): RecolorTarget | null {
   return rgb ? Object.freeze({ rgb: Object.freeze(rgb), lab: Object.freeze(srgb8ToLab(...rgb)), finish }) : null;
 }
 
-/** Only a concrete destination in a recolour instruction can override the proposed swatch. */
-export function requestedRecolorTarget(goal: string | undefined): RecolorTarget | null {
-  if (!goal || /\b(?:each|respectively|either|alternating|gradient|two[- ]tone)\b/iu.test(goal)) return null;
-  const starts = [...goal.matchAll(/\b(?:recolou?r|paint|repaint|make|turn|change|tint)\s+(?:the |this |these |that |those |it\b|them\b|my |our |both )/giu)];
-  if (starts.length !== 1) return null;
-  if (/\b(?:do not|don['’]t|avoid|never|instead of|rather than|without|no need to)\b/iu.test(goal.slice(0, starts[0]!.index))) return null;
-  const instruction = goal.slice(starts[0]!.index).trim();
-  const clause = instruction.split(/[.!?]\s+|\s*[,;]\s*(?=(?:and |but |while |leav|keep|preserv|without ))|\s+(?:while|but|leaving|keeping|without|and (?:keep|leave|preserve))\s+/iu)[0]!
-    .replace(/[.!?]+$/u, '').trim();
-  const direct = /\b(?:to|in)\s+(.+)$/iu.exec(clause);
-  if (direct) {
-    const resolved = resolveTargetColor(direct[1]!);
-    if (resolved) return resolved;
-    // An unknown destination must not bind a short colour suffix from within its name.
-    if (/\bto\s/iu.test(clause)) return null;
+const RECOLOR_VERB = /\b(?:recolou?r|paint|repaint|make|turn|change|tint)\s+(?=(?:(?:the|this|these|that|those|my|our|both)\s|(?:it|them)\b))/iu;
+const PRESERVATION_OR_OTHER_EDIT = /^(?:keep\w*|leav\w*|preserv\w*|protect\w*|retain\w*|without|not|replace|remove|crop|center|centre|resize|straighten|frame|upscale|sharpen)\b/iu;
+const SIMPLE_SUBJECT = /^[\p{L}\p{N}-]+(?:\s+(?:body|case|casing|door|drawer|face|frame|lid|panel|shell|side|top))?$/iu;
+
+interface RecolorClause {
+  readonly subject: string;
+  readonly target: RecolorTarget | null;
+  readonly unambiguous: boolean;
+}
+
+export function normalizeRecolorSubject(text: string): string {
+  return text.trim().toLowerCase().replace(/^(?:the|this|these|that|those|my|our|both)\s+/u, '')
+    .replace(/[\s:_-]+/gu, ' ').trim();
+}
+
+function splitRecolorClauses(instruction: string): string[] {
+  const clauses: string[] = [];
+  let start = 0;
+  // Commas and decimal points in functional colour values belong to the swatch.
+  for (const match of instruction.matchAll(/\([^()]*\)|[,;!?]|\.(?=\s|$)|\s+(?:(?:and|but|while|then)\s+|(?=leaving\b|keeping\b|without\b))/giu)) {
+    if (match[0].startsWith('(')) continue;
+    clauses.push(instruction.slice(start, match.index));
+    start = match.index + match[0].length;
   }
-  const complement = /^\S+\s+(?:(?:it|them)|(?:the|this|these|that|those|my|our|both)\s+[\p{L}\p{N}-]+)\s+(.+)$/iu.exec(clause);
-  return complement ? resolveTargetColor(complement[1]!) : null;
+  clauses.push(instruction.slice(start));
+  return clauses.map(clause => clause.trim().replace(/^(?:(?:and|but|while|then)\s+)+/iu, '')).filter(Boolean);
+}
+
+function readClause(text: string): RecolorClause {
+  const verb = RECOLOR_VERB.exec(text);
+  const body = (verb?.index === 0 ? text.slice(verb[0].length) : text).replace(/\s+instead of\s+.*$/iu, '');
+  const direct = /^(.+?)\s+(?:from\s+.+?\s+to|to|in)\s+(.+)$/iu.exec(body);
+  if (direct) {
+    return { subject: normalizeRecolorSubject(direct[1]!.replace(/\s+colou?r$/iu, '')),
+      target: resolveTargetColor(direct[2]!), unambiguous: true };
+  }
+  const subjectAndColor = body.replace(/^(?:the|this|these|that|those|my|our|both)\s+/iu, '');
+  for (const gap of subjectAndColor.matchAll(/\s+/gu)) {
+    const target = resolveTargetColor(subjectAndColor.slice(gap.index + gap[0].length));
+    const subject = subjectAndColor.slice(0, gap.index);
+    if (target) return { subject: normalizeRecolorSubject(subject), target, unambiguous: SIMPLE_SUBJECT.test(subject) };
+  }
+  return { subject: normalizeRecolorSubject(subjectAndColor), target: null, unambiguous: false };
+}
+
+/** Read the whole instruction before allowing a swatch to override planner RGB. */
+export function readRecolorRequest(goal: string | undefined) {
+  if (!goal || /\b(?:each|respectively|either|alternating|gradient|two[- ]tone)\b/iu.test(goal)) return null;
+  const start = RECOLOR_VERB.exec(goal);
+  if (!start || /\b(?:do not|don['’]t|avoid|never|instead of|rather than|without|no need to)\b/iu.test(goal.slice(0, start.index))) return null;
+  const clauses = splitRecolorClauses(goal.slice(start.index))
+    .filter(clause => !PRESERVATION_OR_OTHER_EDIT.test(clause)).map(readClause);
+  const first = clauses[0];
+  const shared = clauses.length === 1 && first?.unambiguous ? first.target : null;
+  return { clauses, shared };
+}
+
+export function requestedRecolorTarget(goal: string | undefined): RecolorTarget | null {
+  return readRecolorRequest(goal)?.shared ?? null;
 }

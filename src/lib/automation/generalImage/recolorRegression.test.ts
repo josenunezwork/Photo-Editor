@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { resolveProductReviewRegion } from './productReviewRegion';
+import { PRODUCT_REVIEW_COPY } from './productReviewCopy';
+import { resolveProgramRecolorTargets } from './recolorLayer';
 import { extractAutoHardwareMask } from './sceneModelAnalysis';
 import { renderLayerSource } from './sources/layerSourceComposite';
-import type { Layer, PartAtlas, ResolvedMatte, RgbCrop } from './layerProgramTypes';
+import { requestedRecolorTarget } from './targetColorResolver';
+import type { Layer, PartAtlas, Raster, ResolvedMatte, Rgb, RgbCrop, RunSourceFn } from './layerProgramTypes';
 
 const width = 128;
 const height = 96;
@@ -35,7 +39,7 @@ describe('named paint recolour regressions', () => {
     const image = crop();
     const scoped = alpha.slice();
     scoped.fill(0, 0, width * 8);
-    const stage = { raster: image, atlas, grid: 'working' as const, frame: null, goal };
+    const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget: requestedRecolorTarget(goal) };
     const outcome = await renderLayerSource(layer.source, image, { ...matte, alpha: scoped }, stage,
       () => image, image, 'none');
     expect(outcome.changedPixels).toBeGreaterThan(0);
@@ -115,6 +119,120 @@ describe('named paint recolour regressions', () => {
     expect(hardware?.[20 * width + 42]).toBe(255);
     expect(hardware?.[20 * width + 61]).toBe(255);
   });
+});
+
+it.each([
+  ['Make the locker red, and the mailbox blue', 'locker', 'mailbox', true],
+  ['Make the top door red, and the bottom door blue', 'top-door', 'bottom-door', true],
+  ['Make the locker red, and the mailbox blue', 'l0', 'l1', false],
+  ['Make the locker red, and the mailbox blue', 'locker', 'l1', false],
+] as const)('replays and verifies the distinct targets in %s (%s, %s)', async (goal, left, right, named) => {
+  const { executeLayerProgram, createLayerRenderCache } = await import('./layerProgramRunner');
+  const { buildLayerProgramOperationRaster, renderLayerProgramPublication } = await import('./layerProgramKeep');
+  const { adaptResolveMatteForRunner, measureLayerProgramExecution } = await import('@/automationRuntime/generalImage/layerProgramFlow');
+  const nativeSize = { width: width * 2 + 1, height: height * 2 + 1 };
+  const make = (size: typeof nativeSize): Raster => {
+    const data = new Uint8Array(size.width * size.height * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([110, 110, 112, 255], i);
+    return { ...size, data };
+  };
+  const working = make(roi), native = make(nativeSize);
+  const leftEnd = (w: number) => Math.floor(w * 0.37);
+  const rightStart = (w: number) => Math.floor(w * 0.63);
+  const scopedAtlas: PartAtlas = {
+    ...atlas, nativeSize, listParts: () => [left, right],
+    getMask(part, grid, region) {
+      const id = 'part' in part ? part.part : undefined;
+      if (id !== left && id !== right) return null;
+      const size = grid === 'working' ? roi : nativeSize;
+      const rect = region ?? { x: 0, y: 0, ...size };
+      return Uint8Array.from({ length: rect.width * rect.height }, (_, i) => {
+        const x = rect.x + i % rect.width;
+        return (id === left ? x < leftEnd(size.width) : x >= rightStart(size.width)) ? 255 : 0;
+      });
+    },
+  };
+  const plannerLeft: Rgb = [200, 30, 30], plannerRight: Rgb = [30, 40, 200];
+  const paint = (part: string, [red, green, blue]: Rgb): Extract<Layer, { kind: 'patch' }> => ({
+    id: part, kind: 'patch', where: { part }, detail: 'none',
+    source: { op: 'recolor-surface', params: { red, green, blue, protectHardware: false, unmixEdges: false } },
+  });
+  const program = {
+    programId: 'two-colours', sourceSha256: 'a'.repeat(64),
+    pre: [paint(right, plannerRight), paint(left, plannerLeft)], post: [],
+    queries: [], reframe: null, intent: [], attempts: [], steerEpoch: 0,
+  };
+  const resolveMatte = adaptResolveMatteForRunner();
+  const cache = createLayerRenderCache();
+  const plannerSource: RunSourceFn = (source, crop) => {
+    if (!('op' in source) || source.op !== 'recolor-surface') throw new Error('Expected planner recolour.');
+    const { red, green, blue } = source.params as { red: number; green: number; blue: number };
+    const data = crop.data.slice();
+    for (let i = 0; i < data.length; i += 4) data.set([red, green, blue], i);
+    return { ...crop, data };
+  };
+  const run = (goal?: string) => executeLayerProgram({
+    program, target: 'preview', goal, workingSource: working, atlas: scopedAtlas, cache,
+    resolveMatte, runSource: plannerSource,
+  });
+  const draft = await run(goal);
+  const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(draft).programSteps!).after;
+  const expected: readonly [Rgb, Rgb] = named ? [[255, 0, 0], [0, 0, 255]] : [plannerLeft, plannerRight];
+  for (const [before, after] of [[working, draft.raster], [native, kept]] as const) {
+    const counts = [0, 0, 0];
+    const leftEdge = leftEnd(before.width), rightEdge = rightStart(before.width);
+    for (let y = 0; y < before.height; y++) for (let x = 0; x < before.width; x++) {
+      const i = (y * before.width + x) * 4;
+      const part = x < leftEdge ? 0 : x >= rightEdge ? 1 : 2;
+      const rgb = expected[part] ?? [110, 110, 112];
+      // The conservative native projection can leave one inner boundary column unchanged.
+      if (before === native && (x === leftEdge - 1 || x === rightEdge)
+        && before.data.subarray(i, i + 4).every((value, c) => value === after.data[i + c])) continue;
+      if ([...rgb, 255].some((value, c) => value !== after.data[i + c])) counts[part]!++;
+    }
+    expect(counts).toEqual([0, 0, 0]);
+  }
+
+  const scene = {
+    native: nativeSize, working: roi, backdrop: 'plain' as const, subject: null,
+    tilt: null, corners: [], logoReference: false, upscale: false, parts: [],
+  };
+  if (named) {
+    expect(draft.retainedPatches.map(patch => patch.nativeReplay?.kind)).toEqual(['recolor', 'recolor']);
+    const { proposeLayerCandidates, runLayerCompetition } = await import('./sources/compete');
+    const rightLayer = program.pre[0]!;
+    const competition = await runLayerCompetition({
+      layer: rightLayer, intent: 'Recolour the right subject.', goal,
+      recolorTarget: resolveProgramRecolorTargets(program, scopedAtlas, () => goal).get(right),
+      baseRaster: working, matte: resolveMatte(rightLayer.where, undefined, scopedAtlas, 'working'),
+      runSource: plannerSource, stage: { atlas: scopedAtlas, frame: null, grid: 'working' },
+      proposals: proposeLayerCandidates(rightLayer, { maxCandidates: 2 }), sharePreviews: false,
+    });
+    expect(competition?.winner.nativeReplay).toMatchObject({ kind: 'recolor', settings: { target: expected[1] } });
+    expect(competition?.winner.score.recolor?.medianTargetDeltaE).toBeCloseTo(0);
+  } else {
+    const planner = await run();
+    expect(draft.raster.data).toEqual(planner.raster.data);
+    expect(kept.data).toEqual(renderLayerProgramPublication(native, buildLayerProgramOperationRaster(planner).programSteps!).after.data);
+  }
+
+  const measure = (execution: typeof draft) => measureLayerProgramExecution({
+    program, goal, execution, workingSource: working, atlas: scopedAtlas, scene, resolveMatte,
+  }).measured.productFacts.filter(fact => fact.measurement === 'paint');
+  const leftSamples = leftEnd(width) * height, rightSamples = (width - rightStart(width)) * height;
+  expect(measure(draft)).toEqual([
+    expect.objectContaining({ layerId: right, note: PRODUCT_REVIEW_COPY.swatch(0, rightSamples) }),
+    expect.objectContaining({ layerId: left, note: PRODUCT_REVIEW_COPY.swatch(0, leftSamples) }),
+  ]);
+  const mispainted = draft.raster.data.slice();
+  for (let y = 0; y < height; y++) for (let x = rightStart(width); x < width; x++) {
+    mispainted.set([...expected[0], 255], (y * width + x) * 4);
+  }
+  const wrongColorError = deltaE2000Lab(srgb8ToLab(...expected[1]), srgb8ToLab(...expected[0]));
+  expect(measure({ ...draft, raster: { ...draft.raster, data: mispainted } })).toEqual([
+    expect.objectContaining({ layerId: right, note: PRODUCT_REVIEW_COPY.swatch(wrongColorError, rightSamples) }),
+    expect.objectContaining({ layerId: left, note: PRODUCT_REVIEW_COPY.swatch(0, leftSamples) }),
+  ]);
 });
 
 it('recolours a groove at preview and native Keep while preserving adjacent and protected pixels', async () => {
@@ -198,7 +316,7 @@ it('fits a mixed edge inside the authorised mask without painting its neighbour'
     mask[i] = x < 24 ? 0 : 255;
     im.data.set([...(x < 24 ? backdrop : x === 24 ? mix(paint, backdrop) : paint), 255], i * 4);
   }
-  const stage = { raster: im, atlas, grid: 'working' as const, frame: null, goal };
+  const stage = { raster: im, atlas, grid: 'working' as const, frame: null, recolorTarget: requestedRecolorTarget(goal) };
   const bound = { ...matte, alpha: mask };
   const common = { red: 18, green: 24, blue: 70, protectHardware: false };
   const render = (unmixEdges: boolean) => renderLayerSource({

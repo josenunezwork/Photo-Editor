@@ -11,8 +11,8 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
-import { physicalRecolorSettings, physicalRecolorWriteScope } from './recolorLayer';
-import { requestedRecolorTarget } from './targetColorResolver';
+import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
+import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
@@ -150,6 +150,7 @@ export interface LayerProgramRunnerDeps {
   readonly requireGenerativeProtection?: boolean;
   readonly goal?: string;
   readonly recolorGoal?: (layerId: string) => string | undefined;
+  readonly recolorTargets?: ReadonlyMap<string, RecolorTarget>;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
@@ -895,6 +896,7 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
  */
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
+  const recolorTargets = input.recolorTargets ?? resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
@@ -970,9 +972,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
       // Edge fitting must never grow an extension into the photo.
       if (extension) matte = { ...matte, edge: undefined, silhouetteProtection: undefined };
-      const recolorGoal = input.recolorGoal ? input.recolorGoal(layer.id) : input.goal;
+      const recolorTarget = recolorTargets.get(layer.id) ?? null;
       const recolor = layer.kind === 'patch'
-        ? physicalRecolorSettings(layer.source, requestedRecolorTarget(recolorGoal), Boolean(matte.edge)) : null;
+        ? physicalRecolorSettings(layer.source, recolorTarget, Boolean(matte.edge)) : null;
       if (recolor) matte = { ...matte, writeScope: physicalRecolorWriteScope(layer, sectionAtlas, recolor.protectHardware, matte.writeScope) };
       const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
         const nativeFrame = frame?.nativeExpansion
@@ -1110,7 +1112,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         let composited: CompositedLayerSource;
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
-            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, goal: recolorGoal,
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, recolorTarget,
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {

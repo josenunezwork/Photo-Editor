@@ -5,7 +5,7 @@ import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImag
 import { SourceUnavailableError } from './types';
 import { backgroundLayerParameters } from './opSource';
 import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
-import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
+import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 
 function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kind: 'silhouette' }>, 'backdrop' | 'softness'> | null {
   if ('fill' in source && source.fill !== 'match-ring') {
@@ -39,8 +39,8 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
 }
 
 /** Source-independent edit bounds for the outside-pixel verifier. */
-export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte, goal?: string): ResolvedMatte {
-  if (physicalRecolorSettings(source, requestedRecolorTarget(goal), Boolean(matte.edge))) return matte;
+export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte, target: RecolorTarget | null = null): ResolvedMatte {
+  if (physicalRecolorSettings(source, target, Boolean(matte.edge))) return matte;
   if (matte.edge !== 'open' || !edgeTreatment(source)) return matte;
   return { ...matte, admitsEdgeWrites: true };
 }
@@ -64,7 +64,7 @@ export async function renderLayerSource(
   detail: DetailTransferMode,
   excludeDetailMask?: Uint8Array,
 ): Promise<CompositedLayerSource> {
-  const settings = physicalRecolorSettings(source, requestedRecolorTarget(stage?.goal), Boolean(matte.edge));
+  const settings = physicalRecolorSettings(source, stage?.recolorTarget ?? null, Boolean(matte.edge));
   if (settings) {
     const { allowed, ...result } = renderPhysicalRecolor(destination, crop, matte.alpha, settings);
     return { ...result, nativeReplay: { kind: 'recolor', settings, allowed } };

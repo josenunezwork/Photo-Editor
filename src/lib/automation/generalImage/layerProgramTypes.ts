@@ -534,7 +534,7 @@ export type RunSourceFn = (
     atlas: PartAtlas;
     grid: MatteGrid;
     frame: import('./framing').GeneralImageRetainedFrame | null;
-    goal?: string;
+    recolorTarget?: import('./targetColorResolver').RecolorTarget | null;
   }>,
 ) => RgbCrop | Promise<RgbCrop>;
 
