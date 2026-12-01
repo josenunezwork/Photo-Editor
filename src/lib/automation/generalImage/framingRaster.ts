@@ -49,7 +49,7 @@ export function planAnchoredProductFrame(input: {
   const left = (subject.x - sourceX) * ratio, right = (subject.x + subject.width - sourceX) * ratio;
   const top = (subject.y - sourceY) * ratio, bottom = (subject.y + subject.height - sourceY) * ratio;
   const marginX = Math.max(1, margin * output.width), marginY = Math.max(1, margin * output.height);
-  let interval = { min: 0, max: Number.MAX_VALUE };
+  const interval = { min: 0, max: Number.MAX_VALUE };
   // Each placed edge is outputAnchor + offset × referenceScale, even when the anchor is outside the subject.
   const restrict = (offset: number, limit: number) => {
     if (offset > 0) interval.max = Math.min(interval.max, limit / offset);
