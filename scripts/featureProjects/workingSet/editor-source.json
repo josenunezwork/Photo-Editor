@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "de063aaddf404d76f4c26a296eacb4ce0c6f5a21",
-  "editorRevision": "de063aaddf404d76f4c26a296eacb4ce0c6f5a21",
+  "qualifiedBase": "378286a3869e473fc45c2cc78c86bd4f9b99aa56",
+  "editorRevision": "378286a3869e473fc45c2cc78c86bd4f9b99aa56",
   "files": [
     {
       "path": "index.html",
@@ -8001,8 +8001,8 @@
     },
     {
       "path": "src/lib/export/quickPresets.ts",
-      "sha256": "ac42afa43a72986591f032db040729932ed5cb2fd7ddfa38c108cd1152854d42",
-      "bytes": 5968
+      "sha256": "bab91ed6df735eeb5e64fe226df6c61aafe4e649b8004ec431a323f5f48d7d63",
+      "bytes": 6729
     },
     {
       "path": "src/lib/export/resize.ts",
@@ -13626,8 +13626,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "123b67eb11223ce0972ed0439b4b85b5f8fb19e1d48caba0e08782cf2e443744",
-      "bytes": 126487
+      "sha256": "724dc84e0e75b1cbf132f9efac6c8e5c4c6d0d8db5581a92a065100bfad942a1",
+      "bytes": 127010
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -14041,8 +14041,8 @@
     },
     {
       "path": "src/ui/dialogs/quickExport.ts",
-      "sha256": "7bd06d0bf9b083ec49d3e78206f119972de718dfaf069acff5f017d8a4bc1364",
-      "bytes": 2393
+      "sha256": "dd71edc1d9265c3210745ac5bdc5e57679f71acff336e08a084e8bc3be245355",
+      "bytes": 2509
     },
     {
       "path": "src/ui/dialogs/quickExportCopy.ts",
@@ -14386,8 +14386,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "a4cdc1ba8d8591ca2716d31925766f20424c24eb8b236f1f616ef509ce3cfd05",
-      "bytes": 241258
+      "sha256": "f11b53dc7e128fde6caef3151ce66ce5eff0bfa86acfa5c60d87b89bc18ed8ee",
+      "bytes": 241468
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
