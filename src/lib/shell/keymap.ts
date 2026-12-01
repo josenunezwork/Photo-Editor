@@ -600,7 +600,8 @@ interface KeymapDialogs {
 }
 
 const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
-const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
+// Radix restores focus to the closed Select button after a pick. Let editor shortcuts work there.
+const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"]:not(button[aria-expanded="false"]), [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
 const EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR = '[data-editor-control-shortcuts]';
 /** The grid roles whose keyboard model owns row navigation. */
 const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';

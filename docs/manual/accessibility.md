@@ -321,9 +321,10 @@ closes — the menu item, the panel button, the layer row. If that control has g
 open (a layer you just deleted, a recent file you just removed), focus lands on the canvas workspace
 instead. It never lands on the page body, which would restart the Tab walk from the first skip link.
 
-While a dialog has focus the editor's global keymap stands down entirely — `dialog`, `alertdialog`,
-`menu`, `menuitem`, `listbox`, `option`, `treegrid`, `row`, and `combobox` are all treated as
-boundaries — so a bare letter typed in a dialog cannot switch tools behind it.
+Dialogs, menus, and open lists keep their own keys, so a bare letter typed in a dialog cannot switch
+tools behind it. Outside those surfaces, editor shortcuts still work when focus returns to a closed
+list button. In Layers, for example, Cmd+Z undoes a blend mode change and B switches to Brush.
+Use Enter, Space, Up, or Down to open the list, then type to jump to an option.
 
 ### Moving pixels without a pointer
 
