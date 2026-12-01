@@ -130,7 +130,9 @@
       "packing": {
         "minimumRequired": 1500,
         "minimumOnNode24BaselineAndCandidate": 1479,
-        "minimumOnNode26BaselineAndCandidate": 1547
+        "minimumOnNode26BaselineAndCandidate": 1547,
+        "candidateGuardOnNode24": { "passed": 10, "failed": 1, "skipped": 10 },
+        "candidateGuardOnNode26": { "passed": 11, "skipped": 10 }
       },
       "catalogueDefaultTestLimits": {
         "passed": 2,
@@ -139,6 +141,13 @@
         "roleProgramTimeoutMs": 90000,
         "savedLookMatchingArtifactDigests": 20,
         "roleProgramMatchingArtifactDigests": 14
+      },
+      "catalogueParityRetry": {
+        "diagnosticTimeoutMsPerCase": 600000,
+        "savedLook": { "matchingDigests": 30, "total": 30, "wallMs": 312500 },
+        "roleProgram": { "matchingDigests": 30, "total": 30, "wallMs": 181966 },
+        "providerCalls": 0,
+        "changesToShippedTests": false
       }
     }
   }
