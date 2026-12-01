@@ -128,9 +128,11 @@ function quantile(sample: QuantileSample, spec: Quantile): number | null {
 function crossesGap(sample: QuantileSample, spec: Quantile): boolean {
   if (sample.count < spec.minimum) return false;
   const percentile = spec.percentile ?? 0.5;
-  // Rank uncertainty at the median and in the 1% tail is different for the small companion sample.
-  const margin = spec.percentile === undefined ? 0.02 : 0.004;
-  return sample.hasGap(rankOf(sample.count, percentile - margin), rankOf(sample.count, percentile + margin), spec.differs);
+  // A matte can leave only a fraction of the companion observations eligible for this statistic.
+  const rankUncertainty = 3 * Math.sqrt(percentile * (1 - percentile) / sample.count);
+  const margin = Math.max(spec.percentile === undefined ? 0.02 : 0.004, rankUncertainty);
+  return sample.hasGap(rankOf(sample.count, Math.max(0, percentile - margin)),
+    rankOf(sample.count, Math.min(1, percentile + margin)), spec.differs);
 }
 
 /** A reader skips an ineligible pixel or fills all metric slots, using NaN for ineligible statistics. */
