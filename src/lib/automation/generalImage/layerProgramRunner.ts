@@ -16,6 +16,8 @@ import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, ex
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { planPerspectiveFrame } from './perspectiveStraighten';
+import { PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
@@ -576,6 +578,7 @@ function planLayerReframeFrame(
   native: Size,
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
+  if (reframe.kind === 'perspective') return planPerspectiveFrame(source, native, target === 'preview');
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
     const previewSize = generalImageFramePreviewSize(requestedSize);
@@ -719,6 +722,13 @@ export function applyLayerReframe(
   native: Size = source,
 ): Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }> {
   const sourceSize: Size = { width: source.width, height: source.height };
+
+  if (reframe.kind === 'perspective') {
+    const frame = planPerspectiveFrame(source, native, target === 'preview');
+    if (!frame) throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
+    const { output } = frame.transform;
+    return { raster: { ...output, data: renderGeneralImageFrame(source, output, frame.transform, null) }, frame };
+  }
 
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
@@ -892,6 +902,10 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
  */
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
+  if (program.reframe?.kind === 'perspective' && (program.pre.length || program.post.length || program.queries.length
+    || input.userPermissionMask || input.writePermissionMask)) {
+    throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.scope);
+  }
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';

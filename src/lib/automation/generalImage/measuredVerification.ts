@@ -216,6 +216,13 @@ export function deriveReframeChecks(
       deterministic: false,
       description: 'The straightened frame keeps verticals level without awkward cropping.',
     });
+  } else if (reframe.kind === 'perspective') {
+    push({
+      primitive: 'composition',
+      kind: 'intent-met',
+      deterministic: false,
+      description: 'Vertical lines stand straight and the crop preserves the room composition.',
+    });
   } else {
     push({
       primitive: 'surface',

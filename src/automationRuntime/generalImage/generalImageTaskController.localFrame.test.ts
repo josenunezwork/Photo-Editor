@@ -4,8 +4,10 @@ import { measureGeneralImageFramingMargins, generalImageRetainedFrameMatte } fro
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageCanvasPort, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const framing = 'Center the product. Resize to 240 × 200 px with 20 px margins.';
@@ -34,7 +36,7 @@ function fixture(programMemory?: ReturnType<typeof createProgramMemoryStore>) {
     imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
     spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, assignment: null, unconfirmed: [] })),
   };
-  const publish = vi.fn(async () => ({ status: 'cancelled' as const }));
+  const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'cancelled' }));
   const gate = vi.fn();
   const retained: GeneralImageRetainedFrame[] = [];
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, {
@@ -48,6 +50,36 @@ function fixture(programMemory?: ReturnType<typeof createProgramMemoryStore>) {
 }
 
 describe('local photo framing', () => {
+  it('previews a perspective crop on device and issues a source-bound receipt only on Keep', async () => {
+    const { controller, worker, start, publish, retained } = fixture();
+    const raster = perspectiveRoomFixture();
+    const source = { id: 'source', role: 'source' as const, name: 'Room', ...encodeGeneralImagePixels(raster.width, raster.height, raster.data)! };
+    await start('Correct the keystoning in this room.', source, false, true);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0,
+      layerProgram: { reframe: { kind: 'perspective' } } });
+    const { width, height } = retained[0]!.requestedSize!;
+    expect(controller.getSnapshot().summary).toBe(PERSPECTIVE_STRAIGHTEN_COPY.draft(width, height));
+    expect(publish).not.toHaveBeenCalled();
+    await controller.keep('human');
+    expect(publish).toHaveBeenCalledOnce();
+    const { frameKeep, binding, pixels } = vi.mocked(publish).mock.calls[0]![0];
+    expect(frameKeep?.transform.perspective).toBeDefined();
+    expect(verifyGeneralImageFrameKeep(frameKeep!, binding, source, pixels)).toBe(true);
+    controller.dispose();
+    for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it('refuses perspective when only a product silhouette is visible and never starts the worker', async () => {
+    const { controller, worker, start, publish, retained } = fixture();
+    await start('Correct the keystoning.', photo(), false, true);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: PERSPECTIVE_STRAIGHTEN_COPY.unavailable, candidates: [] });
+    await controller.keep('human');
+    expect(retained).toHaveLength(0);
+    expect(publish).not.toHaveBeenCalled();
+    controller.dispose();
+    for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
+  });
+
   it.each([
     [framing, 240, 200, [208, 212, 220]],
     [background, 260, 180, [255, 255, 255]],

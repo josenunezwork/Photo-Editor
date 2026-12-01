@@ -2,6 +2,7 @@ import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/fr
 import { sameFrameSize } from '@/lib/automation/generalImage/framing';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
 import type {
   GeneralImageCandidate, GeneralImageDelivery, GeneralImageDeliveryGateResult, GeneralImageJournalEntry, GeneralImageMeasurement,
@@ -49,8 +50,9 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
   const stageMeasuredFrame = ({ program, draft }: Extract<LocalGeometryPlan, { kind: 'frame' }>, current: () => boolean) => {
     const { pixels, frame, measured, opaquePixels } = draft;
     const size = frame.requestedSize ?? pixels;
-    const summary = LOCAL_FRAME_COPY.draft(size.width, size.height);
-    const reviewSummary = measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
+    const perspective = program.reframe.kind === 'perspective';
+    const summary = perspective ? PERSPECTIVE_STRAIGHTEN_COPY.draft(size.width, size.height) : LOCAL_FRAME_COPY.draft(size.width, size.height);
+    const reviewSummary = perspective ? summary : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
     const source = ports.input()?.assets.find(asset => asset.role === 'source') ?? null;
     const measuredDelta = source && sameFrameSize(source, pixels) ? measureGeneralImageCandidate(source, pixels, null) : null;

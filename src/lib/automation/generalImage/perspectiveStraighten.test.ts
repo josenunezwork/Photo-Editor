@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { perspectiveRoomFixture as grid } from '@/test/perspectiveRoomFixture';
+import type { RgbaImage } from '@/lib/marketplace/types';
+import { parseGeneralImageFrameTransform } from './framing';
+import { renderGeneralImageFrame } from './framingRaster';
+import { applyLayerReframe, createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import { measurePerspectiveCorrection } from './perspectiveStraighten';
+import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from './perspectiveStraightenRequest';
+import type { LayerProgram, PartAtlas } from './layerProgramTypes';
+
+const REFRAME = { kind: 'perspective', width: 0, height: 0 } as const;
+
+function railCenters(raster: RgbaImage, row: number): number[] {
+  const centers: number[] = [];
+  let mass = 0, moment = 0;
+  for (let col = 0; col < raster.width; col++) {
+    const contrast = Math.max(0, 145 - raster.data[(row * raster.width + col) * 4]!);
+    if (contrast > 0) {
+      mass += contrast;
+      moment += (col + 0.5) * contrast;
+    } else if (mass > 0) {
+      centers.push(moment / mass);
+      mass = 0; moment = 0;
+    }
+  }
+  return centers;
+}
+
+function maxMeasuredRailAngle(raster: RgbaImage): number {
+  const top = Math.round(raster.height * 0.27), bottom = Math.round(raster.height * 0.72);
+  const a = railCenters(raster, top), b = railCenters(raster, bottom);
+  expect(a).toHaveLength(7);
+  expect(b).toHaveLength(7);
+  return Math.max(...a.map((x, i) => Math.abs(Math.atan2(b[i]! - x, bottom - top)))) * 180 / Math.PI;
+}
+
+describe('perspective straightening', () => {
+  it('rectifies seven independently measured rails in preview and native pixels with no new transparent edge', () => {
+    const source = grid();
+    const native = grid(6);
+    const correction = measurePerspectiveCorrection(source, native);
+    expect(correction).toMatchObject({ verticalLines: 7 });
+    expect(correction!.horizontalLines).toBeGreaterThanOrEqual(2);
+    expect(correction!.beforeDegrees).toBeGreaterThan(5);
+    expect(maxMeasuredRailAngle(source)).toBeGreaterThan(5);
+    const preview = applyLayerReframe(source, REFRAME, null, 'preview', native);
+    const { transform, requestedSize } = preview.frame!;
+    expect(transform.perspective).toEqual(correction!.inverse);
+    expect(requestedSize).toEqual(correction!.output);
+    expect(preview.raster.width).toBeLessThan(requestedSize!.width);
+    const kept = { ...requestedSize!, data: renderGeneralImageFrame(native, requestedSize!, transform, null) };
+    const lastRows = { y: kept.height - 13, height: 13 };
+    expect(renderGeneralImageFrame(native, kept, transform, null, lastRows))
+      .toEqual(kept.data.slice(lastRows.y * kept.width * 4));
+    for (const output of [preview.raster, kept]) {
+      expect(maxMeasuredRailAngle(output)).toBeLessThan(0.5);
+      expect(output.data.every((value, index) => index % 4 !== 3 || value === 255)).toBe(true);
+    }
+  });
+
+  it('refuses flat, sparse and already plumb images', () => {
+    const alreadyPlumb = grid(1, { projective: false });
+    const loneRail = grid(1, { rails: 1 });
+    const blank = { ...alreadyPlumb, data: new Uint8Array(alreadyPlumb.data.length).fill(255) };
+    for (const source of [blank, loneRail, alreadyPlumb]) {
+      expect(measurePerspectiveCorrection(source, source)).toBeNull();
+      expect(() => applyLayerReframe(source, REFRAME, null, 'preview')).toThrow(PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
+    }
+  });
+
+  it('rejects projective coordinates that cross the horizon or sample outside the source', () => {
+    const source = { width: 320, height: 240 };
+    const raw = { source, output: source, centerX: 160, centerY: 120, scale: 1, rotation: 0 };
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0, 0, 1, 0, 0, -2, 1] })).toBeNull();
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0.05, 0, 1, 0, 0, 0, 1] })).toBeNull();
+  });
+
+  it('rejects a selection and post-frame layers before touching the source', async () => {
+    const source = grid();
+    const original = source.data.slice();
+    const atlas: PartAtlas = { nativeSize: source, workingSize: source, getMask: () => null,
+      isReliable: () => false, listPicks: () => [], listParts: () => [] };
+    const program: LayerProgram = { programId: 'perspective', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], post: [], reframe: REFRAME, queries: [], intent: [], attempts: [] };
+    const apply = (input: Partial<Parameters<typeof executeLayerProgram>[0]>) => executeLayerProgram({
+      program, target: 'preview', workingSource: source, cache: createLayerRenderCache(), atlas,
+      resolveMatte: () => { throw new Error('No matte expected'); },
+      runSource: () => { throw new Error('No pixel patch expected'); },
+      signal: new AbortController().signal, ...input,
+    });
+    const result = await apply({});
+    expect(result.reframeFrame?.transform.perspective).toBeDefined();
+    expect(maxMeasuredRailAngle(result.raster)).toBeLessThan(0.5);
+    const permission = { size: source, alpha: new Uint8Array(source.width * source.height).fill(128) };
+    await expect(apply({ userPermissionMask: permission })).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
+    await expect(apply({ writePermissionMask: permission })).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
+    await expect(apply({ program: { ...program, post: [
+      { id: 'recolour', kind: 'patch', where: { part: 'white product' }, source: { fill: [255, 0, 0] }, detail: 'none' },
+    ] } })).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
+    expect(source.data).toEqual(original);
+  });
+});
+
+describe('perspective request routing', () => {
+  it.each([
+    'Straighten the tilted verticals on the wooden lockers so the locker doors stand straight up.',
+    'Correct the keystoning.',
+    'Please fix the perspective on this interior.',
+    'Make the shelving doors upright.',
+    'Straighten this photo so the vertical shelf edges are level and crop cleanly with no blank corners.',
+  ])('admits %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBe('crop'));
+
+  it.each([
+    'Remove the vertical lines on the locker.',
+    'Remove the vertical sticker along the door.',
+    'Brighten this product and keep everything else.',
+    'Straighten the horizon.',
+    'Make this perspective more dramatic.',
+    'Don’t straighten the tilted verticals.',
+  ])('leaves the existing route for %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBeNull());
+
+  it.each([
+    'Correct the perspective and brighten the image.',
+    'Fix the keystone without cropping.',
+    'Correct the perspective by 2°.',
+    'Straighten these verticals. Remove the logo.',
+  ])('refuses an unsupported scope for %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBe('unsupported-scope'));
+});

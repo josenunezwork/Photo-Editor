@@ -41,7 +41,10 @@ function inverse(transform: GeneralImageFrameTransform, source: Size, output: Si
 export function renderGeneralImageFrame(source: RgbaImage, output: Size, transform: GeneralImageFrameTransform, matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height }, padding?: readonly [number, number, number]): Uint8Array {
   const result = new Uint8Array(output.width * strip.height * 4);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
-  const taps = Math.max(1, Math.min(4, Math.ceil(Math.max(Math.hypot(a, c), Math.hypot(b, d)) - 1e-9)));
+  const projective = transform.perspective;
+  const footprint = projective ? Math.max(source.width / output.width, source.height / output.height)
+    : Math.max(Math.hypot(a, c), Math.hypot(b, d));
+  const taps = Math.max(1, Math.min(4, Math.ceil(footprint - 1e-9)));
   const matteScaleX = matte ? matte.size.width / source.width : 0;
   const matteScaleY = matte ? matte.size.height / source.height : 0;
   const totals = new Float64Array(4);
@@ -50,9 +53,17 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
       totals.fill(0);
       for (let ty = 0; ty < taps; ty++) {
         for (let tx = 0; tx < taps; tx++) {
-          const dx = col + (tx + 0.5) / taps - output.width / 2;
-          const dy = row + (ty + 0.5) / taps - output.height / 2;
-          const u = x + a * dx + b * dy, v = y + c * dx + d * dy;
+          const sampleX = col + (tx + 0.5) / taps, sampleY = row + (ty + 0.5) / taps;
+          let u: number, v: number;
+          if (projective) {
+            const s = sampleX / output.width, t = sampleY / output.height;
+            const w = projective[6] * s + projective[7] * t + projective[8];
+            u = source.width * (projective[0] * s + projective[1] * t + projective[2]) / w;
+            v = source.height * (projective[3] * s + projective[4] * t + projective[5]) / w;
+          } else {
+            const dx = sampleX - output.width / 2, dy = sampleY - output.height / 2;
+            u = x + a * dx + b * dy; v = y + c * dx + d * dy;
+          }
           if (u < 0 || v < 0 || u >= source.width || v >= source.height) continue;
           const px = Math.max(0, Math.min(source.width - 1, u - 0.5));
           const py = Math.max(0, Math.min(source.height - 1, v - 0.5));
