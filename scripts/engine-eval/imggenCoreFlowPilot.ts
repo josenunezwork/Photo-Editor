@@ -9,7 +9,7 @@
  */
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,25 +19,31 @@ import { compositeDetailTransferPatch, measureOutsideMatteMaxDelta } from '@/lib
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import {
+  compositeWithInwardMaskLock,
+  detectBoundarySpillDiscontinuity,
+  inwardFeatherWeights,
+  verifyCandidatePixelLock,
+} from '@/lib/automation/generalImage/pixelLock';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarrierResult';
 import {
   createGeminiFrameMapping,
   cropGeminiFocusWindow,
   GEMINI_PASTE_FEATHER_PIXELS,
   mapGeminiFullFrame,
+  pasteGeminiFocusWindow,
+  pasteGeminiFullFrame,
   planGeminiFocusWindow,
   prepareGeminiFullFrame,
   prepareGeminiFullFrameMask,
-  registerGeminiCarrierFrame,
   type GeminiFocusWindow,
   type GeminiFrameMapping,
 } from '../generalImageWorker/geminiFrameMapping';
-import { decodeGeminiJpeg } from '../generalImageWorker/geminiJpegDecode';
+import { generativePreservationMode, restoreGenerativeDetail } from '../generalImageWorker/generativeDetailRestoration';
+import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import {
   GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
   geminiImageActualCost,
@@ -48,7 +54,13 @@ import {
   openAIImageTextTokenEstimate,
   openAIImageUsage,
 } from '../generalImageWorker/imagePrices';
+import { guardGenerativeDetail } from '../generalImageWorker/localDetailGuard';
 import { planOpenAIFocusWindow } from '../generalImageWorker/openAIImageService';
+import {
+  decodePilotCandidateImage,
+  registerGeneratedCandidateToCrop,
+  type PilotRegistrationMetrics,
+} from './imggenPilotRegistration';
 
 const execFile = promisify(execFileCallback);
 
@@ -59,9 +71,9 @@ export type PilotBankName = 'red-artwork' | 'insertion' | 'damage-repair' | 'smo
 export const PILOT_HARD_MAX_CAP_USD = 25;
 export const SINGLE_CALL_ABORT_MICROS = 500_000;
 export const MAX_CALLS_PER_CASE = 2;
-export const FUTILITY_CHECKPOINT_CASES = 6;
-export const MAX_CONSECUTIVE_FAILURES = 3;
 export const PROMPT_MAX_CHARS = 400;
+export const SPEND_LEDGER_FILENAME = 'spend-ledger.jsonl';
+export const PILOT_RECEIPT_FILENAME = 'pilot-receipt.json';
 
 export const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 export const GEMINI_API_REVISION = '2026-05-20';
@@ -340,9 +352,45 @@ export interface SpendLedgerSnapshot {
   readonly openReservedMicros: number;
   readonly callCount: number;
   readonly overCapStopped: boolean;
-  readonly earlyStopReason: string | null;
+  readonly earlyStopReason: 'spend-cap-reached' | 'single-call-overage-stop' | null;
   readonly reservedCount: number;
   readonly settledCount: number;
+  readonly evaluatedEscalations: number;
+  readonly guardRejectedEscalations: number;
+  readonly improvedEscalations: number;
+  readonly collateralViolations: number;
+}
+
+export interface PilotSpendLedgerEntry {
+  readonly timestamp: string;
+  readonly event: 'call-reserved' | 'call-settled' | 'case-outcome';
+  readonly mode: 'dry-run' | 'live';
+  readonly provider: PilotProvider;
+  readonly model: string;
+  readonly caseId: string;
+  readonly bank: PilotBankName;
+  readonly callIndex: number;
+  readonly reservationId: number;
+  readonly reservedMicros: number;
+  readonly settledMicros: number | null;
+  readonly costStatus: 'reserved' | 'actual' | 'upper-bound' | 'no-charge-reported' | 'dry-run';
+  readonly reportedUsage: Readonly<Record<string, number>> | null;
+  readonly outcome: string;
+  readonly reason: string | null;
+  readonly cumulativeSettledMicros: number;
+  readonly openReservedMicros: number;
+  readonly spendCapMicros: number;
+}
+
+/** Appends one JSONL spend-ledger receipt line and fsyncs immediately so an abort never loses spend. */
+export async function appendSpendLedgerEntry(filePath: string, entry: PilotSpendLedgerEntry): Promise<void> {
+  const handle = await open(filePath, 'a', 0o600);
+  try {
+    await handle.writeFile(`${JSON.stringify(entry)}\n`, 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }
 
 export class PilotSpendLedger {
@@ -352,11 +400,11 @@ export class PilotSpendLedger {
   private nextId = 1;
   private callCount = 0;
   private overCapStopped = false;
-  private earlyStopReason: string | null = null;
-  private consecutiveFailures = 0;
+  private earlyStopReason: 'spend-cap-reached' | 'single-call-overage-stop' | null = null;
   private evaluatedEscalations = 0;
   private guardRejectedEscalations = 0;
   private improvedEscalations = 0;
+  private collateralViolations = 0;
   private reservedCount = 0;
   private settledCount = 0;
 
@@ -373,7 +421,7 @@ export class PilotSpendLedger {
     return total;
   }
 
-  get stopReason(): string | null {
+  get stopReason(): 'spend-cap-reached' | 'single-call-overage-stop' | null {
     return this.earlyStopReason;
   }
 
@@ -412,38 +460,24 @@ export class PilotSpendLedger {
     }
   }
 
-  recordProviderFatal(reason: string): void {
-    this.earlyStopReason ??= reason;
-  }
-
+  /**
+   * Records per-case diagnostic outcomes without halting subsequent cases:
+   * only the spend cap or the single-call $0.50 overage abort stops the pilot run.
+   */
   recordEscalationOutcome(outcome: Readonly<{
     collateralViolation: boolean;
     transportOrGuardFailed: boolean;
     improvedOverIncumbent: boolean;
   }>): void {
-    if (outcome.collateralViolation) {
-      this.earlyStopReason = 'zero-collateral-violation';
-      return;
-    }
     this.evaluatedEscalations += 1;
+    if (outcome.collateralViolation) {
+      this.collateralViolations += 1;
+    }
     if (outcome.transportOrGuardFailed) {
-      this.consecutiveFailures += 1;
       this.guardRejectedEscalations += 1;
-      if (this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-        this.earlyStopReason ??= 'consecutive-provider-or-guard-failures';
-      }
-    } else {
-      this.consecutiveFailures = 0;
     }
     if (outcome.improvedOverIncumbent) {
       this.improvedEscalations += 1;
-    }
-    if (
-      this.earlyStopReason === null
-      && this.evaluatedEscalations === FUTILITY_CHECKPOINT_CASES
-      && (this.guardRejectedEscalations >= 5 || this.improvedEscalations === 0)
-    ) {
-      this.earlyStopReason = 'futility-checkpoint-6-cases';
     }
   }
 
@@ -457,6 +491,10 @@ export class PilotSpendLedger {
       earlyStopReason: this.earlyStopReason,
       reservedCount: this.reservedCount,
       settledCount: this.settledCount,
+      evaluatedEscalations: this.evaluatedEscalations,
+      guardRejectedEscalations: this.guardRejectedEscalations,
+      improvedEscalations: this.improvedEscalations,
+      collateralViolations: this.collateralViolations,
     });
   }
 }
@@ -526,7 +564,7 @@ export interface PilotCase {
   readonly landmarks: readonly PixelRect[];
 }
 
-interface SingleCallPayload {
+export interface SingleCallPayload {
   readonly provider: PilotProvider;
   readonly model: string;
   readonly prompt: string;
@@ -539,12 +577,13 @@ interface SingleCallPayload {
   readonly quality: 'low' | 'high';
 }
 
-interface SingleCallReply {
+export interface SingleCallReply {
   readonly ok: boolean;
   readonly mimeType?: 'image/jpeg' | 'image/png';
   readonly imageBase64?: string;
   readonly chargedMicros: number;
   readonly costStatus: 'actual' | 'upper-bound' | 'no-charge-reported';
+  readonly reportedUsage?: Readonly<Record<string, number>> | null;
   readonly fatalBillingOrAuth?: boolean;
   readonly errorReason?: string;
 }
@@ -732,6 +771,8 @@ function alphaMaxDelta(before: Raster, after: Raster): number {
 export interface CoreFlowReturnMetrics {
   readonly alignedOk: boolean;
   readonly rejectedReason: string | null;
+  readonly rejectedDetail: string | null;
+  readonly registration: PilotRegistrationMetrics;
   readonly localMae: number | null;
   readonly paidAlignedMae: number | null;
   readonly paidB13Mae: number | null;
@@ -746,63 +787,140 @@ export interface CoreFlowReturnMetrics {
   readonly finalRaster: Raster;
 }
 
-/** Runs the full post-return core flow: align -> compose -> B13 blend -> match-grain -> lock & hallucination verify. */
+/**
+ * Runs the full post-return core flow:
+ * register returned candidate -> ring drift match -> detail restore/guard -> pixel lock + spill check
+ * -> B13 screened-Poisson blend -> match-grain repair -> hard pixel-lock & hallucination verification.
+ * Returns a structured rejection (never throwing) when alignment, spill, or lock checks reject the candidate.
+ */
 export function applyCoreFlowReturnPipeline(input: Readonly<{
   pilotCase: PilotCase;
   completedAlpha: Uint8Array;
   plan: PreparedCarrierPlan;
   carrierCandidateRgba: Uint8Array;
+  candidateWidth?: number;
+  candidateHeight?: number;
   prompt: string;
 }>): CoreFlowReturnMetrics {
   const { pilotCase, completedAlpha, plan, carrierCandidateRgba, prompt } = input;
+  const candidateWidth = input.candidateWidth ?? plan.carrierWidth;
+  const candidateHeight = input.candidateHeight ?? plan.carrierHeight;
   const { width, height, data: sourceData } = pilotCase.source;
   const fullMaskRgba = alphaToRgbaMask(completedAlpha, width, height);
   const transportedSource = prepareGeminiFullFrame(plan.cropSource, plan.mapping);
   const registrationReference = mapGeminiFullFrame(transportedSource, plan.mapping);
+  const evalMask = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : completedAlpha;
+  const truth = pilotCase.truth;
+  const localMae = truth ? rgbMae(pilotCase.incumbent, truth, evalMask) : null;
 
-  const registration = registerGeminiCarrierFrame({
+  const registration = registerGeneratedCandidateToCrop({
     candidate: carrierCandidateRgba,
-    candidateWidth: plan.carrierWidth,
-    candidateHeight: plan.carrierHeight,
+    candidateWidth,
+    candidateHeight,
     reference: registrationReference,
     mask: plan.cropMaskRgba,
     targetWidth: plan.cropWidth,
     targetHeight: plan.cropHeight,
-    mapping: plan.mapping,
-    requireFarAgreement: true,
+    expectedCarrierWidth: plan.carrierWidth,
+    expectedCarrierHeight: plan.carrierHeight,
   });
 
-  const composed = composePaidCarrierResult({
-    frame: registration.pixels,
-    source: sourceData,
-    mask: fullMaskRgba,
-    width,
-    height,
-    target: {
-      source: plan.cropSource,
+  if (!registration.ok || !registration.pixels) {
+    return {
+      alignedOk: false,
+      rejectedReason: registration.reason ?? 'misaligned-candidate',
+      rejectedDetail: registration.detail,
+      registration: registration.metrics,
+      localMae,
+      paidAlignedMae: null,
+      paidB13Mae: null,
+      paidFinalMae: null,
+      outsideAuthorizedMaxDelta: 0,
+      alphaDeltaMax: 0,
+      hallucinationFlagged: false,
+      landmarksCorrupted: 0,
+      b13BoundarySamples: 0,
+      b13DrivenSamples: 0,
+      appliedGrainSigma: 0,
+      finalRaster: pilotCase.incumbent,
+    };
+  }
+
+  let alignedCrop: Uint8Array = registration.pixels;
+  let alignedFullPixels: Uint8Array;
+  let driftPixels: Uint8Array | null = null;
+  try {
+    const drift = correctGenerativeDrift(plan.cropSource, alignedCrop, plan.cropMaskRgba, plan.cropWidth, plan.cropHeight, {
+      apply: true,
+      ringOnly: true,
+      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+    });
+    driftPixels = drift.pixels;
+
+    const pasted = pasteGeminiFullFrame(drift.pixels, plan.cropSource, plan.cropMaskRgba, plan.cropWidth, plan.cropHeight, 0);
+    const restored = restoreGenerativeDetail(
+      plan.cropSource,
+      pasted,
+      plan.cropMaskRgba,
+      plan.cropWidth,
+      plan.cropHeight,
+      generativePreservationMode(prompt),
+      { prompt },
+    );
+    const guarded = guardGenerativeDetail(plan.cropSource, restored.pixels, plan.cropWidth, plan.cropHeight, {
+      prompt,
       mask: plan.cropMaskRgba,
-      width: plan.cropWidth,
-      height: plan.cropHeight,
-    },
-    focus: plan.focus,
-    fullFrame: true,
-    gateMode: 'off',
-    regionalPatch: true,
-    targetRects: null,
-    prompt,
-    driftMode: 'apply',
-    registrationReference,
-    carrierRegistration: {
-      reRegistered: registration.reRegistered,
-      shiftX: registration.shiftX,
-      shiftY: registration.shiftY,
-      scale: registration.scale,
-      lossAfter: registration.lossAfter,
-      anchorCount: registration.anchorCount,
-    },
-  });
+    });
+    const locked = compositeWithInwardMaskLock(
+      plan.cropSource,
+      guarded.pixels,
+      plan.cropMaskRgba,
+      plan.cropWidth,
+      plan.cropHeight,
+      GEMINI_PASTE_FEATHER_PIXELS,
+    );
+    const spill = detectBoundarySpillDiscontinuity(
+      plan.cropSource,
+      drift.pixels,
+      plan.cropMaskRgba,
+      plan.cropWidth,
+      plan.cropHeight,
+      locked.pixels,
+      GEMINI_PASTE_FEATHER_PIXELS,
+    );
+    if (spill.rejected) {
+      return {
+        alignedOk: true,
+        rejectedReason: 'boundary-spill-rejected',
+        rejectedDetail: spill.message ?? 'Candidate spilled across the locked region boundary.',
+        registration: registration.metrics,
+        localMae,
+        paidAlignedMae: null,
+        paidB13Mae: null,
+        paidFinalMae: null,
+        outsideAuthorizedMaxDelta: 0,
+        alphaDeltaMax: 0,
+        hallucinationFlagged: false,
+        landmarksCorrupted: 0,
+        b13BoundarySamples: 0,
+        b13DrivenSamples: 0,
+        appliedGrainSigma: 0,
+        finalRaster: pilotCase.incumbent,
+      };
+    }
 
-  const alignedRaster: Raster = { width, height, data: composed.pixels };
+    alignedFullPixels = plan.focus
+      ? pasteGeminiFocusWindow(locked.pixels, sourceData, fullMaskRgba, plan.focus, 0)
+      : locked.pixels;
+  } finally {
+    alignedCrop.fill(0);
+    driftPixels?.fill(0);
+    transportedSource.fill(0);
+  }
+
+  const alignedRaster: Raster = { width, height, data: alignedFullPixels };
   const binaryAuthorized = Uint8Array.from(completedAlpha, value => (value > 0 ? 1 : 0));
   const useContourColour = pilotCase.taskKind === 'repair' || pilotCase.family === 'layer-paste-harmonize';
   const b13 = screenedPoissonBlend(
@@ -812,7 +930,7 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     useContourColour ? { kind: 'contour-colour' } : undefined,
   );
 
-  // composePaidCarrierResult already applies the single inward feather; applying a
+  // compositeWithInwardMaskLock already applies the single inward feather; applying a
   // second inward ramp here would re-blend damaged source pixels back onto thin masks.
   const grainComposited = compositeDetailTransferPatch({
     destination: pilotCase.source,
@@ -826,7 +944,14 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
 
   const finalRaster = grainComposited.raster;
   const fullFeather = inwardFeatherWeights(fullMaskRgba, width, height, GEMINI_PASTE_FEATHER_PIXELS);
-  const pixelLockDelta = verifyCandidatePixelLock(sourceData, finalRaster.data, fullFeather);
+  let pixelLockDelta = 0;
+  try {
+    pixelLockDelta = verifyCandidatePixelLock(sourceData, finalRaster.data, fullFeather);
+  } catch (error: unknown) {
+    pixelLockDelta = error && typeof error === 'object' && 'outsideMaxDelta' in error && typeof error.outsideMaxDelta === 'number'
+      ? error.outsideMaxDelta
+      : 255;
+  }
   const outsideMaskDelta = measureOutsideMatteMaxDelta(
     pilotCase.source,
     finalRaster,
@@ -840,19 +965,20 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     ? measureGenerativeHallucination(pilotCase.source, finalRaster, completedAlpha, pilotCase.landmarks)
     : { hallucinationFlagged: false, landmarksCorrupted: 0 };
 
-  const evalMask = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : completedAlpha;
-  const truth = pilotCase.truth;
-
-  return {
-    alignedOk: true,
-    rejectedReason: hallucination.hallucinationFlagged
+  const rejectedReason = outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0
+    ? 'pixel-lock-violated'
+    : hallucination.hallucinationFlagged
       ? 'hallucination-flagged'
       : hallucination.landmarksCorrupted > 0
         ? 'landmark-corrupted'
-        : outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0
-          ? 'pixel-lock-violated'
-          : null,
-    localMae: truth ? rgbMae(pilotCase.incumbent, truth, evalMask) : null,
+        : null;
+
+  return {
+    alignedOk: true,
+    rejectedReason,
+    rejectedDetail: rejectedReason,
+    registration: registration.metrics,
+    localMae,
     paidAlignedMae: truth ? rgbMae(alignedRaster, truth, evalMask) : null,
     paidB13Mae: truth ? rgbMae(b13.raster, truth, evalMask) : null,
     paidFinalMae: truth ? rgbMae(finalRaster, truth, evalMask) : null,
@@ -863,7 +989,7 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     b13BoundarySamples: b13.boundarySamples,
     b13DrivenSamples: b13.drivenSamples,
     appliedGrainSigma: grainComposited.appliedGrainSigma,
-    finalRaster,
+    finalRaster: rejectedReason === null ? finalRaster : pilotCase.incumbent,
   };
 }
 
@@ -1187,34 +1313,51 @@ async function runInternalSingleCall(): Promise<void> {
   process.stdout.write(`${JSON.stringify(reply)}\n`);
 }
 
+/** Builds the Gemini Interactions API JSON body, requesting the exact carrier aspect/size and pixel dimensions. */
+export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): string {
+  const dimensionInstruction = `Return exactly ${payload.carrierWidth} by ${payload.carrierHeight} pixels without reframing, cropping, zooming, or adding borders.`;
+  return JSON.stringify({
+    model: payload.model,
+    input: [
+      { type: 'text', text: `${dimensionInstruction} ${payload.prompt}` },
+      { type: 'image', mime_type: 'image/png', data: payload.sourcePngBase64 },
+      { type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' },
+      { type: 'image', mime_type: 'image/png', data: payload.maskPngBase64 },
+    ],
+    store: false,
+    tools: [],
+    generation_config: {
+      max_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+      thinking_level: 'minimal',
+      tool_choice: 'none',
+    },
+    response_format: {
+      type: 'image',
+      mime_type: 'image/jpeg',
+      aspect_ratio: payload.ratio,
+      image_size: payload.imageSize,
+    },
+  });
+}
+
+function extractReportedUsageNumbers(rawUsage: unknown): Readonly<Record<string, number>> | null {
+  if (!isRecord(rawUsage)) return null;
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(rawUsage)) {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      out[key] = value;
+    }
+  }
+  return Object.keys(out).length > 0 ? Object.freeze(out) : null;
+}
+
 async function executeSingleProviderRequest(payload: SingleCallPayload): Promise<SingleCallReply> {
   if (payload.provider === 'gemini') {
     const key = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
     if (!key) {
-      return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', fatalBillingOrAuth: true, errorReason: 'missing-gemini-key' };
+      return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', reportedUsage: null, fatalBillingOrAuth: true, errorReason: 'missing-gemini-key' };
     }
-    const body = JSON.stringify({
-      model: payload.model,
-      input: [
-        { type: 'text', text: payload.prompt },
-        { type: 'image', mime_type: 'image/png', data: payload.sourcePngBase64 },
-        { type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' },
-        { type: 'image', mime_type: 'image/png', data: payload.maskPngBase64 },
-      ],
-      store: false,
-      tools: [],
-      generation_config: {
-        max_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
-        thinking_level: 'minimal',
-        tool_choice: 'none',
-      },
-      response_format: {
-        type: 'image',
-        mime_type: 'image/jpeg',
-        aspect_ratio: payload.ratio,
-        image_size: payload.imageSize,
-      },
-    });
+    const body = buildGeminiInteractionsRequestBody(payload);
     const response = await fetch(GEMINI_INTERACTIONS_URL, {
       method: 'POST',
       headers: {
@@ -1235,32 +1378,39 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
         ok: false,
         chargedMicros: 0,
         costStatus: 'no-charge-reported',
+        reportedUsage: null,
         fatalBillingOrAuth: fatal,
         errorReason: `gemini-http-${String(response.status)}`,
       };
     }
     const usage = isRecord(parsed) ? parsed.usage : undefined;
+    const reportedUsage = extractReportedUsageNumbers(usage);
     const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
     const quote = geminiRegionalLowCostBound(payload.model, payload.carrierWidth, payload.carrierHeight, Buffer.byteLength(payload.prompt, 'utf8')) ?? 150_000;
     const chargedMicros = actual ? actual.chargedMicros : quote;
     const costStatus = actual ? 'actual' : 'upper-bound';
     if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
-      return { ok: false, chargedMicros, costStatus, errorReason: 'gemini-invalid-envelope' };
+      return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-invalid-envelope' };
     }
     for (const step of parsed.steps) {
       if (!isRecord(step) || step.type !== 'model_output' || !Array.isArray(step.content)) continue;
       for (const item of step.content) {
-        if (isRecord(item) && item.type === 'image' && item.mime_type === 'image/jpeg' && typeof item.data === 'string') {
-          return { ok: true, mimeType: 'image/jpeg', imageBase64: item.data, chargedMicros, costStatus };
+        if (
+          isRecord(item)
+          && item.type === 'image'
+          && (item.mime_type === 'image/jpeg' || item.mime_type === 'image/png')
+          && typeof item.data === 'string'
+        ) {
+          return { ok: true, mimeType: item.mime_type, imageBase64: item.data, chargedMicros, costStatus, reportedUsage };
         }
       }
     }
-    return { ok: false, chargedMicros, costStatus, errorReason: 'gemini-missing-image' };
+    return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-missing-image' };
   }
 
   const key = (process.env.OPENAI_API_KEY ?? '').trim();
   if (!key) {
-    return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', fatalBillingOrAuth: true, errorReason: 'missing-openai-key' };
+    return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', reportedUsage: null, fatalBillingOrAuth: true, errorReason: 'missing-openai-key' };
   }
   const form = new FormData();
   form.set('model', payload.model);
@@ -1289,19 +1439,21 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
       ok: false,
       chargedMicros: 0,
       costStatus: 'no-charge-reported',
+      reportedUsage: null,
       fatalBillingOrAuth: fatal,
       errorReason: `openai-http-${String(response.status)}`,
     };
   }
   const rawUsage = isRecord(parsed) ? parsed.usage : undefined;
+  const reportedUsage = extractReportedUsageNumbers(rawUsage);
   const usage = openAIImageUsage(rawUsage, { width: payload.carrierWidth, height: payload.carrierHeight, count: 1, partialImages: 0, model: payload.model });
   const actual = usage ? openAIImageActualCost(payload.model, usage) : null;
   const chargedMicros = actual ?? 120_000;
   const costStatus = actual !== null ? 'actual' : 'upper-bound';
   if (isRecord(parsed) && Array.isArray(parsed.data) && isRecord(parsed.data[0]) && typeof parsed.data[0].b64_json === 'string') {
-    return { ok: true, mimeType: 'image/png', imageBase64: parsed.data[0].b64_json, chargedMicros, costStatus };
+    return { ok: true, mimeType: 'image/png', imageBase64: parsed.data[0].b64_json, chargedMicros, costStatus, reportedUsage };
   }
-  return { ok: false, chargedMicros, costStatus, errorReason: 'openai-missing-image' };
+  return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'openai-missing-image' };
 }
 
 export interface PilotCaseReceipt {
@@ -1311,12 +1463,14 @@ export interface PilotCaseReceipt {
   readonly taskKind: PilotTaskKind;
   readonly isCleanSham: boolean;
   readonly status: 'skipped-clean' | 'dry-run-ok' | 'live-ok' | 'guard-rejected' | 'refused-budget-or-stop' | 'provider-failed';
+  readonly failureReason: string | null;
   readonly prompt: string;
   readonly callsMade: number;
   readonly quotedMicros: number;
   readonly settledMicros: number;
   readonly cropRect: PixelRect | null;
   readonly carrierSize: readonly [number, number] | null;
+  readonly returnedSize: readonly [number, number] | null;
   readonly metrics: Omit<CoreFlowReturnMetrics, 'finalRaster'> | null;
   readonly outputSha256: string;
 }
@@ -1332,16 +1486,28 @@ export interface PilotRunReceipt {
     escalatedCases: number;
     cleanShamSkipped: number;
     footprintCompleted: number;
+    registrationChecked: number;
+    registrationReRegistered: number;
+    registrationRejected: number;
     b13Blended: number;
     hallucinationChecked: number;
     pixelLockVerified: number;
+    isolatedCaseFailures: number;
+    spendLedgerFlushed: number;
   }>;
+  readonly spendLedgerEntries: readonly PilotSpendLedgerEntry[];
   readonly cases: readonly PilotCaseReceipt[];
+}
+
+export interface PilotRunHooks {
+  readonly invokeProvider?: (provider: PilotProvider, payload: SingleCallPayload) => Promise<SingleCallReply>;
+  readonly onLedgerEntry?: (entry: PilotSpendLedgerEntry) => void | Promise<void>;
 }
 
 export async function runPilot(
   options: PilotCliOptions,
   injectedCases?: readonly PilotCase[],
+  hooks?: PilotRunHooks,
 ): Promise<PilotRunReceipt> {
   const pathGuard = createPathGuard();
   const ledger = new PilotSpendLedger(options.spendCapMicros);
@@ -1362,9 +1528,11 @@ export async function runPilot(
   }
 
   let outDirResolved: string | null = null;
+  let ledgerPath: string | null = null;
   if (options.outDir) {
     outDirResolved = await pathGuard.resolveDevPath(options.outDir, true);
     await mkdir(outDirResolved, { recursive: false });
+    ledgerPath = join(outDirResolved, SPEND_LEDGER_FILENAME);
   }
 
   const counters = {
@@ -1372,199 +1540,495 @@ export async function runPilot(
     escalatedCases: 0,
     cleanShamSkipped: 0,
     footprintCompleted: 0,
+    registrationChecked: 0,
+    registrationReRegistered: 0,
+    registrationRejected: 0,
     b13Blended: 0,
     hallucinationChecked: 0,
     pixelLockVerified: 0,
+    isolatedCaseFailures: 0,
+    spendLedgerFlushed: 0,
   };
   const receipts: PilotCaseReceipt[] = [];
+  const spendLedgerEntries: PilotSpendLedgerEntry[] = [];
+  const mode: 'dry-run' | 'live' = options.mode === 'live' ? 'live' : 'dry-run';
 
-  for (const pilotCase of activeCases) {
-    const prompt = buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
-    if (!shouldEscalateCase(pilotCase)) {
-      counters.cleanShamSkipped += 1;
-      receipts.push({
-        id: pilotCase.id,
-        bank: pilotCase.bank,
-        family: pilotCase.family,
-        taskKind: pilotCase.taskKind,
-        isCleanSham: pilotCase.isCleanSham,
-        status: 'skipped-clean',
-        prompt,
-        callsMade: 0,
-        quotedMicros: 0,
-        settledMicros: 0,
-        cropRect: null,
-        carrierSize: null,
-        metrics: null,
-        outputSha256: sha256Hex(pilotCase.incumbent.data),
-      });
-      continue;
-    }
-
-    const permission = Uint8Array.from(pilotCase.authorized, (value, index) => (
-      value > 0 && !pilotCase.protectedMask[index] ? 255 : 0
-    ));
-    const fittedMark = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : permission;
-    const footprint = completePaidMarkFootprint({
-      width: pilotCase.source.width,
-      height: pilotCase.source.height,
-      fittedMark,
-      source: pilotCase.source.data,
-      permission,
-      protectedPixels: pilotCase.protectedMask,
+  const emitLedgerEntry = async (entry: Omit<PilotSpendLedgerEntry, 'timestamp' | 'mode' | 'provider' | 'model' | 'cumulativeSettledMicros' | 'openReservedMicros' | 'spendCapMicros'>): Promise<void> => {
+    const snap = ledger.snapshot();
+    const fullEntry: PilotSpendLedgerEntry = Object.freeze({
+      timestamp: new Date().toISOString(),
+      mode,
+      provider: options.provider,
+      model: options.model,
+      ...entry,
+      cumulativeSettledMicros: snap.settledMicros,
+      openReservedMicros: snap.openReservedMicros,
+      spendCapMicros: snap.spendCapMicros,
     });
-    counters.footprintCompleted += 1;
-    const completedAlpha = footprint.alpha;
-
-    const plan = preparePilotCarrier(pilotCase, completedAlpha, options.provider, options.model, prompt);
-    if (!plan) {
-      receipts.push({
-        id: pilotCase.id,
-        bank: pilotCase.bank,
-        family: pilotCase.family,
-        taskKind: pilotCase.taskKind,
-        isCleanSham: pilotCase.isCleanSham,
-        status: 'guard-rejected',
-        prompt,
-        callsMade: 0,
-        quotedMicros: 0,
-        settledMicros: 0,
-        cropRect: null,
-        carrierSize: null,
-        metrics: null,
-        outputSha256: sha256Hex(pilotCase.incumbent.data),
-      });
-      continue;
+    spendLedgerEntries.push(fullEntry);
+    if (ledgerPath) {
+      await appendSpendLedgerEntry(ledgerPath, fullEntry);
+    } else if (mode === 'live' && !hooks?.onLedgerEntry) {
+      process.stderr.write(`${JSON.stringify(fullEntry)}\n`);
     }
+    counters.spendLedgerFlushed += 1;
+    await hooks?.onLedgerEntry?.(fullEntry);
+  };
 
-    const reservation = ledger.reserve(plan.quoteMicros);
-    if (!reservation.ok) {
-      receipts.push({
-        id: pilotCase.id,
-        bank: pilotCase.bank,
-        family: pilotCase.family,
-        taskKind: pilotCase.taskKind,
-        isCleanSham: pilotCase.isCleanSham,
-        status: 'refused-budget-or-stop',
-        prompt,
-        callsMade: 0,
-        quotedMicros: plan.quoteMicros,
-        settledMicros: 0,
-        cropRect: plan.focus ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height } : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height },
-        carrierSize: [plan.carrierWidth, plan.carrierHeight],
-        metrics: null,
-        outputSha256: sha256Hex(pilotCase.incumbent.data),
-      });
-      continue;
+  const buildRunReceipt = (): PilotRunReceipt => Object.freeze({
+    mode,
+    provider: options.provider,
+    model: options.model,
+    spend: ledger.snapshot(),
+    pathGuard: { ...pathGuard.counters },
+    executionCounters: Object.freeze({ ...counters }),
+    spendLedgerEntries: Object.freeze([...spendLedgerEntries]),
+    cases: Object.freeze([...receipts]),
+  });
+
+  const flushRunReceipt = async (): Promise<PilotRunReceipt> => {
+    const receipt = buildRunReceipt();
+    if (outDirResolved) {
+      await writeFile(join(outDirResolved, PILOT_RECEIPT_FILENAME), `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
     }
+    return receipt;
+  };
 
-    counters.escalatedCases += 1;
-    let settledMicros = 0;
-    let carrierRgba: Uint8Array;
+  const invokeProvider = hooks?.invokeProvider ?? invokeSingleCallViaAiKeys;
 
-    if (options.mode === 'dry-run') {
-      ledger.settle(reservation.id, 0);
-      carrierRgba = dryRunCarrierCandidate(pilotCase, plan);
-    } else {
-      const preparedSource = prepareGeminiFullFrame(plan.cropSource, plan.mapping);
-      const preparedMask = options.provider === 'gemini'
-        ? prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping)
-        : externalOpenAIMask(prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping), plan.carrierWidth, plan.carrierHeight);
-      const reply = await invokeSingleCallViaAiKeys(options.provider, {
-        provider: options.provider,
-        model: options.model,
-        prompt,
-        sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
-        maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
-        carrierWidth: plan.carrierWidth,
-        carrierHeight: plan.carrierHeight,
-        ratio: plan.ratio,
-        imageSize: '1K',
-        quality: 'high',
-      });
-      settledMicros = reply.chargedMicros;
-      ledger.settle(reservation.id, settledMicros);
-      if (!reply.ok || !reply.imageBase64) {
-        if (reply.fatalBillingOrAuth) ledger.recordProviderFatal(reply.errorReason ?? 'provider-fatal');
-        ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
+  try {
+    for (const pilotCase of activeCases) {
+      const prompt = buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
+      if (!shouldEscalateCase(pilotCase)) {
+        counters.cleanShamSkipped += 1;
         receipts.push({
           id: pilotCase.id,
           bank: pilotCase.bank,
           family: pilotCase.family,
           taskKind: pilotCase.taskKind,
           isCleanSham: pilotCase.isCleanSham,
-          status: 'provider-failed',
+          status: 'skipped-clean',
+          failureReason: null,
+          prompt,
+          callsMade: 0,
+          quotedMicros: 0,
+          settledMicros: 0,
+          cropRect: null,
+          carrierSize: null,
+          returnedSize: null,
+          metrics: null,
+          outputSha256: sha256Hex(pilotCase.incumbent.data),
+        });
+        await flushRunReceipt();
+        continue;
+      }
+
+      const permission = Uint8Array.from(pilotCase.authorized, (value, index) => (
+        value > 0 && !pilotCase.protectedMask[index] ? 255 : 0
+      ));
+      const fittedMark = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : permission;
+      const footprint = completePaidMarkFootprint({
+        width: pilotCase.source.width,
+        height: pilotCase.source.height,
+        fittedMark,
+        source: pilotCase.source.data,
+        permission,
+        protectedPixels: pilotCase.protectedMask,
+      });
+      counters.footprintCompleted += 1;
+      const completedAlpha = footprint.alpha;
+
+      const plan = preparePilotCarrier(pilotCase, completedAlpha, options.provider, options.model, prompt);
+      if (!plan) {
+        counters.isolatedCaseFailures += 1;
+        receipts.push({
+          id: pilotCase.id,
+          bank: pilotCase.bank,
+          family: pilotCase.family,
+          taskKind: pilotCase.taskKind,
+          isCleanSham: pilotCase.isCleanSham,
+          status: 'guard-rejected',
+          failureReason: 'no-admitted-carrier',
+          prompt,
+          callsMade: 0,
+          quotedMicros: 0,
+          settledMicros: 0,
+          cropRect: null,
+          carrierSize: null,
+          returnedSize: null,
+          metrics: null,
+          outputSha256: sha256Hex(pilotCase.incumbent.data),
+        });
+        await flushRunReceipt();
+        continue;
+      }
+
+      const cropRect: PixelRect = plan.focus
+        ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height }
+        : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height };
+
+      const reservation = ledger.reserve(plan.quoteMicros);
+      if (!reservation.ok) {
+        receipts.push({
+          id: pilotCase.id,
+          bank: pilotCase.bank,
+          family: pilotCase.family,
+          taskKind: pilotCase.taskKind,
+          isCleanSham: pilotCase.isCleanSham,
+          status: 'refused-budget-or-stop',
+          failureReason: reservation.reason,
+          prompt,
+          callsMade: 0,
+          quotedMicros: plan.quoteMicros,
+          settledMicros: 0,
+          cropRect,
+          carrierSize: [plan.carrierWidth, plan.carrierHeight],
+          returnedSize: null,
+          metrics: null,
+          outputSha256: sha256Hex(pilotCase.incumbent.data),
+        });
+        await flushRunReceipt();
+        continue;
+      }
+
+      counters.escalatedCases += 1;
+      const callIndex = 1;
+      let settledMicros = 0;
+      let costStatus: PilotSpendLedgerEntry['costStatus'] = mode === 'dry-run' ? 'dry-run' : 'upper-bound';
+      let reportedUsage: Readonly<Record<string, number>> | null = null;
+      let decodedCandidate: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null = null;
+
+      // Flush spend-ledger reservation BEFORE invoking any provider call so an abort never loses spend.
+      await emitLedgerEntry({
+        event: 'call-reserved',
+        caseId: pilotCase.id,
+        bank: pilotCase.bank,
+        callIndex,
+        reservationId: reservation.id,
+        reservedMicros: plan.quoteMicros,
+        settledMicros: null,
+        costStatus: 'reserved',
+        reportedUsage: null,
+        outcome: 'pending',
+        reason: null,
+      });
+
+      if (mode === 'dry-run') {
+        ledger.settle(reservation.id, 0);
+        settledMicros = 0;
+        costStatus = 'dry-run';
+        await emitLedgerEntry({
+          event: 'call-settled',
+          caseId: pilotCase.id,
+          bank: pilotCase.bank,
+          callIndex,
+          reservationId: reservation.id,
+          reservedMicros: plan.quoteMicros,
+          settledMicros: 0,
+          costStatus: 'dry-run',
+          reportedUsage: null,
+          outcome: 'dry-run-ok',
+          reason: null,
+        });
+        decodedCandidate = {
+          width: plan.carrierWidth,
+          height: plan.carrierHeight,
+          data: dryRunCarrierCandidate(pilotCase, plan),
+        };
+      } else {
+        const preparedSource = prepareGeminiFullFrame(plan.cropSource, plan.mapping);
+        const preparedMask = options.provider === 'gemini'
+          ? prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping)
+          : externalOpenAIMask(prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping), plan.carrierWidth, plan.carrierHeight);
+
+        let reply: SingleCallReply | null = null;
+        let providerThrownReason: string | null = null;
+        try {
+          reply = await invokeProvider(options.provider, {
+            provider: options.provider,
+            model: options.model,
+            prompt,
+            sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
+            maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
+            carrierWidth: plan.carrierWidth,
+            carrierHeight: plan.carrierHeight,
+            ratio: plan.ratio,
+            imageSize: '1K',
+            quality: 'high',
+          });
+        } catch (error: unknown) {
+          providerThrownReason = error instanceof Error ? `provider-exception:${error.message.slice(0, 120)}` : 'provider-exception';
+        }
+
+        if (reply === null) {
+          // Dispatch certainty is unknown after a thrown subprocess/transport error; settle conservatively at quote.
+          settledMicros = plan.quoteMicros;
+          costStatus = 'upper-bound';
+          reportedUsage = null;
+          ledger.settle(reservation.id, settledMicros);
+          await emitLedgerEntry({
+            event: 'call-settled',
+            caseId: pilotCase.id,
+            bank: pilotCase.bank,
+            callIndex,
+            reservationId: reservation.id,
+            reservedMicros: plan.quoteMicros,
+            settledMicros,
+            costStatus,
+            reportedUsage,
+            outcome: 'provider-failed',
+            reason: providerThrownReason,
+          });
+          ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
+          counters.isolatedCaseFailures += 1;
+          await emitLedgerEntry({
+            event: 'case-outcome',
+            caseId: pilotCase.id,
+            bank: pilotCase.bank,
+            callIndex,
+            reservationId: reservation.id,
+            reservedMicros: plan.quoteMicros,
+            settledMicros,
+            costStatus,
+            reportedUsage,
+            outcome: 'provider-failed',
+            reason: providerThrownReason,
+          });
+          receipts.push({
+            id: pilotCase.id,
+            bank: pilotCase.bank,
+            family: pilotCase.family,
+            taskKind: pilotCase.taskKind,
+            isCleanSham: pilotCase.isCleanSham,
+            status: 'provider-failed',
+            failureReason: providerThrownReason,
+            prompt,
+            callsMade: 1,
+            quotedMicros: plan.quoteMicros,
+            settledMicros,
+            cropRect,
+            carrierSize: [plan.carrierWidth, plan.carrierHeight],
+            returnedSize: null,
+            metrics: null,
+            outputSha256: sha256Hex(pilotCase.incumbent.data),
+          });
+          await flushRunReceipt();
+          continue;
+        }
+
+        settledMicros = reply.chargedMicros;
+        costStatus = reply.costStatus;
+        reportedUsage = reply.reportedUsage ?? null;
+        ledger.settle(reservation.id, settledMicros);
+        await emitLedgerEntry({
+          event: 'call-settled',
+          caseId: pilotCase.id,
+          bank: pilotCase.bank,
+          callIndex,
+          reservationId: reservation.id,
+          reservedMicros: plan.quoteMicros,
+          settledMicros,
+          costStatus,
+          reportedUsage,
+          outcome: reply.ok ? 'provider-ok' : 'provider-failed',
+          reason: reply.ok ? null : (reply.errorReason ?? 'provider-failed'),
+        });
+
+        if (!reply.ok || !reply.imageBase64) {
+          const reason = reply.errorReason ?? 'provider-failed';
+          ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
+          counters.isolatedCaseFailures += 1;
+          await emitLedgerEntry({
+            event: 'case-outcome',
+            caseId: pilotCase.id,
+            bank: pilotCase.bank,
+            callIndex,
+            reservationId: reservation.id,
+            reservedMicros: plan.quoteMicros,
+            settledMicros,
+            costStatus,
+            reportedUsage,
+            outcome: 'provider-failed',
+            reason,
+          });
+          receipts.push({
+            id: pilotCase.id,
+            bank: pilotCase.bank,
+            family: pilotCase.family,
+            taskKind: pilotCase.taskKind,
+            isCleanSham: pilotCase.isCleanSham,
+            status: 'provider-failed',
+            failureReason: reason,
+            prompt,
+            callsMade: 1,
+            quotedMicros: plan.quoteMicros,
+            settledMicros,
+            cropRect,
+            carrierSize: [plan.carrierWidth, plan.carrierHeight],
+            returnedSize: null,
+            metrics: null,
+            outputSha256: sha256Hex(pilotCase.incumbent.data),
+          });
+          await flushRunReceipt();
+          continue;
+        }
+
+        try {
+          const rawBytes = Buffer.from(reply.imageBase64, 'base64');
+          decodedCandidate = await decodePilotCandidateImage(rawBytes, reply.mimeType === 'image/png' ? 'image/png' : 'image/jpeg');
+        } catch (error: unknown) {
+          const reason = error instanceof Error ? `decode-failed:${error.message.slice(0, 120)}` : 'decode-failed';
+          ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
+          counters.isolatedCaseFailures += 1;
+          await emitLedgerEntry({
+            event: 'case-outcome',
+            caseId: pilotCase.id,
+            bank: pilotCase.bank,
+            callIndex,
+            reservationId: reservation.id,
+            reservedMicros: plan.quoteMicros,
+            settledMicros,
+            costStatus,
+            reportedUsage,
+            outcome: 'guard-rejected',
+            reason,
+          });
+          receipts.push({
+            id: pilotCase.id,
+            bank: pilotCase.bank,
+            family: pilotCase.family,
+            taskKind: pilotCase.taskKind,
+            isCleanSham: pilotCase.isCleanSham,
+            status: 'guard-rejected',
+            failureReason: reason,
+            prompt,
+            callsMade: 1,
+            quotedMicros: plan.quoteMicros,
+            settledMicros,
+            cropRect,
+            carrierSize: [plan.carrierWidth, plan.carrierHeight],
+            returnedSize: null,
+            metrics: null,
+            outputSha256: sha256Hex(pilotCase.incumbent.data),
+          });
+          await flushRunReceipt();
+          continue;
+        }
+      }
+
+      // Per-case isolation around registration, pixel lock, B13 blend, and repair.
+      try {
+        const result = applyCoreFlowReturnPipeline({
+          pilotCase,
+          completedAlpha,
+          plan,
+          carrierCandidateRgba: decodedCandidate.data,
+          candidateWidth: decodedCandidate.width,
+          candidateHeight: decodedCandidate.height,
+          prompt,
+        });
+        counters.registrationChecked += 1;
+        if (result.registration.reRegistered) counters.registrationReRegistered += 1;
+        if (!result.alignedOk) counters.registrationRejected += 1;
+        if (result.alignedOk && result.rejectedReason !== 'boundary-spill-rejected') {
+          counters.b13Blended += 1;
+          counters.hallucinationChecked += 1;
+          counters.pixelLockVerified += 1;
+        }
+
+        const collateralViolation = result.outsideAuthorizedMaxDelta > 0 || result.alphaDeltaMax > 0;
+        const improved = result.localMae !== null && result.paidFinalMae !== null
+          ? result.paidFinalMae < result.localMae
+          : result.rejectedReason === null;
+        ledger.recordEscalationOutcome({
+          collateralViolation,
+          transportOrGuardFailed: result.rejectedReason !== null,
+          improvedOverIncumbent: improved,
+        });
+
+        const status: PilotCaseReceipt['status'] = result.rejectedReason !== null
+          ? 'guard-rejected'
+          : mode === 'dry-run'
+            ? 'dry-run-ok'
+            : 'live-ok';
+        if (result.rejectedReason !== null) counters.isolatedCaseFailures += 1;
+
+        await emitLedgerEntry({
+          event: 'case-outcome',
+          caseId: pilotCase.id,
+          bank: pilotCase.bank,
+          callIndex,
+          reservationId: reservation.id,
+          reservedMicros: plan.quoteMicros,
+          settledMicros,
+          costStatus,
+          reportedUsage,
+          outcome: status,
+          reason: result.rejectedReason,
+        });
+
+        const { finalRaster, ...metricsOnly } = result;
+        receipts.push({
+          id: pilotCase.id,
+          bank: pilotCase.bank,
+          family: pilotCase.family,
+          taskKind: pilotCase.taskKind,
+          isCleanSham: pilotCase.isCleanSham,
+          status,
+          failureReason: result.rejectedReason,
           prompt,
           callsMade: 1,
           quotedMicros: plan.quoteMicros,
           settledMicros,
-          cropRect: plan.focus ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height } : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height },
+          cropRect,
           carrierSize: [plan.carrierWidth, plan.carrierHeight],
+          returnedSize: [decodedCandidate.width, decodedCandidate.height],
+          metrics: metricsOnly,
+          outputSha256: sha256Hex(finalRaster.data),
+        });
+      } catch (error: unknown) {
+        const reason = error instanceof Error ? `pipeline-error:${error.message.slice(0, 120)}` : 'pipeline-error';
+        ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
+        counters.isolatedCaseFailures += 1;
+        await emitLedgerEntry({
+          event: 'case-outcome',
+          caseId: pilotCase.id,
+          bank: pilotCase.bank,
+          callIndex,
+          reservationId: reservation.id,
+          reservedMicros: plan.quoteMicros,
+          settledMicros,
+          costStatus,
+          reportedUsage,
+          outcome: 'guard-rejected',
+          reason,
+        });
+        receipts.push({
+          id: pilotCase.id,
+          bank: pilotCase.bank,
+          family: pilotCase.family,
+          taskKind: pilotCase.taskKind,
+          isCleanSham: pilotCase.isCleanSham,
+          status: 'guard-rejected',
+          failureReason: reason,
+          prompt,
+          callsMade: 1,
+          quotedMicros: plan.quoteMicros,
+          settledMicros,
+          cropRect,
+          carrierSize: [plan.carrierWidth, plan.carrierHeight],
+          returnedSize: [decodedCandidate.width, decodedCandidate.height],
           metrics: null,
           outputSha256: sha256Hex(pilotCase.incumbent.data),
         });
-        continue;
       }
-      const rawBytes = Buffer.from(reply.imageBase64, 'base64');
-      carrierRgba = reply.mimeType === 'image/jpeg'
-        ? await decodeGeminiJpeg(rawBytes, plan.carrierWidth, plan.carrierHeight, new AbortController().signal, '1K')
-        : (await decodePngPixels(rawBytes)).data;
+      await flushRunReceipt();
     }
-
-    const result = applyCoreFlowReturnPipeline({
-      pilotCase,
-      completedAlpha,
-      plan,
-      carrierCandidateRgba: carrierRgba,
-      prompt,
-    });
-    counters.b13Blended += 1;
-    counters.hallucinationChecked += 1;
-    counters.pixelLockVerified += 1;
-
-    const collateralViolation = result.outsideAuthorizedMaxDelta > 0 || result.alphaDeltaMax > 0;
-    const improved = result.localMae !== null && result.paidFinalMae !== null
-      ? result.paidFinalMae < result.localMae
-      : result.rejectedReason === null;
-    ledger.recordEscalationOutcome({
-      collateralViolation,
-      transportOrGuardFailed: result.rejectedReason !== null,
-      improvedOverIncumbent: improved,
-    });
-
-    const { finalRaster, ...metricsOnly } = result;
-    receipts.push({
-      id: pilotCase.id,
-      bank: pilotCase.bank,
-      family: pilotCase.family,
-      taskKind: pilotCase.taskKind,
-      isCleanSham: pilotCase.isCleanSham,
-      status: result.rejectedReason !== null ? 'guard-rejected' : options.mode === 'dry-run' ? 'dry-run-ok' : 'live-ok',
-      prompt,
-      callsMade: 1,
-      quotedMicros: plan.quoteMicros,
-      settledMicros,
-      cropRect: plan.focus ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height } : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height },
-      carrierSize: [plan.carrierWidth, plan.carrierHeight],
-      metrics: metricsOnly,
-      outputSha256: sha256Hex(finalRaster.data),
-    });
+  } finally {
+    await flushRunReceipt();
   }
 
-  const receipt: PilotRunReceipt = Object.freeze({
-    mode: options.mode === 'live' ? 'live' : 'dry-run',
-    provider: options.provider,
-    model: options.model,
-    spend: ledger.snapshot(),
-    pathGuard: { ...pathGuard.counters },
-    executionCounters: Object.freeze(counters),
-    cases: Object.freeze(receipts),
-  });
-
-  if (outDirResolved) {
-    await writeFile(join(outDirResolved, 'pilot-receipt.json'), `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
-  }
-  return receipt;
+  return buildRunReceipt();
 }
 
 async function main(argv: readonly string[]): Promise<void> {
@@ -1581,8 +2045,13 @@ async function main(argv: readonly string[]): Promise<void> {
     totalCases: receipt.executionCounters.totalCases,
     escalatedCases: receipt.executionCounters.escalatedCases,
     cleanShamSkipped: receipt.executionCounters.cleanShamSkipped,
+    registrationChecked: receipt.executionCounters.registrationChecked,
+    registrationReRegistered: receipt.executionCounters.registrationReRegistered,
+    registrationRejected: receipt.executionCounters.registrationRejected,
     b13Blended: receipt.executionCounters.b13Blended,
     pixelLockVerified: receipt.executionCounters.pixelLockVerified,
+    isolatedCaseFailures: receipt.executionCounters.isolatedCaseFailures,
+    spendLedgerFlushed: receipt.executionCounters.spendLedgerFlushed,
     settledMicros: receipt.spend.settledMicros,
     spendCapMicros: receipt.spend.spendCapMicros,
     earlyStopReason: receipt.spend.earlyStopReason,

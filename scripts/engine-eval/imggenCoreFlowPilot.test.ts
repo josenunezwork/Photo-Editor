@@ -1,22 +1,29 @@
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import jpeg from 'jpeg-js';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyCoreFlowReturnPipeline,
   buildAiKeysCommand,
+  buildGeminiInteractionsRequestBody,
   buildOfflineSmokeCases,
   buildPilotPrompt,
   createPathGuard,
   parsePilotCliArgs,
   PILOT_CASE_IDS,
+  PILOT_RECEIPT_FILENAME,
   PilotSpendLedger,
   preparePilotCarrier,
   PROMPT_MAX_CHARS,
   runPilot,
   sanitizedOrchestratorEnv,
   SINGLE_CALL_ABORT_MICROS,
+  SPEND_LEDGER_FILENAME,
   type PilotCase,
+  type PilotSpendLedgerEntry,
+  type SingleCallPayload,
+  type SingleCallReply,
 } from './imggenCoreFlowPilot';
 
 const tempDirs: string[] = [];
@@ -106,7 +113,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(guard.counters.admitted).toBe(1);
   });
 
-  it('enforces spend cap, $0.50 single-call overage abort, zero-collateral stop, and 6-case futility stop', () => {
+  it('enforces spend cap and $0.50 single-call overage abort while isolating per-case rejections', () => {
     const budgetLedger = new PilotSpendLedger(150_000);
     const r1 = budgetLedger.reserve(100_000);
     expect(r1.ok).toBe(true);
@@ -122,23 +129,18 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(overageLedger.snapshot().overCapStopped).toBe(true);
     expect(overageLedger.reserve(10_000)).toEqual({ ok: false, reason: 'single-call-overage-stop' });
 
-    const collateralLedger = new PilotSpendLedger(2_000_000);
-    collateralLedger.recordEscalationOutcome({
-      collateralViolation: true,
-      transportOrGuardFailed: true,
-      improvedOverIncumbent: false,
-    });
-    expect(collateralLedger.stopReason).toBe('zero-collateral-violation');
-
-    const futilityLedger = new PilotSpendLedger(2_000_000);
-    for (let i = 0; i < 6; i += 1) {
-      futilityLedger.recordEscalationOutcome({
+    // Consecutive guard/alignment rejections must NOT stop the run; only spend cap or single-call overage stops it.
+    const isolationLedger = new PilotSpendLedger(2_000_000);
+    for (let i = 0; i < 8; i += 1) {
+      isolationLedger.recordEscalationOutcome({
         collateralViolation: false,
-        transportOrGuardFailed: false,
+        transportOrGuardFailed: true,
         improvedOverIncumbent: false,
       });
     }
-    expect(futilityLedger.stopReason).toBe('futility-checkpoint-6-cases');
+    expect(isolationLedger.stopReason).toBeNull();
+    expect(isolationLedger.snapshot().guardRejectedEscalations).toBe(8);
+    expect(isolationLedger.reserve(50_000).ok).toBe(true);
   });
 
   it('builds positive finished-region prompts within the 400-character limit for every task kind', () => {
@@ -270,5 +272,382 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(result.outsideAuthorizedMaxDelta).toBe(0);
     expect(result.alphaDeltaMax).toBe(0);
     expect(result.paidFinalMae!).toBeLessThan(result.localMae!);
+  });
+
+  it('requests exact carrier pixel dimensions and aspect ratio in the Gemini Interactions wire payload', () => {
+    const raw = buildGeminiInteractionsRequestBody({
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      prompt: buildPilotPrompt('remove', 'Keep brushed steel seam.'),
+      sourcePngBase64: 'AAAA',
+      maskPngBase64: 'BBBB',
+      carrierWidth: 1200,
+      carrierHeight: 896,
+      ratio: '4:3',
+      imageSize: '1K',
+      quality: 'high',
+    });
+    const parsed = JSON.parse(raw) as {
+      model: string;
+      store: boolean;
+      tools: unknown[];
+      input: Array<{ type: string; text?: string }>;
+      response_format: { aspect_ratio: string; image_size: string; mime_type: string };
+    };
+    expect(parsed.model).toBe('gemini-nano-banana-2.1');
+    expect(parsed.store).toBe(false);
+    expect(parsed.tools).toEqual([]);
+    expect(parsed.response_format).toEqual({
+      type: 'image',
+      mime_type: 'image/jpeg',
+      aspect_ratio: '4:3',
+      image_size: '1K',
+    });
+    expect(parsed.input[0]?.text).toContain('Return exactly 1200 by 896 pixels');
+  });
+
+  it('isolates misaligned/failed cases, flushes spend-ledger.jsonl before & after every call, and registers shifted/rescaled/cropped JPEG responses', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'imggen-pilot-live-sim-'));
+    tempDirs.push(dir);
+    const outDir = join(dir, 'run');
+
+    // Build deterministic textured cases with a protected touching rivet so both registration and pixel-lock are exercised.
+    const makeLandmarkCase = (id: string, taskKind: 'remove' | 'replace' | 'add' | 'repair', isCleanSham = false): PilotCase => {
+      const w = 256;
+      const h = 256;
+      const truthData = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const p = (y * w + x) * 4;
+          const vRail = Math.abs(x - 56) <= 2 || Math.abs(x - 200) <= 2 ? -55 : 0;
+          const hRail = Math.abs(y - 58) <= 2 || Math.abs(y - 204) <= 2 ? -48 : 0;
+          const rivet = (x - 46) ** 2 + (y - 170) ** 2 <= 100 ? 60 : 0;
+          const plaque = x >= 170 && x < 224 && y >= 166 && y < 194 ? 42 : 0;
+          truthData[p] = Math.max(0, Math.min(255, 125 + Math.round(0.1 * x + 0.08 * y) + vRail + hRail + rivet + plaque));
+          truthData[p + 1] = Math.max(0, Math.min(255, 130 + Math.round(0.07 * x + 0.1 * y) + vRail + hRail + rivet));
+          truthData[p + 2] = Math.max(0, Math.min(255, 138 + Math.round(0.09 * x - 0.04 * y) + vRail + hRail + plaque));
+          truthData[p + 3] = 255;
+        }
+      }
+      const sourceData = truthData.slice();
+      const authorized = new Uint8Array(w * h);
+      const protectedMask = new Uint8Array(w * h);
+      const defectMask = new Uint8Array(w * h);
+      for (let y = 96; y < 160; y += 1) {
+        for (let x = 96; x < 160; x += 1) {
+          const idx = y * w + x;
+          // Protected red rivet touching the editable mask edge.
+          if ((x - 156) ** 2 + (y - 128) ** 2 <= 25) {
+            protectedMask[idx] = 255;
+            const p = idx * 4;
+            truthData[p] = sourceData[p] = 220;
+            truthData[p + 1] = sourceData[p + 1] = 35;
+            truthData[p + 2] = sourceData[p + 2] = 30;
+            continue;
+          }
+          authorized[idx] = 255;
+          if (!isCleanSham && x >= 104 && x < 148 && y >= 108 && y < 148) {
+            defectMask[idx] = 255;
+            const p = idx * 4;
+            sourceData[p] = 218;
+            sourceData[p + 1] = 40;
+            sourceData[p + 2] = 36;
+          }
+        }
+      }
+      return {
+        id,
+        bank: 'smoke',
+        family: isCleanSham ? 'clean-sham' : `sim-${taskKind}`,
+        taskKind,
+        isCleanSham,
+        promptDetail: `Simulated live ${id}`,
+        source: { width: w, height: h, data: sourceData },
+        incumbent: { width: w, height: h, data: sourceData.slice() },
+        truth: { width: w, height: h, data: truthData },
+        authorized,
+        protectedMask,
+        defectMask,
+        nativeSourceSize: [4000, 3000],
+        landmarks: [],
+      };
+    };
+
+    const warpToJpegBase64 = (
+      truth: Uint8Array,
+      srcW: number,
+      srcH: number,
+      outW: number,
+      outH: number,
+      shiftX: number,
+      shiftY: number,
+      scaleX: number,
+      scaleY: number,
+    ): string => {
+      const out = new Uint8Array(outW * outH * 4);
+      const cx = (srcW - 1) / 2;
+      const cy = (srcH - 1) / 2;
+      for (let ky = 0; ky < outH; ky += 1) {
+        const my = ((ky + 0.5) * srcH) / outH - 0.5;
+        for (let kx = 0; kx < outW; kx += 1) {
+          const mx = ((kx + 0.5) * srcW) / outW - 0.5;
+          const tx = Math.max(0, Math.min(srcW - 1, cx + (mx - cx - shiftX) / scaleX));
+          const ty = Math.max(0, Math.min(srcH - 1, cy + (my - cy - shiftY) / scaleY));
+          const x0 = Math.floor(tx);
+          const x1 = Math.min(srcW - 1, x0 + 1);
+          const y0 = Math.floor(ty);
+          const y1 = Math.min(srcH - 1, y0 + 1);
+          const fx = tx - x0;
+          const fy = ty - y0;
+          const a = (y0 * srcW + x0) * 4;
+          const b = (y0 * srcW + x1) * 4;
+          const c = (y1 * srcW + x0) * 4;
+          const d = (y1 * srcW + x1) * 4;
+          const dst = (ky * outW + kx) * 4;
+          for (let ch = 0; ch < 3; ch += 1) {
+            out[dst + ch] = Math.round(
+              (1 - fx) * (1 - fy) * truth[a + ch]!
+              + fx * (1 - fy) * truth[b + ch]!
+              + (1 - fx) * fy * truth[c + ch]!
+              + fx * fy * truth[d + ch]!,
+            );
+          }
+          out[dst + 3] = 255;
+        }
+      }
+      const encoded = jpeg.encode({ width: outW, height: outH, data: Buffer.from(out) }, 90).data;
+      return Buffer.from(encoded).toString('base64');
+    };
+
+    const simCases: PilotCase[] = [
+      makeLandmarkCase('case-1-misaligned', 'remove'),
+      makeLandmarkCase('case-2-provider-throw', 'replace'),
+      makeLandmarkCase('case-3-corrupt-jpeg', 'add'),
+      makeLandmarkCase('case-4-shifted', 'remove'),
+      makeLandmarkCase('case-5-rescaled', 'replace'),
+      makeLandmarkCase('case-6-cropped', 'repair'),
+      makeLandmarkCase('case-7-clean-sham', 'repair', true),
+    ];
+
+    const ledgerPath = join(outDir, SPEND_LEDGER_FILENAME);
+    const reservedSeenOnDiskBeforeCall: string[] = [];
+    let callNum = 0;
+
+    const invokeProvider = async (_provider: 'gemini' | 'openai', _payload: SingleCallPayload): Promise<SingleCallReply> => {
+      callNum += 1;
+      // Verify the 'call-reserved' line was ALREADY flushed to disk BEFORE this provider call executed!
+      const rawLedger = await readFile(ledgerPath, 'utf8');
+      const entries = rawLedger.trim().split('\n').map(line => JSON.parse(line) as PilotSpendLedgerEntry);
+      const last = entries.at(-1)!;
+      expect(last.event).toBe('call-reserved');
+      expect(last.settledMicros).toBeNull();
+      expect(last.reservedMicros).toBeGreaterThan(0);
+      reservedSeenOnDiskBeforeCall.push(last.caseId);
+
+      if (callNum === 1) {
+        // Case 1: unrelated checkerboard image -> misaligned-candidate.
+        const bad = new Uint8Array(512 * 512 * 4);
+        for (let y = 0; y < 512; y += 1) {
+          for (let x = 0; x < 512; x += 1) {
+            const p = (y * 512 + x) * 4;
+            const v = ((x >> 4) + (y >> 4)) % 2 === 0 ? 20 : 235;
+            bad[p] = v; bad[p + 1] = 255 - v; bad[p + 2] = v; bad[p + 3] = 255;
+          }
+        }
+        return {
+          ok: true,
+          mimeType: 'image/jpeg',
+          imageBase64: Buffer.from(jpeg.encode({ width: 512, height: 512, data: Buffer.from(bad) }, 85).data).toString('base64'),
+          chargedMicros: 38_000,
+          costStatus: 'actual',
+          reportedUsage: { input_tokens: 1200, output_tokens: 1120 },
+        };
+      }
+      if (callNum === 2) {
+        // Case 2: subprocess/transport exception -> must settle at quote and continue!
+        throw new Error('simulated-subprocess-crash');
+      }
+      if (callNum === 3) {
+        // Case 3: corrupt JPEG bytes -> decode failure isolated to this case!
+        return {
+          ok: true,
+          mimeType: 'image/jpeg',
+          imageBase64: Buffer.from([1, 2, 3, 4]).toString('base64'),
+          chargedMicros: 37_000,
+          costStatus: 'actual',
+          reportedUsage: { input_tokens: 1100, output_tokens: 1120 },
+        };
+      }
+      if (callNum === 4) {
+        // Case 4: shifted (+18, -14 px) real JPEG at carrier size 1024x1024.
+        return {
+          ok: true,
+          mimeType: 'image/jpeg',
+          imageBase64: warpToJpegBase64(simCases[3]!.truth!.data, 256, 256, 1024, 1024, 18, -14, 1, 1),
+          chargedMicros: 39_000,
+          costStatus: 'actual',
+          reportedUsage: { input_tokens: 1250, output_tokens: 1120 },
+        };
+      }
+      if (callNum === 5) {
+        // Case 5: rescaled to unexpected 640x640 size (different from 1024x1024 carrier).
+        return {
+          ok: true,
+          mimeType: 'image/jpeg',
+          imageBase64: warpToJpegBase64(simCases[4]!.truth!.data, 256, 256, 640, 640, -6, 8, 1, 1),
+          chargedMicros: 36_500,
+          costStatus: 'actual',
+          reportedUsage: { input_tokens: 1180, output_tokens: 1120 },
+        };
+      }
+      // Case 6: cropped 12% zoom + off-center shift at 512x512.
+      const cropScale = 256 / 228;
+      const shiftX = (128 - 16) * cropScale - 128;
+      const shiftY = (128 - 12) * cropScale - 128;
+      return {
+        ok: true,
+        mimeType: 'image/jpeg',
+        imageBase64: warpToJpegBase64(simCases[5]!.truth!.data, 256, 256, 512, 512, shiftX, shiftY, cropScale, cropScale),
+        chargedMicros: 38_500,
+        costStatus: 'actual',
+        reportedUsage: { input_tokens: 1220, output_tokens: 1120 },
+      };
+    };
+
+    const options = parsePilotCliArgs([
+      '--live',
+      '--spend-cap',
+      '2.00',
+      '--provider',
+      'gemini',
+      '--insertion-bank',
+      dir,
+      '--out',
+      outDir,
+    ]);
+    const receipt = await runPilot(options, simCases, { invokeProvider });
+
+    // All 6 escalated cases executed despite 3 consecutive failures on cases 1-3!
+    expect(reservedSeenOnDiskBeforeCall).toEqual([
+      'case-1-misaligned',
+      'case-2-provider-throw',
+      'case-3-corrupt-jpeg',
+      'case-4-shifted',
+      'case-5-rescaled',
+      'case-6-cropped',
+    ]);
+    expect(receipt.spend.earlyStopReason).toBeNull();
+    expect(receipt.spend.openReservedMicros).toBe(0);
+    expect(receipt.spend.settledCount).toBe(6);
+    expect(receipt.cases.map(c => ({ id: c.id, status: c.status, reason: c.failureReason }))).toEqual([
+      { id: 'case-1-misaligned', status: 'guard-rejected', reason: 'misaligned-candidate' },
+      { id: 'case-2-provider-throw', status: 'provider-failed', reason: 'provider-exception:simulated-subprocess-crash' },
+      { id: 'case-3-corrupt-jpeg', status: 'guard-rejected', reason: expect.stringMatching(/^decode-failed:/u) },
+      { id: 'case-4-shifted', status: 'live-ok', reason: null },
+      { id: 'case-5-rescaled', status: 'live-ok', reason: null },
+      { id: 'case-6-cropped', status: 'live-ok', reason: null },
+      { id: 'case-7-clean-sham', status: 'skipped-clean', reason: null },
+    ]);
+    expect(receipt.executionCounters.isolatedCaseFailures).toBe(3);
+    expect(receipt.executionCounters.registrationChecked).toBe(4);
+    expect(receipt.executionCounters.registrationReRegistered).toBeGreaterThanOrEqual(3);
+    expect(receipt.executionCounters.registrationRejected).toBe(1);
+    expect(receipt.executionCounters.b13Blended).toBe(3);
+    expect(receipt.executionCounters.pixelLockVerified).toBe(3);
+
+    expect(receipt.cases[0]!.status).toBe('guard-rejected');
+    expect(receipt.cases[0]!.failureReason).toBe('misaligned-candidate');
+    expect(receipt.cases[1]!.status).toBe('provider-failed');
+    expect(receipt.cases[1]!.failureReason).toContain('simulated-subprocess-crash');
+    expect(receipt.cases[1]!.settledMicros).toBe(receipt.cases[1]!.quotedMicros);
+    expect(receipt.cases[2]!.status).toBe('guard-rejected');
+    expect(receipt.cases[2]!.failureReason).toContain('decode-failed');
+
+    for (const idx of [3, 4, 5]) {
+      const c = receipt.cases[idx]!;
+      expect(c.status).toBe('live-ok');
+      expect(c.failureReason).toBeNull();
+      expect(c.metrics!.alignedOk).toBe(true);
+      expect(c.metrics!.registration.reRegistered).toBe(true);
+      expect(c.metrics!.outsideAuthorizedMaxDelta).toBe(0);
+      expect(c.metrics!.alphaDeltaMax).toBe(0);
+      expect(c.metrics!.paidFinalMae!).toBeLessThan(c.metrics!.localMae!);
+    }
+    expect(receipt.cases[4]!.returnedSize).toEqual([640, 640]);
+    expect(receipt.cases[5]!.returnedSize).toEqual([512, 512]);
+    expect(receipt.cases[6]!.status).toBe('skipped-clean');
+    expect(receipt.cases[6]!.callsMade).toBe(0);
+
+    // Verify flushed spend-ledger.jsonl on disk has 3 lines per escalated call (reserved, settled, outcome).
+    const diskLedger = (await readFile(ledgerPath, 'utf8')).trim().split('\n').map(l => JSON.parse(l) as PilotSpendLedgerEntry);
+    expect(diskLedger).toHaveLength(18);
+    expect(diskLedger.filter(e => e.event === 'call-reserved')).toHaveLength(6);
+    expect(diskLedger.filter(e => e.event === 'call-settled')).toHaveLength(6);
+    expect(diskLedger.filter(e => e.event === 'case-outcome')).toHaveLength(6);
+    expect(diskLedger.at(-1)!.cumulativeSettledMicros).toBe(receipt.spend.settledMicros);
+
+    // Verify pilot-receipt.json was also flushed to disk.
+    const diskReceipt = JSON.parse(await readFile(join(outDir, PILOT_RECEIPT_FILENAME), 'utf8')) as { spend: { settledMicros: number } };
+    expect(diskReceipt.spend.settledMicros).toBe(receipt.spend.settledMicros);
+  });
+
+  it('stops remaining calls on $0.50 single-call overage or spend cap after flushing spend to disk', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'imggen-pilot-stop-'));
+    tempDirs.push(dir);
+    const overageOut = join(dir, 'overage');
+    const smokeCases = buildOfflineSmokeCases().filter(c => !c.isCleanSham);
+
+    let overageCalls = 0;
+    const overageReceipt = await runPilot(
+      parsePilotCliArgs(['--live', '--spend-cap', '2.00', '--provider', 'gemini', '--insertion-bank', dir, '--out', overageOut]),
+      smokeCases,
+      {
+        invokeProvider: async () => {
+          overageCalls += 1;
+          return {
+            ok: false,
+            chargedMicros: SINGLE_CALL_ABORT_MICROS + 10,
+            costStatus: 'actual',
+            reportedUsage: { output_tokens: 99_999 },
+            errorReason: 'overage-sim',
+          };
+        },
+      },
+    );
+    expect(overageCalls).toBe(1);
+    expect(overageReceipt.spend.earlyStopReason).toBe('single-call-overage-stop');
+    expect(overageReceipt.spend.settledMicros).toBe(SINGLE_CALL_ABORT_MICROS + 10);
+    expect(overageReceipt.cases[1]!.status).toBe('refused-budget-or-stop');
+    expect(overageReceipt.cases[1]!.failureReason).toBe('single-call-overage-stop');
+
+    const overageLedger = (await readFile(join(overageOut, SPEND_LEDGER_FILENAME), 'utf8'))
+      .trim()
+      .split('\n')
+      .map(l => JSON.parse(l) as PilotSpendLedgerEntry);
+    expect(overageLedger.some(e => e.event === 'call-settled' && e.settledMicros === SINGLE_CALL_ABORT_MICROS + 10)).toBe(true);
+
+    // Spend cap stop: cap $0.12 allows only 1 Gemini 1K regional-low reservation (~$0.097), then refuses remaining.
+    const capOut = join(dir, 'cap');
+    let capCalls = 0;
+    const capReceipt = await runPilot(
+      parsePilotCliArgs(['--live', '--spend-cap', '0.12', '--provider', 'gemini', '--insertion-bank', dir, '--out', capOut]),
+      smokeCases,
+      {
+        invokeProvider: async () => {
+          capCalls += 1;
+          return {
+            ok: false,
+            chargedMicros: 40_000,
+            costStatus: 'actual',
+            errorReason: 'cap-sim',
+          };
+        },
+      },
+    );
+    expect(capCalls).toBe(1);
+    expect(capReceipt.spend.earlyStopReason).toBe('spend-cap-reached');
+    expect(capReceipt.spend.settledMicros).toBe(40_000);
+    expect(capReceipt.cases[1]!.status).toBe('refused-budget-or-stop');
+    expect(capReceipt.cases[1]!.failureReason).toBe('spend-cap-reached');
   });
 });
