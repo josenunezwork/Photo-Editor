@@ -4,13 +4,19 @@ import { dirname, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
-import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
-import { createSceneModelQueryResolver } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
+import type { NormRect, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { ScenePartKind } from '@/lib/automation/generalImage/sceneModelTypes';
+import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
+import { renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
+import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
+import { adaptResolveMatteForRunner, createSceneModelQueryResolver } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import {
   GENERAL_IMAGE_LAYER_SOURCES_HEADER,
+  parseGeneralImageLayerSourceRequest,
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
@@ -715,6 +721,124 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     // Flat fillMatchRing on stripes would have MAE > 25; real full-photo donorInpaint.py recovers the stripes to MAE < 6!
     expect(insideErrSum / (insideCount * 3)).toBeLessThan(6);
     controller.dispose();
+  });
+
+  it('excludes a grounded competing sticker through the real donor wire and preserves protected pixels at native Keep', async () => {
+    const size = { width: 252, height: 112 };
+    const nativeSize = { width: size.width * 2, height: size.height * 2 };
+    const target = { x: 111, y: 43, width: 28, height: 22 };
+    const other = { x: 33, y: 47, width: 16, height: 14 };
+    const neighbor = { x: 139, y: 55, width: 3, height: 2 };
+    const inside = (x: number, y: number, box: PixelRect) =>
+      x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+    const makePhoto = (scale: number) => {
+      const width = size.width * scale;
+      const height = size.height * scale;
+      const data = new Uint8Array(width * height * 4);
+      for (let j = 0; j < width * height; j += 1) {
+        const x = Math.floor((j % width) / scale);
+        const y = Math.floor(Math.floor(j / width) / scale);
+        const phase = x % 84;
+        const value = Math.round(148 + 12 * Math.sin(y / 4.1) + 10 * Math.cos(phase / 4.3))
+          + (x >= 168 ? 8 : 0) - (phase >= 13 && phase < 17 ? 42 : 0);
+        const rgb = inside(x, y, target) || inside(x, y, neighbor) ? [30, 175, 55] : inside(x, y, other) ? [250, 24, 224] : [value, value, value];
+        data.set([...rgb, 255], j * 4);
+      }
+      return { width, height, data };
+    };
+    const working = makePhoto(1);
+    const native = makePhoto(2);
+    const source = { id: 'source', name: 'Repeated bays', role: 'source' as const,
+      ...encodeGeneralImagePixels(size.width, size.height, working.data)! };
+    const scene = buildTier0SceneModel({ pixels: source, nativeSize, documentRevision: 'donor-read-exclusion' })!;
+    const template = scene.listParts()[0]!;
+    const register = (name: string, kind: ScenePartKind, box: PixelRect, unreliable?: true) => {
+      const alpha = Uint8Array.from({ length: size.width * size.height }, (_, i) =>
+        inside(i % size.width, Math.floor(i / size.width), box) ? 255 : 0);
+      const { unreliable: _unreliable, ...reliablePart } = template;
+      return scene.registerPart({
+        ...reliablePart, name, kind, label: name, tier: 1, provenance: 'tier1-mark-stroke',
+        bounds: { working: box, native: { x: box.x * 2, y: box.y * 2, width: box.width * 2, height: box.height * 2 },
+          normalized: pixelBoxToNormalizedBox(box, size) },
+        markCore: alpha, mask: createScenePartMaskHandle({ workingAlpha: alpha, working: size, native: nativeSize }),
+        ...(unreliable ? { unreliable } : {}),
+      });
+    };
+    const selected = register('target-sticker', 'mark', target);
+    scene.registerPart({ ...selected, name: 'target-alias', provenance: 'derived' });
+    register('other-sticker', 'logo', other);
+    register('adjacent-ink', 'text', neighbor);
+    register('ordinary-vent', 'hardware', { ...other, x: other.x + 168 });
+    register('uncertain-mark', 'mark', { ...other, x: other.x + 168 }, true);
+    const runner = createRealPythonRunner();
+    const experiment = vi.spyOn(runner, 'experiment');
+    const { worker } = await startLoopbackWorker({
+      runner,
+      propose: async () => { throw new Error('A local donor edit needs no model turn.'); },
+    });
+    const wire = vi.fn(worker.runLayerSource!);
+    const runSource = createGeneralImageProgramWorkerSources({ ...worker, runLayerSource: wire }, {
+      source, workingBytes: working.data, nativeSize, assets: [source], layerSources: ['donor'], sceneModel: scene,
+      taskId: 'donor-read-exclusion', signal: new AbortController().signal, dispatchGenerativeSource: vi.fn(),
+    });
+    const cache = createLayerRenderCache();
+    const render = () => executeLayerProgram({
+      program: {
+        programId: 'donor-read-exclusion', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
+        intent: [{ id: 'remove', say: 'Remove the target sticker.', layerId: 'remove' }],
+        queries: [], reframe: null, post: [], attempts: [],
+        pre: [{ id: 'remove', kind: 'patch', where: { pick: scene.getPickForPart(selected.name)! }, protect: { part: 'adjacent-ink' },
+          source: { inpaint: 'donor' }, detail: 'none' }],
+      },
+      atlas: scene.toPartAtlas(), cache, target: 'preview', workingSource: working,
+      resolveMatte: adaptResolveMatteForRunner(), runSource,
+    });
+    const execution = await render();
+    expect(wire).toHaveBeenCalledTimes(1);
+    expect(experiment).toHaveBeenCalledTimes(1);
+    const req = wire.mock.calls[0]![0];
+    if (req.kind !== 'donor') throw new Error('Expected a donor request.');
+    const { donorExclusion8Base64, ...legacy } = req;
+    expect(parseGeneralImageLayerSourceRequest(legacy)).toEqual(legacy);
+    expect(parseGeneralImageLayerSourceRequest({ ...legacy, donorExclusion8Base64: 'AA==' })).toBeNull();
+    expect(parseGeneralImageLayerSourceRequest(req)).toEqual(req);
+    expect(Buffer.from(donorExclusion8Base64!, 'base64')).toEqual(Buffer.from(
+      Uint8Array.from({ length: size.width * size.height }, (_, i) =>
+        inside(i % size.width, Math.floor(i / size.width), other) || inside(i % size.width, Math.floor(i / size.width), neighbor) ? 255 : 0)));
+    const packed = experiment.mock.calls[0]![0].assets;
+    expect(packed.map(a => a.role)).toEqual(['source', 'mask']);
+    expect(decodeGeneralImagePixels(packed[1]!)!.slice(4 * (other.y * size.width + other.x), 4 * (other.y * size.width + other.x) + 4))
+      .toEqual(Uint8Array.of(255, 0, 0, 0));
+    const keep = issueLayerProgramFrameKeep({
+      binding: { documentId: 'donor-read-exclusion', revision: 1, generation: 1 },
+      execution, sourcePixels: source, nativeSize,
+    })!;
+    const kept = renderRetainedOperationRaster(native, keep.frameKeep.operationRaster!);
+    const verify = (before: typeof working, after: typeof working, scale: number) => {
+      let outsideChanges = 0;
+      let cloned = 0;
+      for (let i = 0; i < before.width * before.height; i++) {
+        const x = Math.floor((i % before.width) / scale), y = Math.floor(Math.floor(i / before.width) / scale);
+        const o = i * 4;
+        if (inside(x, y, target)) cloned += Number(after.data[o + 2]! > 200);
+        else outsideChanges += Number(!before.data.subarray(o, o + 4).every((v, k) => v === after.data[o + k]));
+      }
+      expect(outsideChanges).toBe(0);
+      expect(cloned).toBe(0);
+      expect(after.data[((target.y + 8) * scale * before.width + (target.x + 8) * scale) * 4]).toBeGreaterThan(100);
+    };
+    verify(working, execution.raster, 1);
+    verify(native, kept, 2);
+
+    await render();
+    expect(wire).toHaveBeenCalledTimes(1);
+    const lateMark = { x: 182, y: 4, width: 4, height: 4 };
+    register('late-mark', 'mark', lateMark);
+    await render();
+    expect(wire).toHaveBeenCalledTimes(2);
+    const updated = wire.mock.calls[1]![0];
+    if (updated.kind !== 'donor') throw new Error('Expected a donor request.');
+    expect(Buffer.from(updated.donorExclusion8Base64!, 'base64')[lateMark.y * size.width + lateMark.x]).toBe(255);
   });
 
   it.each([false, true])('executes real recolorToTarget.py via /v1/layer-source with reframe=%s and preserves outside pixels exactly', async reframed => {

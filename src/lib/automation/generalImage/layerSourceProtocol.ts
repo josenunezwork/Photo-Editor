@@ -67,6 +67,7 @@ export type GeneralImageLayerSourceRequest =
       fullPhoto: GeneralImagePixels;
       roi: PixelRect;
       alpha8Base64: string;
+      donorExclusion8Base64?: string;
       requireVerified?: boolean;
     }>
   | Readonly<{
@@ -188,7 +189,7 @@ export function parseGeneralImageLayerSourceRequest(value: unknown): GeneralImag
     case 'donor': {
       const v = readExactDataRecord(value, {
         required: ['version', 'taskId', 'kind', 'fullPhoto', 'roi', 'alpha8Base64'],
-        optional: ['requireVerified'],
+        optional: ['requireVerified', 'donorExclusion8Base64'],
       });
       if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.taskId !== 'string' || !SAFE_TASK_ID.test(v.taskId)) return null;
       const fullPhoto = parseGeneralImagePixels(v.fullPhoto);
@@ -197,6 +198,9 @@ export function parseGeneralImageLayerSourceRequest(value: unknown): GeneralImag
       if (!roi) return null;
       const alpha8Base64 = parseAlphaBase64(v.alpha8Base64, roi.width * roi.height);
       if (!alpha8Base64) return null;
+      const donorExclusion8Base64 = v.donorExclusion8Base64 === undefined
+        ? undefined : parseAlphaBase64(v.donorExclusion8Base64, fullPhoto.width * fullPhoto.height);
+      if (donorExclusion8Base64 === null) return null;
       if (v.requireVerified !== undefined && typeof v.requireVerified !== 'boolean') return null;
       return Object.freeze({
         version: GENERAL_IMAGE_PROTOCOL,
@@ -205,6 +209,7 @@ export function parseGeneralImageLayerSourceRequest(value: unknown): GeneralImag
         fullPhoto,
         roi,
         alpha8Base64,
+        ...(donorExclusion8Base64 !== undefined ? { donorExclusion8Base64 } : {}),
         ...(v.requireVerified !== undefined ? { requireVerified: v.requireVerified } : {}),
       });
     }

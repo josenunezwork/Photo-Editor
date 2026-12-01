@@ -43,7 +43,10 @@ describe('worker entrypoint packing', () => {
       }))));
     const requests: GeneralImageLayerSourceRequest[] = [
       ...recolors,
-      ...bools.map(requireVerified => ({ version, taskId, kind: 'donor' as const, fullPhoto: crop, roi: full, alpha8Base64, requireVerified })),
+      ...bools.flatMap(requireVerified => [undefined, alpha8Base64].map(donorExclusion8Base64 => ({
+        version, taskId, kind: 'donor' as const, fullPhoto: crop, roi: full, alpha8Base64, requireVerified,
+        ...(donorExclusion8Base64 ? { donorExclusion8Base64 } : {}),
+      }))),
       ...boolPairs.map(([inpaintQualified, ventGuard]) => ({ ...shared, kind: 'remove-mark' as const, inpaintQualified, ventGuard })),
       { ...shared, kind: 'lama' },
       { version, taskId, crop, kind: 'ground-composite', subjectAlpha8Base64: alpha8Base64, floorAlpha8Base64: alpha8Base64,

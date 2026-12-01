@@ -331,12 +331,13 @@ export async function computeMatteDigest(matte: ResolvedMatte, writeLimit?: Uint
 }
 
 /** Stable cache key hash for one layer definition, its resolved matte digest, and target grid. */
-export function computeLayerHash(layer: Layer, matteDigest: string, target: RenderTarget): string {
+export function computeLayerHash(layer: Layer, matteDigest: string, target: RenderTarget, sourceCacheKey?: string): string {
   return canonicalJson({
     v: 1,
     target,
     layer,
     matteDigest,
+    ...(sourceCacheKey === undefined ? {} : { sourceCacheKey }),
   });
 }
 
@@ -1090,7 +1091,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       };
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, paidScope?.alpha ?? writeLimit, excludeDetailMask);
-      const hash = computeLayerHash(layer, matteDigest, target);
+      const hash = computeLayerHash(layer, matteDigest, target, layer.kind === 'patch' ? runSource.cacheKey?.(layer.source) : undefined);
       const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
         : 'op' in layer.source && layer.source.op === 'cutout-background';
       const layerHash = input.catalogueRevision && revisionSensitive
