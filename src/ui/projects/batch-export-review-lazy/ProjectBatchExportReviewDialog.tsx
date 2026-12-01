@@ -36,6 +36,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectExportOriginalHandle } from '@/ui/projects/projectEditExport';
+import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
@@ -43,7 +44,7 @@ const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-action [@media(pointer:coarse)]:min-h-11`;
 const CALLOUT_CLASS =
   '-mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary';
 const CALLOUT_BUTTON_CLASS =
@@ -66,17 +67,16 @@ function scopeLabel(option: BatchExportScopeOption): string {
 
 function suggestedScope(
   scopeOptions: readonly BatchExportScopeOption[] | undefined,
-  lookStates: ReadonlyMap<string, ProjectPhotoLookState>,
+  hasLookReview: boolean,
+  lookStatus: ProjectPhotoLookStatus,
 ): BatchExportScopeId {
   const first = scopeOptions?.[0];
   if (!first) return 'all';
-  if (first.id !== 'all') return first.id;
-  const finished = scopeOptions.find(option => option.id === 'edited-kept')?.documents.length ?? 0;
-  if (finished === 0 || finished >= first.documents.length) return first.id;
-  return first.documents.some(photo => {
-    const state = lookStates.get(photo.id);
-    return state === 'needs-check' || state === 'ready';
-  }) ? 'edited-kept' : first.id;
+  const finished = scopeOptions?.find(option => option.id === 'edited-kept');
+  if (!finished) return first.id;
+  if (lookStatus !== 'ready' || (hasLookReview && finished.documents.length === 0)) return finished.id;
+  return first.id === 'all' && hasLookReview && finished.documents.length < first.documents.length
+    ? finished.id : first.id;
 }
 
 export interface ConfirmedBatchExportReview {
@@ -92,6 +92,8 @@ export interface BatchExportReviewRequest {
   readonly documents: readonly LibraryDocumentRef[];
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
+  readonly lookStatus?: ProjectPhotoLookStatus;
+  readonly hasLookReview?: boolean;
   readonly unsavedPhotoIds?: ReadonlySet<string>;
   readonly scopeOptions?: readonly BatchExportScopeOption[];
   readonly keptOnly?: true;
@@ -113,6 +115,8 @@ export function ProjectBatchExportReviewDialog({
   documents,
   scope,
   lookStates,
+  lookStatus = 'ready',
+  hasLookReview = false,
   unsavedPhotoIds,
   scopeOptions,
   keptOnly,
@@ -127,14 +131,20 @@ export function ProjectBatchExportReviewDialog({
     resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings(),
   );
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
-  const defaultScopeId = useMemo(() => suggestedScope(scopeOptions, lookStates), [scopeOptions, lookStates]);
-  const scopeId = chosenScopeId ?? defaultScopeId;
+  const reviewPending = useMemo(() => hasLookReview || [...lookStates.values()].some(state =>
+    state === 'needs-check' || state === 'ready'), [hasLookReview, lookStates]);
+  const finishedPhotos = scopeOptions?.find(option => option.id === 'edited-kept')?.documents;
+  const checkingLookStatus = finishedPhotos !== undefined && lookStatus !== 'ready';
+  const noFinishedPhotos = finishedPhotos?.length === 0 && reviewPending;
+  const defaultScopeId = suggestedScope(scopeOptions, reviewPending, lookStatus);
+  const scopeId = keptOnly ? 'kept' : chosenScopeId ?? defaultScopeId;
   const scopeTrigger = useRef<HTMLButtonElement>(null);
   const keptScope = useMemo<BatchExportScopeOption>(() => {
     const all = scopeOptions?.find(option => option.id === 'all');
     const candidates = keptOnly ? documents : all?.documents ?? [];
-    return { id: 'kept', documents: candidates.filter(photo => lookStates.get(photo.id) === 'kept') };
-  }, [documents, keptOnly, scopeOptions, lookStates]);
+    const kept = lookStatus === 'ready' ? candidates.filter(photo => lookStates.get(photo.id) === 'kept') : [];
+    return { id: 'kept', documents: kept };
+  }, [documents, keptOnly, scopeOptions, lookStates, lookStatus]);
   const latestKeptScope = useRef(keptScope);
   useLayoutEffect(() => { latestKeptScope.current = keptScope; }, [keptScope]);
 
@@ -143,11 +153,14 @@ export function ProjectBatchExportReviewDialog({
   const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined } | null>(null);
   const picking = folderPick !== null;
   const [folderError, setFolderError] = useState<string | null>(null);
-  const chosenScope = keptOnly || scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
-  const activeScope = folderPick?.scope ?? chosenScope ?? scopeOptions?.[0];
+  const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
+  const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
   const activeDocuments = activeScope?.documents ?? documents;
   const activeLabel = !keptOnly && activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
+  const choseBroaderScope = chosenScopeId === activeScope?.id
+    && chosenScopeId !== 'edited-kept' && chosenScopeId !== 'kept';
+  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope);
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
   const resumeFolder = resume?.destination === 'folder' && canPickFolder;
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
@@ -169,11 +182,16 @@ export function ProjectBatchExportReviewDialog({
     return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
   }, [activeDocuments, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
-  const warnUnchanged = appearance.kept > 0 && appearance.kept < count
+  const warnUnchanged = (appearance.kept > 0 || noFinishedPhotos) && appearance.kept < count
     && (!canChooseSource || draft.sourceChoice === 'edited');
   const offerKeptOnly = warnUnchanged
     && (activeScope?.id === 'all' || activeScope?.id === 'edited-kept')
-    && keptScope.documents.length === appearance.kept;
+    && keptScope.documents.length > 0 && keptScope.documents.length === appearance.kept;
+  const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
+    : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
+      : warnUnchanged ? COPY.unchangedPhotos(count - appearance.kept)
+        : COPY.scopeAppearance(appearance.kept, appearance.needsCheck);
+  const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged;
 
   useEffect(() => {
     mounted.current = true;
@@ -216,7 +234,7 @@ export function ProjectBatchExportReviewDialog({
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
   const submit = (destination: BatchExportDestination) => {
-    if (count === 0) return;
+    if (!mayExport) return;
     const saved = writeRememberedBatchExportSettings(draft);
     const settings: BatchExportSettings = canChooseSource ? saved : { ...saved, sourceChoice: 'edited' };
     onConfirm({
@@ -226,7 +244,7 @@ export function ProjectBatchExportReviewDialog({
   };
 
   const pickFolder = async () => {
-    if (folderPending.current || !window.showDirectoryPicker) return;
+    if (!mayExport || folderPending.current || !window.showDirectoryPicker) return;
     folderPending.current = true;
     // Keep the scope and count shown during the picker aligned with the click that will submit them.
     setFolderPick({ scope: activeScope });
@@ -298,14 +316,14 @@ export function ProjectBatchExportReviewDialog({
             {COPY.cancel}
           </button>
           {!individual && canPickFolder ? (
-            <button className={`${resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || count === 0} onClick={() => void pickFolder()} type="button">
+            <button className={`${resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
           ) : null}
           <button
             className={`${resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : PRIMARY_BUTTON_CLASS} whitespace-nowrap`}
             data-batch-export-confirm="true"
-            disabled={picking || count === 0}
+            disabled={picking || !mayExport}
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' })}
             type="button"
           >
@@ -344,10 +362,10 @@ export function ProjectBatchExportReviewDialog({
             {PROJECT_BATCH_EXPORT_COPY.photoScopeCount(activeLabel, count)}
           </p>
         )}
-        <div className={warnUnchanged ? CALLOUT_CLASS : '-mt-1'}>
-          <p aria-live="polite" className={warnUnchanged ? 'min-w-0 grow basis-60' : 'text-[11px] text-secondary'}
+        <div className={showScopeNotice ? CALLOUT_CLASS : '-mt-1'}>
+          <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : 'text-[11px] text-secondary'}
             data-batch-export-appearance="true">
-            {warnUnchanged ? COPY.unchangedPhotos(count - appearance.kept) : COPY.scopeAppearance(appearance.kept, appearance.needsCheck)}
+            {scopeNotice}
           </p>
           {offerKeptOnly ? (
             <button className={CALLOUT_BUTTON_CLASS} onClick={() => {

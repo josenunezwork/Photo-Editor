@@ -1136,7 +1136,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!controller || !text.trim() || state.view?.transitionPending) return;
     const before = controller.getSnapshot();
     const references = questionReferences?.taskId === before.taskId && questionReferences.revision === before.intentRevision ? questionReferences.assets : [];
-    const completion = references.length ? controller.answer(text.trim(), references) : controller.answer(text.trim());
+    const rendered = state.view;
+    const grounding = rendered?.groundingQuestion;
+    if (grounding || before.groundingQuestion) {
+      const document = useEditorStore.getState().document;
+      const binding = sourceCapture?.binding;
+      if (!rendered || !grounding || grounding.point || before.groundingQuestion !== grounding || before.taskId !== rendered.taskId
+        || before.intentRevision !== rendered.intentRevision || !binding
+        || document?.id !== binding.documentId || document.revision !== binding.revision) return;
+    }
+    const completion = grounding ? controller.answer(text.trim(), references, undefined, { question: grounding })
+      : references.length ? controller.answer(text.trim(), references) : controller.answer(text.trim());
     const admitted = controller.getSnapshot();
     if (admitted.intentRevision !== before.intentRevision || admitted.phase !== before.phase) {
       setDirection(previous => previous.trim() === text.trim() ? '' : previous);
@@ -1380,6 +1390,28 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }
   const areaAnswerKey = view?.phase === 'needs-input' && view.question?.needsArea && view.taskId
     ? `engine-area:${view.taskId}:${view.intentRevision}` : null;
+  const pointQuestion = view?.phase === 'needs-input' && view.groundingQuestion?.point ? view.groundingQuestion : null;
+  const pointQuestionKey = pointQuestion && view?.taskId ? `engine-area:${view.taskId}:${view.intentRevision}:grounding` : null;
+  const pointPrompt = pointQuestion ? view?.question?.text : undefined;
+  const pointGoal = pointQuestion ? view?.goal : undefined;
+  const pointIntent = pointQuestion ? view?.intentRevision : undefined;
+  useEffect(() => {
+    if (!pointQuestionKey || !pointQuestion || !sourceCapture || !pointPrompt || pointGoal === undefined) return undefined;
+    const unsubscribe = subscribeAskAreaPendingRequestComplete((completed, gesture) => {
+      if (completed.key !== pointQuestionKey || !gesture) return;
+      const controller = currentController.current;
+      const current = controller?.getSnapshot();
+      const { binding, point } = gesture;
+      if (!controller || current?.groundingQuestion !== pointQuestion || current.intentRevision !== pointIntent
+        || binding.documentId !== sourceCapture.binding.documentId || binding.revision !== sourceCapture.binding.revision) return;
+      const crop = sourceCapture.areaEdit?.cropRect ?? { x: 0, y: 0, width: binding.width, height: binding.height };
+      const x = Math.floor((point.x - crop.x) / crop.width * 10_000);
+      const y = Math.floor((point.y - crop.y) / crop.height * 10_000);
+      void controller.answer('', [], undefined, { question: pointQuestion, point: { x, y } });
+    });
+    beginAskAreaPendingRequest({ key: pointQuestionKey, text: pointGoal, prompt: pointPrompt, mode: 'point', pointTarget: 'grounding' });
+    return () => { unsubscribe(); cancelAskAreaPendingRequest(pointQuestionKey); };
+  }, [pointQuestionKey, pointQuestion, pointPrompt, pointGoal, pointIntent, sourceCapture]);
   useEffect(() => {
     if (areaAnswerKey && view?.question?.text) {
       const unsubscribe = subscribeAskAreaPendingRequestComplete(completed => {
@@ -1442,7 +1474,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
-  const engineAreaOverlayActive = (settingUp && cardActive) || Boolean(view?.phase === 'needs-input' && view.question?.needsArea);
+  const engineAreaOverlayActive = (settingUp && cardActive) || Boolean(pointQuestion || (view?.phase === 'needs-input' && view.question?.needsArea));
   useEffect(() => {
     if (!engineAreaOverlayActive) return undefined;
     return acquireAskAreaEngineOverlay();
@@ -1876,6 +1908,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
                   <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
                   {question.detail ? <p className="break-words text-[12px] leading-5 text-secondary">{question.detail}</p> : null}
+                  {pointQuestionKey ? <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11 w-fit`} disabled={view.transitionPending}
+                    onClick={() => beginAskAreaPendingRequest({ key: pointQuestionKey, text: view.goal, prompt: question.text, mode: 'point', pointTarget: 'grounding' })}>
+                    {ASK_AREA_COPY.pointToolShort}
+                  </button> : null}
                   {question.needsArea ? (
                     <div data-general-image-area-confirm="true" className="flex flex-wrap gap-2">
                       <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending}

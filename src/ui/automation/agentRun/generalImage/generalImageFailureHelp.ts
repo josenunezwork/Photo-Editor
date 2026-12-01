@@ -53,7 +53,9 @@ function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandid
 
 function unsupportedSentence(view: GeneralImageTaskView): string {
   if (view.terminalReason === 'planner-unsupported'
-    && (view.summary === PERSPECTIVE_STRAIGHTEN_COPY.scope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unavailable)) return view.summary;
+    && (view.summary === PERSPECTIVE_STRAIGHTEN_COPY.scope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unavailable
+      || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice
+      || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge)) return view.summary;
   return view.terminalReason === 'glass-pane-limit' ? GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes : RESULT_COPY.unsupported;
 }
 

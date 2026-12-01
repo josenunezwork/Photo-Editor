@@ -1498,13 +1498,14 @@ describe('GeneralImageTaskPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
       await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
       const pick = { pick: 2, label: 'Right subject', box: { left: 2500, top: 2000, right: 7500, bottom: 8000 } };
+      const groundingQuestion = { queryId: 'subject', noun: 'subject', picks: [pick] };
       act(() => task.setView({ ...idle, taskId: 'task-pick', phase: 'needs-input', source,
-        question: { text: 'Pick the subject', options: [] }, groundingQuestion: { queryId: 'subject', noun: 'subject', picks: [pick] } }));
+        question: { text: 'Pick the subject', options: [] }, groundingQuestion }));
       const box = within(workspace).getByRole('button', { name: CANVAS_COPY.groundingPick(pick.pick, pick.label) });
       expect(box.style.left).toBe('25%');
       expect(box.style.width).toBe('50%');
       fireEvent.click(box);
-      expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith('2');
+      expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith('2', [], undefined, { question: groundingQuestion });
       act(() => useEditorStore.setState(state => ({ document: { ...state.document!, revision: 2 } })));
       expect(within(workspace).queryByRole('group', { name: CANVAS_COPY.groundingPicks })).toBeNull();
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
