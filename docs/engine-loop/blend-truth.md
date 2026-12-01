@@ -1,0 +1,73 @@
+# Insertion and blend truth bank
+
+This offline development bank measures how existing image-engine routes insert a graphic, replace a mark, ground a cutout, or harmonize a pasted layer. Each case contains a known RGB target and explicit masks for measuring edit quality and writes outside the allowed area. The bank can compare placement, edge transitions, lighting and texture on mailboxes, lockers and packaged products.
+
+## Reproduce
+
+From the repository root, use the project's installed Node packages and Python 3.11 with NumPy, SciPy, Pillow and pytest. The baseline used Python 3.11.12, NumPy 1.26.4, SciPy 1.11.4 and Pillow 10.2.0. JPEG/PNG decode, Pillow's built-in font and floating-point library versions can affect packet bytes. Compare the manifest digest before comparing revisions.
+
+```sh
+PYTHON=/opt/homebrew/bin/python3.11
+export PATH="${PYTHON%/*}:$PATH"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+OUT=.tmp/insertion-blend-replay
+mkdir -p "$OUT"
+"$PYTHON" -m pytest -s scripts/engine-eval/test_insertion_blend_bank.py
+"$PYTHON" scripts/engine-eval/insertionBlendTruthBank.py --out "$OUT/bank"
+npx --no-install vite-node --script scripts/engine-eval/rehearseInsertionBlend.ts \
+  "$OUT/bank" "$OUT/main.json"
+```
+
+Use a fresh bank directory and receipt filename for each run. The generator defaults to the main checkout's development fixture root. Supply `--photos` to use a different checkout with the same registered originals. The [photo table](../../scripts/engine-eval/insertionBlendTruthBank.py) names every source in `smb/mailboxes`, `smb/lockers-1000`, `stores/eatfishwife.com` and `stores/www.studioneat.com`. The generator opens those exact files. Both tools reject forbidden path names and link targets before following them. Rehearsal needs local Python with NumPy and SciPy and executes the prepared ground-composite program against packet assets. It uses zero provider calls.
+
+## Cases and packets
+
+The bank has 160 cases from 12 original photographs. Each of the four edit families has ten cases for each combination of development split (`fit` or `test`) and source-size regime (1 MP vendor or 12–16 MP native). Each split has six originals with disjoint SHA-256s. Alternate views of the same adapter stay in `fit`. The `test` split is part of this development bank. The generator reads EXIF-oriented 320 × 256 crops at source pixel scale and keeps the JPEG block alignment where the crop bounds allow it.
+
+| Family | Input and truth |
+| --- | --- |
+| Surface graphic add | The input is an unmarked crop. The target projects 96 × 48 artwork into a known quad in linear light with sampled surface shading, bevel and grain. |
+| Mark replace | The input has a separate, gamma-baked old mark. Truth is the clean crop with new projected artwork. Scoring covers both marks so residual old material counts as error. |
+| Cutout composite blend | The input has planted exposure, colour, fringe and fine-texture errors and a cleaned floor. The target is the observed crop with its original contact shadow. A second input removes the shadow for the studio-shadow diagnostic. |
+| Layer paste harmonize | The input has a feathered paste with known ±1.2 EV, ±1,800 K and texture changes. The unmodified crop is the target. |
+
+`manifest.json` records schema and grid sizes. Each row identifies the source and split, original-byte SHA-256, source size, crop origin, seed, planted parameters, packet SHA-256 and truth self-score. `layout` maps field names to `[byte offset, byte length]` in the case `.bin`. Rasters are tightly packed row-major RGBA8 on the crop grid. `asset`, when present, uses the artwork grid. Optional fields include `foreground`, `plate`, `cleanForeground`, `shadowedPlate` and `studio`. Masks are one byte per crop pixel. `authorized` bounds permitted edits, `inside` defines the quality region, and `protected` marks a product or boundary witness. `subject` stores fractional coverage quantized to 8 bits. `floor`, `halo`, `shadow` and `grain` identify route scopes or metric regions. The ground-composite diagnostic treats subject coverage of at least 128 as protected. Studio shadow excludes any nonzero subject coverage from the authorized floor.
+
+## Metrics
+
+The generator self-scores each truth against its source and target. The rehearsal scores the preview and retained publication separately. Missing or empty measurement regions produce `null` in the receipt.
+
+| Metric | Definition |
+| --- | --- |
+| Inside RGB MAE and ΔE00 p95 | Mean absolute 8-bit RGB difference from truth across `inside` pixels and channels, and nearest-rank 95th percentile of per-pixel CIEDE2000. The receipt also scores input RGB MAE on the same region. |
+| Placement corner error | Maximum distance in pixels between the planted projective corners and the axis-aligned contain rectangle computed from the input slot and artwork size. |
+| Boundary step p95 | Nearest-rank 95th percentile of the absolute error in a BT.709 luma step across horizontal or vertical neighbours that straddle the `inside` boundary. Luma uses encoded RGB byte values. |
+| Halo RMS and shadow profile MAE | RGB root-mean-square error in `halo` and mean absolute RGB error in `shadow`, in byte units. The studio-shadow inside MAE uses the shadow region intersected with its allowed floor. |
+| Grain ratio error | Absolute deviation from one of the candidate-to-truth RMS ratio of encoded-space BT.709 luma residuals in `grain`. A residual subtracts the mean of four adjacent pixels. |
+| Encoded block product spill | Protected pixels with identical raw source and candidate RGB that differ after both rasters are independently round-tripped through `jpeg-js` at quality 90. |
+| Exterior, protected and alpha deltas | Maximum absolute byte difference from the corresponding input. Exterior and protected include RGBA. Alpha is measured across the entire crop. |
+
+The receipt records the Git revisions, engine diff, bank hash, worker helper hashes, route counters and per-attempt scores and raster hashes. A `main` label requires byte-equivalent tracked runtime source, worker files and package manifests at the recorded `origin/main`. A `candidate` label records the differing paths. Compare matched cases and route-level refusals alongside means. The summaries average per-case MAE across cases with a metric.
+
+## Baseline
+
+Main revision `6a90b4ad9862879ad900801326348c54db269394`, measured from rehearsal commit `cde9b6f16922a3d81e1676967990682817f34598` with an empty engine diff. Bank manifest SHA-256 `1d2a1c014502bce50a9ae45c95e26a04ca4b3378bfd032bf569d2560db5e661d`. The receipt from that run has SHA-256 `b07c36a192a7360a3aa365944372397b05611239ccc040068a5c5251e6934e50`.
+
+| Family and route | Fit rendered | Fit RGB MAE, input → render | Test rendered | Test RGB MAE, input → render |
+| --- | ---: | ---: | ---: | ---: |
+| Surface graphic add, `assetSource` | 20/20 | 34.78 → 32.09 | 20/20 | 36.60 → 38.16 |
+| Mark replace, `assetSource` | 20/20 | 58.79 → 31.21 | 20/20 | 63.10 → 34.36 |
+| Cutout composite blend, `ground-composite` | 20/20 | 14.39 → 15.06 | 20/20 | 15.43 → 15.30 |
+| Cutout composite blend, `studio-shadow` | 20/20 | 5.48 → 11.70 | 20/20 | 7.76 → 14.03 |
+| Layer paste harmonize, `match-reference-look` | 0/20 | 38.50 → refused | 0/20 | 42.49 → refused |
+| Layer paste harmonize, `masked-tone` | 20/20 | 38.50 → 10.60 | 20/20 | 42.49 → 18.79 |
+
+The reference-look route read an unmodified strip of each input and refused all 40 cases because it found no measurable lighting or backdrop adjustment. The `masked-tone` control received the inverse planted EV. Its remaining colour and grain errors reflect the limits of an exposure-only diagnostic. All 40 ground worker requests reached `executeWorkerLayerSource`, executed the prepared local program and reported `groundApplied = 1`.
+
+All 200 rendered attempts changed pixels. Their preview and retained-publication rasters matched byte-for-byte. Across 400 scored rasters, the maximum exterior, protected and alpha byte deltas were each zero. All 240 result rows matched the earlier rehearsal on main `4d9147559de342ac49abd3570beef69dd562c293`.
+
+## Limits
+
+The cutout foreground, clean floor and shadowed backing plates are **inferred from the observed crops**. Their reconstruction reproduces observed RGB exactly before packet quantization. That constraint admits multiple alpha and plate decompositions, so the bank measures agreement with the observed RGB and the registered witnesses. It cannot determine the physically correct matte or recover a separately photographed clean plate.
+
+The shared crop grid permits native-pixel comparisons of retained publication and preview. Full-photo resampling, Keep and Undo through the editor, live planning, container qualification and visual acceptance require their own evidence. These scores establish a development baseline for evaluating later changes to placement and multi-band blending.
