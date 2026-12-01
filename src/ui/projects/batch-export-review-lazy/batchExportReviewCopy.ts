@@ -15,6 +15,11 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
     `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
+  noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
+  lookStatus: {
+    loading: 'Checking which photos have a kept look…',
+    unavailable: 'Couldn’t check which photos have a kept look. Choose which photos to export.',
+  },
   unchangedPhotos: (count: number) => count === 1
     ? '1 photo doesn’t have the look yet and will export unchanged.'
     : `${countNoun(count, 'photo')} don’t have the look yet and will export unchanged.`,

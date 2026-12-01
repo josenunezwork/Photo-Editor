@@ -13,10 +13,12 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batch-export-review-lazy/bat
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 
+const initialJobs = useAutomationJobsStore.getState();
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  useAutomationJobsStore.setState({ jobs: [] });
+  useAutomationJobsStore.setState(initialJobs);
   useLibraryStore.setState({ projects: [] });
 });
 
@@ -42,7 +44,7 @@ it('recovers an initially empty kept scope when the project ledger arrives while
     { ordinal: 0, documentRefId: 'kept', status: 'succeeded', methodKeep: { state: 'kept', publication: { headTileDocumentId: 'kept' } } },
     { ordinal: 1, documentRefId: 'ready', status: 'succeeded', methodResult: { resultId: 'result-1' } },
   ] as unknown as AutomationJobItem[];
-  useAutomationJobsStore.setState({ jobs: [job] });
+  useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
   let resolveLedger: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
   const listItems = vi.spyOn(automationJobsDatabase, 'listItems').mockReturnValue(new Promise(resolve => { resolveLedger = resolve; }));
   const onConfirm = vi.fn();
@@ -64,8 +66,12 @@ it('recovers an initially empty kept scope when the project ledger arrives while
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: COPY.projectTitle }));
   const scope = await screen.findByRole('combobox', { name: COPY.scopeLabel });
-  expect(scope.textContent).toContain(COPY.scopeOption(scopes.all, 2));
-  expect(screen.getByText(COPY.scopeAppearance(0, 0))).toBeTruthy();
+  expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 0));
+  expect(screen.getByText(COPY.lookStatus.loading)).toBeTruthy();
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(0) });
+  expect(confirm.disabled).toBe(true);
+  await user.click(confirm);
+  expect(onConfirm).not.toHaveBeenCalled();
   await waitFor(() => expect(listItems).toHaveBeenCalledExactlyOnceWith(job.id));
   await act(async () => resolveLedger({ items, corruptCount: 0 }));
   expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 1));
