@@ -270,6 +270,34 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(firstPrompt).not.toContain('finish proposal does not parse');
     expect(retryPrompt).toContain('finish proposal does not parse');
   });
+  it('asks the planner to move a rejected studio shadow before framing and admits that retry', async () => {
+    const size = { width: 101, height: 107 };
+    const studioRequest: GeneralImageModelRequest = {
+      ...request, planAllowed: false, goal: 'Frame the product and ground it with a studio shadow.',
+      assets: [{ ...request.assets[0]!, ...size }],
+      layerProgram: { mode: 'plan', refusedRungs: [], scene: {
+        native: size, working: size, backdrop: 'plain', subject: { x: 21, y: 22, width: 60, height: 51 },
+        tilt: null, corners: [], logoReference: false, upscale: false,
+        parts: [{ id: 'backdrop', kind: 'backdrop', label: 'Studio backdrop', reliable: true,
+          box: { left: 0, top: 0, right: 10_000, bottom: 10_000 } }],
+      } },
+    };
+    const shadow = { id: 'shadow', kind: 'patch', where: { part: 'backdrop' }, detail: 'none',
+      source: { op: 'studio-shadow', params: { light: 'top-front', strength: 0.5 } } };
+    const plan = {
+      kind: 'layer-program-plan', queries: [], pre: [], post: [shadow], summary: studioRequest.goal,
+      reframe: { kind: 'frame', width: 120, height: 120, square: true, margin: 0.1, marginPixels: null, padding: 'auto' },
+      intent: [{ id: 'contact', layerId: shadow.id, say: 'Ground the product.' }],
+    };
+    const corrected = { ...plan, pre: [shadow], post: [] };
+    vi.mocked(runCodexCliProcess)
+      .mockResolvedValueOnce(success(stream({ proposal: plan })))
+      .mockResolvedValueOnce(success(stream({ proposal: corrected })));
+    await expect(backend().propose(studioRequest, signal())).resolves.toMatchObject({ proposal: corrected });
+    expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(runCodexCliProcess).mock.calls[1]![0].prompt)
+      .toMatch(/studio-shadow.*before reframe.*\bpre\b/);
+  });
   it('returns a repairable shared-validator refusal with the turn receipt after the invalid-proposal retry also fails', async () => {
     const invalid = success(stream({ proposal: { ...finish.proposal, summary: '' } }));
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(invalid).mockResolvedValueOnce(invalid);
