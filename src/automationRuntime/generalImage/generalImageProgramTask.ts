@@ -60,6 +60,7 @@ import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImag
 import { type GeneralImageFramedServiceInput, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { unwarpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import { renderRetainedOperationFrame } from '@/lib/automation/generalImage/operationPlanRunner';
+import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
@@ -633,6 +634,10 @@ export function createGeneralImageProgramTask<RequestToken>(
             return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];
           },
         };
+      }
+      if (captured.assets.length === 1 && !captured.areaEdit && !captured.canonicalRegionKey && !captured.canonicalRegion
+        && !userMask && !captured.selectedMethods?.length && readPerspectiveStraightenRequest(captured.goal) === 'crop') {
+        scene = Object.freeze({ ...scene, perspective: true });
       }
       const memoryTier = Boolean(worker.runLayerSource && status.layerSources?.length) || hasWorkerSam ? 'paired-worker' : 'browser-only';
       const personProtectionResolvable =

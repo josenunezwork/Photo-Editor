@@ -14,6 +14,7 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
+<<<<<<< HEAD
 import {
   generalImageFrameMarginPixels,
   generalImageFramePreviewSize,
@@ -23,6 +24,9 @@ import {
   planGeneralImageExpansion,
   sameFrameSize,
 } from './framing';
+=======
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize, generalImagePerspectivePreviewSize, isProportionalEnlargement, planGeneralImageExpansion } from './framing';
+>>>>>>> cx/r3straighten
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -223,6 +227,13 @@ export function deriveReframeChecks(
       kind: 'intent-met',
       deterministic: false,
       description: 'The straightened frame keeps verticals level without awkward cropping.',
+    });
+  } else if (reframe.kind === 'perspective') {
+    push({
+      primitive: 'composition',
+      kind: 'intent-met',
+      deterministic: false,
+      description: 'Vertical lines stand straight and the crop preserves the room composition.',
     });
   } else {
     push({
@@ -1075,10 +1086,18 @@ export function evaluateProgramMeasuredChecks(
 
     if (expected) {
       const expectedPreview = expansion ? planGeneralImageExpansion(before, nativeSource, expansion)?.output
+<<<<<<< HEAD
         : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
       const workingGrid = !expansion && reframe.kind !== 'upscale' && layerPhotoReframeUsesWorkingGrid(reframe, before);
       const previewMatches = (expectedPreview && sameFrameSize(after, expectedPreview))
         || sameFrameSize(after, expected) || (workingGrid && sameFrameSize(after, before));
+=======
+        : reframe.kind === 'perspective' ? generalImagePerspectivePreviewSize(before, expected)
+          : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
+      const previewMatches =
+        (after.width === expectedPreview?.width && after.height === expectedPreview.height)
+        || (after.width === expected.width && after.height === expected.height);
+>>>>>>> cx/r3straighten
       const matchesRequestedSize = actualWidth === expected.width && actualHeight === expected.height && previewMatches;
       const isEnlargement = reframe.kind !== 'upscale' || isProportionalEnlargement(nativeSource, expected);
       outputSizeMatch = matchesRequestedSize && isEnlargement;
