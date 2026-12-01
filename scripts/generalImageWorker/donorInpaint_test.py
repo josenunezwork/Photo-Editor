@@ -206,14 +206,14 @@ class DonorInpaintTest(unittest.TestCase):
         excluded = np.zeros_like(mask)
         excluded[30:65, 16:24] = True
         marked[excluded, :3] = (250, 24, 224)
-        contaminated = donor_inpaint(marked, mask)
-        self.assertNotIn("donorConsensusCount", contaminated["measurements"])
-        self.assertGreater(np.count_nonzero(contaminated["pixels"][mask, 2] > 220), 0)
-        clean = donor_inpaint(marked, mask, donor_exclusion=excluded)
-        self.assertNotIn("donorConsensusCount", clean["measurements"])
-        self.assertEqual(clean["measurements"]["donorApplied"], 1)
-        self.assertEqual(np.count_nonzero(clean["pixels"][mask, 2] > 220), 0)
-        np.testing.assert_array_equal(clean["pixels"][~mask], marked[~mask])
+        # The blocked rays lack independent source support even after excluding the sticker.
+        for donor_exclusion in (None, excluded):
+            result = donor_inpaint(marked, mask, donor_exclusion=donor_exclusion)
+            self.assertNotIn("donorConsensusCount", result["measurements"])
+            self.assertEqual(result["measurements"]["donorPhaseChecked"], 1)
+            self.assertEqual(result["measurements"]["donorApplied"], 0)
+            self.assertEqual(result["measurements"]["donorVerified"], 0)
+            np.testing.assert_array_equal(result["pixels"], marked)
 
     def test_refuses_wide_random_scene_even_when_propagation_can_fill_it(self):
         rng = np.random.default_rng(42)
