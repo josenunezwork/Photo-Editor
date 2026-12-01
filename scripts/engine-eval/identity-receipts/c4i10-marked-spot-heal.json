@@ -1,0 +1,331 @@
+{
+  "base": "a1d5643fc",
+  "candidate": "e7fa11e3a",
+  "item": "Heal multiple explicitly marked small spots in one draft",
+  "reproducedBefore": {
+    "rejectedPointCounts": [
+      1,
+      4,
+      5,
+      12
+    ],
+    "missedRequest": "Clean pale mold, dust spots & scuffs off leather",
+    "failingAssertions": 5
+  },
+  "detached": [
+    {
+      "points": 1,
+      "timings": [
+        {
+          "target": "preview",
+          "ms": 22.02,
+          "solves": 1,
+          "searchPixels": 4355,
+          "solvePixels": 225
+        },
+        {
+          "target": "native-keep",
+          "ms": 14.31,
+          "solves": 1,
+          "searchPixels": 4355,
+          "solvePixels": 225
+        }
+      ],
+      "previewAndNativeSha": "51d0f0b612dfa1eccf0de353d66c5a434aefe79b7fd20fe1abdf64489abd0887"
+    },
+    {
+      "points": 4,
+      "timings": [
+        {
+          "target": "preview",
+          "ms": 26.96,
+          "solves": 4,
+          "searchPixels": 19430,
+          "solvePixels": 900
+        },
+        {
+          "target": "native-keep",
+          "ms": 15.73,
+          "solves": 4,
+          "searchPixels": 19430,
+          "solvePixels": 900
+        }
+      ],
+      "previewAndNativeSha": "51d0f0b612dfa1eccf0de353d66c5a434aefe79b7fd20fe1abdf64489abd0887"
+    },
+    {
+      "points": 5,
+      "timings": [
+        {
+          "target": "preview",
+          "ms": 10.54,
+          "solves": 5,
+          "searchPixels": 24305,
+          "solvePixels": 1125
+        },
+        {
+          "target": "native-keep",
+          "ms": 20.22,
+          "solves": 5,
+          "searchPixels": 24305,
+          "solvePixels": 1125
+        }
+      ],
+      "previewAndNativeSha": "51d0f0b612dfa1eccf0de353d66c5a434aefe79b7fd20fe1abdf64489abd0887"
+    },
+    {
+      "points": 12,
+      "timings": [
+        {
+          "target": "preview",
+          "ms": 9.99,
+          "solves": 12,
+          "searchPixels": 62930,
+          "solvePixels": 2700
+        },
+        {
+          "target": "native-keep",
+          "ms": 9.12,
+          "solves": 12,
+          "searchPixels": 62930,
+          "solvePixels": 2700
+        }
+      ],
+      "previewAndNativeSha": "51d0f0b612dfa1eccf0de353d66c5a434aefe79b7fd20fe1abdf64489abd0887"
+    }
+  ],
+  "adversarialOverlap": [
+    {
+      "target": "preview",
+      "components": [
+        {
+          "point": {
+            "x": 27,
+            "y": 29,
+            "radius": 5
+          },
+          "status": "changed",
+          "changedPixels": 66,
+          "readPixels": 4355,
+          "solvePixels": 225,
+          "sourceCandidates": 128
+        },
+        {
+          "point": {
+            "x": 27,
+            "y": 29,
+            "radius": 5
+          },
+          "status": "duplicate",
+          "changedPixels": 0,
+          "readPixels": 0,
+          "solvePixels": 0,
+          "sourceCandidates": 0
+        },
+        {
+          "point": {
+            "x": 32,
+            "y": 29,
+            "radius": 5
+          },
+          "status": "changed",
+          "changedPixels": 66,
+          "readPixels": 4690,
+          "solvePixels": 225,
+          "sourceCandidates": 128
+        }
+      ],
+      "exterior": 0,
+      "alpha": 0,
+      "changes": 111
+    },
+    {
+      "target": "native-keep",
+      "components": [
+        {
+          "point": {
+            "x": 27,
+            "y": 29,
+            "radius": 5
+          },
+          "status": "changed",
+          "changedPixels": 66,
+          "readPixels": 4355,
+          "solvePixels": 225,
+          "sourceCandidates": 128
+        },
+        {
+          "point": {
+            "x": 27,
+            "y": 29,
+            "radius": 5
+          },
+          "status": "duplicate",
+          "changedPixels": 0,
+          "readPixels": 0,
+          "solvePixels": 0,
+          "sourceCandidates": 0
+        },
+        {
+          "point": {
+            "x": 32,
+            "y": 29,
+            "radius": 5
+          },
+          "status": "changed",
+          "changedPixels": 66,
+          "readPixels": 4690,
+          "solvePixels": 225,
+          "sourceCandidates": 128
+        }
+      ],
+      "exterior": 0,
+      "alpha": 0,
+      "changes": 111
+    }
+  ],
+  "nativeSourcePublicationGuard": [
+    "Production: rendered draft, stale committed source refused, 0 History publications",
+    "Isolated mutation: skipped native readback comparison, stale Keep assertion failed as expected"
+  ],
+  "browser": {
+    "source": "tests/fixtures/photos/open/product/chaussure-moisie-1.jpg",
+    "observations": [
+      {
+        "viewport": [
+          1440,
+          900
+        ],
+        "clicks": 12,
+        "nativeSize": [
+          4947,
+          2519
+        ],
+        "historyDelta": 1,
+        "undoExactSourceSha256": "62339272e3b3a876fb047d9d8b67c1f77259e766e489436523b9a3e1232b5115",
+        "dragMarked": 0,
+        "pinchMarked": 0,
+        "markMillis": [
+          2160,
+          2576,
+          3287,
+          3496,
+          2660,
+          2591,
+          4189,
+          6857,
+          5635,
+          5731,
+          6474,
+          6728
+        ],
+        "patchProof": {
+          "changed": 31921,
+          "outside": 0
+        }
+      },
+      {
+        "viewport": [
+          1280,
+          720
+        ],
+        "clicks": 1,
+        "draftDiscarded": true
+      }
+    ],
+    "errors": []
+  },
+  "nativeVisibleCrop": {
+    "crop": [
+      540,
+      440
+    ],
+    "beforeVersusDraft": {
+      "rgb": 16357,
+      "alpha": 0
+    },
+    "draftVersusKept": {
+      "rgb": 0,
+      "alpha": 0
+    }
+  },
+  "calls": {
+    "model": 0,
+    "provider": 0,
+    "spendMicros": 0
+  },
+  "verification": {
+    "finalSource": "2f112e949",
+    "typecheck": "passed on Node 24.20.0",
+    "focused": [
+      "Test Files  9 passed (9)",
+      "Tests  198 passed (198)"
+    ],
+    "focusedAfterManualToolFallback": [
+      "Test Files  4 passed (4)",
+      "Tests  141 passed (141)"
+    ],
+    "catalogue": {
+      "savedLook": "30/30 saved hashes matched in the original run",
+      "roleProgram": "30/30 saved hashes matched in the timeout-only retry",
+      "originalRun": [
+        "Test Files  1 failed (1)",
+        "Tests  2 failed | 2 passed (4)"
+      ],
+      "retry": [
+        "Test Files  1 passed (1)",
+        "Tests  2 passed | 2 skipped (4)"
+      ]
+    },
+    "packing": {
+      "summary": [
+        "Test Files  1 failed | 1 passed (2)",
+        "Tests  1 failed | 10 passed | 10 skipped (21)"
+      ],
+      "remainingCharacters": 1479,
+      "requiredRemainingCharacters": 1500,
+      "reproducedOnBase": true
+    },
+    "recipeCommandCount": {
+      "base": 53,
+      "candidate": 53,
+      "expected": 51
+    },
+    "methodDeadlineIsolation": {
+      "candidate": "2 passed, 1 timed out",
+      "base": "3 passed"
+    },
+    "staticContracts": [
+      {
+        "check": "local helper implementation digest",
+        "base": "4fb25a81fb1b38441898dde3f60de904d06562e5aaccbbbc79abdcb3ec1f1dca",
+        "candidate": "4fb25a81fb1b38441898dde3f60de904d06562e5aaccbbbc79abdcb3ec1f1dca",
+        "expected": "9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1",
+        "sources": 130
+      },
+      {
+        "check": "LayerProgram types-only contract",
+        "base": "export const",
+        "candidate": "export const"
+      }
+    ],
+    "runtimeTests": {
+      "files": 41,
+      "passed": 553,
+      "failed": 0
+    },
+    "workerTests": {
+      "files": 146,
+      "passed": 1874,
+      "failed": 3
+    },
+    "touchedFolders": {
+      "summary": [
+        "Test Files  11 failed | 599 passed (610)",
+        "Tests  14 failed | 7118 passed | 32 skipped | 1 todo (7165)"
+      ],
+      "resolvedByFinalFocusedRerun": "Two AskEditorTools tests of the marked-spot workflow and manual fallback"
+    },
+    "workerTimingIsolation": "Canceled while waiting for the shared test slot at the lane time limit"
+  }
+}

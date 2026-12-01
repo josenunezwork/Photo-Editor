@@ -32,7 +32,7 @@ async function fixture(withSam = true, propose?: GeneralImageWorkerBackend['prop
     close: vi.fn(async () => undefined),
     segmentTextBatch: vi.fn<NonNullable<Sam31WorkerRunner['segmentTextBatch']>>(),
   };
-  sam31.segmentTextBatch.mockImplementation(inputs => Promise.all(inputs.map(input => sam31.segment(input, signal))));
+  sam31.segmentTextBatch.mockImplementation((inputs, batchSignal) => Promise.all(inputs.map(input => sam31.segment(input, batchSignal))));
   const backend: GeneralImageWorkerBackend = {
     status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fake', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: propose ?? (async request => generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn(),
@@ -223,16 +223,17 @@ describe('delivery gate HTTP capability', () => {
     expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(200);
     expect(f.runner.cancel).not.toHaveBeenCalled();
   });
-  it('cancels an in-flight preparation by task id and releases the native slot for retry', async () => {
+  it.each([false, true])('cancels in-flight preparation by task id and releases the native slot with batching %s', async layerProgram => {
     const f = await fixture(), turn = await admitTask(f);
     let started!: () => void;
     const entered = new Promise<void>(resolve => { started = resolve; });
     f.sam31.segment.mockImplementationOnce(async (_input, signal) => new Promise((_resolve, reject) => { started(); signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }));
-    const pending = f.call('delivery-gate/prepare', prepare); await entered;
+    const request = layerProgram ? { ...prepare, layerProgram: true } : prepare;
+    const pending = f.call('delivery-gate/prepare', request); await entered;
     expect((await f.call('cancel', { taskId: 'task' })).status).toBe(200);
     expect((await pending).status).toBe(409);
     expect((await f.call('turn', { ...turn, step: 2 })).status).toBe(409);
-    expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(200);
+    expect((await f.call('delivery-gate/prepare', request)).status).toBe(200);
   });
 
   it('allows intentional LayerProgram recolour drafts on real HTTP worker with detected SAM products while still vetoing person damage', async () => {

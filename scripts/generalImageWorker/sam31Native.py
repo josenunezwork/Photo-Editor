@@ -365,7 +365,11 @@ def main():
     parser.add_argument('--checkpoint', required=True)
     parser.add_argument('--code-root', required=True)
     args = parser.parse_args()
-    if not os.path.isabs(args.code_root) or hashlib.sha256(open(args.checkpoint, 'rb').read()).hexdigest() != CHECKPOINT or not torch.backends.mps.is_available():
+    with open(args.checkpoint, 'rb') as checkpoint:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: checkpoint.read(4 * 1024 * 1024), b''):
+            digest.update(chunk)
+    if not os.path.isabs(args.code_root) or digest.hexdigest() != CHECKPOINT or not torch.backends.mps.is_available():
         raise SystemExit(2)
     sys.path.insert(0, args.code_root)
     from muggled_sam.v3p1_sam.make_sam_v3p1 import make_samv3p1_from_state_dict

@@ -1,15 +1,21 @@
 import { createHash } from 'node:crypto';
-import { EventEmitter } from 'node:events';
+import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, SAM31_MAX_WIRE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request } from '@/lib/segmentation/sam31Protocol';
+import { withWorkerRequestReceipt, WorkerRequestJournal } from './requestReceipt';
 import { Sam31Runner, type Sam31Spawn } from './sam31Runner';
 import { SamCleanupUncertainError } from './samCleanup';
 afterEach(() => vi.useRealTimers());
 interface FakeChild extends EventEmitter { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; killed: boolean; kill(signal?: NodeJS.Signals): boolean }
-function fixture() {
+function fakeChild(): FakeChild {
   const child = new EventEmitter() as FakeChild; child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.killed = false; child.kill = () => { child.killed = true; return true; };
+  return child;
+}
+function fixture() {
+  const child = fakeChild();
   const spawn = vi.fn<Sam31Spawn>(() => child as never); const runner = new Sam31Runner({ python: '/trusted/python', checkpoint: '/trusted/model.pt', codeRoot: '/trusted/code', spawn, verifyRuntime: async () => undefined }); return { child, spawn, runner };
 }
 function ready(child: FakeChild): void { child.stdout.write(JSON.stringify({ kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['interactive', 'text'] }) + '\n'); }
@@ -19,7 +25,108 @@ function request(mode: 'interactive' | 'text' = 'interactive'): Sam31Request {
 }
 function response(input: Sam31Request) { return { version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks: [{ alpha8Base64: '/w==', score: .7, scoreKind: input.mode === 'text' ? 'detector-confidence' : 'predicted-iou' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }; }
 async function turn(): Promise<void> { await new Promise(resolve => setTimeout(resolve, 0)); }
+
+function supervisedFixture() {
+  const sent: string[] = [];
+  const dispatches = new EventEmitter();
+  const spawn = vi.fn<Sam31Spawn>(() => {
+    const child = fakeChild();
+    child.kill = () => {
+      child.killed = true;
+      queueMicrotask(() => child.emit('close', null));
+      return true;
+    };
+    child.stdin.on('data', (chunk: Buffer) => {
+      const input = JSON.parse(chunk.toString()) as Sam31Request;
+      sent.push(input.requestId);
+      if (input.requestId === 'abort') {
+        dispatches.emit('in-flight');
+        return;
+      }
+      queueMicrotask(() => {
+        if (input.requestId === 'crash') child.emit('close', 1);
+        else child.stdout.write(JSON.stringify(response(input)) + '\n');
+      });
+    });
+    queueMicrotask(() => ready(child));
+    return child as never;
+  });
+  const runner = new Sam31Runner({ python: '/trusted/python', checkpoint: '/trusted/model.pt', codeRoot: '/trusted/code', spawn, verifyRuntime: async () => undefined });
+  return { runner, spawn, sent, dispatches };
+}
+
+async function stopSharedRequest(runner: Sam31Runner, dispatches: EventEmitter, shutdownSignal: AbortSignal): Promise<void> {
+  const task = new AbortController();
+  const dispatched = once(dispatches, 'in-flight');
+  const pending = runner.segmentShared({ ...request(), requestId: 'abort' }, task.signal, shutdownSignal);
+  await Promise.race([dispatched, pending]);
+  task.abort();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+}
+
 describe('SAM 3.1 native runner lifecycle', () => {
+  it('serves each of five normal requests after five in-flight Stops', async () => {
+    const { runner, sent, dispatches } = supervisedFixture();
+    const shutdown = new AbortController().signal;
+    const input = request();
+    try {
+      for (let cycle = 0; cycle < 5; cycle++) {
+        await stopSharedRequest(runner, dispatches, shutdown);
+        await expect(runner.segmentShared(input, shutdown, shutdown)).resolves.toEqual(response(input));
+      }
+      expect(sent).toEqual(Array.from({ length: 5 }, () => ['abort', input.requestId]).flat());
+    } finally {
+      await runner.close();
+    }
+  });
+
+  it('allows a Stop after three crash replacements but refuses a fourth crash replacement', async () => {
+    const { runner, spawn, dispatches } = supervisedFixture();
+    const signal = new AbortController().signal;
+    const crash = { ...request(), requestId: 'crash' };
+    try {
+      for (let count = 0; count < 3; count++) {
+        await expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
+      }
+      await stopSharedRequest(runner, dispatches, signal);
+      await expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
+      expect(spawn).toHaveBeenCalledTimes(5);
+      await expect(runner.segment(request(), signal)).rejects.toThrow('sam31-unavailable');
+      expect(spawn).toHaveBeenCalledTimes(5);
+    } finally {
+      await runner.close();
+    }
+  });
+
+  it('replaces a SIGKILLed IPC child on the next request', async () => {
+    const input = request();
+    const hello = { kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID,
+      checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['interactive', 'text'] };
+    const program = `
+      console.log(JSON.stringify(${JSON.stringify(hello)}));
+      require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+        const request = JSON.parse(line);
+        if (request.requestId === 'victim') process.kill(process.pid, 'SIGKILL');
+        else console.log(JSON.stringify(${JSON.stringify(response(input))}));
+      });
+    `;
+    const children: number[] = [];
+    const runner = new Sam31Runner({
+      python: '/trusted/python', checkpoint: '/trusted/model.pt', codeRoot: '/trusted/code',
+      verifyRuntime: async () => undefined,
+      spawn: () => spawn(process.execPath, ['-e', program]),
+      onChildStarted: pid => children.push(pid),
+    });
+    try {
+      const signal = new AbortController().signal;
+      await expect(runner.segment({ ...input, requestId: 'victim' }, signal)).rejects.toThrow('sam31-child-closed');
+      expect(() => process.kill(children[0]!, 0)).toThrow(/ESRCH/);
+      await expect(runner.segment(input, signal)).resolves.toMatchObject({ requestId: input.requestId });
+      expect(children).toHaveLength(2);
+    } finally {
+      await runner.close();
+    }
+  });
   it('prewarms one exact photo and reuses its encoding without creating another child request', async () => {
     const { runner, child } = fixture();
     const warming = runner.warmup(new AbortController().signal); await turn(); ready(child); await warming;
@@ -94,7 +201,7 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const input = request('text'); const segment = runner.segment(input, new AbortController().signal); await turn(); child.stdout.write(JSON.stringify(response(input)) + '\n'); await expect(segment).resolves.toMatchObject({ mode: 'text', masks: [{ scoreKind: 'detector-confidence' }] });
     const close = runner.close(); child.emit('close', null); await close;
   });
-  it('writes one source and receives one source-bound answer per batched prompt', async () => {
+  it.each([false, true])('writes one source and receives one answer per prompt with correlation %s', async correlated => {
     const { runner, child } = fixture();
     const warming = runner.warmup(new AbortController().signal);
     await turn(); ready(child); await warming;
@@ -103,20 +210,27 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const face = { ...person, text: 'face', requestId: 'sam31_2' };
     const sent: unknown[] = [];
     child.stdin.on('data', (chunk: Buffer) => { sent.push(JSON.parse(chunk.toString())); });
-    const batched = runner.segmentTextBatch([person, face], new AbortController().signal);
+    const journal = new WorkerRequestJournal();
+    const run = () => runner.segmentTextBatch([person, face], new AbortController().signal);
+    const batched = correlated ? withWorkerRequestReceipt('trace', run, () => 200, journal) : run();
+    const wirePerson = correlated ? { ...person, requestId: 'trace-1' } : person;
+    const wireFace = correlated ? { ...face, requestId: 'trace-2' } : face;
     await turn();
     expect(sent).toEqual([{ mode: 'text-batch', source: person.source, prompts: [
-      { requestId: person.requestId, text: person.text }, { requestId: face.requestId, text: face.text },
+      { requestId: wirePerson.requestId, text: person.text }, { requestId: wireFace.requestId, text: face.text },
     ] }]);
-    child.stdout.write(JSON.stringify(response(person)) + '\n' + JSON.stringify(response(face)) + '\n');
+    child.stdout.write(JSON.stringify(response(wirePerson)) + '\n' + JSON.stringify(response(wireFace)) + '\n');
     await expect(batched).resolves.toMatchObject([{ requestId: person.requestId }, { requestId: face.requestId }]);
+    if (correlated) expect(journal.get('trace')[0]?.stages).toEqual([
+      { stage: 'sam-encode', durationMs: 2 }, { stage: 'sam-decode', durationMs: 2 },
+    ]);
     child.emit('close', null); await runner.close();
   });
   it('kills its only child after a malformed source-bound result', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
   });
-  it('discards a cancelled shared inference and serves the next task on the same child', async () => {
-    const { runner, child, spawn } = fixture();
+  it('reaps a cancelled shared inference before returning its permit', async () => {
+    const { runner, child } = fixture();
     const shutdown = new AbortController();
     const starting = runner.warmup(shutdown.signal);
     await turn();
@@ -125,21 +239,18 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const task = new AbortController();
     const input = request();
     const pending = runner.segmentShared(input, task.signal, shutdown.signal);
-    const refused = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    let settled = false;
+    const refused = expect(pending.finally(() => { settled = true; })).rejects.toMatchObject({ name: 'AbortError' });
     await turn();
     task.abort();
-    expect(child.killed).toBe(false);
-    child.stdout.write(JSON.stringify(response(input)) + '\n');
-    await refused;
-    const next = { ...input, requestId: 'next-task' };
-    const inference = runner.segmentShared(next, new AbortController().signal, shutdown.signal);
     await turn();
-    child.stdout.write(JSON.stringify(response(next)) + '\n');
-    await expect(inference).resolves.toMatchObject({ requestId: 'next-task' });
-    expect(spawn).toHaveBeenCalledOnce();
-    const closing = runner.close();
+    expect(child.killed).toBe(true);
+    expect(settled).toBe(false);
+    child.stdout.write(JSON.stringify(response(input)) + '\n');
     child.emit('close', null);
-    await closing;
+    await refused;
+    expect(runner.snapshot().state).toBe('unavailable');
+    await runner.close();
   });
 
   it('aborts the exact owned child and refuses a late response', async () => {

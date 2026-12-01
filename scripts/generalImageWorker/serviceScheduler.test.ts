@@ -42,6 +42,21 @@ describe('General Image worker scheduling', () => {
     model();
     local();
   });
+  it('runs queued interactive native work before background jobs without sharing the permit', async () => {
+    const scheduler = new GeneralImageServiceScheduler();
+    const { signal } = new AbortController();
+    const running = await scheduler.acquireNative(signal, true);
+    const background = vi.fn();
+    const queued = scheduler.acquireNative(signal, true).then(release => { background(); return release; });
+    const interactive = scheduler.acquireNative(signal);
+    running();
+    const releaseInteractive = await interactive;
+    expect(background).not.toHaveBeenCalled();
+    releaseInteractive();
+    const releaseBackground = await queued;
+    expect(background).toHaveBeenCalledOnce();
+    releaseBackground();
+  });
   it('bounds remote image work independently of local compute and removes aborted waiters', async () => {
     const scheduler = new GeneralImageServiceScheduler();
     const first = await scheduler.acquireImage(new AbortController().signal);

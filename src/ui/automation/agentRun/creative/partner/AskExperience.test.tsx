@@ -1,4 +1,7 @@
 import { useLibraryStore } from '@/state/libraryStore';
+import { useEditorStore } from '@/state/editorStore';
+import { addLayer, createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -856,6 +859,28 @@ describe('Ask after a request (UX10)', () => {
     rendered.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), messages, onOpenEngine })} />);
     expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
     expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
+  });
+
+  it('answers a spot request with marking instructions when the local handoff is available', () => {
+    const store = useEditorStore.getState;
+    const size = { width: 100, height: 100 };
+    store().setDocument(addLayer(createDocument({ name: 'Photo', ...size }), createRasterLayer({ name: 'Photo', ...size })));
+    const commands = [{ id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true,
+      run: () => store().setActiveTool('heal') }];
+    const onOpenEngine = vi.fn();
+    try {
+      render(<AskExperience {...props({
+        view: creativeAssignmentViewFixtureV1({ currentDraft: null, refusal: 'unsupported', execution: 'idle' }),
+        messages: [{ id: 'spot-1', role: 'user', text: 'Heal these small dust spots' }],
+        editorCommands: commands, getEditorCommands: () => commands, onOpenEngine,
+      })} />);
+      expect(screen.getByText(ASK_COPY.clickSpot)).toBeTruthy();
+      expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
+      expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    } finally {
+      cleanup();
+      store().setDocument(null);
+    }
   });
 
   it('asks for a revision and offers no engine even when one is available', () => {
