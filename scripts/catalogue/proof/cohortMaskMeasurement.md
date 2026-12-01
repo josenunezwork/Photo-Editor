@@ -211,3 +211,10 @@ Each artwork had one better and four worse ordinary drafts in this subset.
 | 0027 | Stacked | Worse | Bright blocks and broken seams removed plate and hardware detail across the central doors. |
 
 The snapshot sheets are under `.tmp/p32measure/catalogue-main-review/`.
+
+One catalogue partition's toolkit process exited with code 137 after ten
+completed rows. Its retry required matching plan and worker digests, checked
+that each retained draft matched its recorded route, and scheduled the other
+81 rows only. The first ten new rows completed. The failed process did not
+retain its packing maximum, so the merged worker receipt records the count
+of rows whose packing was not observed.
