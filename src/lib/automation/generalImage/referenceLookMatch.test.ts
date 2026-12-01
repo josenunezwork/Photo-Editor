@@ -137,4 +137,25 @@ describe('reference look match', () => {
     expect(measured?.backdropWrite?.[shadow]).toBeGreaterThan(0);
     expect(measured?.backdropWrite?.[220 * 300 + 149]).toBe(0);
   });
+
+  it('uses one continuous lighting curve on the paper seen through a clear studio product', () => {
+    const width = 260, height = 360;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const paper = Math.round(229 - 18 * y / height - 8 * Math.abs(x / width - 0.5));
+      const cap = x >= 112 && x < 148 && y >= 24 && y < 62;
+      const neck = x >= 115 && x < 145 && y >= 62 && y < 105;
+      const body = x >= 78 && x < 182 && y >= 105 && y < 328;
+      const label = x >= 88 && x < 172 && y >= 158 && y < 232;
+      const rim = neck && (x <= 118 || x >= 141) || body && (x <= 82 || x >= 177 || y <= 109 || y >= 318);
+      const level = paper - (rim ? 28 : neck || body ? 2 : 0);
+      data.set(cap || label ? [185, 28, 34, 255] : [level, level, level + 1, 255], (y * width + x) * 4);
+    }
+    const glass = { width, height, data };
+    expect(measureReferenceLook(glass)?.transmitsBackdrop).toBe(true);
+    const tones = planReferenceLookMatch(glass, reference);
+    expect(tones).toHaveLength(1);
+    expect(tones[0]?.mask[275 * width + 125]).toBe(tones[0]?.mask[275 * width + 71]);
+    expect(tones[0]?.mask[275 * width + 125]).toBe(255);
+  });
 });

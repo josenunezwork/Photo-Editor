@@ -3,7 +3,7 @@ import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDiff
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { labelComponents } from '@/lib/marketplace/morphology';
-import { chooseMarketplaceCutout, estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { chooseMarketplaceCutout, estimateStudioSweepField, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { luma, meanOne, measureToneBackdrop, type ToneAnchor, type ToneRgb } from '@/lib/marketplace/toneAnchorEvidence';
 import { extractToneAnchors, planAnchorToneMatch, type ToneAnchorEvidence } from '@/lib/marketplace/toneAnchors';
 import { buildToneChannelLuts, planBackdropToneCorrection } from '@/lib/marketplace/toneMatch';
@@ -26,6 +26,7 @@ interface ReferenceLookMeasurement {
   readonly backdropWrite: Uint8Array | null;
   readonly backdropRgb: ToneRgb | null;
   readonly backdropWhiteBalance: boolean;
+  readonly transmitsBackdrop: boolean;
 }
 
 export interface ReferenceLookAdjustment {
@@ -54,9 +55,12 @@ export function measureReferenceLook(source: Raster): ReferenceLookMeasurement |
   const hasAlpha = grid.data.some((value, index) => index % 4 === 3 && value < 255);
   const cutout = hasAlpha ? null : chooseMarketplaceCutout(grid, null);
   const sweep = hasAlpha ? null : cutout?.sweep ?? estimateStudioSweepField(grid);
-  const subject = hasAlpha ? Uint8Array.from({ length: grid.width * grid.height }, (_, i) => grid.data[i * 4 + 3]!) : cutout?.alpha;
+  const studio = sweep && (cutout?.sweep && cutout.seedAlpha
+    ? { alpha: cutout.alpha, unfeathered: cutout.seedAlpha, sweep } : studioSweepCutout(grid, sweep));
+  const glass = studio && studioGlassContour(grid, studio);
+  const subject = hasAlpha ? Uint8Array.from({ length: grid.width * grid.height }, (_, i) => grid.data[i * 4 + 3]!) : glass?.alpha ?? cutout?.alpha;
   if (!subject && !sweep) return null;
-  const cast = subject && sweep ? separateFramingCastShadow(grid, subject, sweep, sweep.borderRgb)?.castShadow : undefined;
+  const cast = subject && sweep && !glass ? separateFramingCastShadow(grid, subject, sweep, sweep.borderRgb)?.castShadow : undefined;
   const subjectOrEmpty = subject
     ? cast ? subject.map((coverage, index) => cast[index] ? 0 : coverage) : subject
     : new Uint8Array(grid.width * grid.height);
@@ -80,7 +84,8 @@ export function measureReferenceLook(source: Raster): ReferenceLookMeasurement |
   // not become a hard step between corrected and original backdrop.
   const backdropWrite = write && Uint8Array.from(inwardFeatherWeights(write, grid.width, grid.height),
     coverage => Math.round(coverage * 255));
-  return { grid, evidence, subject: subjectOrEmpty, backdrop, backdropWrite, backdropRgb, backdropWhiteBalance: Boolean(paper?.anchor) };
+  return { grid, evidence, subject: subjectOrEmpty, backdrop, backdropWrite, backdropRgb,
+    backdropWhiteBalance: Boolean(paper?.anchor), transmitsBackdrop: Boolean(glass) };
 }
 
 function curves(map: (channel: 0 | 1 | 2, code: number) => number, anchor: ToneRgb): AdjustmentNodeValue {
@@ -93,9 +98,8 @@ function curves(map: (channel: 0 | 1 | 2, code: number) => number, anchor: ToneR
   return { type: 'curves', params: { space: 'perceptual', curves } };
 }
 
-function subjectMask(sample: ReferenceLookMeasurement): Uint8Array {
-  const { grid, subject, evidence } = sample;
-  const mask = subject.slice();
+function excludeDetachedMarks(sample: ReferenceLookMeasurement, mask: Uint8Array): Uint8Array {
+  const { grid, evidence } = sample;
   for (const [left, top, right, bottom] of evidence.excludedRegions ?? []) {
     for (let y = Math.floor(top * grid.height); y < Math.ceil(bottom * grid.height); y++) {
       mask.fill(0, y * grid.width + Math.floor(left * grid.width), y * grid.width + Math.ceil(right * grid.width));
@@ -127,7 +131,8 @@ function subjectTone(source: ReferenceLookMeasurement, reference: ReferenceLookM
   };
   const error = (point: ToneRgb) => distance(perceptualPoint(point), perceptualPoint(targetRgb));
   if (error(after) >= error(anchor)) return null;
-  return { name: COPY.referenceProductTone, node: curves(toCode, anchor), mask: subjectMask(source), size: source.grid };
+  return { name: COPY.referenceProductTone, node: curves(toCode, anchor),
+    mask: excludeDetachedMarks(source, source.subject.slice()), size: source.grid };
 }
 
 function backdropTone(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement): ReferenceLookAdjustment | null {
@@ -148,5 +153,12 @@ function backdropTone(source: ReferenceLookMeasurement, reference: ReferenceLook
 export function planReferenceLookMatch(source: Raster, reference: Raster): readonly ReferenceLookAdjustment[] {
   const from = measureReferenceLook(source), to = measureReferenceLook(reference);
   if (!from || !to) return [];
-  return [subjectTone(from, to), backdropTone(from, to)].filter(tone => tone !== null);
+  const backdrop = backdropTone(from, to);
+  if (from.transmitsBackdrop) {
+    // The paper visible through clear glass must get the same curve as the paper
+    // beside it. A second treatment would draw the matte into the glass.
+    return backdrop ? [{ ...backdrop, name: COPY.referenceStudioLighting,
+      mask: excludeDetachedMarks(from, new Uint8Array(from.subject.length).fill(255)) }] : [];
+  }
+  return [subjectTone(from, to), backdrop].filter(tone => tone !== null);
 }

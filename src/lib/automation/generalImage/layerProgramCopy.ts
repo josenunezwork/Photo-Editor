@@ -52,6 +52,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   keepPatchEraseLayer: 'Clear replaced pixels',
   referenceProductTone: 'Match product lighting',
   referenceBackdropTone: 'Match studio backdrop',
+  referenceStudioLighting: 'Match studio lighting',
   referenceToneUnavailable: 'I couldn’t find a measurable lighting or backdrop adjustment between these photos.',
   referencePhotoRequired: 'Attach one studio photo to match its lighting and backdrop.',
   steeredStaleIgnored: 'Ignored an older check after your latest change.',
