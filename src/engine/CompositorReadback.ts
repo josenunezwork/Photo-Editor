@@ -14,6 +14,11 @@ export interface ReadbackPixels {
   data: Uint8Array;
 }
 
+export interface LayerSelectionPixels extends ReadbackPixels {
+  /** Native alpha encoded as one little-endian float per texel. */
+  packedAlpha?: boolean;
+}
+
 /** Deep-color readback: sRGB-encoded 16-bit RGBA (IMP19 Lane B, ADR 0017). */
 export interface ReadbackPixels16 {
   width: number;
@@ -70,6 +75,7 @@ void main() {
 // buffer merely to inspect or verify their bounded upload.
 const regionSampleFragmentShader = `#version 300 es
 precision highp float;
+precision highp int;
 precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uSource;
@@ -78,12 +84,18 @@ uniform vec2 uRegionSize;
 uniform vec2 uSourceSize;
 uniform int uMaskOnly;
 uniform vec2 uTargetOrigin;
+uniform int uPackedAlpha;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
   ivec2 texel = ivec2(uOrigin) + ivec2(gl_FragCoord.xy - uTargetOrigin);
   texel.y = int(uSourceSize.y) - 1 - texel.y;
   vec4 source = texelFetch(uSource, texel, 0);
+  if (uPackedAlpha == 1) {
+    uint bits = floatBitsToUint(source.a);
+    outColor = vec4((uvec4(bits) >> uvec4(0u, 8u, 16u, 24u)) & 255u) / 255.0;
+    return;
+  }
   outColor = uMaskOnly == 1
     ? vec4(vec3(source.r), 1.0)
     : vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
@@ -328,6 +340,23 @@ export class CompositorReadback {
     return texture
       ? readback.readTextureSrgbAsync(this.asyncReadbackPorts(), texture, texture.width, texture.height, maskOnly, signal)
       : null;
+  }
+
+  async readLayerSelectionPixelsAsync(
+    resolveSource: () => Texture | null,
+    alpha: boolean,
+    signal: AbortSignal,
+  ): Promise<LayerSelectionPixels | null> {
+    const readback = await import('./asyncTextureReadback').catch(() => null);
+    if (!readback || this.disposed || signal.aborted) return null;
+    const texture = resolveSource();
+    if (!texture) return null;
+    const packedAlpha = alpha && texture.internalFormat !== this.gl.RGBA8;
+    const pixels = await readback.readTextureSrgbAsync(
+      this.asyncReadbackPorts(), texture, texture.width, texture.height, false, signal, false,
+      { packedAlpha },
+    );
+    return pixels && { ...pixels, packedAlpha };
   }
 
   /**
@@ -917,6 +946,7 @@ export class CompositorReadback {
     sourceHeight: number,
     maskOnly: boolean,
     targetX = 0, targetY = 0,
+    packedAlpha = false,
   ): void {
     this.regionSampleProgram.use();
     texture.bind(0);
@@ -926,6 +956,7 @@ export class CompositorReadback {
     this.regionSampleProgram.setUniform('uRegionSize', [width, height]);
     this.regionSampleProgram.setUniform('uSourceSize', [sourceWidth, sourceHeight]);
     this.regionSampleProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+    this.regionSampleProgram.setUniform('uPackedAlpha', { kind: 'int', value: packedAlpha ? 1 : 0 });
     this.quad.drawFullscreen(this.regionSampleProgram);
   }
 

@@ -4831,6 +4831,15 @@ export class Compositor {
     return this.readback.readTextureSrgbAsync(texture, sourceSize.w, sourceSize.h, false, signal);
   }
 
+  readLayerSelectionPixelsAsync(layer: Layer, alpha: boolean, signal: AbortSignal, canRead?: () => boolean) {
+    return this.readback.readLayerSelectionPixelsAsync(() => {
+      if (this.disposed || this.isContextLost() || layer.type !== 'raster' || canRead?.() === false) return null;
+      const texture = this.resources.getTexture(layer.id);
+      const size = layerSourceSize(layer);
+      return texture?.width === size.w && texture.height === size.h ? texture : null;
+    }, alpha, signal);
+  }
+
   /**
    * Bounded top-left drawable readback for checked regional raster tools.
    * This refuses transformed quadrilateral layers: a source-space rectangle

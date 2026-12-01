@@ -3080,7 +3080,8 @@ export function CanvasView() {
           compositor.readEffectiveMaskPixelsSrgbAsync(layer, signal, () => !sourceDocumentEditIsActive()),
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
+          compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
         applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),

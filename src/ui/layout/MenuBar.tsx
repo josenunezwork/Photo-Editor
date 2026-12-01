@@ -3317,12 +3317,12 @@ export function MenuBar() {
               : 'Select a pixel layer before selecting its luminosity',
             // A fully dark or fully transparent layer yields no luma coverage;
             // the store refuses it rather than committing an empty selection.
-            onSelect: () => {
-              const result = selectLuminosity();
+            onSelect: async () => {
+              const result = await selectLuminosity();
 
               if (result === 'empty') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
-              } else if (result !== 'applied') {
+              } else if (result !== 'applied' && result !== 'superseded') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error');
               }
             },
@@ -3404,12 +3404,12 @@ export function MenuBar() {
             // The store reports why it could not build a selection; without this
             // an empty layer or a torn-down compositor would look like a menu
             // item that simply does nothing.
-            onSelect: () => {
-              const result = useEditorStore.getState().alphaToSelection();
+            onSelect: async () => {
+              const result = await useEditorStore.getState().alphaToSelection();
 
               if (result === 'empty') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
-              } else if (result !== 'applied') {
+              } else if (result !== 'applied' && result !== 'superseded') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
               }
             },

@@ -10,7 +10,7 @@ export interface AsyncReadbackPorts {
   assertNoGlError(stage: string): void;
   readTextureSrgb: CompositorReadback['readTextureSrgb'];
   readTextureRegionSrgb: CompositorReadback['readTextureRegionSrgb'];
-  renderRegionSample(texture: Texture, x: number, y: number, width: number, height: number, sourceWidth: number, sourceHeight: number, maskOnly: boolean, targetX?: number, targetY?: number): void;
+  renderRegionSample(texture: Texture, x: number, y: number, width: number, height: number, sourceWidth: number, sourceHeight: number, maskOnly: boolean, targetX?: number, targetY?: number, packedAlpha?: boolean): void;
   renderThumbnail(texture: Texture, maskOnly: boolean, exact?: boolean): void;
   captureThumbnail: CompositorReadback['captureThumbnail'];
   submitBoundFramebufferPboRead: CompositorReadback['submitBoundFramebufferPboRead'];
@@ -25,11 +25,13 @@ export async function readTextureSrgbAsync(
     maskOnly: boolean,
     signal?: AbortSignal,
     linearDownsample = false,
+    selection?: { packedAlpha: boolean },
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted) return null;
     const byteLength = checkedRgba8BufferByteLength(width, height, 'Readback image');
     const gl = ports.gl;
     if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+      if (selection) return null;
       const exactFallback = width === texture.width && height === texture.height;
       if (linearDownsample && !exactFallback) {
         texture.setFilter(gl.LINEAR);
@@ -64,14 +66,20 @@ export async function readTextureSrgbAsync(
           filter: gl.NEAREST,
           wrap: gl.CLAMP_TO_EDGE,
         });
+        const packedAlpha = selection?.packedAlpha === true;
+        const restoreDither = packedAlpha && gl.isEnabled(gl.DITHER);
+        const restoreBlend = packedAlpha && gl.isEnabled(gl.BLEND);
         try {
+          // Packed alpha uses the color attachment as a byte transport.
+          if (restoreDither) gl.disable(gl.DITHER);
+          if (restoreBlend) gl.disable(gl.BLEND);
           if (exactSize) {
             for (let stripY = 0; stripY < height; stripY += maxStripRows) {
               const rows = Math.min(maxStripRows, height - stripY);
               const stripBytes = rows * rowBytes;
               target.bind();
               gl.viewport(0, 0, width, rows);
-              ports.renderRegionSample(texture, 0, stripY, width, rows, width, height, maskOnly);
+              ports.renderRegionSample(texture, 0, stripY, width, rows, width, height, maskOnly, 0, 0, packedAlpha);
               const pbo = gl.createBuffer();
               if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
               pbos.push({ pbo, byteOffset: stripY * rowBytes, byteLength: stripBytes });
@@ -101,6 +109,8 @@ export async function readTextureSrgbAsync(
           gl.flush();
           ports.assertNoGlError('during async texture readback submission');
         } finally {
+          if (restoreDither) gl.enable(gl.DITHER);
+          if (restoreBlend) gl.enable(gl.BLEND);
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
           target.destroy();
         }
