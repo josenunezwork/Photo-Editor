@@ -104,7 +104,9 @@ export function suppressCatalogueInkGhosts(source: Raster, draft: Raster, permis
     for (let x = 0; x < bounds.width; x++) {
       const i = y * bounds.width + x, p = (bounds.y + y) * width + bounds.x + x;
       const offset = p * 4;
-      if (mask[i] || protectedPixels?.[p] || source.data[offset + 3] !== 255) {
+      const distance = distances[i]!;
+      // The immediate exterior can still carry JPEG chroma spill from the artwork.
+      if (distance <= RING_INNER ** 2 || protectedPixels?.[p] || source.data[offset + 3] !== 255) {
         unknown[unknownCount++] = i;
         continue;
       }
@@ -112,7 +114,7 @@ export function suppressCatalogueInkGhosts(source: Raster, draft: Raster, permis
       along[i] = chroma;
       across[i] = vR * (source.data[offset]! - source.data[offset + 2]!)
         + vG * (source.data[offset + 1]! - source.data[offset + 2]!);
-      if (distances[i]! > RING_INNER ** 2 && distances[i]! <= RING_OUTER ** 2) {
+      if (distance <= RING_OUTER ** 2) {
         samples[stats.ringSamples++] = chroma;
         acrossSum += across[i]!;
       }
