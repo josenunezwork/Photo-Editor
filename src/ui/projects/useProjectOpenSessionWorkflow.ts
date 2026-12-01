@@ -191,7 +191,8 @@ export function useProjectOpenSessionWorkflow(bindings: Ports) {
         return;
       }
       attempt.dispatching = true;
-      const completion = switchDocumentTab(target.tabId, observation => {
+      // Native switching can publish the tab and document in separate updates after paging awaits.
+      await switchDocumentTab(target.tabId, observation => {
         if (!current(attempt)) return;
         if (observation.phase === 'publication') {
           if (observation.owner.tabId === target.tabId && observation.owner.document?.deref() === target.document.deref()
@@ -205,10 +206,9 @@ export function useProjectOpenSessionWorkflow(bindings: Ports) {
             tabId, document: editor.document ? new WeakRef(editor.document) : null,
             epoch: editor.documentReplacementEpoch,
           };
+          attempt.dispatching = false;
         }
       });
-      attempt.dispatching = false;
-      await completion;
     } catch {
       rejected = true;
     } finally {
