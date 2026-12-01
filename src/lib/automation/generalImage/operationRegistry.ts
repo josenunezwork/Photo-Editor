@@ -113,6 +113,7 @@ const hasLocalMatte = (scene: GeneralImageOperationScene) => scene.localSkills !
 const regionCoordinate = integer(0, GENERAL_IMAGE_REMOVAL_GRID);
 const regionBox = { left: regionCoordinate, top: regionCoordinate, right: regionCoordinate, bottom: regionCoordinate };
 const rgb = { red: integer(0, 255), green: integer(0, 255), blue: integer(0, 255) };
+export const GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS = { light: 'top-front', strength: 0.5 } as const;
 
 export const GENERAL_IMAGE_LOCAL_SKILL_VARIANTS = {
   'recolor-surface': { strength: number(0.5, 1), featherPx: number(0, 4) },
@@ -215,7 +216,14 @@ export const GENERAL_IMAGE_LAYER_OPERATIONS = {
     available: (scene: GeneralImageOperationScene & { readonly toneReference?: true }) => scene.toneReference === true,
     description: 'Match the single attached studio photo’s exposure, white balance and backdrop brightness using neutral anchors. Use a pre patch on whole-photo with detail="none" and reframe=null. Use params={"backdropOnly":true} for an explicit backdrop-only request, otherwise params={}.',
   },
+  'studio-shadow': {
+    parameters: { light: choice('top-front', 'front-left', 'front-right'), strength: number(0.1, 1) },
+    measurements: ['effect-present', 'outside-support-exact'],
+    executor: 'device', available: scene => scene.backdrop === 'plain' && scene.subject !== null,
+    description: 'Add a soft contact and drop shadow under a product on a light studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
+  },
 } as const satisfies Record<string, OperationDefinition>;
+
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
 export const GENERAL_IMAGE_MAX_OPERATIONS = kinds.filter(kind => !isGeneralImageLocalSkill(kind)).length;
 

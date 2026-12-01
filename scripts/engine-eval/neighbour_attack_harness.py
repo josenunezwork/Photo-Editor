@@ -98,7 +98,12 @@ def audit(before, after, target, protected, permission):
 
 def audit_rung(case_id, grid, frame, rung):
     decisions = {
+        "unmix_overlay_text": lambda value: bool(value and value["measurements"]["changedPixels"]),
+        "refine_overlay_residue": lambda value: bool(value and value["measurements"]["changedPixels"]),
         "_uot_fit_drop_shadow": lambda value: value is not None,
+        "_uot_shadow_samples": lambda value: value is not None,
+        "_uot_fit_shadow_geometry": lambda value: value is not None,
+        "_uot_detect_plates": lambda value: bool(value and value[0].any()),
         "_removal_has_occluder": bool,
         "_removal_has_periodic_vent_pattern": bool,
         "_removal_opaque_ink": lambda value: value is not None and bool(value.any()),

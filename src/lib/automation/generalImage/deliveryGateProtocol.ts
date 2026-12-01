@@ -23,11 +23,12 @@ export function parseGeneralImageDeliveryGateStatus(value: unknown): GeneralImag
 }
 
 export function parseGeneralImageDeliveryGatePrepareRequest(value: unknown): GeneralImageDeliveryGatePrepareRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'source', 'productPrompts'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'source', 'productPrompts'], optional: ['layerProgram'] });
   const source = v ? parseGeneralImagePixels(v.source) : null;
   const prompts = v ? readDenseDataArray(v.productPrompts, LIMITS.maxProductPrompts) : null;
   if (!v || v.version !== SCHEMA || !taskId(v.taskId) || !source || !prompts || !prompts.every((p): p is string => typeof p === 'string' && p === p.trim() && p.length > 0 && p.length <= LIMITS.maxPromptCharacters) || new Set(prompts).size !== prompts.length) return null;
-  return Object.freeze({ version: SCHEMA, taskId: v.taskId, source: Object.freeze(source), productPrompts: Object.freeze(prompts) });
+  if (v.layerProgram !== undefined && v.layerProgram !== true) return null;
+  return Object.freeze({ version: SCHEMA, taskId: v.taskId, source: Object.freeze(source), productPrompts: Object.freeze(prompts), ...(v.layerProgram === true ? { layerProgram: true as const } : {}) });
 }
 
 export function parseGeneralImageDeliveryGatePrepareResult(value: unknown): GeneralImageDeliveryGatePrepareResult | null {

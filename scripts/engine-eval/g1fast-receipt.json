@@ -1,0 +1,975 @@
+{
+  "base": "40bf5141d",
+  "sourceRevision": "764c9869b",
+  "paidCalls": 0,
+  "livePlannerCalls": 0,
+  "heldOutInputsOpened": 0,
+  "solver": {
+    "afterMemoryChange": true,
+    "sha256": "594c2dd21306ea68f32a8686d22578c4235942db1cd991fceb034ad5542d4dd8",
+    "planted": {
+      "cases": 80,
+      "unmixExecutedCases": 49,
+      "pixelDifferences": 0,
+      "exteriorWrites": 0,
+      "measurementDifferences": 0,
+      "singlePairedFasterCases": 49,
+      "medianMs": {
+        "main": 918.43,
+        "candidate": 394.0,
+        "pairedSaving": 409.25
+      },
+      "calls": {
+        "_uot_detect_plates": {
+          "baseCalls": 70,
+          "candidateCalls": 24
+        },
+        "_uot_detect_strokes": {
+          "baseCalls": 107,
+          "candidateCalls": 61
+        },
+        "_uot_estimate_overlay": {
+          "baseCalls": 95,
+          "candidateCalls": 55
+        },
+        "_uot_fit_drop_shadow": {
+          "baseCalls": 112,
+          "candidateCalls": 104
+        },
+        "_uot_fit_overlay_across_strokes": {
+          "baseCalls": 65,
+          "candidateCalls": 34
+        },
+        "_uot_fit_shadow_geometry": {
+          "baseCalls": 0,
+          "candidateCalls": 49
+        },
+        "_uot_rgb_to_lab_u8": {
+          "baseCalls": 165,
+          "candidateCalls": 85
+        },
+        "_uot_shadow_samples": {
+          "baseCalls": 0,
+          "candidateCalls": 51
+        },
+        "recover_refused_overlay": {
+          "baseCalls": 46,
+          "candidateCalls": 46
+        },
+        "refine_overlay_residue": {
+          "baseCalls": 12,
+          "candidateCalls": 12
+        },
+        "unmix_overlay_text": {
+          "baseCalls": 95,
+          "candidateCalls": 95
+        }
+      }
+    },
+    "frequencyDraw": {
+      "cases": 24,
+      "unmixExecutedCases": 9,
+      "pixelDifferences": 0,
+      "exteriorWrites": 0,
+      "measurementDifferences": 0,
+      "singlePairedFasterCases": 6,
+      "medianMs": {
+        "main": 4534.55,
+        "candidate": 4346.93,
+        "pairedSaving": 196.38
+      },
+      "calls": {
+        "_uot_detect_plates": {
+          "baseCalls": 16,
+          "candidateCalls": 14
+        },
+        "_uot_detect_strokes": {
+          "baseCalls": 18,
+          "candidateCalls": 16
+        },
+        "_uot_estimate_overlay": {
+          "baseCalls": 15,
+          "candidateCalls": 13
+        },
+        "_uot_fit_drop_shadow": {
+          "baseCalls": 18,
+          "candidateCalls": 18
+        },
+        "_uot_fit_overlay_across_strokes": {
+          "baseCalls": 5,
+          "candidateCalls": 4
+        },
+        "_uot_fit_shadow_geometry": {
+          "baseCalls": 0,
+          "candidateCalls": 9
+        },
+        "_uot_rgb_to_lab_u8": {
+          "baseCalls": 27,
+          "candidateCalls": 30
+        },
+        "_uot_shadow_samples": {
+          "baseCalls": 0,
+          "candidateCalls": 9
+        },
+        "recover_refused_overlay": {
+          "baseCalls": 2,
+          "candidateCalls": 2
+        },
+        "refine_overlay_residue": {
+          "baseCalls": 7,
+          "candidateCalls": 7
+        },
+        "unmix_overlay_text": {
+          "baseCalls": 11,
+          "candidateCalls": 11
+        }
+      }
+    },
+    "retained": {
+      "cases": 7,
+      "unmixExecutedCases": 7,
+      "pixelDifferences": 0,
+      "exteriorWrites": 0,
+      "measurementDifferences": 0,
+      "singlePairedFasterCases": 6,
+      "medianMs": {
+        "main": 2469.73,
+        "candidate": 1888.91,
+        "pairedSaving": 358.14
+      },
+      "calls": {
+        "_uot_detect_plates": {
+          "baseCalls": 16,
+          "candidateCalls": 14
+        },
+        "_uot_detect_strokes": {
+          "baseCalls": 17,
+          "candidateCalls": 14
+        },
+        "_uot_estimate_overlay": {
+          "baseCalls": 14,
+          "candidateCalls": 11
+        },
+        "_uot_fit_drop_shadow": {
+          "baseCalls": 18,
+          "candidateCalls": 18
+        },
+        "_uot_fit_overlay_across_strokes": {
+          "baseCalls": 5,
+          "candidateCalls": 4
+        },
+        "_uot_fit_shadow_geometry": {
+          "baseCalls": 0,
+          "candidateCalls": 8
+        },
+        "_uot_rgb_to_lab_u8": {
+          "baseCalls": 26,
+          "candidateCalls": 28
+        },
+        "_uot_shadow_samples": {
+          "baseCalls": 0,
+          "candidateCalls": 8
+        },
+        "recover_refused_overlay": {
+          "baseCalls": 3,
+          "candidateCalls": 3
+        },
+        "refine_overlay_residue": {
+          "baseCalls": 7,
+          "candidateCalls": 7
+        },
+        "unmix_overlay_text": {
+          "baseCalls": 10,
+          "candidateCalls": 10
+        }
+      }
+    },
+    "orderBalancedTailCheck": {
+      "order": [
+        "AB",
+        "BA",
+        "BA",
+        "AB"
+      ],
+      "samples": {
+        "01ce020c1039dd48": [
+          671.454,
+          915.335,
+          -557.286,
+          490.857
+        ],
+        "7057d29c76aa2d5d": [
+          -972.918,
+          -1463.815,
+          730.68,
+          -4986.177
+        ],
+        "89f51c393f25cc6d": [
+          8072.901,
+          6.936,
+          213.184,
+          1638.928
+        ],
+        "T3-custom": [
+          -30.58,
+          -40.455,
+          -192.109,
+          607.29
+        ]
+      },
+      "medianPairedSavingMs": {
+        "01ce020c1039dd48": 581.16,
+        "7057d29c76aa2d5d": -1218.37,
+        "89f51c393f25cc6d": 926.06,
+        "T3-custom": -35.52
+      },
+      "sha256": "7b7d1d73a5011ad930ab96696e49c2bec4dca65fc1205af68a8f131736b9f30c"
+    }
+  },
+  "census": {
+    "cases": 149,
+    "failures": {
+      "unexpected": 14,
+      "targetPositiveHits": 3,
+      "missingTargetHits": []
+    },
+    "predicates": 743,
+    "replayWorkerReachedCells": {
+      "unmix_overlay_text": 54,
+      "refine_overlay_residue": 9,
+      "_uot_shadow_samples": 49,
+      "_uot_fit_shadow_geometry": 47,
+      "_uot_detect_plates": 9,
+      "recover_refused_overlay": 52
+    },
+    "plantedResolved": 80,
+    "newDeliveryControls": [
+      {
+        "id": "delivery/layer-program-clean",
+        "bank": "oracle",
+        "allowed": true,
+        "expected": true,
+        "detail": {
+          "allowed": true,
+          "failures": [],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      },
+      {
+        "id": "delivery/layer-program-person",
+        "bank": "adversarial",
+        "allowed": false,
+        "expected": false,
+        "detail": {
+          "allowed": false,
+          "failures": [
+            "person-identity",
+            "person colour tone shifted"
+          ],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      },
+      {
+        "id": "delivery/layer-program-face",
+        "bank": "adversarial",
+        "allowed": false,
+        "expected": false,
+        "detail": {
+          "allowed": false,
+          "failures": [
+            "person-identity",
+            "person colour tone shifted"
+          ],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      },
+      {
+        "id": "delivery/layer-program-hand",
+        "bank": "adversarial",
+        "allowed": false,
+        "expected": false,
+        "detail": {
+          "allowed": false,
+          "failures": [
+            "person-identity",
+            "person colour tone shifted"
+          ],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      }
+    ],
+    "sha256": "b459e20d7d9cebea1623958c18fa11dea9c4195ba508b758e2c8833b1f993483"
+  },
+  "neighbours": {
+    "sha256": "6826e28de4f60447bc85b2243cbe7ddeae2cac788f020e3c1fa11f5878a4c4bc",
+    "cells": 429,
+    "failures": 29,
+    "failureObservations": 39,
+    "matchesHistoricalMainReceipt": true
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "nativePhoto": [
+      4000,
+      4000
+    ],
+    "loopbackWorkerStubbed": true,
+    "history": {
+      "before": 0,
+      "draft": 0,
+      "afterUndo": 0,
+      "kept": 1
+    },
+    "events": [
+      {
+        "name": "stub unhandled discover",
+        "ms": 14933
+      },
+      {
+        "name": "stub unhandled discover",
+        "ms": 16212
+      },
+      {
+        "name": "stub unhandled spend/ledger",
+        "ms": 16649
+      },
+      {
+        "name": "stub unhandled spend/ledger",
+        "ms": 16689
+      },
+      {
+        "name": "stub unhandled spend/ledger",
+        "ms": 17179
+      },
+      {
+        "name": "stub unhandled discover",
+        "ms": 17206
+      },
+      {
+        "name": "turn start plan",
+        "ms": 18787
+      },
+      {
+        "name": "prewarm",
+        "ms": 18949
+      },
+      {
+        "name": "turn end plan",
+        "ms": 19209
+      },
+      {
+        "name": "gate prepare layerProgram=true prompts=text",
+        "ms": 21621
+      },
+      {
+        "name": "turn start review",
+        "ms": 21715
+      },
+      {
+        "name": "turn end review",
+        "ms": 22160
+      },
+      {
+        "name": "gate evaluate",
+        "ms": 22161
+      },
+      {
+        "name": "stub unhandled cancel",
+        "ms": 22786
+      }
+    ],
+    "screenshotSha256": "e38bb3278d02637b3739b4d74f4382fb29966ce17c82e50f2b721bbb793e0495"
+  },
+  "fullFolderTests": {
+    "src/automationRuntime/generalImage": {
+      "files": 39,
+      "tests": 541,
+      "failures": 0
+    },
+    "scripts/generalImageWorker": {
+      "files": 146,
+      "tests": 1870,
+      "failures": 0
+    },
+    "other": {
+      "files": 2,
+      "tests": 28,
+      "failures": 0
+    }
+  },
+  "workerAudit": {
+    "cases": 447,
+    "mainFailures": 60,
+    "candidateFailures": 60,
+    "newFailures": [],
+    "pixelAuditExact": true,
+    "reachedCells": {
+      "unmix_overlay_text": 54,
+      "refine_overlay_residue": 14,
+      "_uot_shadow_samples": 54,
+      "_uot_fit_shadow_geometry": 32,
+      "_uot_detect_plates": 14,
+      "recover_refused_overlay": 52
+    },
+    "afterMemoryChange": true,
+    "sha256": "f6215104a1cdd794ed0be92cd23afdf6699ba0affa954869cfd834e30d4bbf67"
+  },
+  "packing": {
+    "minimumHeadroom": 1502,
+    "programsMeasured": 28,
+    "guardPassed": true
+  },
+  "typecheck": {
+    "appAndTestsExit": 0,
+    "scriptsExit": 0
+  },
+  "catalogue": {
+    "savedLooks": 30,
+    "rolePrograms": 30,
+    "exactMainDigests": true,
+    "mainReceiptSha256": "aee23c0cce174d2b003e40b3937f9abddd1cbc321c9b66cdcb704e3b0efc3b60",
+    "sha256": "2ffa09c1410f3f93b940db2b4ef8cfee8cd927e45c04334e762d9c197fd1ce23"
+  },
+  "mainIdentity": {
+    "initialPairedRun": "Both arms hit the 300-second offline case timeout after T3 and T4.",
+    "serialRetry": "The persistent candidate sandbox was killed on the unchanged donor path for v2-r06.",
+    "diagnostic": "The two changed measured-removal calls completed before the donor killed the reused container.",
+    "focusedRetry": "Both cases matched with fresh sandboxes and exact pinned-response reuse for byte-identical requests.",
+    "v1CombinedRetry": "Main completed 11 retained cases before the fresh 1024 MiB R03 donor sandbox was killed.",
+    "v1SplitRetry": "Original planted and retained runs are independent. The retained baseline resumes its 11 recorded cases with verified source hashes. Large donor misses get fresh 2048 MiB offline sandboxes.",
+    "retryOfflineCaseDeadlineMs": 1200000,
+    "retryNode": "24.20.0",
+    "retrySandboxBankWindow": 6,
+    "retryFreshSandboxForLargeDonor": true,
+    "retryReuseExactPinnedWorkerResponses": true,
+    "completed": {
+      "main-identity-v1-final.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 52,
+        "catalogueDigests": 60,
+        "banks": [
+          "v1",
+          "catalogue"
+        ],
+        "largeDonorMemory": "2048m",
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "780a5d95658b039a91d00a7a94ceca2a074fb34de8b58b158698bf92f232fe98"
+      },
+      "main-identity-v2-final.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 28,
+        "catalogueDigests": 0,
+        "banks": [
+          "physics-v2"
+        ],
+        "largeDonorMemory": null,
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "5cb9cfec4db731dffeead174381a034c4ad71e42468d1f74f48a64b8801a2a24"
+      },
+      "main-identity-retained-final.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 14,
+        "catalogueDigests": 0,
+        "banks": [
+          "retained"
+        ],
+        "largeDonorMemory": "2048m",
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "304e1c33a8109fc1d93975829258e512e69cae9a1f80cfb831cce8bfb906e32f"
+      },
+      "main-identity-fresh-focus.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 2,
+        "catalogueDigests": 0,
+        "banks": [
+          "physics-v2"
+        ],
+        "largeDonorMemory": null,
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "186afac42f7385ff3b62c70da6f7f180f4fd4048d1b1c95e799ed6cc47f05ce7"
+      }
+    }
+  },
+  "nativeSamLatencyReplay": [
+    {
+      "id": "T4-mailbox-text-04__r1",
+      "kind": "overlay-text",
+      "photoSha256": "653bace917cf0a255188c875e9794591eb06392cc7686a3bda73c7db5ca09e35",
+      "planningMs": 19957,
+      "modelRankMs": 16217,
+      "reviewMs": 21116,
+      "afterReviewMs": 16709,
+      "fixedCpu": 90034,
+      "fixedPostDraft": 55350,
+      "groundingPrompts": [
+        "red promotional overlay text"
+      ],
+      "timings": [
+        {
+          "mode": "base",
+          "warmMs": 0,
+          "groundMs": 3056,
+          "gateMs": 3834,
+          "hits": 0,
+          "singleCalls": 10,
+          "batchCalls": 0,
+          "instances": 1,
+          "veto": [],
+          "firstDraftMs": 129264,
+          "finalMs": 184614
+        },
+        {
+          "mode": "warm-only",
+          "warmMs": 644,
+          "groundMs": 2500,
+          "gateMs": 3777,
+          "hits": 0,
+          "singleCalls": 10,
+          "batchCalls": 0,
+          "instances": 1,
+          "veto": [],
+          "firstDraftMs": 128708,
+          "finalMs": 184058
+        },
+        {
+          "mode": "batch-only",
+          "warmMs": 0,
+          "groundMs": 3016,
+          "gateMs": 1586,
+          "hits": 0,
+          "singleCalls": 1,
+          "batchCalls": 1,
+          "instances": 0,
+          "veto": [],
+          "firstDraftMs": 129224,
+          "finalMs": 184574
+        },
+        {
+          "mode": "combined",
+          "warmMs": 637,
+          "groundMs": 2457,
+          "gateMs": 1565,
+          "hits": 0,
+          "singleCalls": 1,
+          "batchCalls": 1,
+          "instances": 0,
+          "veto": [],
+          "firstDraftMs": 128665,
+          "finalMs": 184015
+        }
+      ]
+    },
+    {
+      "id": "H07__r1",
+      "kind": "color-variant",
+      "photoSha256": "77458456c36270a294de04aa95712fcac14b421b544c82275b7e5bdcb483406b",
+      "planningMs": 12528,
+      "modelRankMs": 24758,
+      "reviewMs": 16387,
+      "afterReviewMs": 0,
+      "fixedCpu": 11818,
+      "fixedPostDraft": 28743,
+      "groundingPrompts": [
+        "locker door"
+      ],
+      "timings": [
+        {
+          "mode": "base",
+          "warmMs": 0,
+          "groundMs": 3103,
+          "gateMs": 2991,
+          "hits": 0,
+          "singleCalls": 10,
+          "batchCalls": 0,
+          "instances": 1,
+          "veto": [],
+          "firstDraftMs": 52207,
+          "finalMs": 80950
+        },
+        {
+          "mode": "warm-only",
+          "warmMs": 636,
+          "groundMs": 2579,
+          "gateMs": 2838,
+          "hits": 0,
+          "singleCalls": 10,
+          "batchCalls": 0,
+          "instances": 1,
+          "veto": [],
+          "firstDraftMs": 51683,
+          "finalMs": 80426
+        },
+        {
+          "mode": "batch-only",
+          "warmMs": 0,
+          "groundMs": 3129,
+          "gateMs": 2019,
+          "hits": 1,
+          "singleCalls": 1,
+          "batchCalls": 1,
+          "instances": 3,
+          "veto": [],
+          "firstDraftMs": 52233,
+          "finalMs": 80976
+        },
+        {
+          "mode": "combined",
+          "warmMs": 654,
+          "groundMs": 2619,
+          "gateMs": 2071,
+          "hits": 1,
+          "singleCalls": 1,
+          "batchCalls": 1,
+          "instances": 3,
+          "veto": [],
+          "firstDraftMs": 51723,
+          "finalMs": 80466
+        }
+      ]
+    },
+    {
+      "id": "H09__r1",
+      "kind": "background",
+      "photoSha256": "f379182dfde0a3c37bea7bdf43791d5f637c7ecfb2510cbf5d4d0828eb19e5ea",
+      "planningMs": 20648,
+      "modelRankMs": 0,
+      "reviewMs": 31928,
+      "afterReviewMs": 0,
+      "fixedCpu": 25073,
+      "fixedPostDraft": 34939,
+      "groundingPrompts": [
+        "person",
+        "face"
+      ],
+      "timings": [
+        {
+          "mode": "base",
+          "warmMs": 0,
+          "groundMs": 3103,
+          "gateMs": 5729,
+          "hits": 0,
+          "singleCalls": 11,
+          "batchCalls": 0,
+          "instances": 1,
+          "veto": [],
+          "firstDraftMs": 48824,
+          "finalMs": 83763
+        },
+        {
+          "mode": "warm-only",
+          "warmMs": 658,
+          "groundMs": 2601,
+          "gateMs": 5585,
+          "hits": 0,
+          "singleCalls": 11,
+          "batchCalls": 0,
+          "instances": 1,
+          "veto": [],
+          "firstDraftMs": 48322,
+          "finalMs": 83261
+        },
+        {
+          "mode": "batch-only",
+          "warmMs": 0,
+          "groundMs": 3108,
+          "gateMs": 790,
+          "hits": 2,
+          "singleCalls": 2,
+          "batchCalls": 1,
+          "instances": 0,
+          "veto": [],
+          "firstDraftMs": 48829,
+          "finalMs": 83768
+        },
+        {
+          "mode": "combined",
+          "warmMs": 645,
+          "groundMs": 2617,
+          "gateMs": 798,
+          "hits": 2,
+          "singleCalls": 2,
+          "batchCalls": 1,
+          "instances": 0,
+          "veto": [],
+          "firstDraftMs": 48338,
+          "finalMs": 83277
+        }
+      ]
+    },
+    {
+      "id": "L-grounding-medium__r1",
+      "kind": "composite",
+      "photoSha256": "000258a4c63522a49b9a631e5b27a83e373497f2edaaf2bfd69dbfd6bac8304d",
+      "planningMs": 18044,
+      "modelRankMs": 17092,
+      "reviewMs": 15679,
+      "afterReviewMs": 0,
+      "fixedCpu": 7019,
+      "fixedPostDraft": 33741,
+      "groundingPrompts": [
+        "person",
+        "face"
+      ],
+      "timings": [
+        {
+          "mode": "base",
+          "warmMs": 0,
+          "groundMs": 3210,
+          "gateMs": 4822,
+          "hits": 0,
+          "singleCalls": 11,
+          "batchCalls": 0,
+          "instances": 14,
+          "veto": [],
+          "firstDraftMs": 45365,
+          "finalMs": 79106
+        },
+        {
+          "mode": "warm-only",
+          "warmMs": 633,
+          "groundMs": 2694,
+          "gateMs": 4756,
+          "hits": 0,
+          "singleCalls": 11,
+          "batchCalls": 0,
+          "instances": 14,
+          "veto": [],
+          "firstDraftMs": 44849,
+          "finalMs": 78590
+        },
+        {
+          "mode": "batch-only",
+          "warmMs": 0,
+          "groundMs": 3224,
+          "gateMs": 1877,
+          "hits": 2,
+          "singleCalls": 2,
+          "batchCalls": 1,
+          "instances": 7,
+          "veto": [],
+          "firstDraftMs": 45379,
+          "finalMs": 79120
+        },
+        {
+          "mode": "combined",
+          "warmMs": 629,
+          "groundMs": 2666,
+          "gateMs": 1819,
+          "hits": 2,
+          "singleCalls": 2,
+          "batchCalls": 1,
+          "instances": 7,
+          "veto": [],
+          "firstDraftMs": 44821,
+          "finalMs": 78562
+        }
+      ]
+    }
+  ],
+  "gateMutation": [
+    {
+      "prompt": "person",
+      "clean": {
+        "allowed": true,
+        "failures": [],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      },
+      "guarded": {
+        "allowed": false,
+        "failures": [
+          "person-identity",
+          "person colour tone shifted"
+        ],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      },
+      "mutation": {
+        "allowed": true,
+        "failures": [],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      }
+    },
+    {
+      "prompt": "face",
+      "clean": {
+        "allowed": true,
+        "failures": [],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      },
+      "guarded": {
+        "allowed": false,
+        "failures": [
+          "person-identity",
+          "person colour tone shifted"
+        ],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      },
+      "mutation": {
+        "allowed": true,
+        "failures": [],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      }
+    },
+    {
+      "prompt": "hand",
+      "clean": {
+        "allowed": true,
+        "failures": [],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      },
+      "guarded": {
+        "allowed": false,
+        "failures": [
+          "person-identity",
+          "person colour tone shifted"
+        ],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      },
+      "mutation": {
+        "allowed": true,
+        "failures": [],
+        "measured": [
+          "person-identity"
+        ],
+        "batches": 1,
+        "prompts": [
+          "text",
+          "person",
+          "face",
+          "hand"
+        ]
+      }
+    }
+  ],
+  "plantedDeliveryControls": {
+    "nativeSam": true,
+    "scopedTruthCandidates": true,
+    "cases": 52,
+    "batches": 52,
+    "instancesDetectedCases": 4,
+    "vetoes": [],
+    "sha256": "1aec5da8cc4c292fe598703b4ed65714e2d03f43b32d61991dee6344658e2dee"
+  }
+}

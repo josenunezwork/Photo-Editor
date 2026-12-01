@@ -1,13 +1,13 @@
 /** Exercise delivery admission and verification without opening the worker service. */
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import type { GeneralImageAsset, GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { GeneralImageDeliveryGateCache, parseDeliveryGateOperation } from '../generalImageWorker/deliveryGate';
 import { rect } from './neighbourAttackCases';
 import { maskFor } from './neighbourAttackHost';
 
-export async function replayDeliveryGate(kind: 'clean' | 'recolour' | 'unprepared') {
+export async function replayDeliveryGate(kind: 'clean' | 'recolour' | 'unprepared', protectedPrompt?: 'person' | 'face' | 'hand') {
   const size = { width: 96, height: 96 };
   const person = maskFor(size, [rect(24, 24, 48, 48)]);
   const sourceBytes = new Uint8Array(size.width * size.height * 4);
@@ -24,18 +24,27 @@ export async function replayDeliveryGate(kind: 'clean' | 'recolour' | 'unprepare
   }
   const candidate: GeneralImageCandidate = {
     id: 'candidate', pixels: makePixels(candidateBytes), summary: 'Identity gate control',
+    ...(protectedPrompt ? { layerProgram: true as const } : {}),
     hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: null, requirementIds: [], metRequirementIds: [],
     measurement: { changedPixels: 0, totalPixels: person.length, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels: person.length },
   };
+  let batches = 0;
+  const prompts: string[] = [];
+  async function segment(request: Sam31Request): Promise<Sam31Response> {
+    if (request.mode === 'text') prompts.push(request.text);
+    const masks = request.mode === 'text' && request.text === (protectedPrompt ?? 'person')
+      ? [0.79, 0.94, 0.91].map(score => ({ alpha8Base64: Buffer.from(person).toString('base64'), score, scoreKind: 'detector-confidence' as const }))
+      : [];
+    return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256,
+      ...size, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps',
+      mode: request.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
+  }
   const cache = new GeneralImageDeliveryGateCache({
     segmenter: {
-      async segment(request): Promise<Sam31Response> {
-        const masks = request.mode === 'text' && request.text === 'person'
-          ? [0.79, 0.94, 0.91].map(score => ({ alpha8Base64: Buffer.from(person).toString('base64'), score, scoreKind: 'detector-confidence' as const }))
-          : [];
-        return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256,
-          ...size, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps',
-          mode: request.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
+      segment,
+      async segmentTextBatch(requests) {
+        batches++;
+        return Promise.all(requests.map(segment));
       },
     },
   });
@@ -54,5 +63,6 @@ export async function replayDeliveryGate(kind: 'clean' | 'recolour' | 'unprepare
     },
   });
   const outcome = await gate(candidate, { taskId: 'census-delivery', source, intentEpoch: 0, target: null, signal: AbortSignal.timeout(10_000) });
-  return { allowed: outcome.pass, failures: outcome.failures, measured: outcome.measured };
+  if (protectedPrompt && (batches !== 1 || !prompts.includes(protectedPrompt))) throw new Error('The LayerProgram gate did not batch the protected prompt.');
+  return { allowed: outcome.pass, failures: outcome.failures, measured: outcome.measured, batches, prompts };
 }

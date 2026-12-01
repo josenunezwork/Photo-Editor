@@ -380,6 +380,11 @@ export type StandardLayerEdgeReplay =
   | Readonly<{ kind: 'seam'; continuation: NonNullable<RgbCrop['seamContinuation']> }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
+  kind: 'studio-shadow';
+  atlas: PartAtlas;
+  source: Extract<Source, { op: string }>;
+  targetsBackdrop: boolean;
+}> | Readonly<{
   kind: 'silhouette';
   backdrop: Rgb | null;
   softness: number;

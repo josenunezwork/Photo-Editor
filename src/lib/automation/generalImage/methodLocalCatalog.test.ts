@@ -140,6 +140,16 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: 'fe1100a1c1192c06fd0a3679be30ebcf03d5f741a482d2f574b0a74df3f00279',
     equivalent: '38548169a1833b8cd233aa87394aba3ff3308dc6c47dbcc8d4cb5efa56a6e376',
   }],
+  ['src/lib/segmentation/sam31Protocol.ts', {
+    // The worker batch names the existing text request shape without changing its validation.
+    qualified: 'e3d387c25e98855d92b74988ceaea14cafa2d8b6b1535572c1d5eb2131af7063',
+    equivalent: '244e4abca6b5e01150fec12f4b9c688f7ce13452c0d196570cf730478c654e0e',
+  }],
+  ['scripts/generalImageWorker/sam31Runner.ts', {
+    // Saved Looks keep the qualified single-request wire and response checks when the worker supports batching.
+    qualified: 'd6238e7f05b3e3a2de628ed9b92654448caccbdf4c3f3826986ab9834fe37619',
+    equivalent: '65bcbc4177cdf0807cdf130da47eba22fc14b6dd8e7116731ce9e6ba5f4b65a1',
+  }],
 ]);
 
 const additionalPinnedSources = [

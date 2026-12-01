@@ -150,7 +150,8 @@ import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralIm
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { parseSamSelectionRequest } from '@/lib/segmentation/samSelectionProtocol';
-import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_BYTES, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
+import { Sam31TextCache } from './sam31TextCache';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_BYTES, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 
 // ── 1. Contracts and request helpers ───────────────────────────────────────
 
@@ -172,7 +173,7 @@ export interface GeneralImageComputeRunner {
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
-export interface Sam31WorkerRunner { childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
+export interface Sam31WorkerRunner { segmentTextBatch?(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>; childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
   readonly experimentalLocalSkills?: boolean;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
@@ -700,6 +701,34 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     try { return await execute(); }
     finally { release(); }
   }
+  const sceneTextCache = new Sam31TextCache();
+  async function segmentTextBatch(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]> {
+    return runSam(signal, () => timeImageWorkerPhase('sam', async () => {
+      signal.throwIfAborted();
+      const results = requests.map(request => sceneTextCache.get(request));
+      const missingIndexes = results.flatMap((result, index) => result ? [] : [index]);
+      const missing = missingIndexes.map(index => requests[index]!);
+      if (missing.length > 0) {
+        if (rawSam?.segmentTextBatch && missing.length > 1) {
+          const responses = await rawSam.segmentTextBatch(missing, AbortSignal.any([signal, prewarmShutdown.signal]));
+          signal.throwIfAborted();
+          if (responses.length !== missing.length) throw new Error('sam31-invalid-output');
+          for (const [index, response] of responses.entries()) results[missingIndexes[index]!] = response;
+        } else {
+          for (const index of missingIndexes) {
+            signal.throwIfAborted();
+            const request = requests[index]!;
+            results[index] = await (rawSam?.segmentShared
+              ? rawSam.segmentShared(request, signal, prewarmShutdown.signal)
+              : rawSam!.segment(request, signal));
+          }
+        }
+        signal.throwIfAborted();
+        for (const index of missingIndexes) sceneTextCache.set(requests[index]!, results[index]!);
+      }
+      return results.map(result => result!);
+    }));
+  }
   const options: GeneralImageWorkerServiceOptions = {
     ...rawOptions,
     runner: {
@@ -720,6 +749,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const shutdown = AbortSignal.any([signal, prewarmShutdown.signal]);
         return runSam(shutdown, () => rawSam.warmup!(shutdown));
       }),
+      segmentTextBatch,
       prewarmPhoto: rawSam.prewarmPhoto && ((source, signal, shutdown) =>
         runSam(signal, () => timeImageWorkerPhase('photo-warmup', () => rawSam.prewarmPhoto!(source, signal, shutdown)))),
     },
@@ -1708,7 +1738,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!actualSha || actualSha !== parsed.sourceSha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
         releaseSlot = await scheduler.acquireNative(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
-        const tools = createWorkerSceneModelTools(parsed.source, parsed.sourceSha256, sam);
+        const tools = createWorkerSceneModelTools(parsed.source, parsed.sourceSha256, {
+          segment: async (query, signal) => query.mode === 'text'
+            ? (await segmentTextBatch([query], signal))[0]!
+            : sam.segment(query, signal),
+        });
         let result: GeneralImageSceneSamResult;
         if (parsed.kind === 'count-glass-panes') {
           const detected = await tools.countGlassPanes?.(controller.signal) ?? null;

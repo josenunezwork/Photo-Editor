@@ -6,8 +6,10 @@ export const GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 = 'general-image-delivery-gat
 export type GeneralImageDeliveryGateEvaluateVersion =
   | typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA
   | typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2;
-/** The research pool's frozen product prompts are mandatory coverage; people are always segmented separately. */
+/** Legacy identity check coverage for callers that do not provide LayerProgram context. */
 export const GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS = /*#__PURE__*/ Object.freeze(['mailbox', 'mailboxes', 'mailbox units', 'locker', 'storage lockers', 'wall of lockers', 'wall-mounted mailboxes', 'computer monitor'] as const);
+export const GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS = Object.freeze(['person', 'face', 'hand'] as const);
+export const GENERAL_IMAGE_LAYER_PROGRAM_PRODUCT_PROMPT_LIMIT = 4;
 export const GENERAL_IMAGE_DELIVERY_GATE_LIMITS = /*#__PURE__*/ Object.freeze({ maxProductPrompts: 12, maxPromptCharacters: 120, maxInstances: 16, maxUnmeasuredCharacters: 200, maxFailureReasons: 16, maxFailureReasonCharacters: 200, maxNotes: 16, maxNoteCharacters: 200 });
 
 export interface GeneralImageDeliveryGateStatus {
@@ -21,6 +23,7 @@ export interface GeneralImageDeliveryGatePrepareRequest {
   readonly taskId: string;
   readonly source: GeneralImagePixels;
   readonly productPrompts: readonly string[];
+  readonly layerProgram?: true;
 }
 export interface GeneralImageDeliveryGateInstance {
   readonly id: string;

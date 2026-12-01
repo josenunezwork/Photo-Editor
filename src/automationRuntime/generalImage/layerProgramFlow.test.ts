@@ -92,6 +92,33 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each([true, false])('overlaps warmup with planning only with preview sharing (%s)', async sharePreviews => {
+    let finishPlanning!: (value: null) => void;
+    let failWarmup!: (error: Error) => void;
+    const planning = new Promise<null>(resolve => { finishPlanning = resolve; });
+    const warmup = new Promise<void>((_resolve, reject) => { failWarmup = reject; });
+    const propose = vi.fn(() => planning);
+    const prewarm = vi.fn(() => warmup);
+    const signal = new AbortController().signal;
+    const result = runLayerProgramFlow({
+      programId: 'warmup', sourceSha256: 'a'.repeat(64), workingSource: makeSolidRaster(64, 64, 1, 2, 3),
+      scene: baseScene, atlas: makeAtlas(64, 64, {}, {}), pace: 'until-accepted',
+      sharePreviews, imageServicesAllowed: false, prewarm, signal,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }), propose,
+    });
+    await vi.waitFor(() => expect(propose).toHaveBeenCalledOnce());
+    if (sharePreviews) {
+      expect(prewarm).toHaveBeenCalledExactlyOnceWith(signal);
+      expect(propose.mock.invocationCallOrder[0]).toBeLessThan(prewarm.mock.invocationCallOrder[0]!);
+    } else {
+      expect(prewarm).not.toHaveBeenCalled();
+    }
+    finishPlanning(null);
+    expect((await result).status).toBe('cannot-meet');
+    if (sharePreviews) failWarmup(new Error('Unavailable'));
+  });
+
   it.each(['refuse', 'auto'] as const)('runs the selective crop planner reply with padding=%s', async padding => {
     const raster = makeSolidRaster(64, 64, 245, 244, 243);
     const plan = {

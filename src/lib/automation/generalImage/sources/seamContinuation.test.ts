@@ -218,6 +218,13 @@ describe('single witnessed seam continuation', () => {
     const kept = renderLayerProgramPublication(native.marked, steps, nativeAllowed).after;
     expect(exteriorWrites(native.marked, kept, nativeAllowed)).toBe(0);
     expect(error(kept, native.truth, nativeInterior)).toBeLessThan(4);
+
+    for (const [photo, permission] of [[workingSource, allowed], [native.marked, nativeAllowed]] as const) {
+      const partial = permission.map((value, i) => value && i % 3 === 0 ? 128 : value);
+      const fullyAdmitted = partial.map(value => value === 255 ? 255 : 0);
+      const after = renderLayerProgramPublication(photo, steps, partial).after;
+      expect(exteriorWrites(photo, after, fullyAdmitted)).toBe(0);
+    }
   });
 
 });

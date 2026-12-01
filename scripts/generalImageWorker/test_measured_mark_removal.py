@@ -23,6 +23,35 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
             _removal_opaque_ink=overlay_recovery._removal_opaque_ink,
         ))
 
+    def test_shadow_geometry_is_shared_without_relaxing_directional_admission(self):
+        luma = np.zeros(self.mask.shape, dtype=np.float32)
+        samples = (None, None, None, None, 0.01, None)
+        fit = (np.ones_like(luma), luma)
+        evidence = {}
+        with patch.object(overlay_recovery, "_uot_shadow_samples", return_value=samples) as sample, patch.object(
+                overlay_recovery, "_uot_fit_shadow_geometry", return_value=(1.0, fit)) as solve:
+            self.assertIs(overlay_recovery._uot_fit_drop_shadow(luma, self.mask, evidence=evidence), fit)
+            self.assertIsNone(overlay_recovery._uot_fit_drop_shadow(luma, self.mask, directional=True, evidence=evidence))
+        sample.assert_called_once()
+        solve.assert_called_once()
+
+    def test_measured_unmix_reuses_source_evidence_and_skips_unusable_plate_fits(self):
+        self.source[self.mask, :3] = (185, 55, 46)
+        fit = {"isTranslucent": True, "pairs": 20, "pairedSurfaceSpan": 24.9, "fitMae": 1.0}
+        evidence = {}
+        with patch.object(overlay_recovery, "_uot_fit_drop_shadow", return_value=None), patch.object(
+                overlay_recovery, "_uot_fit_overlay_across_strokes", return_value=fit) as estimate, patch.object(
+                overlay_recovery, "_uot_rgb_to_lab_u8", wraps=overlay_recovery._uot_rgb_to_lab_u8) as lab, patch.object(
+                overlay_recovery, "_uot_detect_plates") as plates:
+            for boundary in (False, True):
+                result = unmix_overlay_text(self.source, self.mask, edit_mask=self.mask, report_opacity_evidence=True,
+                                            allow_boundary_recovery=boundary, _measured_evidence=evidence,
+                                            _require_measured_fit=True)
+                np.testing.assert_array_equal(result["pixels"], self.source)
+        estimate.assert_called_once()
+        lab.assert_called_once()
+        plates.assert_not_called()
+
     def run_edit(self, source, *, lama=None, vent_guard=False):
         permission = np.zeros_like(source)
         permission[self.mask, 3] = 255
