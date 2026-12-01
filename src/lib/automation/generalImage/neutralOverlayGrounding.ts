@@ -66,13 +66,16 @@ function captionInk(data: Uint8Array, { width, height }: PixelRect): Uint8Array 
   // stripe or a region of coloured product. Separate lines or far-apart groups stay ambiguous.
   const tolerance = Math.max(2, bounds.height * 0.2);
   let previousRight: number | undefined;
+  let shapedGlyphs = 0;
   for (const { box, pixels } of [...components].sort((a, b) => a.box.x - b.box.x)) {
     if (box.y - bounds.y > tolerance || bounds.y + bounds.height - box.y - box.height > tolerance
       || box.width > box.height * 1.35 || pixels < box.height
       || (previousRight !== undefined && (box.x <= previousRight || box.x - previousRight > bounds.height * 0.55))) return null;
+    if (box.width >= 3 && pixels <= box.width * box.height * 0.8) shapedGlyphs++;
     previousRight = box.x + box.width;
   }
-  return alpha;
+  // A row of colour swatches can share a baseline and pigment without containing lettering.
+  return shapedGlyphs >= 2 ? alpha : null;
 }
 
 /** Rechecks a detached scene hypothesis against the original RGB, including its clean collar. */

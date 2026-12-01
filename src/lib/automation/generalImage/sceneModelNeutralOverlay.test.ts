@@ -119,6 +119,11 @@ describe('neutral overlay grounding', () => {
   it.each([
     ['near-grey', () => photo([110, 112, 109, 255])],
     ['printed lettering', () => photo(red, 108, 80)],
+    ['colour swatches', () => {
+      const image = photo(red, 108, 80);
+      for (let i = 0; i < 5; i++) image.paint(108 + i * 16, 189, 12, 18, blue);
+      return image;
+    }],
     ['two captions', () => {
       const image = photo(red);
       image.caption(170, 7, blue);
