@@ -6,7 +6,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 
 import { useEditorStore } from './editorStore';
-import { expandAncestorGroups, insertLayer, parentForNewLayer, reorderLayerSet } from './layerStateHelpers';
+import { expandAncestorGroups, insertLayer, isolateLayerVisibilityInDocument, parentForNewLayer, reorderLayerSet } from './layerStateHelpers';
 
 function collapsedStack() {
   const background = createRasterLayer({ height: 40, id: 'background', name: 'Background', width: 40 });
@@ -99,6 +99,77 @@ describe('reorderLayerSet into a collapsed group', () => {
 
     expect(reorderLayerSet(document, ['inner'], 'inner', 'inside')).toBe(document);
     expect(reorderLayerSet(document, ['outer'], 'child', 'inside')).toBe(document);
+  });
+});
+
+describe('layer visibility isolation', () => {
+  it.each([true, false])('keeps the clipping base with original visibility %s and undoes solo in one step', (baseVisible) => {
+    const size = { height: 40, width: 40 };
+    const backdrop = createRasterLayer({ ...size, id: 'backdrop', name: 'Backdrop' });
+    const base = createRasterLayer({ ...size, id: 'base', name: 'Base', visible: baseVisible });
+    const otherClip = createRasterLayer({ ...size, id: 'other-clip', name: 'Other clip', clipToBelow: true });
+    const target = createRasterLayer({ ...size, id: 'target', name: 'Target', clipToBelow: true });
+    useEditorStore.getState().setDocument(createDocument({
+      ...size, name: 'Clipping run', layers: [backdrop, base, otherClip, target], activeLayerId: target.id,
+    }));
+    const before = useEditorStore.getState().document!;
+
+    useEditorStore.getState().isolateLayerVisibility(target.id);
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers).toEqual([
+      { ...backdrop, visible: false },
+      { ...base, visible: true },
+      { ...otherClip, visible: false },
+      target,
+    ]);
+    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Show only layer']);
+    useEditorStore.getState().isolateLayerVisibility(target.id);
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    useEditorStore.getState().undo();
+
+    expect(useEditorStore.getState().document).toEqual(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('retains the bases of a clipped child and its clipped parent, with each base group’s child visibility intact', () => {
+    const size = { height: 40, width: 40 };
+    const outerBase = createGroupLayer({ ...size, id: 'outer-base', name: 'Outer base' });
+    const outerArt = createRasterLayer({ ...size, id: 'outer-art', name: 'Outer art', parentId: outerBase.id });
+    const hiddenArt = createRasterLayer({ ...size, id: 'hidden-art', name: 'Hidden art', parentId: outerBase.id, visible: false });
+    const outer = createGroupLayer({ ...size, id: 'outer', name: 'Outer clip', clipToBelow: true, visible: false });
+    const innerBase = createGroupLayer({ ...size, id: 'inner-base', name: 'Inner base', parentId: outer.id, visible: false });
+    const innerArt = createRasterLayer({ ...size, id: 'inner-art', name: 'Inner art', parentId: innerBase.id });
+    const target = createRasterLayer({ ...size, id: 'target', name: 'Target', parentId: outer.id, clipToBelow: true, visible: false });
+    const peer = createRasterLayer({ ...size, id: 'peer', name: 'Peer', parentId: outer.id, clipToBelow: true });
+    const document = createDocument({
+      ...size, name: 'Nested clipping runs', layers: [outerBase, outerArt, hiddenArt, outer, innerBase, innerArt, target, peer],
+    });
+
+    const after = isolateLayerVisibilityInDocument(document, target.id);
+
+    expect(after.layers).toEqual([
+      outerBase, outerArt, hiddenArt,
+      { ...outer, visible: true },
+      { ...innerBase, visible: true }, innerArt,
+      { ...target, visible: true }, { ...peer, visible: false },
+    ]);
+  });
+
+  it('preserves the existing child visibility of a soloed group and ignores an unknown target', () => {
+    const size = { height: 40, width: 40 };
+    const backdrop = createRasterLayer({ ...size, id: 'backdrop', name: 'Backdrop' });
+    const target = createGroupLayer({ ...size, id: 'target', name: 'Target', visible: false });
+    const hiddenBase = createRasterLayer({ ...size, id: 'base', name: 'Hidden base', parentId: target.id, visible: false });
+    const clipped = createRasterLayer({ ...size, id: 'clip', name: 'Clip', parentId: target.id, clipToBelow: true });
+    const document = createDocument({ ...size, name: 'Group solo', layers: [backdrop, target, hiddenBase, clipped] });
+
+    expect(isolateLayerVisibilityInDocument(document, target.id).layers).toEqual([
+      { ...backdrop, visible: false }, { ...target, visible: true }, hiddenBase, clipped,
+    ]);
+    expect(isolateLayerVisibilityInDocument(document, 'missing')).toBe(document);
   });
 });
 
