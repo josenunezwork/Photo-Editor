@@ -155,6 +155,28 @@ describe('planIncrementalComposite — mapping and snapping', () => {
     }
   });
 
+  it('includes a feathered mask edit’s reach across a tile boundary', () => {
+    const layer = { ...raster('L'), hasMask: true, maskProperties: { inverted: true, feather: 24 } };
+    const document = doc([layer]);
+    const rect = { x: 264, y: 380, w: 14, h: 14 };
+
+    expect(planIncrementalComposite(document, [edit('L', rect, 'mask')])).toEqual({
+      mode: 'region', docRect: { x: 0, y: 256, w: 512, h: 256 },
+    });
+    expect(planIncrementalComposite(document, [edit('L', rect)])).toEqual({
+      mode: 'region', docRect: { x: 256, y: 256, w: 256, h: 256 },
+    });
+  });
+
+  it('recomposites fully when the painted mask moves independently of its layer', () => {
+    const layer = { ...raster('L'), hasMask: true, maskProperties: { offset: { x: 285, y: 0 } } };
+    const document = doc([layer]);
+    const rect = { x: 12, y: 380, w: 14, h: 14 };
+
+    expect(planIncrementalComposite(document, [edit('L', rect, 'mask')]).mode).toBe('full');
+    expect(planIncrementalComposite(document, [edit('L', rect)]).mode).toBe('region');
+  });
+
   it('admits an invisible edited layer (replay redraws identically)', () => {
     const document = doc([raster('bg'), { ...raster('L'), visible: false }]);
     const plan = planIncrementalComposite(document, [edit('L', { x: 10, y: 10, w: 4, h: 4 })]);
