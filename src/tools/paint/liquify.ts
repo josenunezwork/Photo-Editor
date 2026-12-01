@@ -51,6 +51,52 @@ export function liquifyGridSize(layerWidth: number, layerHeight: number, maxEdge
   };
 }
 
+/** A top-down layer-pixel rectangle (same shape as `PixelRegionRect`). */
+export interface LiquifyPixelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The top-down layer-pixel rectangle the warp shader can change for `field`, or
+ * `null` when the field holds no displacement. The shader bilinearly reads the
+ * grid at `(p + 0.5) * grid / layer - 0.5`, so a pixel moves only when one of the
+ * two cells around it on each axis is non-zero; every other pixel is copied
+ * exactly. One pixel of margin absorbs GPU interpolation rounding.
+ */
+export function liquifyFieldPixelBounds(field: LiquifyField, layerWidth: number, layerHeight: number): LiquifyPixelRect | null {
+  const { width, height, data } = field;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let gy = 0; gy < height; gy += 1) {
+    const row = gy * width * 2;
+    for (let gx = 0; gx < width; gx += 1) {
+      if (data[row + gx * 2] === 0 && data[row + gx * 2 + 1] === 0) continue;
+      if (gx < minX) minX = gx;
+      if (gx > maxX) maxX = gx;
+      if (gy < minY) minY = gy;
+      if (gy > maxY) maxY = gy;
+    }
+  }
+
+  if (maxX < 0 || layerWidth <= 0 || layerHeight <= 0) {
+    return null;
+  }
+
+  const scaleX = layerWidth / width;
+  const scaleY = layerHeight / height;
+  const left = Math.max(0, Math.floor((minX - 0.5) * scaleX - 0.5) - 1);
+  const top = Math.max(0, Math.floor((minY - 0.5) * scaleY - 0.5) - 1);
+  const right = Math.min(layerWidth, Math.ceil((maxX + 1.5) * scaleX - 0.5) + 1);
+  const bottom = Math.min(layerHeight, Math.ceil((maxY + 1.5) * scaleY - 0.5) + 1);
+  return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : null;
+}
+
 /**
  * Accumulate one brush dab into the displacement field. The four modes write a
  * different per-cell offset vector, all weighted by a smooth radial falloff:

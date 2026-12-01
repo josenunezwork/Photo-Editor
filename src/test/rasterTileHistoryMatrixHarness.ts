@@ -494,6 +494,203 @@ export function runSmudgePencilLargePhotoSequence(backend: MatrixBackend) {
 }
 
 /**
+ * Two Liquify Push strokes through the real canvas interaction and WebGL2 warp.
+ *
+ * Layer textures are stored bottom-up while the displacement grid is built
+ * top-down, so a warp that reads the grid without converting warps the band
+ * mirrored about the horizontal centre line instead of the band under the
+ * brush, with the vertical push reversed. Each stroke must land under the
+ * brush (already mid-drag), move content the way the cursor moved, retain only
+ * the tiles it touched, and Undo/Redo bit-exactly.
+ */
+export function runLiquifyStrokeSequence(backend: MatrixBackend) {
+  const { width, height, compositor, bridge } = backend;
+  const host = globalThis.document.createElement('div');
+  globalThis.document.body.appendChild(host);
+  const stageEl = globalThis.document.createElement('div');
+  stageEl.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+  stageEl.setPointerCapture = () => undefined;
+  stageEl.releasePointerCapture = () => undefined;
+  stageEl.hasPointerCapture = () => true;
+
+  // R ramps with x across the first stroke, G ramps with y across the second,
+  // and B is textured everywhere so a warp of any band changes its raw words.
+  const layer = createRasterLayer({ id: 'liquify-layer', name: 'Photo', width, height });
+  const pixels = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = (y * width + x) * 4;
+      pixels[idx] = Math.min(255, Math.max(0, x - 256));
+      pixels[idx + 1] = Math.min(255, y);
+      pixels[idx + 2] = 30 + ((x * 7 + y * 13) % 200);
+      pixels[idx + 3] = 255;
+    }
+  }
+  backend.resetLayerPixels(layer.id, pixels);
+
+  const toasts: string[] = [];
+  useEditorStore.getState().setDocument({
+    ...createBlankDocument(width, height, 'Liquify'),
+    layers: [layer],
+    activeLayerId: layer.id,
+  });
+  useEditorStore.setState({
+    resourceBridge: bridge,
+    activeTool: 'liquify',
+    activeEditTarget: { layerId: layer.id, kind: 'layer' },
+    viewport: { zoom: 1, panX: 0, panY: 0 },
+    toolOptions: {
+      ...useEditorStore.getState().toolOptions,
+      liquifyMode: 'push',
+      liquifySize: 120,
+      liquifyStrength: 100,
+    },
+  });
+
+  let latestApi: ReturnType<typeof useCanvasInteraction> | null = null;
+  function Harness() {
+    const state = useCanvasInteractionState();
+    const editor = useEditorStore();
+    const containerRef = useRef<HTMLElement | null>(stageEl);
+    const compositorRef = useRef(compositor);
+    const dirtyRef = useRef(false);
+    const tabBusyRef = useRef(false);
+    latestApi = useCanvasInteraction({
+      state,
+      containerRef,
+      compositorRef,
+      dirtyRef,
+      tabOperationBusyRef: tabBusyRef,
+      document: editor.document,
+      viewport: editor.viewport,
+      activeTool: editor.activeTool,
+      activeEditTarget: editor.activeEditTarget,
+      toolOptions: editor.toolOptions,
+      foregroundColor: editor.foregroundColor,
+      backgroundColor: editor.backgroundColor,
+      showRulers: false,
+      showGuides: false,
+      snapToGuides: false,
+      openImageInDocumentTab: async () => undefined,
+      showToast: (msg) => { toasts.push(msg); },
+      setCursor: () => undefined,
+      beginInlineTextEdit: () => false,
+      commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
+      inlineTextEdit: null,
+      showZoomReadout: () => undefined,
+      setViewport: editor.setViewport,
+      zoomAtPoint: editor.zoomAtPoint,
+      addGuide: editor.addGuide,
+      moveGuide: editor.moveGuide,
+      deleteGuide: editor.deleteGuide,
+      applySelection: editor.applySelection,
+      previewDocument: editor.previewDocument,
+      commitDocumentChange: editor.commitDocumentChange,
+      executeManualDocumentGeometry: () => undefined,
+      commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+      setForegroundColor: editor.setForegroundColor,
+      setBackgroundColor: editor.setBackgroundColor,
+      recordPickedColor: editor.recordPickedColor,
+      activeRasterLayer: resolveActiveRasterLayer,
+    });
+    return null;
+  }
+
+  const root = createRoot(host);
+  flushSync(() => { root.render(createElement(Harness)); });
+
+  // Both strokes stay inside rows 40..240 (brush radius 60); the mirror band is
+  // the same rows reflected about the horizontal centre line.
+  const underBand = { x: 0, y: 30, width, height: 230 };
+  const mirrorBand = { x: 0, y: height - 260, width, height: 230 };
+  const snap = () => backend.captureRawWords(layer.id);
+  const band = (rect: typeof underBand) => backend.captureRawWords(layer.id, rect);
+  const pixel = (x: number, y: number) => {
+    const readback = compositor.readLayerPixelsSrgb(layer)!;
+    const idx = (y * readback.width + x) * 4;
+    return [readback.data[idx]!, readback.data[idx + 1]!, readback.data[idx + 2]!];
+  };
+  const drag = (from: { x: number; y: number }, to: { x: number; y: number }, pointerId: number, midway?: () => void) => {
+    flushSync(() => { latestApi!.onPointerDown(makePointerEvent(stageEl, 'pointerdown', from.x, from.y, pointerId)); });
+    const steps = 8;
+    for (let step = 1; step <= steps; step += 1) {
+      const t = step / steps;
+      flushSync(() => {
+        latestApi!.onPointerMove(makePointerEvent(stageEl, 'pointermove', from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, pointerId));
+      });
+      if (step === steps / 2) midway?.();
+    }
+    flushSync(() => { latestApi!.endPointer(makePointerEvent(stageEl, 'pointerup', to.x, to.y, pointerId)); });
+  };
+
+  try {
+    const s0 = snap();
+    const under0 = band(underBand);
+    const mirror0 = band(mirrorBand);
+    const horizontalProbe0 = pixel(470, 120);
+    const verticalProbe0 = pixel(800, 160);
+
+    let midDragUnderChanged = false;
+    let midDragMirrorChanged = true;
+    drag({ x: 380, y: 120 }, { x: 500, y: 120 }, 1, () => {
+      midDragUnderChanged = !rawWordsEqual(under0, band(underBand));
+      midDragMirrorChanged = !rawWordsEqual(mirror0, band(mirrorBand));
+    });
+    const s1 = snap();
+    const horizontalProbe1 = pixel(470, 120);
+
+    drag({ x: 800, y: 100 }, { x: 800, y: 180 }, 2);
+    const s2 = snap();
+    const verticalProbe2 = pixel(800, 160);
+
+    const history = useEditorStore.getState().history;
+    const strokes = history.undoStack.map((command) => ({ label: command.label, memoryBytes: command.memoryBytes ?? null }));
+
+    let undoError: string | null = null;
+    let sUndo1: ArrayBufferView | null = null;
+    let sUndo2: ArrayBufferView | null = null;
+    let sRedo1: ArrayBufferView | null = null;
+    let sRedo2: ArrayBufferView | null = null;
+    try {
+      useEditorStore.getState().undo();
+      sUndo1 = snap();
+      useEditorStore.getState().undo();
+      sUndo2 = snap();
+      useEditorStore.getState().redo();
+      sRedo1 = snap();
+      useEditorStore.getState().redo();
+      sRedo2 = snap();
+    } catch (err) {
+      undoError = err instanceof Error ? err.message : String(err);
+    }
+
+    return {
+      toasts,
+      strokes,
+      fullLayerBytes: fullLayerHistoryBytes(width, height),
+      midDragUnderChanged,
+      midDragMirrorChanged,
+      underChanged: !rawWordsEqual(under0, band(underBand)),
+      mirrorChanged: !rawWordsEqual(mirror0, band(mirrorBand)),
+      firstStrokeChanged: !rawWordsEqual(s0, s1),
+      secondStrokeChanged: !rawWordsEqual(s1, s2),
+      horizontalProbe: { before: horizontalProbe0, after: horizontalProbe1 },
+      verticalProbe: { before: verticalProbe0, after: verticalProbe2 },
+      undoError,
+      undo1Exact: sUndo1 !== null && rawWordsEqual(s1, sUndo1),
+      undo2Exact: sUndo2 !== null && rawWordsEqual(s0, sUndo2),
+      undo2Detail: sUndo2 && !rawWordsEqual(s0, sUndo2) ? describeFirstDiff(s0, sUndo2, width, height) : null,
+      redo1Exact: sRedo1 !== null && rawWordsEqual(s1, sRedo1),
+      redo2Exact: sRedo2 !== null && rawWordsEqual(s2, sRedo2),
+    };
+  } finally {
+    root.unmount();
+    useEditorStore.getState().setResourceBridge(null);
+    host.remove();
+  }
+}
+
+/**
  * Bucket Fill takes its selection maths from a lazily loaded module and defers the
  * click until it arrives; the matrix drives every gesture synchronously, so the module
  * has to be resident before the first pair runs.

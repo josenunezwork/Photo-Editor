@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField, type LiquifyMode } from './liquify';
+import {
+  applyLiquifyDab,
+  createLiquifyField,
+  liquifyFieldPixelBounds,
+  liquifyGridSize,
+  type LiquifyField,
+  type LiquifyMode,
+} from './liquify';
 
 function cell(field: LiquifyField, x: number, y: number): { dx: number; dy: number } {
   const index = (y * field.width + x) * 2;
@@ -97,5 +104,76 @@ describe('applyLiquifyDab', () => {
     const { dx, dy } = cell(field, 10, 10);
     expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(maxOffset + 1e-6);
     expect(Number.isFinite(dx)).toBe(true);
+  });
+});
+
+/**
+ * CPU mirror of the warp shader's grid read for top-down layer pixel (px, py):
+ * the clamped bilinear sample at `(p + 0.5) * grid / layer - 0.5`. The shader
+ * copies a pixel exactly when this is zero, so the non-zero set is the footprint
+ * Liquify history has to retain.
+ */
+function shaderReadsDisplacement(field: LiquifyField, layerWidth: number, layerHeight: number, px: number, py: number): boolean {
+  const gx = (px + 0.5) * field.width / layerWidth - 0.5;
+  const gy = (py + 0.5) * field.height / layerHeight - 0.5;
+  const bx = Math.floor(gx);
+  const by = Math.floor(gy);
+  const fx = gx - bx;
+  const fy = gy - by;
+  const at = (x: number, y: number, component: 0 | 1) => {
+    const cx = Math.min(field.width - 1, Math.max(0, x));
+    const cy = Math.min(field.height - 1, Math.max(0, y));
+    return field.data[(cy * field.width + cx) * 2 + component]!;
+  };
+  return ([0, 1] as const).some((component) => {
+    const top = at(bx, by, component) * (1 - fx) + at(bx + 1, by, component) * fx;
+    const bottom = at(bx, by + 1, component) * (1 - fx) + at(bx + 1, by + 1, component) * fx;
+    return top * (1 - fy) + bottom * fy !== 0;
+  });
+}
+
+describe('liquifyFieldPixelBounds', () => {
+  it('is null for a field with no displacement', () => {
+    expect(liquifyFieldPixelBounds(createLiquifyField(40, 30), 400, 300)).toBeNull();
+  });
+
+  it.each([
+    ['an interior push on a coarse grid', 300, 200, { x: 20, y: 9, dx: 3, dy: -2 }],
+    ['a push clipped by the top-left corner', 300, 200, { x: 1, y: 1, dx: 2, dy: 2 }],
+    ['a push clipped by the bottom-right corner', 300, 200, { x: 62, y: 41, dx: -2, dy: 1 }],
+    ['an interior push on a native-size grid', 50, 40, { x: 30, y: 12, dx: 1, dy: 3 }],
+  ] as const)('covers every pixel the warp shader moves for %s, with at most two pixels of slack', (_name, layerWidth, layerHeight, dab) => {
+    const grid = liquifyGridSize(layerWidth, layerHeight, 64);
+    const field = createLiquifyField(grid.width, grid.height);
+    applyLiquifyDab(field, { ...dab, radius: 5, strength: 1, mode: 'push' });
+
+    let minX: number = layerWidth;
+    let minY: number = layerHeight;
+    let maxX = -1;
+    let maxY = -1;
+    for (let py = 0; py < layerHeight; py += 1) {
+      for (let px = 0; px < layerWidth; px += 1) {
+        if (!shaderReadsDisplacement(field, layerWidth, layerHeight, px, py)) continue;
+        minX = Math.min(minX, px);
+        minY = Math.min(minY, py);
+        maxX = Math.max(maxX, px);
+        maxY = Math.max(maxY, py);
+      }
+    }
+    expect(maxX).toBeGreaterThanOrEqual(0);
+
+    const bounds = liquifyFieldPixelBounds(field, layerWidth, layerHeight)!;
+    expect(bounds.x).toBeLessThanOrEqual(minX);
+    expect(bounds.y).toBeLessThanOrEqual(minY);
+    expect(bounds.x + bounds.w).toBeGreaterThan(maxX);
+    expect(bounds.y + bounds.h).toBeGreaterThan(maxY);
+    expect(minX - bounds.x).toBeLessThanOrEqual(2);
+    expect(minY - bounds.y).toBeLessThanOrEqual(2);
+    expect(bounds.x + bounds.w - 1 - maxX).toBeLessThanOrEqual(2);
+    expect(bounds.y + bounds.h - 1 - maxY).toBeLessThanOrEqual(2);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.w).toBeLessThanOrEqual(layerWidth);
+    expect(bounds.y + bounds.h).toBeLessThanOrEqual(layerHeight);
   });
 });
