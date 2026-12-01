@@ -180,7 +180,9 @@ describe('runLayerProgramFlow', () => {
         pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
         isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery, personMask, resolveMatte,
         retainedReframe: () => resized.frame,
-        runSource: (src, crop) => makeSolidRaster(crop.width, crop.height, 'fill' in src ? 220 : 180, 40, 40),
+        runSource: (src, crop) => ({
+          ...crop, data: makeSolidRaster(crop.width, crop.height, 'fill' in src ? 220 : 180, 40, 40).data,
+        }),
         competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
         onDraftArrived, onVerdict,
         review: async () => ({ state: 'clean', doubts: [] }),
@@ -196,7 +198,8 @@ describe('runLayerProgramFlow', () => {
       });
 
       expect(compete).toHaveBeenCalledOnce();
-      const candidates = (await compete.mock.results[0]?.value)?.candidates ?? [];
+      const competition: Awaited<ReturnType<typeof layerSources.runLayerCompetition>> = await compete.mock.results[0]?.value;
+      const candidates = competition?.candidates ?? [];
       expect(candidates).toHaveLength(2);
       expect(candidates.map(candidate => candidate.score.personProtection?.violatedPixels)).toEqual([46, 46]);
       expect(candidates.map(candidate => candidate.score.passedHardChecks)).toEqual([false, false]);
