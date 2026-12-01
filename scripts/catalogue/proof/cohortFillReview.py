@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 import numpy as np
+from PIL import Image, ImageDraw
 
 from cohortTextProof import Placement, child, rgba, safe, write_json
 from cohortMaskBatch import model_from_record
@@ -18,6 +19,20 @@ from cohortTextRealProof import crop_boxes, load
 def optional(path):
     location = safe(path, exists=False)
     return load(location) if location.is_file() else {}
+
+
+def overview(out, page, rows):
+    size = 240
+    sheet = Image.new("RGB", (3 * size, len(rows) * (size + 20)), "#edf0f5")
+    draw = ImageDraw.Draw(sheet)
+    for i, (case, images) in enumerate(rows):
+        top = i * (size + 20)
+        for j, (label, raster) in enumerate(images.items()):
+            draw.text((j * size + 6, top + 4), f"{case[-4:]}  {label}", fill="#181c28")
+            thumb = Image.fromarray(raster).convert("RGB")
+            thumb.thumbnail((size, size), Image.Resampling.LANCZOS)
+            sheet.paste(thumb, (j * size, top + 20))
+    sheet.save(safe(out / f"overview-{page:03}.jpg", exists=False), quality=92)
 
 
 def review(batch, out, fixed_path, catalogue_path):
@@ -47,6 +62,8 @@ def review(batch, out, fixed_path, catalogue_path):
     ids.extend(case for case in cases if case not in ids)
     records = []
     sections = []
+    page = []
+    page_number = 1
     out.mkdir()
     for case in ids:
         if not re.fullmatch(r"v2-catalogue-mask-\d+", case):
@@ -82,6 +99,12 @@ def review(batch, out, fixed_path, catalogue_path):
         asset(out, case, images, boxes)
         record["cropBoxes"] = boxes
         record["identicalDrafts"] = bool(np.array_equal(left, right))
+        record["overview"] = f"overview-{page_number:03}.jpg"
+        page.append((case, images))
+        if len(page) == 4:
+            overview(out, page_number, page)
+            page.clear()
+            page_number += 1
         title = escape(f"{case[-4:]} · {row['artwork']}")
         links = "".join(
             f'<figure><a href="{case}-{side}.png"><img alt="{side} at native size" '
@@ -92,6 +115,8 @@ def review(batch, out, fixed_path, catalogue_path):
             f'<section id="{case}"><h2>{title}</h2><div class="photos">{links}</div>'
             f'<a href="{case}-crops.png">Six 1:1 crops</a></section>'
         )
+    if page:
+        overview(out, page_number, page)
     write_json(out / "paired.json", {
         "planSha256": fixed["maskPlanSha256"],
         "groups": {key: sorted(value) for key, value in group_cases.items()}, "rows": records,
