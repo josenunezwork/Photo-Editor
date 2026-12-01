@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createServer } from 'node:net';
@@ -18,7 +18,7 @@ import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operatio
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
-import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
+import { GeneralImageRuntimeUnavailableError, IMAGE_SANDBOX_MEMORY_MESSAGE } from './dockerRunner';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
@@ -410,6 +410,138 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
 });
 
 describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
+  it('carries the sandbox memory remedy through the layer-source response', async () => {
+    const runner = createRealPythonRunner({ qualified: true, includeLama: true });
+    const experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({
+      kind: 'refused', diagnostic: { stage: 'runtime', code: 'resource-limit', exceptionClass: 'MemoryError', programLine: null },
+    }));
+    const { worker } = await startLoopbackWorker({ runner: { ...runner, experiment }, propose: vi.fn() });
+    const photo = makeStudioProductPhoto(64, 64);
+    const alpha = Buffer.alloc(64 * 64);
+    alpha[24 * 64 + 24] = 255;
+    await expect(worker.runLayerSource!({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'memory-limited-fill', kind: 'lama',
+      crop: { width: photo.width, height: photo.height, rgbaBase64: photo.rgbaBase64 }, alpha8Base64: alpha.toString('base64'),
+    }, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', reason: IMAGE_SANDBOX_MEMORY_MESSAGE });
+    expect(experiment).toHaveBeenCalledOnce();
+  });
+
+  it('can return a fill after the old 90-second HTTP deadline', async () => {
+    const runner = createRealPythonRunner({ qualified: true, includeLama: true });
+    const { worker } = await startLoopbackWorker({
+      propose: vi.fn(),
+      runner: {
+        ...runner,
+        async experiment() {
+          const elapsed = Date.now() + 91_000;
+          vi.spyOn(Date, 'now').mockReturnValue(elapsed);
+          return { kind: 'observation', report: { summary: 'Need a wider view of the surrounding area.', measurements: {} } };
+        },
+      },
+    });
+    const photo = makeStudioProductPhoto(64, 64);
+    const alpha = Buffer.alloc(64 * 64);
+    alpha[24 * 64 + 24] = 255;
+    try {
+      await expect(worker.runLayerSource!({
+        version: GENERAL_IMAGE_PROTOCOL, taskId: 'long-fill', kind: 'lama',
+        crop: { width: photo.width, height: photo.height, rgbaBase64: photo.rgbaBase64 }, alpha8Base64: alpha.toString('base64'),
+      }, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', reason: 'Need a wider view of the surrounding area.' });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it.each(['socket drop', 'explicit Stop'] as const)('isolates and drains a running fill after %s', async fault => {
+    const source = makeStudioProductPhoto(64, 64);
+    const mask = Buffer.alloc(64 * 64);
+    mask.fill(255, 24 * 64 + 24, 24 * 64 + 36);
+    const body = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'local-fill', kind: 'lama', crop: source,
+      alpha8Base64: mask.toString('base64') };
+    const fixture = createRealPythonRunner({ qualified: true, includeLama: true });
+    let enter!: (pid: number) => void;
+    let reap!: () => void;
+    const entered = new Promise<number>(resolve => { enter = resolve; });
+    const reaped = new Promise<void>(resolve => { reap = resolve; });
+    let experimentCalls = 0;
+    let taskWideCancels = 0;
+    const runner: GeneralImageComputeRunner = {
+      ...fixture,
+      cancel: async () => { taskWideCancels += 1; await reaped; },
+      async experiment(_value, signal) {
+        experimentCalls += 1;
+        const child = spawn(process.execPath, ['-e', `
+          process.on('SIGTERM', () => setTimeout(() => process.exit(0), 900));
+          setInterval(() => {}, 100);
+          console.log('ready');
+        `]);
+        const abort = () => { child.kill('SIGTERM'); };
+        await new Promise<void>((resolve, reject) => {
+          child.once('error', reject);
+          child.stdout.once('data', () => {
+            if (signal.aborted) abort();
+            else signal.addEventListener('abort', abort, { once: true });
+            enter(child.pid!);
+          });
+          child.once('close', () => { signal.removeEventListener('abort', abort); resolve(); });
+        });
+        reap();
+        signal.throwIfAborted();
+        throw new Error('Expected the fill to be cancelled.');
+      },
+    };
+    const { port } = await startLoopbackWorker({ runner, propose: vi.fn() });
+    const correlation = 'f1111111-1111-4111-8111-111111111111';
+    const send = (path: string, value: unknown, signal?: AbortSignal) =>
+      originalFetch(`http://127.0.0.1:${port}/v1/${path}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${TEST_TOKEN}`, Origin: TEST_ORIGIN,
+          'Content-Type': 'application/json', 'X-Gimpshop-Request-Id': correlation }, body: JSON.stringify(value), signal,
+      });
+    const transport = new AbortController();
+    const filling = send('layer-source', { ...body, crop: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 } }, transport.signal);
+    void filling.catch(() => undefined);
+    try {
+      const pid = await Promise.race([entered, filling.then(response => { throw new Error(`Unexpected HTTP ${response.status}.`); })]);
+      if (fault === 'socket drop') {
+        transport.abort();
+        await expect(filling).rejects.toMatchObject({ name: 'AbortError' });
+      } else {
+        const started = performance.now();
+        const stopped = await send('cancel', { taskId: body.taskId });
+        expect(stopped.status).toBe(202);
+        expect(await stopped.json()).toEqual({ retired: true, teardownInFlight: true });
+        expect(performance.now() - started).toBeLessThan(500);
+        const refused = await filling;
+        expect(refused.status).toBe(409);
+        const receiptId = stopped.headers.get('X-Gimpshop-Request-Id');
+        expect(receiptId).toMatch(/^[a-f0-9]{32}$/);
+        expect(refused.headers.get('X-Gimpshop-Request-Id')).toBe(receiptId);
+        const receiptUrl = `http://127.0.0.1:${port}/v1/request-receipt/${receiptId}`;
+        const unpaired = await originalFetch(receiptUrl, { headers: { Origin: TEST_ORIGIN } });
+        expect(unpaired.status).toBe(403);
+        await vi.waitFor(async () => {
+          const response = await originalFetch(receiptUrl, { headers: { Origin: TEST_ORIGIN, Authorization: `Bearer ${TEST_TOKEN}` } });
+          expect(response.status).toBe(200);
+          const body = await response.json() as unknown;
+          expect(body).toEqual({ receipts: expect.arrayContaining([
+            expect.objectContaining({ requestId: receiptId, status: 202 }),
+            expect.objectContaining({ requestId: receiptId, status: 409, stages: expect.arrayContaining([
+              expect.objectContaining({ stage: 'queue-task', durationMs: expect.any(Number) }),
+              expect.objectContaining({ stage: 'sandbox', durationMs: expect.any(Number) }),
+            ]) }),
+          ]) });
+          expect(JSON.stringify(body)).not.toContain(TEST_TOKEN);
+          expect(JSON.stringify(body)).not.toContain(correlation);
+        });
+      }
+      await reaped;
+      expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+      expect(experimentCalls).toBe(1);
+      if (fault === 'socket drop') expect(taskWideCancels).toBe(0);
+    } finally {
+      transport.abort();
+    }
+  }, 10_000);
   it.each([false, true])('grounds a rimmed subject when floor surrounds it: %s', async surrounds => {
     const side = 200;
     const subject = new Uint8Array(side * side);

@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 import re
+import struct
 import sys
 from typing import Any
 
@@ -15,6 +16,7 @@ import numpy as np
 
 MAX_PROGRAM_CHARS = 32_768
 MAX_PIXELS = 4_194_304
+MAX_FRAME_HEADER = 192 * 1024
 KEY = re.compile(r"^[a-zA-Z0-9 _-]{1,80}$")
 EXCEPTION_CLASSES = {"SyntaxError", "ImportError", "ModuleNotFoundError", "NameError", "TypeError", "ValueError", "IndexError", "KeyError", "MemoryError", "OverflowError"}
 
@@ -58,11 +60,18 @@ def decode_pixels(value: Any) -> np.ndarray:
     width, height, raw = value.get("width"), value.get("height"), value.get("rgbaBase64")
     if not isinstance(width, int) or not isinstance(height, int): refuse("asset dimensions are invalid")
     if width < 1 or height < 1 or width * height > MAX_PIXELS: refuse("asset dimensions exceed the worker limit")
-    if not isinstance(raw, str): refuse("asset pixels are missing")
-    try: decoded = base64.b64decode(raw, validate=True)
-    except Exception as error: raise ValueError("asset pixels are not base64") from error
+    if isinstance(raw, bytearray):
+        decoded = raw
+    elif isinstance(raw, str):
+        try: decoded = base64.b64decode(raw, validate=True)
+        except Exception as error: raise ValueError("asset pixels are not base64") from error
+    else:
+        refuse("asset pixels are missing")
     if len(decoded) != width * height * 4: refuse("asset pixel length is invalid")
-    pixels = np.frombuffer(decoded, dtype=np.uint8).copy().reshape((height, width, 4))
+    pixels = np.frombuffer(decoded, dtype=np.uint8)
+    if isinstance(raw, str):
+        pixels = pixels.copy()
+    pixels = pixels.reshape((height, width, 4))
     pixels.setflags(write=False)
     return pixels
 
@@ -105,8 +114,9 @@ def outcome(value: Any, source: np.ndarray) -> dict[str, Any]:
     return {"kind": "candidate", "pixels": encoded, "report": checked_report}
 
 
-def main() -> dict[str, Any]:
-    request = json.load(sys.stdin)
+def main(request: Any = None) -> dict[str, Any]:
+    if request is None:
+        request = json.load(sys.stdin)
     if not isinstance(request, dict): refuse("request must be an object")
     program, assets = request.get("program"), request.get("assets")
     if not isinstance(program, str) or not program or len(program) > MAX_PROGRAM_CHARS: refuse("program is invalid")
@@ -232,9 +242,63 @@ def main() -> dict[str, Any]:
         return diagnostic(error, "result", program)
 
 
+def memory_peak() -> int | None:
+    try:
+        return int(Path("/sys/fs/cgroup/memory.peak").read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return None
+
+
+def read_exact(stream: Any, size: int) -> bytearray:
+    data = bytearray(size)
+    target = memoryview(data)
+    while target:
+        count = stream.readinto(target)
+        if not count:
+            refuse("incomplete sandbox frame")
+        target = target[count:]
+    return data
+
+
+def run_framed() -> None:
+    stream = sys.stdin.buffer
+    print("gimpshop-binary-v1", flush=True)
+    while prefix := stream.read(4):
+        try:
+            if len(prefix) != 4:
+                refuse("incomplete sandbox header")
+            size, = struct.unpack(">I", prefix)
+            if size < 1 or size > MAX_FRAME_HEADER:
+                refuse("invalid sandbox header size")
+            request = json.loads(read_exact(stream, size))
+            assets = request["assets"]
+            if not isinstance(assets, list) or not 1 <= len(assets) <= 8:
+                refuse("invalid sandbox assets")
+            total_pixels = 0
+            for asset in assets:
+                width, height = asset["width"], asset["height"]
+                if type(width) is not int or type(height) is not int or min(width, height) < 1 or width * height > MAX_PIXELS:
+                    refuse("invalid sandbox asset dimensions")
+                total_pixels += width * height
+                if total_pixels > 2 * MAX_PIXELS:
+                    refuse("invalid sandbox pixel total")
+                asset["rgbaBase64"] = read_exact(stream, width * height * 4)
+            result = main(request)
+            del request, assets, asset
+            print(json.dumps({"outcome": result, "peakMemoryBytes": memory_peak()}, separators=(",", ":")), flush=True)
+            del result
+        except Exception as error:
+            print(json.dumps({"outcome": diagnostic(error, "runtime", ""), "peakMemoryBytes": memory_peak()}, separators=(",", ":")), flush=True)
+            return
+
+
 if __name__ == "__main__":
     try:
         json.dump(main(), sys.stdout, separators=(",", ":"))
     except Exception as error:
         json.dump(diagnostic(error, "runtime", ""), sys.stdout, separators=(",", ":"))
         sys.exit(1)
+    finally:
+        peak = memory_peak()
+        if peak is not None:
+            print(f"gimpshop-memory-peak {peak}", file=sys.stderr)
