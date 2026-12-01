@@ -22,7 +22,7 @@ import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
-import { readComparableViewLabels } from './comparableViews';
+import { approvalReason, effectiveComparableView, readComparableViewLabels, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
 import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
 import { presentationMarkReference, type ApprovedPresentationMark } from './presentationMarkProgram';
 
@@ -64,7 +64,7 @@ function identityFor(
   item: PlannedImage,
   { sourceSha256, sourceError }: Awaited<ReturnType<typeof sourceFor>>,
   spec: PresentationSpec, specSha256: string, listingRenderSha256: string,
-  profile: { toneMode: string; toneLabels: { productGroup: string | null; comparableView?: string | null } | null; markSize: { width: number; height: number } | null },
+  profile: { toneMode: string; toneLabels: { productGroup: string | null; comparableView?: string | null } | null; markSize: { width: number; height: number } | null; comparableViewApproval?: ComparableViewApproval },
   toneAdjustment: ImageToneAdjustment | null,
 ): CatalogueRenderIdentity {
   const separationRevision = spec.stages.separation !== 'editor' ? SEGMENTATION_REVISION
@@ -84,6 +84,7 @@ function identityFor(
   };
   // Exact resumes can still validate the snapshot fingerprint written by older manifests.
   const fingerprintPayload: Record<string, unknown> = { ...shared, listing: item.listing };
+  if (profile.comparableViewApproval) fingerprintPayload.comparableViewApproval = profile.comparableViewApproval;
   if (spec.stages.tone === 'match' && toneAdjustment) {
     fingerprintPayload.toneAdjustment = {
       exposureEv: toneAdjustment.exposureEv,
@@ -601,12 +602,13 @@ export async function runCatalogue(
   }
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
   for (const item of planned) refuseHeldOutPath(item.image.path);
-  const views = options.comparableViewsPath ? await readComparableViewLabels(options.comparableViewsPath,
+  const viewFile = options.comparableViewsPath ? await readComparableViewLabels(options.comparableViewsPath,
     new Set(planned.map(({ image }) => image.path))) : null;
+  const views = viewFile?.labels;
   const annotatedListings = views && new Set(planned.filter(({ image }) => views.has(image.path)).map(({ listing }) => listing.id));
-  const sampleLabels = ({ image, listing }: PlannedImage) => {
+  const sampleLabels = ({ image, listing }: PlannedImage, approval?: ComparableViewApproval) => {
     if (annotatedListings?.has(listing.id)) {
-      return { productGroup: 'listing:' + listing.id, comparableView: views?.get(image.path) ?? null };
+      return { productGroup: 'listing:' + listing.id, comparableView: effectiveComparableView(views?.get(image.path), approval) };
     }
     return { productGroup: productToneGroup(image.path) };
   };
@@ -629,9 +631,11 @@ export async function runCatalogue(
   const listingRenderDigests = new Map(listings.map(listing => [listing.id, listingRenderDigest(listing)]));
   const toneMode = spec.stages.tone !== 'match' ? 'none' : options.hardwareTone ? 'hardware' : options.toneScope ?? 'product-groups';
   const legacyExact = RENDER_REVISION === 1 && toneMode === 'none';
-  const identify = (item: PlannedImage, loaded: Awaited<ReturnType<typeof sourceFor>>, toneAdjustment: ImageToneAdjustment | null) =>
+  const identify = (item: PlannedImage, loaded: Awaited<ReturnType<typeof sourceFor>>, toneAdjustment: ImageToneAdjustment | null,
+    approval?: ComparableViewApproval) =>
     identityFor(item, loaded, spec, specSha256, listingRenderDigests.get(item.listing.id)!, {
-      toneMode, toneLabels: toneMode === 'none' ? null : sampleLabels(item), markSize,
+      toneMode, toneLabels: toneMode === 'none' ? null : sampleLabels(item, approval), markSize,
+      ...(approval ? { comparableViewApproval: approval } : {}),
     }, toneAdjustment);
   const canReuse = async (item: PlannedImage, identity: CatalogueRenderIdentity, row: ImageRow | undefined): Promise<boolean> => {
     if (!row || !shouldResume(options.resume, options.only, item.listing.id, identity, row, legacyExact)) return false;
@@ -691,11 +695,13 @@ export async function runCatalogue(
     }).trim());
     for (const item of selected) {
       const source = await sourceFor(assets, item), previous = saved.find(row => row.imageId === item.id);
+      const approval = verifyComparableView(views?.get(item.image.path), source.sourceSha256);
       const reuse = toneMode === 'none' && previous && await canReuse(item, identify(item, source, null), previous);
       log(JSON.stringify({
         listingId: item.listing.id,
         imageId: item.id,
         source: item.image.path,
+        ...(approval ? { comparableViewApproval: approval } : {}),
         action: reuse ? 'reuse' : source.sourceError ? 'source-error' : previous ? 'retry' : 'prepare',
         reason: source.sourceError ?? (reuse ? 'unchanged render inputs and verified output hashes' : previous?.status === 'error' ? 'previous attempt failed' : 'new, changed, forced or damaged output'),
         filenames: item.filenames,
@@ -730,6 +736,28 @@ export async function runCatalogue(
     const tonePassMs = new Map<string, number>();
 
     const toneSourceHashes = new Map<string, string | null>();
+    const toneApprovals = new Map<string, ComparableViewApproval>();
+    const bindToneSource = (item: PlannedImage, sha256: string | null) => {
+      const approval = verifyComparableView(views?.get(item.image.path), sha256);
+      if (approval) toneApprovals.set(item.id, approval);
+      return approval;
+    };
+    const recheckToneSources = async () => {
+      const changed = new Set<string>();
+      if (!toneApprovals.size) return changed;
+      // Check the measurement snapshot before it can inform other sources' targets.
+      for (const item of planned) {
+        const approval = toneApprovals.get(item.id);
+        if (approval?.status !== 'verified') continue;
+        const current = recheckComparableView(approval, (await sourceFor(assets, item)).sourceSha256);
+        if (current === approval) continue;
+        toneApprovals.set(item.id, current);
+        changed.add(item.id);
+      }
+      return changed;
+    };
+    const approvalReport = () => viewFile?.schema
+      ? { comparableViewsSchema: viewFile.schema, comparableViewApprovals: Object.fromEntries(toneApprovals) } : {};
     const captureIdentities = new Map<string, string>();
     const captureIdentityFor = (bytes: Uint8Array, sourceSha256: string) => {
       const cached = captureIdentities.get(sourceSha256);
@@ -746,6 +774,7 @@ export async function runCatalogue(
       for (const item of planned) {
         const start = performance.now();
         const loaded = await sourceFor(assets, item);
+        const approval = bindToneSource(item, loaded.sourceSha256);
         toneSourceHashes.set(item.id, loaded.sourceSha256);
         let evidence = NO_HARDWARE_EVIDENCE;
         let captureIdentity: string | undefined;
@@ -768,10 +797,11 @@ export async function runCatalogue(
             }
           }
         }
-        samples.push({ ...evidence, id: item.id, ...sampleLabels(item), ...(captureIdentity ? { captureIdentity } : {}) });
+        samples.push({ ...evidence, id: item.id, ...sampleLabels(item, approval), ...(captureIdentity ? { captureIdentity } : {}) });
         tonePassMs.set(item.id, performance.now() - start);
       }
-      const plan = planAnchorToneMatch(samples);
+      const changed = await recheckToneSources();
+      const plan = planAnchorToneMatch(samples.filter(sample => !changed.has(sample.id)));
       eligiblePairs = plan.eligibleComparablePairs;
       for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
       await atomic(root, 'tone-references.json', plan.toneReferences);
@@ -779,8 +809,10 @@ export async function runCatalogue(
         schema: 'catalogue-tone-plan-v1',
         scope: 'product-groups',
         toneAnchors: hardwareToneReceipt(plan),
+        ...approvalReport(),
         ...(views ? { eligibleComparablePairs: eligiblePairs } : {}),
-        anchorEvidence: Object.fromEntries(samples.map(({ captureIdentity: _captureIdentity, ...sample }) => [sample.id, sample])),
+        anchorEvidence: Object.fromEntries(samples.filter(sample => !changed.has(sample.id))
+          .map(({ captureIdentity: _captureIdentity, ...sample }) => [sample.id, sample])),
         adjustments: Object.fromEntries(plan.adjustments),
       });
     } else if (spec.stages.tone === 'match' && editorSession) {
@@ -789,6 +821,7 @@ export async function runCatalogue(
         const ext = extname(item.image.path).toLowerCase();
         if (!['.png', '.jpg', '.jpeg'].includes(ext)) continue;
         const loaded = await sourceFor(assets, item);
+        const approval = bindToneSource(item, loaded.sourceSha256);
         if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
         if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) continue;
         const tAnalyze0 = performance.now();
@@ -798,7 +831,7 @@ export async function runCatalogue(
             fileName: basename(item.image.path),
             cacheKey: loaded.sourceSha256,
           });
-          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item),
+          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item, approval),
             captureIdentity: captureIdentityFor(loaded.source, loaded.sourceSha256) });
           toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
@@ -806,15 +839,17 @@ export async function runCatalogue(
           // Corrupt or unreadable sources fail cleanly in processRow with row-scoped exceptions.
         }
       }
-      const plan = planSetToneMatch(samples, { scope: options.toneScope });
+      const changed = await recheckToneSources();
+      const measured = samples.filter(sample => !changed.has(sample.id));
+      const plan = planSetToneMatch(measured, { scope: options.toneScope });
       if (views) eligiblePairs = [...plan.groups].reduce((pairs, [key, target]) => key.startsWith('view:')
         ? pairs + target.referenceCount * (target.referenceCount - 1) / 2 : pairs, 0);
       for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
       await atomic(root, 'tone-references.json', {
-        ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - samples.length,
+        ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - measured.length,
       });
       const comparableViews = views && Object.fromEntries(planned.filter(({ listing }) => annotatedListings?.has(listing.id))
-        .map(({ image }) => [image.path, views.get(image.path) ?? null]));
+        .map(item => [item.image.path, sampleLabels(item, toneApprovals.get(item.id)).comparableView ?? null]));
       await atomic(root, 'tone-plan.json', {
         schema: 'catalogue-tone-plan-v1',
         scope: options.toneScope ?? 'product-groups',
@@ -824,7 +859,8 @@ export async function runCatalogue(
         backdropTarget: plan.backdropTarget,
         backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
         groups: Object.fromEntries(plan.groups),
-        productGroups: Object.fromEntries(samples.map(sample => [sample.id, sample.productGroup])),
+        productGroups: Object.fromEntries(measured.map(sample => [sample.id, sample.productGroup])),
+        ...approvalReport(),
         ...(views ? { comparableViews, eligibleComparablePairs: eligiblePairs } : {}),
         adjustments: Object.fromEntries([...plan.adjustments.entries()]),
       });
@@ -858,14 +894,19 @@ export async function runCatalogue(
 
     for (const item of selected) {
       const start = performance.now();
-      const itemToneAdj = toneAdjustments.get(item.id) ?? null;
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
-      const identity = identify(item, loaded, itemToneAdj);
+      let approval = toneApprovals.get(item.id) ?? bindToneSource(item, sourceSha256);
       if (toneSourceHashes.has(item.id) && sourceSha256 !== toneSourceHashes.get(item.id)) {
-        throw new CatalogueUsageError('Source changed during ' + (options.hardwareTone ? 'hardware tone' : 'tone')
-          + ' planning: ' + item.image.path + '. Rerun with --resume.');
+        if (!approval) {
+          throw new CatalogueUsageError('Source changed during ' + (options.hardwareTone ? 'hardware tone' : 'tone')
+            + ' planning: ' + item.image.path + '. Rerun with --resume.');
+        }
+        approval = recheckComparableView(approval, sourceSha256);
+        toneAdjustments.delete(item.id);
       }
+      const itemToneAdj = toneAdjustments.get(item.id) ?? null;
+      const identity = identify(item, loaded, itemToneAdj, approval);
       const previous = rows.get(item.id);
       let row = await recoverAttempt(root, item.id, async completed => completed.evidenceDirectory !== previous?.evidenceDirectory
         && completed.fingerprint === identity.fingerprint && canReuse(item, identity, completed));
@@ -883,6 +924,11 @@ export async function runCatalogue(
       if (row) skipped++;
       else {
         row = rowFor(item, identity, sourceSha256, spec);
+        if (approval) {
+          row.comparableViewApproval = approval;
+          const reason = approvalReason(approval);
+          if (reason) exception(row, 'comparable-view', reason, approval, false);
+        }
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
         await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj);
@@ -907,7 +953,7 @@ export async function runCatalogue(
     await checkpoint();
     const result = manifest(), exceptions: ExceptionRow[] = result.rows.flatMap(row => row.exceptions);
     if (views) {
-      const subjectCorrections = result.rows.filter(row => row.outputs.length && views.has(row.sourceImage)
+      const subjectCorrections = result.rows.filter(row => row.outputs.length && views.has(row.sourceImage) && !approvalReason(row.comparableViewApproval)
         && toneAdjustments.get(row.imageId)?.identity === false).length;
       log(JSON.stringify({ comparableViews: { eligiblePairs, subjectCorrections } }));
     }
