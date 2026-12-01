@@ -1,5 +1,6 @@
-import { fitRailExtrusion, renderRailExtrusion } from './railExtrusion';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { fitRailExtrusion, renderRailExtrusion } from './railExtrusion';
 import { fitSeamContinuation, renderSeamContinuation } from './seamContinuation';
 import { SourceUnavailableError, type SourcePlugin } from './types';
 
@@ -234,7 +235,7 @@ export const fillSourcePlugin: SourcePlugin = Object.freeze({
     if (source.fill === 'extrude-rail') {
       const railExtrusion = fitRailExtrusion(rgbCrop, alpha);
       if (!railExtrusion) {
-        throw new SourceUnavailableError('fill:extrude-rail', 'The trim needs matching cross-sections on both sides of the mark.');
+        throw new SourceUnavailableError('fill:extrude-rail', COPY.railCrossSectionUnavailable);
       }
       return { ...renderRailExtrusion(rgbCrop, alpha, railExtrusion), railExtrusion };
     }

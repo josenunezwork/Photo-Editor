@@ -183,15 +183,35 @@ function profileAgreement(left: Float64Array, right: Float64Array, shift: number
   };
 }
 
-function hasProfileReversal(profile: Float64Array, margin: number, step: number) {
-  let rise = false, fall = false;
-  for (let i = margin * 3; i < profile.length - margin * 3; i++) {
-    const difference = encodeLinear(profile[i]!) - encodeLinear(profile[i - 3]!);
-    rise ||= difference >= step;
-    fall ||= difference <= -step;
-    if (rise && fall) return true;
+function hasDistinctCrossSection(profile: Float64Array, margin: number, spacing: number): boolean {
+  const first = margin * 3, end = profile.length - margin * 3;
+  const gradients = new Float64Array(end - first);
+  let hasMultipleBands = false;
+  for (let c = 0; c < 3; c++) {
+    let previousSign = 0, reversals = 0;
+    for (let i = first + c; i < end; i += 3) {
+      gradients[i - first] = profile[i]! - profile[i - 3]!;
+      const difference = encodeLinear(profile[i]!) - encodeLinear(profile[i - 3]!);
+      if (Math.abs(difference) < 5 * spacing) continue;
+      const sign = Math.sign(difference);
+      if (previousSign && previousSign !== sign) reversals++;
+      previousSign = sign;
+    }
+    hasMultipleBands ||= reversals >= 2;
   }
-  return false;
+  if (!hasMultipleBands) return false;
+
+  // A repeating cross-section is donor texture. Keep its phase decision with the donor path.
+  for (let lag = Math.ceil(4 / spacing) * 3; lag <= gradients.length / 2; lag += 3) {
+    let residual = 0, energy = 0;
+    for (let i = 0; i < gradients.length - lag; i++) {
+      const a = gradients[i]!, b = gradients[i + lag]!;
+      energy += a * a + b * b;
+      residual += (a - b) ** 2;
+    }
+    if (energy > 0 && residual <= 0.08 * energy) return false;
+  }
+  return true;
 }
 
 function fitProfiles(
@@ -201,9 +221,9 @@ function fitProfiles(
   const right = measureFlank(crop, excluded, geometry, geometry.right, grid);
   if (!left?.stable || !right?.stable || (requireAnisotropy && (!left.anisotropic || !right.anisotropic))) return null;
   const margin = Math.ceil(MAX_SHIFT / grid.spacing);
-  // A monotone silhouette has no two-sided trim profile; it belongs to seam continuation.
-  if (!hasProfileReversal(left.profile, margin, 5 * grid.spacing)
-    || !hasProfileReversal(right.profile, margin, 5 * grid.spacing)) return null;
+  // A single highlight or silhouette does not witness the profile of a multi-band moulding.
+  if (!hasDistinctCrossSection(left.profile, margin, grid.spacing)
+    || !hasDistinctCrossSection(right.profile, margin, grid.spacing)) return null;
   let bestShift = 0, bestAgreement = -Infinity;
   for (let shift = -MAX_SHIFT; shift <= MAX_SHIFT; shift += 0.25) {
     const evidence = profileAgreement(left.profile, right.profile, shift / grid.spacing, margin);

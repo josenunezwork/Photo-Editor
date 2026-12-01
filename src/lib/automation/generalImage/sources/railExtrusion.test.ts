@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import * as railExtrusion from './railExtrusion';
 import type { LayerProgram, PartAtlas, Raster, ResolvedMatte, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
@@ -178,4 +179,45 @@ it('keeps protected and partially permitted neighbours unchanged through Ask and
   const kept = renderLayerProgramPublication(native.marked, steps, nativeMasks.permission).after;
   expect(exteriorWrites(native.marked, kept, nativePermit)).toBe(0);
   expect(truthError(kept, native.truth, nativePermit)).toBeLessThan(7);
+});
+
+it('samples fresh native flanks when Keep has texture that the preview grid lost', () => {
+  const working = fixture(0);
+  const native = fixture(0, 607, 549);
+  const model = railExtrusion.fitRailExtrusion({ ...working.marked, roi: working.matte.roi }, working.matte.alpha);
+  expect(model).not.toBeNull();
+  for (let y = 0; y < native.marked.height; y++) {
+    // A narrow highlight has enough samples at full size but is lost on the preview grid.
+    const v = (y + 0.5) * working.marked.height / native.marked.height - 68.5;
+    if (v < 9 || v > 10.3) continue;
+    for (let x = 0; x < native.marked.width; x++) {
+      const i = y * native.marked.width + x;
+      for (let c = 0; c < 3; c++) {
+        const j = i * 4 + c;
+        native.truth.data[j] = native.truth.data[j]! + 35;
+        if (!native.matte.alpha[i]) native.marked.data[j] = native.truth.data[j]!;
+      }
+    }
+  }
+  const x = (i: number) => (i + 0.5) * working.marked.width / native.marked.width - 0.5;
+  const y = (i: number) => (i + 0.5) * working.marked.height / native.marked.height - 0.5;
+  const crop = { ...native.marked, roi: native.matte.roi };
+  const previewProfile = railExtrusion.renderRailExtrusion(crop, native.matte.alpha, model!, x, y);
+  const kept = railExtrusion.replayRailExtrusion(crop, native.matte.alpha, native.matte.alpha, model!, x, y, true);
+  expect(truthError(kept, native.truth, native.matte.alpha))
+    .toBeLessThan(truthError(previewProfile, native.truth, native.matte.alpha));
+  expect(exteriorWrites(native.marked, kept, native.matte.alpha)).toBe(0);
+});
+
+it('interpolates flank illumination in linear light and preserves source alpha', () => {
+  const crop = { width: 3, height: 1, roi: { x: 0, y: 0, width: 3, height: 1 },
+    data: Uint8Array.of(100, 100, 100, 255, 0, 0, 0, 255, 29, 44, 80, 71) };
+  const alpha = Uint8Array.of(0, 255, 255);
+  const dark = SRGB8_TO_LINEAR[100]!, light = SRGB8_TO_LINEAR[200]!;
+  const output = railExtrusion.renderRailExtrusion(crop, alpha, {
+    tx: 1, ty: 0, left: 0, right: 2, first: 0, last: 1, spacing: 1, shift: 0,
+    leftProfile: new Float64Array(6).fill(dark), rightProfile: new Float64Array(6).fill(light),
+  });
+  const mid = encodeLinear((dark + light) / 2);
+  expect(output.data).toEqual(Uint8Array.of(100, 100, 100, 255, mid, mid, mid, 255, 29, 44, 80, 71));
 });
