@@ -250,3 +250,18 @@ This change can prevent flat fills from crossing rails, product print or
 hardware on a textured or multi-surface photo. It leaves measured removal
 and the existing residual test in place. It supplies no exact clean-exterior
 guarantee on the broader masks. [Paired snapshot, guard and publication receipts](cohortMaskCatalogueSnapshot.json)
+
+### Catalogue progress and runtime
+
+All six overlapping ordinary drafts later matched the serial run's PNG bytes
+and non-timing outcome fields. The focused ring-fill test passed. It covered
+a flat surround, an admissible immediate ring beside a distant seam, touching
+dark print, and a transparent neighbour.
+[Serial and sharded draft parity](cohortMaskCatalogueParity.json)
+
+At the 153-row ordinary snapshot, 147 rows had drafts and six had local
+deadline refusals. Their wall times ranged from 332.24 to 717.17 s.
+The existing bundled call can outlive the 300-second competition deadline.
+After it returns, the timeout recovery records the refusal and the batch
+moves on. These are operational refusals under the measured load and carry
+no claim about the missing draft's visual quality.
