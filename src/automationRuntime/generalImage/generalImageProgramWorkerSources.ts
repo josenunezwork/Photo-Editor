@@ -1,5 +1,5 @@
 import type { Size } from '@/lib/marketplace/types';
-import type { MatteExpr, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { MatteExpr, PixelRect, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import type { ScenePart } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
@@ -7,10 +7,14 @@ import type { SourceExecutionContext } from '@/lib/automation/generalImage/sourc
 import type { GeneralImageLayerSourceRequest, GeneralImageLayerSourceResult, GeneralImageWorkerLayerSourceKind } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_GRID } from '@/lib/automation/generalImage/operationRemoval';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleParameterRequest,
   generalImageUpscaleRefusal } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
+
+import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { renderFeatheredSourceTiles, sliceLayerSourceMask } from '@/lib/automation/generalImage/layerSourceTiling';
+import { padPixelRect, WORKER_SOURCE_CONTEXT_PAD_PX } from '@/lib/automation/generalImage/nativeRoiExecution';
 
 interface ProgramWorkerSources {
   readonly source: GeneralImageAsset;
@@ -133,7 +137,6 @@ function workerSourcesForStage(
   };
 
   const activeWorkerLayerSources = new Set(worker.runLayerSource ? layerSources : []);
-  const WORKER_SOURCE_CONTEXT_PAD_PX = 48;
   const sliceFullMaskToRoi = (
     fullMask: Uint8Array,
     fullW: number,
@@ -154,12 +157,7 @@ function workerSourcesForStage(
     cropRgba: Uint8Array,
     padPx: number,
   ) => {
-    const winX = Math.max(0, roi.x - padPx);
-    const winY = Math.max(0, roi.y - padPx);
-    const winX1 = Math.min(photo.width, roi.x + roi.width + padPx);
-    const winY1 = Math.min(photo.height, roi.y + roi.height + padPx);
-    const winW = Math.max(1, winX1 - winX);
-    const winH = Math.max(1, winY1 - winY);
+    const { x: winX, y: winY, width: winW, height: winH } = padPixelRect(roi, photo, padPx);
     const offX = roi.x - winX;
     const offY = roi.y - winY;
     const rgba = new Uint8Array(winW * winH * 4);
@@ -213,44 +211,70 @@ function workerSourcesForStage(
     }
     return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: sliced });
   };
+  const tooLargeForLayerWire = ({ width, height }: Size) => width * height > GENERAL_IMAGE_LIMITS.maxPixels;
+  const submitTiles = async (
+    raster: Raster,
+    alpha: Uint8Array,
+    roi: PixelRect,
+    resultRoi: PixelRect,
+    build: (crop: GeneralImagePixels,
+      tile: PixelRect, matte: Uint8Array) => GeneralImageLayerSourceRequest | null,
+    context?: number,
+  ) => {
+    const output = await renderFeatheredSourceTiles(raster, alpha, async (tile, window) => {
+      const crop = encodeGeneralImagePixels(tile.width, tile.height, tile.data);
+      if (!crop) throw new SourceUnavailableError('worker:layer-source', 'Could not encode a helper tile.');
+      const request = build(crop, window, sliceLayerSourceMask(alpha, raster.width, window));
+      if (!request) return tile;
+      return decodeWorkerCrop(await worker.runLayerSource!(request, signal), { x: 0, y: 0, width: tile.width, height: tile.height });
+    }, signal, context);
+    return Object.freeze({ width: roi.width, height: roi.height, roi: resultRoi,
+      data: sliceDestinationRoi(output.raster, roi) });
+  };
+  const paddedRaster = (ctx: ReturnType<typeof padWorkerSourceContext>): Raster => ({
+    width: ctx.win.width, height: ctx.win.height, data: ctx.rgba,
+  });
+  const relativeRoi = (ctx: ReturnType<typeof padWorkerSourceContext>, roi: PixelRect) =>
+    ({ ...roi, x: ctx.offX, y: ctx.offY });
   const dispatchWorkerRecolor = worker.runLayerSource && activeWorkerLayerSources.has('recolor-surface')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerRecolorRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+        const alpha = ctxWin.embedMask(req.alpha);
+        const protect = req.protect ? ctxWin.embedMask(req.protect) : null;
+        const request = (crop: GeneralImagePixels, matte: Uint8Array, protectedMask: Uint8Array | null): GeneralImageLayerSourceRequest => ({
+          version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'recolor-surface', crop, alpha8Base64: bytesToBase64(matte),
+          ...(protectedMask ? { protect8Base64: bytesToBase64(protectedMask) } : {}),
+          targetRgb: req.targetRgb, strength: req.strength ?? 1, featherPx: req.featherPx ?? 1,
+          protectHardware: req.protectHardware !== false, unmixEdges: req.unmixEdges !== false,
+        });
+        if (tooLargeForLayerWire(ctxWin.win)) {
+          const permitted = protect ? alpha.map((value, i) => protect[i] ? 0 : value) : alpha;
+          return submitTiles(paddedRaster(ctxWin), permitted, relativeRoi(ctxWin, req.rgbCrop.roi), req.rgbCrop.roi,
+            (crop, window) => request(crop, sliceLayerSourceMask(alpha, ctxWin.win.width, window),
+              protect && sliceLayerSourceMask(protect, ctxWin.win.width, window)));
+        }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:recolor-surface', 'Could not encode recolor crop.');
-        const res = await worker.runLayerSource!(
-          {
-            version: GENERAL_IMAGE_PROTOCOL,
-            taskId: taskId,
-            kind: 'recolor-surface',
-            crop: encodedCrop,
-            alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
-            ...(req.protect ? { protect8Base64: bytesToBase64(ctxWin.embedMask(req.protect)) } : {}),
-            targetRgb: req.targetRgb,
-            strength: req.strength ?? 1,
-            featherPx: req.featherPx ?? 1,
-            protectHardware: req.protectHardware !== false,
-            unmixEdges: req.unmixEdges !== false,
-          },
-          signal,
-        );
+        const res = await worker.runLayerSource!(request(encodedCrop, alpha, protect), signal);
         return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
       }
     : undefined;
   const dispatchWorkerMarkRemoval = worker.runLayerSource && activeWorkerLayerSources.has('remove-mark')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerMarkRemovalRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
-        const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
-        if (!encodedCrop) throw new SourceUnavailableError('op:remove-mark', 'Could not encode mark-removal crop.');
-        const request = {
-          version: GENERAL_IMAGE_PROTOCOL,
-          taskId,
-          kind: 'remove-mark',
-          crop: encodedCrop,
-          alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
+        const alpha = ctxWin.embedMask(req.alpha);
+        const buildRequest = (crop: GeneralImagePixels, matte: Uint8Array) => ({
+          version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'remove-mark', crop, alpha8Base64: bytesToBase64(matte),
           inpaintQualified: req.inpaintQualified !== false && activeWorkerLayerSources.has('lama'),
           ventGuard: req.ventGuard === true,
-        } satisfies GeneralImageLayerSourceRequest;
+        } satisfies GeneralImageLayerSourceRequest);
+        if (tooLargeForLayerWire(ctxWin.win)) {
+          return submitTiles(paddedRaster(ctxWin), alpha, relativeRoi(ctxWin, req.rgbCrop.roi), req.rgbCrop.roi,
+            (crop, _window, matte) => buildRequest(crop, matte));
+        }
+        const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
+        if (!encodedCrop) throw new SourceUnavailableError('op:remove-mark', 'Could not encode mark-removal crop.');
+        const request = buildRequest(encodedCrop, alpha);
         const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
         const decode = (result: GeneralImageLayerSourceResult) => decodeWorkerCrop(result, req.rgbCrop.roi, padded);
         const dispatch = () => worker.runLayerSource!(request, signal);
@@ -289,11 +313,24 @@ function workerSourcesForStage(
   const dispatchWorkerDonorInpaint = worker.runLayerSource && activeWorkerLayerSources.has('donor')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerDonorInpaintRequest) => {
         const full = req.fullPhoto ?? photo;
+        const donorExclusion = sceneModel && groundedDonorExclusion(sceneModel, stage, full, req);
+        if (tooLargeForLayerWire(full)) {
+          const { roi } = req.rgbCrop;
+          const alpha = new Uint8Array(full.width * full.height);
+          for (let y = 0; y < roi.height; y++) {
+            alpha.set(req.alpha.subarray(y * roi.width, (y + 1) * roi.width), (roi.y + y) * full.width + roi.x);
+          }
+          return submitTiles(full, alpha, roi, roi, (crop, window, matte) => ({
+            version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'donor', fullPhoto: crop,
+            roi: { x: 0, y: 0, width: crop.width, height: crop.height },
+            alpha8Base64: bytesToBase64(matte), requireVerified: true,
+            ...(donorExclusion ? { donorExclusion8Base64: bytesToBase64(sliceLayerSourceMask(donorExclusion, full.width, window)) } : {}),
+          }), 192);
+        }
         const encodedFull = full.data === workingBytes
           ? { width: photo.width, height: photo.height, rgbaBase64: source.rgbaBase64 }
           : encodeGeneralImagePixels(full.width, full.height, full.data);
         if (!encodedFull) throw new SourceUnavailableError('inpaint:donor', 'Could not encode full photo for donor inpaint.');
-        const donorExclusion = sceneModel && groundedDonorExclusion(sceneModel, stage, full, req);
         const res = await worker.runLayerSource!(
           {
             version: GENERAL_IMAGE_PROTOCOL,
@@ -313,18 +350,17 @@ function workerSourcesForStage(
   const dispatchWorkerLamaInpaint = worker.runLayerSource && activeWorkerLayerSources.has('lama')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerLamaInpaintRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+        const alpha = ctxWin.embedMask(req.alpha);
+        const buildRequest = (crop: GeneralImagePixels, matte: Uint8Array): GeneralImageLayerSourceRequest => ({
+          version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'lama', crop, alpha8Base64: bytesToBase64(matte),
+        });
+        if (tooLargeForLayerWire(ctxWin.win)) {
+          return submitTiles(paddedRaster(ctxWin), alpha, relativeRoi(ctxWin, req.rgbCrop.roi), req.rgbCrop.roi,
+            (crop, _window, matte) => buildRequest(crop, matte));
+        }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('inpaint:lama', 'Could not encode LaMa inpaint crop.');
-        const res = await worker.runLayerSource!(
-          {
-            version: GENERAL_IMAGE_PROTOCOL,
-            taskId: taskId,
-            kind: 'lama',
-            crop: encodedCrop,
-            alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
-          },
-          signal,
-        );
+        const res = await worker.runLayerSource!(buildRequest(encodedCrop, alpha), signal);
         return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
       }
     : undefined;
@@ -442,21 +478,21 @@ function workerSourcesForStage(
             }
           }
         }
+        const buildRequest = (crop: GeneralImagePixels, subject: Uint8Array, floor: Uint8Array): GeneralImageLayerSourceRequest => ({
+          version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'ground-composite', crop,
+          subjectAlpha8Base64: bytesToBase64(subject), floorAlpha8Base64: bytesToBase64(floor), harmonize, contact,
+        });
+        if (tooLargeForLayerWire(ctxWin.win)) {
+          const alpha = subjectAlpha.map((value, i) => value | floorAlpha[i]!);
+          return submitTiles(paddedRaster(ctxWin), alpha, relativeRoi(ctxWin, roi), roi, (crop, window) => {
+            const subject = sliceLayerSourceMask(subjectAlpha, ctxWin.win.width, window);
+            const floor = sliceLayerSourceMask(floorAlpha, ctxWin.win.width, window);
+            return subject.some(Boolean) && floor.some(Boolean) ? buildRequest(crop, subject, floor) : null;
+          });
+        }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
-        const res = await worker.runLayerSource!(
-          {
-            version: GENERAL_IMAGE_PROTOCOL,
-            taskId: taskId,
-            kind: 'ground-composite',
-            crop: encodedCrop,
-            subjectAlpha8Base64: bytesToBase64(subjectAlpha),
-            floorAlpha8Base64: bytesToBase64(floorAlpha),
-            harmonize,
-            contact,
-          },
-          signal,
-        );
+        const res = await worker.runLayerSource!(buildRequest(encodedCrop, subjectAlpha, floorAlpha), signal);
         return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
       }
     : undefined;
