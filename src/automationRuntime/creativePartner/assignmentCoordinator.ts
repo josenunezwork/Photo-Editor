@@ -25,7 +25,7 @@ import type {
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentPresentationV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, widenTasteActivityV1, finishTasteActivityV1, type TasteAnswerV1, type TasteActivityV1 } from '@/lib/automation/agent/creativePartner/taste/tasteDecision';
-import { createTasteExperimentV1, eligibleTasteCoordinatesV1, refineTasteExperimentV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
+import { createTasteExperimentV1, eligibleTasteCoordinatesV1, refineTasteExperimentV1, tasteProbesInSlotOrderV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { refineCreativeAssignmentTasteClauseV1 } from '@/lib/automation/agent/creativePartner/taste/tasteClauseRefinement';
 import { assignmentAttemptsMatchV1, assignmentSourcesMatchV1, createAssignmentInterruptionV1 } from './assignmentInterruption';
 import {
@@ -1117,6 +1117,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       let activity = createTasteActivityV1(`${attempt.attemptId}:taste`, base.draft.branchId);
       if (!experiment || !activity) { stageRefused('unsupported'); return; }
       const variedInstanceId = experiment.instanceId;
+      const slotSeed = crypto.getRandomValues(new Uint32Array(1))[0]!;
+      let questionsShown = 0;
       tasteActivity = activity;
       for (let questionIndex = 0; questionIndex < 3; questionIndex += 1) {
         if (!await boundary(attempt)) return;
@@ -1127,6 +1129,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           }
         }
         const pair: RetainedCandidate[] = [];
+        const orderedProbes = tasteProbesInSlotOrderV1(experiment, slotSeed, questionsShown);
         const questionAttempt = parseCreativeAssignmentAttemptV1({ ...attempt, source: { ...attempt.source },
           attemptId: `attempt-${++attemptSerial}`, parentBranchId: experiment.base.branchId });
         if (!questionAttempt) { stageRefused('invalid-input'); return; }
@@ -1135,7 +1138,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             source: { ...questionAttempt.source }, attemptId: `attempt-${++attemptSerial}` });
           const draft = await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId,
             branchId: `${attempt.attemptId}:taste-${questionIndex}-${index}`, parentBranchId: experiment.base.branchId,
-            intentRevision: attempt.intentRevision, graph: experiment.probes[index]!.graph });
+            intentRevision: attempt.intentRevision, graph: orderedProbes[index]!.graph });
           if (!await boundary(attempt)) return;
           if (!branchAttempt || !draft) { stageRefused('invalid-input'); return; }
           renderedAttempts.push(branchAttempt);
@@ -1180,6 +1183,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           workEpoch: attempt.workEpoch, parentBranchId: questionAttempt.parentBranchId, decisionId: decision.decisionId });
         const offered = offerTasteQuestionV1(activity, { decision, context: questionContext });
         if (!offered) { stageRefused('invalid-input'); return; }
+        questionsShown += 1;
         activity = offered; tasteActivity = activity;
         const answerPromise = new Promise<TasteAnswerV1 | 'done' | null>((resolve) => { resumeTaste = resolve; });
         update({ currentDraft: shown.draft, displayedFrame: shown.frame, presentation: presentationDismissed ? 'live-document' : 'exact-draft',

@@ -1,6 +1,7 @@
 import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { canonicalCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { bracketSlotOrder } from '@/lib/automation/generalImage/perceptualBracket';
 
 export type TasteAxisV1 = 'exposure' | 'temperature';
 export type TasteCoordinateV1 = Extract<CreativeAssignmentOperationV1, { kind: TasteAxisV1 }>;
@@ -12,6 +13,11 @@ export interface TasteExperimentV1 {
   readonly center: number;
   readonly interval: number;
   readonly probes: readonly TasteProbeV1[];
+}
+
+/** One order per displayed question; the branch IDs follow the rendered slots. */
+export function tasteProbesInSlotOrderV1(experiment: TasteExperimentV1, seed: number, round: number): readonly TasteProbeV1[] {
+  return bracketSlotOrder(experiment.probes.length, seed, round).map(index => experiment.probes[index]!);
 }
 
 /** Eligibility for an explicit local comparison; protection forbids every coordinate. */
