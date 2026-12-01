@@ -41,9 +41,9 @@ The generator self-scores each truth against its source and target. The rehearsa
 | --- | --- |
 | Inside RGB MAE and ΔE00 p95 | Mean absolute 8-bit RGB difference from truth across `inside` pixels and channels, and nearest-rank 95th percentile of per-pixel CIEDE2000. The receipt also scores input RGB MAE on the same region. |
 | Placement corner error | Maximum distance in pixels between the planted projective corners and the axis-aligned contain rectangle computed from the input slot and artwork size. |
-| Boundary step p95 | Nearest-rank 95th percentile of the absolute error in a linear BT.709 luminance step across horizontal or vertical neighbours that straddle the `inside` boundary. |
+| Boundary step p95 | Nearest-rank 95th percentile of the absolute error in a BT.709 luma step across horizontal or vertical neighbours that straddle the `inside` boundary. Luma uses encoded RGB byte values. |
 | Halo RMS and shadow profile MAE | RGB root-mean-square error in `halo` and mean absolute RGB error in `shadow`, in byte units. The studio-shadow inside MAE uses the shadow region intersected with its allowed floor. |
-| Grain ratio error | Absolute deviation from one of the candidate-to-truth RMS ratio of linear luminance residuals in `grain`. A residual subtracts the mean of four adjacent pixels. |
+| Grain ratio error | Absolute deviation from one of the candidate-to-truth RMS ratio of encoded-space BT.709 luma residuals in `grain`. A residual subtracts the mean of four adjacent pixels. |
 | Encoded block product spill | Protected pixels with identical raw source and candidate RGB that differ after both rasters are independently round-tripped through `jpeg-js` at quality 90. |
 | Exterior, protected and alpha deltas | Maximum absolute byte difference from the corresponding input. Exterior and protected include RGBA. Alpha is measured across the entire crop. |
 
