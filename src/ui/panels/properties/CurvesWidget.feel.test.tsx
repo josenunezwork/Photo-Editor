@@ -3,12 +3,24 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCurveMap } from '@/engine/ops/registry';
+import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget } from './ToneWidgets';
 import { CURVE_EDIT_COPY, CURVE_PRESETS } from './toneWidgetsCopy';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
 import { curveSampleTone } from './CurvePhotoPicker';
+
+const dialogs = {
+  toggleCommandPalette: vi.fn(),
+  toggleShortcuts: vi.fn(),
+  openNewDocument: vi.fn(),
+  openNewLayer: vi.fn(),
+  openExport: vi.fn(),
+  openMergeDown: vi.fn(),
+  copyEditorHandoffPack: vi.fn(),
+};
+const initialHubOpen = useEditorStore.getState().hubOpen;
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
@@ -30,6 +42,7 @@ afterEach(() => {
   const draft = useEditorStore.getState().effectDraft;
   if (draft) useEditorStore.getState().cancelEffectParamChange(draft.token);
   useEditorStore.getState().setResourceBridge(null);
+  useEditorStore.getState().setHubOpen(initialHubOpen);
   useEditorStore.getState().setDocument(null);
   document.getElementById('canvas-workspace')?.remove();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
@@ -37,6 +50,7 @@ afterEach(() => {
 function fixture(withInput = false) {
   const store = useEditorStore.getState();
   store.newDocument(40, 30, 'transparent');
+  store.setHubOpen(false);
   store.addEffectToActiveLayer('curves');
   const layerId = useEditorStore.getState().activeLayerId!;
   const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
@@ -54,6 +68,7 @@ function fixture(withInput = false) {
     store.setViewport({ zoom: 1, panX: 0, panY: 0 });
   }
   function Widget() {
+    useGlobalKeymap(null, dialogs);
     useEditorStore(state => state.document);
     const gestures = useEffectDraftGesture(layerId, nodeId);
     return <CurvesWidget nodeId={withInput ? nodeId : undefined} createGesture={() => { begin(); return gestures.parameter('curves')(); }} curves={curves()} histogram={null} />;
@@ -122,6 +137,36 @@ describe('photographic curve gestures', () => {
     expect(h.curves().value[1]!.y).toBeCloseTo(0.5 + 11 / 255); expect(h.history()).toBe(1);
     fireEvent.keyUp(point, { key: 'ArrowUp' }); expect(h.history()).toBe(2);
     await userEvent.setup().tab(); expect(document.activeElement).toBe(screen.getByLabelText(/Curve point 3,/));
+  });
+  it.each([
+    ['Cmd', { metaKey: true }, { key: 'Z', metaKey: true, shiftKey: true }],
+    ['Ctrl', { ctrlKey: true }, { key: 'y', ctrlKey: true }],
+  ] as const)('undoes exactly one nudge and redoes it while the graph point keeps %s shortcut focus', (_modifier, undo, redo) => {
+    const h = fixture();
+    fireEvent.click(screen.getByRole('button', { name: CURVE_EDIT_COPY.add }));
+    const point = screen.getByLabelText(/Curve point 2,/);
+    point.focus();
+    const nudge = () => {
+      fireEvent.keyDown(point, { key: 'ArrowUp', shiftKey: true });
+      fireEvent.keyUp(point, { key: 'ArrowUp', shiftKey: true });
+    };
+    nudge();
+    const previous = h.curves();
+    nudge();
+    const latest = h.curves();
+    expect(latest.value[1]!.y).toBeCloseTo(0.5 + 20 / 255);
+    expect(h.history()).toBe(3);
+
+    fireEvent.keyDown(point, { key: 'z', ...undo });
+    expect(h.curves()).toEqual(previous);
+    expect(h.history()).toBe(2);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+    expect(document.activeElement).toBe(point);
+
+    fireEvent.keyDown(point, redo);
+    expect(h.curves()).toEqual(latest);
+    expect(h.history()).toBe(3);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
   it('edits numeric coordinates in one draft and restores exactly with Undo', () => {
     const h = fixture(); h.add();
