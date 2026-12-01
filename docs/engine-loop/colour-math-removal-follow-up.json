@@ -1,0 +1,2086 @@
+{
+  "historicalBase": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "originalCandidate": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+  "mergedCandidate": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+  "currentMainAtMerge": "60e72296fe709d487f6a0390d8837f85fa8fd9b9",
+  "allowChanged": [],
+  "archivedRecovery": {
+    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "inheritedMatches": 74,
+    "recoveredMatches": 7,
+    "originalCandidateMatches": 81,
+    "caseBankTotal": 94,
+    "sources": {
+      "cx-g2math/docs/engine-loop/colour-math-removal-proof.json": "23238b4de6fc907efe4fea62f06f1ebddbd3442528d59b36e7c3f5fd86e721d9",
+      "cx-g1fast/.tmp/g1fast/main-identity-v2-final.json": "5cb9cfec4db731dffeead174381a034c4ad71e42468d1f74f48a64b8801a2a24",
+      "cx-g2math/.tmp/g2math/physics-retained-candidate.json": "e01dfed39cfe4efa3ff0b3324022785db3aef76f5fc73d7554d153b45522723a",
+      "cx-g2math/.tmp/g2math/identity-physics.log": "bc029bf60cc24cb4f68d8ead3bdd6b8cf477d1d8678e9db36bd6f30341136c37"
+    },
+    "cases": [
+      {
+        "bank": "physics-v2",
+        "id": "v2-r06-wood-panel-inventory-label",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 7740,
+          "encodeLinear": 7740
+        },
+        "base": {
+          "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+          "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+          "outcome": "delivered",
+          "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+          "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+          "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+          "outcome": "delivered",
+          "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+          "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+          "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r07-mailbox-vents-sale-mark",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 4384,
+          "encodeLinear": 4428
+        },
+        "base": {
+          "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+          "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+          "outcome": "delivered",
+          "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+          "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+          "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+          "outcome": "delivered",
+          "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+          "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+          "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r08-brushed-lock-parts-label",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 5521,
+          "encodeLinear": 5541
+        },
+        "base": {
+          "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+          "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+          "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+          "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+          "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+          "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r09-ribbed-metal-price-tag",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 6892,
+          "encodeLinear": 6900
+        },
+        "base": {
+          "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+          "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+          "outcome": "delivered",
+          "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+          "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        },
+        "candidate": {
+          "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+          "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+          "outcome": "delivered",
+          "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+          "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+          "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+          "removalMethod": "inpaint:donor",
+          "workerRemovalMethod": 3
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r10-white-margin-sticker",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 2129,
+          "encodeLinear": 2508
+        },
+        "base": {
+          "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+          "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+          "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+          "removalMethod": "inpaint:donor"
+        },
+        "candidate": {
+          "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+          "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+          "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+          "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+          "removalMethod": "inpaint:donor"
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r11-see-through-shop-caption",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 8872,
+          "encodeLinear": 8916
+        },
+        "base": {
+          "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+          "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+          "outcome": "delivered",
+          "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+          "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+          "removalMethod": "inpaint:lama"
+        },
+        "candidate": {
+          "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+          "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+          "outcome": "delivered",
+          "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+          "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+          "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+          "removalMethod": "inpaint:lama"
+        }
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r12-see-through-inventory-caption",
+        "baselineEqualsCandidate": true,
+        "candidateColourCalls": {
+          "linearToSrgb": 7904,
+          "encodeLinear": 7908
+        },
+        "base": {
+          "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+          "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 2
+        },
+        "candidate": {
+          "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+          "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+          "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 2
+        }
+      }
+    ]
+  },
+  "mergedReplay": {
+    "status": "complete",
+    "candidate": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+    "historicalBaseline": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "caseConcurrency": 1,
+    "localComputeOnly": true,
+    "paidCalls": 0,
+    "selected": 20,
+    "compared": 20,
+    "byteIdenticalToHistoricalMain": 19,
+    "differencesAgainstHistoricalMain": {
+      "L-mailbox-hard": [
+        "nativeKeepSha256",
+        "routedRgbaSha256"
+      ]
+    },
+    "comparisonPending": {
+      "retained": [],
+      "v1": [],
+      "physics-v2": []
+    },
+    "casesReachingColourFunctions": {
+      "linearToSrgb": 20,
+      "encodeLinear": 20,
+      "srgbToLinear": 0,
+      "writeLinearRgbLab": 0,
+      "linearLuma709": 0
+    },
+    "workerRequestsByOrigin": {
+      "g1fast": 50,
+      "sandbox": 93,
+      "this-lane": 8
+    },
+    "verification": {
+      "typecheck": {
+        "command": "npm run typecheck",
+        "exitCode": 0
+      },
+      "mergeMarkers": {
+        "scope": [
+          "src",
+          "scripts"
+        ],
+        "count": 0
+      }
+    },
+    "cases": [
+      {
+        "bank": "retained",
+        "id": "L-mailbox-hard",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-retained-final.json",
+            "result": {
+              "inputRgbaSha256": "3464e98023efbb9616ca53dff0abd5ad3ef3232ed7a196f0b886d23e96eb8446",
+              "sceneDigest": "bc2eaaa17ec8c6de08a50c6cc2aafa4f7ac035e41f6d3470a5fef9eaf04eec1c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "a6d6ad155de891d0853e0ede2c5f3bd96d2a60840710b04b7e216aa37e03d39a",
+              "routedRgbaSha256": "a2dbd9627ec25bfd6c7553f4bd96c523a325b2659285161d466c6b9233172366",
+              "nativeKeepSha256": "a2dbd9627ec25bfd6c7553f4bd96c523a325b2659285161d466c6b9233172366",
+              "nativeWriteAlphaSha256": "956328105d887a4ce2bf2e8dfc4c0cd8851e84b770edb668791ea12059ceb9f7",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            }
+          },
+          "merged": {
+            "bank": "retained",
+            "id": "L-mailbox-hard",
+            "workerRequests": [
+              {
+                "digest": "f2b807e9c2f6fab9a8e0f5a4cf31852c99ab2c3013152a730d63e237ffbdb00d",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "44ec9f16ee23c94a6c63ecf26aee155e62927c4f969ece8741775bd23b42e397",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "8909063915409059ab9683e48bd17d0d02bcd03b20853aa878664884d507d195",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "ab60ef3a8b0c484700a05aadc6033de69286fc38693b4894c203406c2fab18c7",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "71c7bc102d5cf809df465669294eb67ae460aa0fe26ab444ab8969f6c0e6387d",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "102c381d1fa60a3591d4158420c68a98b0d941133a7e82d442db992ac472ab22",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "74d23e885c6b1b1f0835c8369ecf638651f54764eb413ad6664fd716c0d043f5",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "2bfbb622873dd1e7d427488a35fc5b1b7106500e7fffbee9a695400049e6a741",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "e73d08e44acba0d86e479e2d930db82ba176044c7152c22eee9529eb4662daf7",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "b76c4666c439760234b180a551be17e2d8510324da77b0f5371cd43301788053",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "3331c7b745dbd2fee28c16638ae8dcea041f06ba1008129c512b86c1926382ef",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "d0889ef57410a6fbda92b207c9b250f771d9605f7c8f1db645496fe6dc7fb319",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 48864,
+              "encodeLinear": 49911
+            },
+            "result": {
+              "inputRgbaSha256": "3464e98023efbb9616ca53dff0abd5ad3ef3232ed7a196f0b886d23e96eb8446",
+              "sceneDigest": "bc2eaaa17ec8c6de08a50c6cc2aafa4f7ac035e41f6d3470a5fef9eaf04eec1c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "a6d6ad155de891d0853e0ede2c5f3bd96d2a60840710b04b7e216aa37e03d39a",
+              "routedRgbaSha256": "9ac694687152cbd061953e8051edc6cb6f8258b554bb976374f3dfe3b8217e8b",
+              "nativeKeepSha256": "9ac694687152cbd061953e8051edc6cb6f8258b554bb976374f3dfe3b8217e8b",
+              "nativeWriteAlphaSha256": "956328105d887a4ce2bf2e8dfc4c0cd8851e84b770edb668791ea12059ceb9f7",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            },
+            "wallSeconds": 83.985250042
+          },
+          "original": {
+            "bank": "retained",
+            "id": "L-mailbox-hard",
+            "workerRequests": [
+              {
+                "digest": "35b6f1464fc14a81593d31aef3c12cf22a2634a0c6f376b76e87e080b942a26a",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "10620d846749a7f501a92f1cbaf2259a6f58e453b4bd9270e308bde2b24256f6",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "72d435300bf7f7fac1b0574f123b323e8efa3d93835630b1fb59b79424993604",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "b865afdd468000122d252f8ad7bdf1ae34d8180cddbca96350c8de01362105a7",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "71c7bc102d5cf809df465669294eb67ae460aa0fe26ab444ab8969f6c0e6387d",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "102c381d1fa60a3591d4158420c68a98b0d941133a7e82d442db992ac472ab22",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "74d23e885c6b1b1f0835c8369ecf638651f54764eb413ad6664fd716c0d043f5",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "2bfbb622873dd1e7d427488a35fc5b1b7106500e7fffbee9a695400049e6a741",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "e73d08e44acba0d86e479e2d930db82ba176044c7152c22eee9529eb4662daf7",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "b76c4666c439760234b180a551be17e2d8510324da77b0f5371cd43301788053",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "3331c7b745dbd2fee28c16638ae8dcea041f06ba1008129c512b86c1926382ef",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "d0889ef57410a6fbda92b207c9b250f771d9605f7c8f1db645496fe6dc7fb319",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 48864,
+              "encodeLinear": 49911
+            },
+            "result": {
+              "inputRgbaSha256": "3464e98023efbb9616ca53dff0abd5ad3ef3232ed7a196f0b886d23e96eb8446",
+              "sceneDigest": "bc2eaaa17ec8c6de08a50c6cc2aafa4f7ac035e41f6d3470a5fef9eaf04eec1c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "a6d6ad155de891d0853e0ede2c5f3bd96d2a60840710b04b7e216aa37e03d39a",
+              "routedRgbaSha256": "a2dbd9627ec25bfd6c7553f4bd96c523a325b2659285161d466c6b9233172366",
+              "nativeKeepSha256": "a2dbd9627ec25bfd6c7553f4bd96c523a325b2659285161d466c6b9233172366",
+              "nativeWriteAlphaSha256": "956328105d887a4ce2bf2e8dfc4c0cd8851e84b770edb668791ea12059ceb9f7",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            },
+            "wallSeconds": 39.139336041
+          },
+          "current-main": {
+            "bank": "retained",
+            "id": "L-mailbox-hard",
+            "workerRequests": [
+              {
+                "digest": "f2b807e9c2f6fab9a8e0f5a4cf31852c99ab2c3013152a730d63e237ffbdb00d",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "44ec9f16ee23c94a6c63ecf26aee155e62927c4f969ece8741775bd23b42e397",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "8909063915409059ab9683e48bd17d0d02bcd03b20853aa878664884d507d195",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "ab60ef3a8b0c484700a05aadc6033de69286fc38693b4894c203406c2fab18c7",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "71c7bc102d5cf809df465669294eb67ae460aa0fe26ab444ab8969f6c0e6387d",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "102c381d1fa60a3591d4158420c68a98b0d941133a7e82d442db992ac472ab22",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "74d23e885c6b1b1f0835c8369ecf638651f54764eb413ad6664fd716c0d043f5",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "2bfbb622873dd1e7d427488a35fc5b1b7106500e7fffbee9a695400049e6a741",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "e73d08e44acba0d86e479e2d930db82ba176044c7152c22eee9529eb4662daf7",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "b76c4666c439760234b180a551be17e2d8510324da77b0f5371cd43301788053",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "3331c7b745dbd2fee28c16638ae8dcea041f06ba1008129c512b86c1926382ef",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "d0889ef57410a6fbda92b207c9b250f771d9605f7c8f1db645496fe6dc7fb319",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "encodeLinear": 49911
+            },
+            "result": {
+              "inputRgbaSha256": "3464e98023efbb9616ca53dff0abd5ad3ef3232ed7a196f0b886d23e96eb8446",
+              "sceneDigest": "bc2eaaa17ec8c6de08a50c6cc2aafa4f7ac035e41f6d3470a5fef9eaf04eec1c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "a6d6ad155de891d0853e0ede2c5f3bd96d2a60840710b04b7e216aa37e03d39a",
+              "routedRgbaSha256": "9ac694687152cbd061953e8051edc6cb6f8258b554bb976374f3dfe3b8217e8b",
+              "nativeKeepSha256": "9ac694687152cbd061953e8051edc6cb6f8258b554bb976374f3dfe3b8217e8b",
+              "nativeWriteAlphaSha256": "956328105d887a4ce2bf2e8dfc4c0cd8851e84b770edb668791ea12059ceb9f7",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            },
+            "wallSeconds": 18.436612625000002
+          }
+        },
+        "mergedDifferences": [
+          "nativeKeepSha256",
+          "routedRgbaSha256"
+        ],
+        "originalDifferences": [],
+        "currentMainVsMergedDifferences": [],
+        "wallSeconds": 178.451
+      },
+      {
+        "bank": "retained",
+        "id": "R01-grey-grille-price-tag",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-retained-final.json",
+            "result": {
+              "inputRgbaSha256": "8a763f2a7f06a4427c3c5f16d5200ee3b69b27bbfd79b3f3d2f560b806b961bc",
+              "sceneDigest": "ac78ef470c064365da1a542ff98d055914a9d1ea238377a49b635620e32f3411",
+              "outcome": "delivered",
+              "matteAlphaSha256": "23a860fa75713a14301726ddd0239adb724667d382400a57cb7d236af99964be",
+              "routedRgbaSha256": "09a02ae4babe3c666ed160a36ef79f22044c16a3c8652f5940090f5c670f2116",
+              "nativeKeepSha256": "09a02ae4babe3c666ed160a36ef79f22044c16a3c8652f5940090f5c670f2116",
+              "nativeWriteAlphaSha256": "560f54807cafb83ec295e4c149bd445ae993679f2d0603ea46dd8080d92908e2",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "retained",
+            "id": "R01-grey-grille-price-tag",
+            "workerRequests": [
+              {
+                "digest": "f13f0fd568228966861975fd805295ca749a7db3bed33901054c3af3b3b9e05d",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "fe7aa2ae0d189a041953ff37e93d52c3b76d9312272c16ec04731af890cc1b19",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "be58b64aa6aa6615ae39aa30eb4aa5131c7b9c46adbb5aaac4777d5e87c2d4ca",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "b3b795b65691812169f666d0897c6a7a7652acc719803dd58359425a3c2f223a",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "18358610c42674d599433c590a87d491d959134124b5d0c3fbfaf0c53ebe9bf2",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "2ef2e0ca43278783788bfb0b6b35ec2bf31993b526792cf046f3ee1169af1cb8",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 6136,
+              "encodeLinear": 6288
+            },
+            "result": {
+              "inputRgbaSha256": "8a763f2a7f06a4427c3c5f16d5200ee3b69b27bbfd79b3f3d2f560b806b961bc",
+              "sceneDigest": "ac78ef470c064365da1a542ff98d055914a9d1ea238377a49b635620e32f3411",
+              "outcome": "delivered",
+              "matteAlphaSha256": "23a860fa75713a14301726ddd0239adb724667d382400a57cb7d236af99964be",
+              "routedRgbaSha256": "09a02ae4babe3c666ed160a36ef79f22044c16a3c8652f5940090f5c670f2116",
+              "nativeKeepSha256": "09a02ae4babe3c666ed160a36ef79f22044c16a3c8652f5940090f5c670f2116",
+              "nativeWriteAlphaSha256": "560f54807cafb83ec295e4c149bd445ae993679f2d0603ea46dd8080d92908e2",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 30.874428833000003
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 33.926
+      },
+      {
+        "bank": "retained",
+        "id": "R02-tan-grille-sticker",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-retained-final.json",
+            "result": {
+              "inputRgbaSha256": "ad7df0c4027e84c0bf3fcefd79ef2cf5077eff449dc92ce1f67facbf9cd2c05a",
+              "sceneDigest": "cc483bf1b8c2ad33cde4ccf3d489826ef83e0f33e1f8a5a2cfe1cb94b797570b",
+              "outcome": "delivered",
+              "matteAlphaSha256": "5a48d7d5873164949df77a35d1a4b3d9444e19d3b2b31fb3ad38d2e7350d1e94",
+              "routedRgbaSha256": "f961155f1a2ac2c6cb4f28a5805874013a5b90b9a797b643c66b37741fc879da",
+              "nativeKeepSha256": "f961155f1a2ac2c6cb4f28a5805874013a5b90b9a797b643c66b37741fc879da",
+              "nativeWriteAlphaSha256": "dcfd124f49b9959353462d3e75f1f6a4b370dc238100bca57a1ee669c252b0bf",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "retained",
+            "id": "R02-tan-grille-sticker",
+            "workerRequests": [
+              {
+                "digest": "a9c6e02593c0bf97d9f97c1f02269d3d184d33888fe795e0f9b568d9ed19f866",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "c5bbb2331c1d96ce7f01841b6589da4b87a0e5d385e17623f37d778157388fba",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "1c25e838a9aa6b1c285d2e4b5e20339455362da8f29ba9832bfae88aeacf947f",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "aa57763963db0f57652ae942ebee5a7e7c0ada80c4737d3028bd6ac2b8dedbed",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "86833447522a0da340f2694a61644d0e558310c698bf79daa3d7bcb9c1723465",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "f1d3f197ad4b9239ba9e5ce113ddd782ace6860aa3da42bc1b025f052cfe56de",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 6304,
+              "encodeLinear": 6312
+            },
+            "result": {
+              "inputRgbaSha256": "ad7df0c4027e84c0bf3fcefd79ef2cf5077eff449dc92ce1f67facbf9cd2c05a",
+              "sceneDigest": "cc483bf1b8c2ad33cde4ccf3d489826ef83e0f33e1f8a5a2cfe1cb94b797570b",
+              "outcome": "delivered",
+              "matteAlphaSha256": "5a48d7d5873164949df77a35d1a4b3d9444e19d3b2b31fb3ad38d2e7350d1e94",
+              "routedRgbaSha256": "f961155f1a2ac2c6cb4f28a5805874013a5b90b9a797b643c66b37741fc879da",
+              "nativeKeepSha256": "f961155f1a2ac2c6cb4f28a5805874013a5b90b9a797b643c66b37741fc879da",
+              "nativeWriteAlphaSha256": "dcfd124f49b9959353462d3e75f1f6a4b370dc238100bca57a1ee669c252b0bf",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 29.307955749999998
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 31.737
+      },
+      {
+        "bank": "retained",
+        "id": "R03-blue-door-joins-stock-label",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-retained-final.json",
+            "result": {
+              "inputRgbaSha256": "db6e4584c5396be553256c2f4f7f0bf0d76fd5d895776a3853f8c390299a8269",
+              "sceneDigest": "b45a9c784417fe9ff7c4233fa8917664b75860264b56cfdf9eefdd87b52038b6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "4c6adef8e250f289f98d25b7485483b42586f1efada9bd11e576b0a348dc22cd",
+              "routedRgbaSha256": "b4ad35b6a8f59d45386d6bc1b819bf47e6ebb63f53a2eee266bc082825f843c6",
+              "nativeKeepSha256": "b4ad35b6a8f59d45386d6bc1b819bf47e6ebb63f53a2eee266bc082825f843c6",
+              "nativeWriteAlphaSha256": "b54570a283ed9205ffdd92e1230d63120caedbc3b7c43735102fbfe594ae97fe",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "retained",
+            "id": "R03-blue-door-joins-stock-label",
+            "workerRequests": [
+              {
+                "digest": "cc147444cedcb3211e956ea22e5f3ba77c3e8d853fa80179d73138684d207ddd",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "b75283655973ab9c36214eaf7b68bb0a8acd920522975f6ce594d2e48788429e",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "a12e2dcc227a95f6b90270cf7a24d2b620633d65f9172f33b2584e27d04aaa9c",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "6b5cc87b3883d0da2238bc4ac44136a0b1c25b09664716c555e9641174215825",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "b76d27e52fa8a4c586fe374694da73efb4e9a680b02986b51dffacae668150f3",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "11dd8a218831cc3772808d9d425362b276f0d73d5dfade2df4014f4773e7fecf",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 3372,
+              "encodeLinear": 3372
+            },
+            "result": {
+              "inputRgbaSha256": "db6e4584c5396be553256c2f4f7f0bf0d76fd5d895776a3853f8c390299a8269",
+              "sceneDigest": "b45a9c784417fe9ff7c4233fa8917664b75860264b56cfdf9eefdd87b52038b6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "4c6adef8e250f289f98d25b7485483b42586f1efada9bd11e576b0a348dc22cd",
+              "routedRgbaSha256": "b4ad35b6a8f59d45386d6bc1b819bf47e6ebb63f53a2eee266bc082825f843c6",
+              "nativeKeepSha256": "b4ad35b6a8f59d45386d6bc1b819bf47e6ebb63f53a2eee266bc082825f843c6",
+              "nativeWriteAlphaSha256": "b54570a283ed9205ffdd92e1230d63120caedbc3b7c43735102fbfe594ae97fe",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 52.544806834
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 56.243
+      },
+      {
+        "bank": "retained",
+        "id": "R04-wood-door-seam-price-tag",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-retained-final.json",
+            "result": {
+              "inputRgbaSha256": "4d577dc3c438aedeafd5f40db0c2e66564e798399243f8ef5fa72c0da05eb063",
+              "sceneDigest": "56df05f3ff9606ad1e513fa3865c0d8b5a772369abb911c9207cc2b287d1c0d6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "aa4884dfc7e85df1c6b8541381f183c4180f64cf5fafb1b0dfc7aacc762657f2",
+              "routedRgbaSha256": "604a335a3593566b2db4b22e7f008262e4e8c9620867a18f722dc6aa3a923f16",
+              "nativeKeepSha256": "604a335a3593566b2db4b22e7f008262e4e8c9620867a18f722dc6aa3a923f16",
+              "nativeWriteAlphaSha256": "91023bf5106a857e87e7fd0a77a6e03a56d2bf5fee66a9a508ad2014d08a4521",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "retained",
+            "id": "R04-wood-door-seam-price-tag",
+            "workerRequests": [
+              {
+                "digest": "8e68549e0e901db0ace50d701ed9b228648afb6bafb8112e5021ad6ba1c679cd",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "52936050493bb33ed5ff8cea40cf3a41fe496c8e6f2f7d38643388bdd4c591c9",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "2b4f1a474227f3a7a273ad24d28bb5fd005dd96a8803e9a18d7be527d04da319",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "2f34eb402981e5ce86c43095f003a0040e29c7ff2c184fa70e24c0739d4aa473",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "910c2a3b895739fa06a07a427efc04202ed9274113b6086370a01b5c52109c74",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "d54821a344c59827d291dc869f07723301278bfbf95b0177f956e567a80c2f22",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 8480,
+              "encodeLinear": 8724
+            },
+            "result": {
+              "inputRgbaSha256": "4d577dc3c438aedeafd5f40db0c2e66564e798399243f8ef5fa72c0da05eb063",
+              "sceneDigest": "56df05f3ff9606ad1e513fa3865c0d8b5a772369abb911c9207cc2b287d1c0d6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "aa4884dfc7e85df1c6b8541381f183c4180f64cf5fafb1b0dfc7aacc762657f2",
+              "routedRgbaSha256": "604a335a3593566b2db4b22e7f008262e4e8c9620867a18f722dc6aa3a923f16",
+              "nativeKeepSha256": "604a335a3593566b2db4b22e7f008262e4e8c9620867a18f722dc6aa3a923f16",
+              "nativeWriteAlphaSha256": "91023bf5106a857e87e7fd0a77a6e03a56d2bf5fee66a9a508ad2014d08a4521",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 64.39142525
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 67.045
+      },
+      {
+        "bank": "retained",
+        "id": "R12-see-through-inventory-caption",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-retained-final.json",
+            "result": {
+              "inputRgbaSha256": "74ccdd8149c8b193722bc4b2bd502196e28e8a0c9c3067b9cf719e708d3434b3",
+              "sceneDigest": "272fb5e61234fb6070d99c8e6a5a1d5d806e8c4c9a4080cdcc391bb40b3a004c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "ed04f2ee510c9ec4661459e673f4749e7760efc7d8318cd45f8b1aeeffff6148",
+              "routedRgbaSha256": "fafe9a9fc793ce16821cb6ce9531d1896fa47b94d78e13ec70528953708dd638",
+              "nativeKeepSha256": "fafe9a9fc793ce16821cb6ce9531d1896fa47b94d78e13ec70528953708dd638",
+              "nativeWriteAlphaSha256": "12c0f2789e8c9f2e1bbcec63726b9134e940c8009bfd8f1122ba4af1d8d573c6",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            }
+          },
+          "merged": {
+            "bank": "retained",
+            "id": "R12-see-through-inventory-caption",
+            "workerRequests": [
+              {
+                "digest": "d04a5da947e60fea30545a01a9705337358ed0308507109142f5625779898391",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "f0df97ac33fab14aa770467546d8bac50751c9d7e81d9cd932d7974be5ab3b58",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "ffa6778e69f0945b2aa1043cca43a38c5d5e97a3e11b0d2a4d85341c2c1d3c10",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "9986af1417e99ba1b0ef3ca9320996ed93d18d379f492a982bc0f1b1ca502783",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "9a29b957d3279c386c6517b344a52452e721598c2986d1f853592e100421b0f7",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "a81cf4f54675b83574c41acda2b4b2cd1fae9c7afae371db71cdf8d8f152ed5d",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 18408,
+              "encodeLinear": 18417
+            },
+            "result": {
+              "inputRgbaSha256": "74ccdd8149c8b193722bc4b2bd502196e28e8a0c9c3067b9cf719e708d3434b3",
+              "sceneDigest": "272fb5e61234fb6070d99c8e6a5a1d5d806e8c4c9a4080cdcc391bb40b3a004c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "ed04f2ee510c9ec4661459e673f4749e7760efc7d8318cd45f8b1aeeffff6148",
+              "routedRgbaSha256": "fafe9a9fc793ce16821cb6ce9531d1896fa47b94d78e13ec70528953708dd638",
+              "nativeKeepSha256": "fafe9a9fc793ce16821cb6ce9531d1896fa47b94d78e13ec70528953708dd638",
+              "nativeWriteAlphaSha256": "12c0f2789e8c9f2e1bbcec63726b9134e940c8009bfd8f1122ba4af1d8d573c6",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            },
+            "wallSeconds": 42.3424625
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 46.204
+      },
+      {
+        "bank": "v1",
+        "id": "diagonal-multi-surface-46",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g2math/identity-v1.log",
+            "arm": "base-output",
+            "group": "v1",
+            "id": "diagonal-multi-surface-46",
+            "calls": {
+              "encodeLinear": 21504
+            },
+            "result": {
+              "inputRgbaSha256": "dd288cf46546b44c38f2b3a7ee6e1112fdb4499b45f567d074ca752428cb398f",
+              "sceneDigest": "007bfb5f6b23c330b3649960ad09d1b6242d57e2c0c6e4d8efaca2de2ece5781",
+              "outcome": "delivered",
+              "matteAlphaSha256": "33df34bad34b27d82abe745c416bceabaf19dab32c4ce635020029ca9f72fab0",
+              "routedRgbaSha256": "20363f3ed3ee543ea34553fe00ee48e413b390678a2c1678abf7439e27ece50c",
+              "nativeKeepSha256": "20363f3ed3ee543ea34553fe00ee48e413b390678a2c1678abf7439e27ece50c",
+              "nativeWriteAlphaSha256": "5ed412734abdbcc76faa8006e8a274439dea6e49b6b63cf7d07646600deb1480",
+              "removalMethod": "inpaint:lama"
+            }
+          },
+          "merged": {
+            "bank": "v1",
+            "id": "diagonal-multi-surface-46",
+            "workerRequests": [
+              {
+                "digest": "f0029b744e20a6be88195aa54e2d56160557c46a226d7e656dd14a44fd7a4c07",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "6b0174b9c9dce7c78dc3678902ed59eddd811307be58b6413461871bb9fa061e",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "b09823cf920b59ad944f551eb05599ca934597110d0cc63d45a5dc2df8150377",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "a7c8d4ecb490de2148271fcf2dbc0e198c1c4816edd183125bfdeb77a8317522",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "463830be431958a1e60b9c06fdfcf6385bc9acd7c4392ea49c070796d4c859d1",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "17bf65c5ac4ed47cd4701590096a554f74374b7f55bf906234438d3d24b036e1",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "61ff5ec1a1d3cb1fdabd7a37425be4d53a069a6d9b9890eb700bbc6d1f4eccc0",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "e4b33df7e34a85a1d521401e426f57e992454815ad800e1de86b3c1e4018f42c",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "ada7d9b3b8837a233edea6caf354e0f64dfc30c20b6ce2de75f0e538ab213971",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "b1522f3d2d2b0a350d442d55576fb8430d23267e62a7568eff515d67f47fd1b3",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "de630f7cb1907a56920cd216fef2d52b1f68b5882e7ac4ddf821e276fcd67720",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "59bdd770b5583b83785607c0206d50effd21fe3a5ed48d3bf85292fc5b1cfeb0",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 20268,
+              "encodeLinear": 21504
+            },
+            "result": {
+              "inputRgbaSha256": "dd288cf46546b44c38f2b3a7ee6e1112fdb4499b45f567d074ca752428cb398f",
+              "sceneDigest": "007bfb5f6b23c330b3649960ad09d1b6242d57e2c0c6e4d8efaca2de2ece5781",
+              "outcome": "delivered",
+              "matteAlphaSha256": "33df34bad34b27d82abe745c416bceabaf19dab32c4ce635020029ca9f72fab0",
+              "routedRgbaSha256": "20363f3ed3ee543ea34553fe00ee48e413b390678a2c1678abf7439e27ece50c",
+              "nativeKeepSha256": "20363f3ed3ee543ea34553fe00ee48e413b390678a2c1678abf7439e27ece50c",
+              "nativeWriteAlphaSha256": "5ed412734abdbcc76faa8006e8a274439dea6e49b6b63cf7d07646600deb1480",
+              "removalMethod": "inpaint:lama"
+            },
+            "wallSeconds": 26.509230667
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 44.856
+      },
+      {
+        "bank": "v1",
+        "id": "diagonal-multi-surface-47",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g2math/identity-v1.log",
+            "arm": "base-output",
+            "group": "v1",
+            "id": "diagonal-multi-surface-47",
+            "calls": {
+              "encodeLinear": 20016
+            },
+            "result": {
+              "inputRgbaSha256": "cf9f02aa846dd7bce0ff2a1e330391e0535bef71266c733cd0d2b11957fd0720",
+              "sceneDigest": "1af5768581ab2090016ed0e53c4c8971f4dd8ec28eb49b123e4cef95db8c62e6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "5ce1226f4a6a95be32eee5e8f5f791946d1933cd4398987f4bb35da1be7064b0",
+              "routedRgbaSha256": "10ae74ee5f17182de8302d1cd000869a4a97d20d5f146a4301d07218b2198fb4",
+              "nativeKeepSha256": "10ae74ee5f17182de8302d1cd000869a4a97d20d5f146a4301d07218b2198fb4",
+              "nativeWriteAlphaSha256": "6c50ec4cdccf615f0aa0b34ed84081442ed4c135ef03537c9517a8de50217a1b",
+              "removalMethod": "inpaint:lama"
+            }
+          },
+          "merged": {
+            "bank": "v1",
+            "id": "diagonal-multi-surface-47",
+            "workerRequests": [
+              {
+                "digest": "2e8e6d812a3230cf35acd12724c7681f6e88b4bdf251ba64141bab631b235e4b",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "b896fd5533c3e0b4c132b4c3a6f6c6c05bc12a81962c354f0838a60dea5e84bb",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "d42f3820a07e289fb0e7771c7e55b8d7c8366c22dbafffc437a2bfc0d56ff947",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "67fa6fd1f0a1ef72b922abb630d16b1df4821a90a834089b750b832e286449bc",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "0239412570e93c2f279dcfbcdb6c90a77bd29bd87466409f9d71752aa3b51057",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "36cfeeb407795e75eeff795250be13aaa2f3a6315fdf26d4362f538184f4c027",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "dab51921f658ff17c092f56af194543308558d739ef1688558d245345853a3f8",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "4b9bc0baf44dc61420c9a010529160a9a2c6b42c506990540058d7d4e5623178",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "a54f8417da396f580e3653195593763e34bbd43c8b203860b606228173499a98",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "9e3379919e2d7d269e518fd915adbf7397fb831c38ae135d16a283c0a8c689d3",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "90408ac9aae415bd81a253d96fa2f822d17332f61d34649452db7c5e642135a4",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "2c47a60e0f3b5f620d34af08e19f445bd4573c7536dc14166125d73c94bc2a30",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 17121,
+              "encodeLinear": 20016
+            },
+            "result": {
+              "inputRgbaSha256": "cf9f02aa846dd7bce0ff2a1e330391e0535bef71266c733cd0d2b11957fd0720",
+              "sceneDigest": "1af5768581ab2090016ed0e53c4c8971f4dd8ec28eb49b123e4cef95db8c62e6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "5ce1226f4a6a95be32eee5e8f5f791946d1933cd4398987f4bb35da1be7064b0",
+              "routedRgbaSha256": "10ae74ee5f17182de8302d1cd000869a4a97d20d5f146a4301d07218b2198fb4",
+              "nativeKeepSha256": "10ae74ee5f17182de8302d1cd000869a4a97d20d5f146a4301d07218b2198fb4",
+              "nativeWriteAlphaSha256": "6c50ec4cdccf615f0aa0b34ed84081442ed4c135ef03537c9517a8de50217a1b",
+              "removalMethod": "inpaint:lama"
+            },
+            "wallSeconds": 57.018242875000006
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 60.27
+      },
+      {
+        "bank": "v1",
+        "id": "diagonal-multi-surface-48",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v1-final-base-progress.json",
+            "result": {
+              "inputRgbaSha256": "53adefe18f5552e8415e54e499b3f0cf77d959c5b7d281ff111dfc9ea4e0c017",
+              "sceneDigest": "adae0de9fac744af5b2d6b1840881680ad983c16d7f1f2672e61fe594f8db964",
+              "outcome": "delivered",
+              "matteAlphaSha256": "f0e37efba06b5798dfe661baa3ae2e4b31b958ac9ecab9c385d450697f3e6bab",
+              "routedRgbaSha256": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210",
+              "nativeKeepSha256": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210",
+              "nativeWriteAlphaSha256": "976ca0b0e0e0677a3cefb917b31fa0c81965b20ab92bfbcdd1eaeb896781bd1a",
+              "removalMethod": "inpaint:donor"
+            },
+            "revisionLog": "cx-g1fast/identity-resume.log"
+          },
+          "merged": {
+            "bank": "v1",
+            "id": "diagonal-multi-surface-48",
+            "workerRequests": [
+              {
+                "digest": "3ba045b54e20d57e31e3d110d4207b255b183085ef765b45232f133a74714d6a",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "370deaa8c16ed24b24c59ce1200af907cebff71f6c5886c3adb8832a6775e1e1",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "5ea6e23acd6f1fadf60da887ad5111a16fb61112a5e8b4bed4dfd151e1a81419",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "4ffb44c385ca46af35abd59dd68be108e52ffdd1f00877cdfc2aad87ded77ee5",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "3d8afe39cb534564ab8df4e57fa0620051b5275dd24bbe8d2fc273820d7fc7e6",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "6d286b68c5de19b95378c218249de92746eb2e1e4f67520d46118a6b5c2e3652",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "5f4df1bb89d01526ec1efa5e4dc26c255380f09b26e6113ebdbe56dc4a449e1f",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "1a5ab36cc364d8632ffa339a6a80bd2c09c7b07e64f1bbbe1fc0f4b3527e8cf1",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "33710e902c2fab2c735501bb8037fd9ebb69be3d0991628a4d082f90976832d1",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "07cb83237afe3c025dd869356831c714f21b2d8d2c3554d0a159d0709e87ea7d",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "4e32ace12bf63f499bf8f361e6789bb9ab0deed74e87f8d223bf1de4d3cbcf9e",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "dc1009198ae6e5c2fd38a9a23f6b682bd4bd26f0710d4bfa9200af5acd7df532",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 17287,
+              "encodeLinear": 19830
+            },
+            "result": {
+              "inputRgbaSha256": "53adefe18f5552e8415e54e499b3f0cf77d959c5b7d281ff111dfc9ea4e0c017",
+              "sceneDigest": "adae0de9fac744af5b2d6b1840881680ad983c16d7f1f2672e61fe594f8db964",
+              "outcome": "delivered",
+              "matteAlphaSha256": "f0e37efba06b5798dfe661baa3ae2e4b31b958ac9ecab9c385d450697f3e6bab",
+              "routedRgbaSha256": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210",
+              "nativeKeepSha256": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210",
+              "nativeWriteAlphaSha256": "976ca0b0e0e0677a3cefb917b31fa0c81965b20ab92bfbcdd1eaeb896781bd1a",
+              "removalMethod": "inpaint:donor"
+            },
+            "wallSeconds": 75.816661708
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 79.659
+      },
+      {
+        "bank": "v1",
+        "id": "native-49",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v1-final-base-progress.json",
+            "result": {
+              "inputRgbaSha256": "6246e7aac1b4cf55e0d2ff1c5b55b3fe1671163093ef03ffa46f44a475d5719c",
+              "sceneDigest": "2140b53bff88bd49a6bd7445f7fdb5ac718b11a429a6709a752707749254b4f6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "76e53f6f4703fa3fc0f8d4cd77863e962d821486a48e0c142a026fe5c5f0b65c",
+              "routedRgbaSha256": "4c3e1133ab34630b77d25044e023aec90f9d50a16c4db552a259e7291b1ce74e",
+              "nativeKeepSha256": "906d9c3b1606133b5165a890bda8848b70e4453f1d7d0de687be43ba5a2a1d67",
+              "nativeWriteAlphaSha256": "ff733cd98cd86599f74865f4ba0a4cf443c6fec3537d9d77cc2742e29c88fb0d",
+              "removalMethod": "inpaint:lama"
+            },
+            "revisionLog": "cx-g1fast/identity-resume.log"
+          },
+          "merged": {
+            "bank": "v1",
+            "id": "native-49",
+            "workerRequests": [
+              {
+                "digest": "da4fc2a291c88cb9845fec0f54bac4a585e4f23abf4f3edc707dba7aa7a6c0d0",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "3ddaf942906078df5afe6c7dbfc5eb4c54c9bc240b44fe73416a9e1503d6aaae",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "da4fc2a291c88cb9845fec0f54bac4a585e4f23abf4f3edc707dba7aa7a6c0d0",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "3ddaf942906078df5afe6c7dbfc5eb4c54c9bc240b44fe73416a9e1503d6aaae",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "d4166b8e0023a257063fcaf62143c7453ecf00ab1af553dce1e87f94786c4804",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "cf72f2b4c7705a60f06ffd6468af6712147ae1f3eeae78660c35dc5e55f93ebd",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "d38295526388455ddbc70fa4e50e0cf72c101e4d2aa6b565855fcb63afd21144",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "e2d8ff6a17d8afd0d34dae0dca02136ff8c2d0250b68af6e513e9bdb5e8e4b0f",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 14968,
+              "encodeLinear": 14985
+            },
+            "result": {
+              "inputRgbaSha256": "6246e7aac1b4cf55e0d2ff1c5b55b3fe1671163093ef03ffa46f44a475d5719c",
+              "sceneDigest": "2140b53bff88bd49a6bd7445f7fdb5ac718b11a429a6709a752707749254b4f6",
+              "outcome": "delivered",
+              "matteAlphaSha256": "76e53f6f4703fa3fc0f8d4cd77863e962d821486a48e0c142a026fe5c5f0b65c",
+              "routedRgbaSha256": "4c3e1133ab34630b77d25044e023aec90f9d50a16c4db552a259e7291b1ce74e",
+              "nativeKeepSha256": "906d9c3b1606133b5165a890bda8848b70e4453f1d7d0de687be43ba5a2a1d67",
+              "nativeWriteAlphaSha256": "ff733cd98cd86599f74865f4ba0a4cf443c6fec3537d9d77cc2742e29c88fb0d",
+              "removalMethod": "inpaint:lama"
+            },
+            "wallSeconds": 40.430610375
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 44.878
+      },
+      {
+        "bank": "v1",
+        "id": "native-50",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v1-final-base-progress.json",
+            "result": {
+              "inputRgbaSha256": "45945407cb0cddc77b6615c28ded10e06cb10f6e9ef9c2efdb1517705d4c9c6e",
+              "sceneDigest": "7882405f14f1e6fe51f0bb5653e8f3e70f9827d3bd7175c72755f73c7239cf27",
+              "outcome": "delivered",
+              "matteAlphaSha256": "33b900c72624631145179381825fa078a1f28bd87d6157630452734c9e088a16",
+              "routedRgbaSha256": "30c089613c4d8cce9346189fc25fac2b08730eb684a169b4825dd1e5b34f77c4",
+              "nativeKeepSha256": "c833463f77a0a0beb345e37c32a76376e861da411eb7d75287b4de530c4de666",
+              "nativeWriteAlphaSha256": "401efb2deb4c0d85c5061c10a146d6ac532f6559c8ca0c614929975300fdb076",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            },
+            "revisionLog": "cx-g1fast/identity-resume.log"
+          },
+          "merged": {
+            "bank": "v1",
+            "id": "native-50",
+            "workerRequests": [
+              {
+                "digest": "44a098a56e89fa3ca90572de73d08c06f6e8cd8591e3fb208f1d8145d4df2733",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "be1e9f9776aa24fa2571cfcf5ad224dbf14e95480e266d8bab15becdda6281c7",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "44a098a56e89fa3ca90572de73d08c06f6e8cd8591e3fb208f1d8145d4df2733",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "be1e9f9776aa24fa2571cfcf5ad224dbf14e95480e266d8bab15becdda6281c7",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "fc25ae7a645635caeb3dd2f974cf33b002a2f02131c0daaa825d58f9938900c8",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "e145f1c8bd96b40a4591d35f5fc7886347211e875b0bfec6a2345a1dc14f227b",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "0867799d2d2f65d309d9a08563259c630297e1f8cfd712868074688579af4070",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "20a6f2e88f741ffb417c8feca71fdfd5c1153fda3e0b847c5807053392196e75",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 13426,
+              "encodeLinear": 13782
+            },
+            "result": {
+              "inputRgbaSha256": "45945407cb0cddc77b6615c28ded10e06cb10f6e9ef9c2efdb1517705d4c9c6e",
+              "sceneDigest": "7882405f14f1e6fe51f0bb5653e8f3e70f9827d3bd7175c72755f73c7239cf27",
+              "outcome": "delivered",
+              "matteAlphaSha256": "33b900c72624631145179381825fa078a1f28bd87d6157630452734c9e088a16",
+              "routedRgbaSha256": "30c089613c4d8cce9346189fc25fac2b08730eb684a169b4825dd1e5b34f77c4",
+              "nativeKeepSha256": "c833463f77a0a0beb345e37c32a76376e861da411eb7d75287b4de530c4de666",
+              "nativeWriteAlphaSha256": "401efb2deb4c0d85c5061c10a146d6ac532f6559c8ca0c614929975300fdb076",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 59.219290041
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 61.611
+      },
+      {
+        "bank": "v1",
+        "id": "native-51",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v1-final-base-progress.json",
+            "result": {
+              "inputRgbaSha256": "123e13219f40bf70c1063d47ca2638bfa3af5217d4b4ed111fb51b6db39f74a0",
+              "sceneDigest": "7c98718e156375df7e4ebdc98e7d0fa01d1636accf6a35a3c159f0827eab05d1",
+              "outcome": "delivered",
+              "matteAlphaSha256": "76e53f6f4703fa3fc0f8d4cd77863e962d821486a48e0c142a026fe5c5f0b65c",
+              "routedRgbaSha256": "613baddcf1eb8b37744a82f60ef8744eaac0c8f1c3ef80c1002e996a795060fe",
+              "nativeKeepSha256": "73ced969cfe76d0978af6cb05f671f7eb02878da430c9b5d4206f47fc26e78a9",
+              "nativeWriteAlphaSha256": "ff733cd98cd86599f74865f4ba0a4cf443c6fec3537d9d77cc2742e29c88fb0d",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            },
+            "revisionLog": "cx-g1fast/identity-resume.log"
+          },
+          "merged": {
+            "bank": "v1",
+            "id": "native-51",
+            "workerRequests": [
+              {
+                "digest": "c445ac02fd306550a938233a3175cd0c827fefe4e180da21f18ca7cd81e3b7d6",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "32a1a8730af6a81d325635e2af0b19692e8409cb90da1f12054eede3048c3d41",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "c445ac02fd306550a938233a3175cd0c827fefe4e180da21f18ca7cd81e3b7d6",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "32a1a8730af6a81d325635e2af0b19692e8409cb90da1f12054eede3048c3d41",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "90aa5df0c97f92e1ab3e29a6cffe383022747997145b811d6bb3784a0624b651",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "cf083bb16fcccddea62b43edafa3967aafaa4d482230c195b39595c515fa872f",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "c3a713f57151ef327ad0bda273568f8f0a8c60e71d3799d5513b6126dba0865b",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "a2ce85cf18d3feeb2a8a356d6a26542086ded354aef937aa31b650b9235e9b13",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 14949,
+              "encodeLinear": 14949
+            },
+            "result": {
+              "inputRgbaSha256": "123e13219f40bf70c1063d47ca2638bfa3af5217d4b4ed111fb51b6db39f74a0",
+              "sceneDigest": "7c98718e156375df7e4ebdc98e7d0fa01d1636accf6a35a3c159f0827eab05d1",
+              "outcome": "delivered",
+              "matteAlphaSha256": "76e53f6f4703fa3fc0f8d4cd77863e962d821486a48e0c142a026fe5c5f0b65c",
+              "routedRgbaSha256": "613baddcf1eb8b37744a82f60ef8744eaac0c8f1c3ef80c1002e996a795060fe",
+              "nativeKeepSha256": "73ced969cfe76d0978af6cb05f671f7eb02878da430c9b5d4206f47fc26e78a9",
+              "nativeWriteAlphaSha256": "ff733cd98cd86599f74865f4ba0a4cf443c6fec3537d9d77cc2742e29c88fb0d",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            },
+            "wallSeconds": 37.39154679199999
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 39.903
+      },
+      {
+        "bank": "v1",
+        "id": "native-52",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v1-final-base-progress.json",
+            "result": {
+              "inputRgbaSha256": "7aae2251d360631b3a22a7ba595248f36f7104c6f6ac072100c4cc5a2b434a46",
+              "sceneDigest": "f209a1b3f7df2c0dc1313a5214e25eddda6f0a652c28864093976c5888b8b8a4",
+              "outcome": "delivered",
+              "matteAlphaSha256": "54b70b30b378d0e2ce68732421c1fc2346b62494d474063d2ea16988eea056b3",
+              "routedRgbaSha256": "10ddf93f354c97c39e77ad856e17b20849a7e2e352d5507ae6da9a8fc37183f6",
+              "nativeKeepSha256": "51039d0a41ff645202383c570d1a25b969f0c63a6d26fa657ff4560f39dcebe1",
+              "nativeWriteAlphaSha256": "3616aa9e04c958046a4bfb3146f71da9f1d9881a8c30d8631f530ea4e698225f",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            },
+            "revisionLog": "cx-g1fast/identity-resume.log"
+          },
+          "merged": {
+            "bank": "v1",
+            "id": "native-52",
+            "workerRequests": [
+              {
+                "digest": "b46964cc1e18171beb788c94726870582d80e7f6e39e9788975b32c2878ed02e",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "5c133e52701007164ba7dc3213fefabab5e063adabf9cc5ace3022b3c72df5cb",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "b46964cc1e18171beb788c94726870582d80e7f6e39e9788975b32c2878ed02e",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "5c133e52701007164ba7dc3213fefabab5e063adabf9cc5ace3022b3c72df5cb",
+                "origin": "this-lane"
+              },
+              {
+                "digest": "8b9f7917cc08a91b334ca69da457f17afef34bcaaf757ba03bd7e559f1f9eb63",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "f889c7617d650b179cfc16331a57ac2f2eded2003ba05523fe82d1e6ad83624c",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "c3df7251252eafe32e489be3f401fb9db40f4f0a366c314e44db920a209a614a",
+                "origin": "g1fast"
+              },
+              {
+                "digest": "e0739a35ac065e40c8f2b657c24e25f680fb3033fff11e78026a0c59e8650463",
+                "origin": "g1fast"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 28917,
+              "encodeLinear": 28917
+            },
+            "result": {
+              "inputRgbaSha256": "7aae2251d360631b3a22a7ba595248f36f7104c6f6ac072100c4cc5a2b434a46",
+              "sceneDigest": "f209a1b3f7df2c0dc1313a5214e25eddda6f0a652c28864093976c5888b8b8a4",
+              "outcome": "delivered",
+              "matteAlphaSha256": "54b70b30b378d0e2ce68732421c1fc2346b62494d474063d2ea16988eea056b3",
+              "routedRgbaSha256": "10ddf93f354c97c39e77ad856e17b20849a7e2e352d5507ae6da9a8fc37183f6",
+              "nativeKeepSha256": "51039d0a41ff645202383c570d1a25b969f0c63a6d26fa657ff4560f39dcebe1",
+              "nativeWriteAlphaSha256": "3616aa9e04c958046a4bfb3146f71da9f1d9881a8c30d8631f530ea4e698225f",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 57.990622333
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 61.723
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r06-wood-panel-inventory-label",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v2-final.json",
+            "result": {
+              "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+              "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+              "outcome": "delivered",
+              "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+              "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+              "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+              "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "physics-v2",
+            "id": "v2-r06-wood-panel-inventory-label",
+            "workerRequests": [
+              {
+                "digest": "c8292e7e4fd9c9a0dc2e3049ef2cd92c02cf56ee80beee2e7bc86254cb797d65",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "6b3cc08d5204659a14c7720bab3ad4bb4d63daf874a460e67cd8e35a23d3e4a5",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "29e47ff9b2a22d0e468ad22d3b298eb36a025399b49affc7252d1c45ad0cc312",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "56a8360d54cf599824cf85ddad8f0bfc7111bdc5ab957ed8a318a7349a3f9b1b",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "dfe37a0dc1e56361ecb5c451825918cc8e4db8267bccc271c58b1ca91b1f043c",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "affda30cec3877ddaff3e56c7712c92d168d6fe390694fb0234ee8dc16f33d40",
+                "origin": "sandbox"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 7740,
+              "encodeLinear": 7740
+            },
+            "result": {
+              "inputRgbaSha256": "c12620e47c946c661730a1fbc6e83903b4910f8090b345c4d292277a989ea1eb",
+              "sceneDigest": "5aad18ebc45d7bba9c1db24a6aee622a3056114f38d52e4fbd7d40f8f4614f42",
+              "outcome": "delivered",
+              "matteAlphaSha256": "24feb03422de43c819e4a9d42fd981a5e598a2ca1db810f94d0bbfa99099087f",
+              "routedRgbaSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+              "nativeKeepSha256": "eaeab99373dc9616a6af715a2b848d19c9ea741e80cbaa8c65421fd39e58afb0",
+              "nativeWriteAlphaSha256": "78abd60a3ba3de6110ee89090f0232102b51872f2863c9494c951b5d8bf226cd",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 60.013933875
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 64.041
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r07-mailbox-vents-sale-mark",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v2-final.json",
+            "result": {
+              "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+              "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+              "outcome": "delivered",
+              "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+              "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+              "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+              "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "physics-v2",
+            "id": "v2-r07-mailbox-vents-sale-mark",
+            "workerRequests": [
+              {
+                "digest": "821ee06d5c40fbbf8d6e7fb05997f6ee21eae9c4c24cd4133edf7342d3f1ae28",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "b9076a32d328a707348d82cc54a76eb4ca901d3f9e359e4ad144723c25edb016",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "3f05f2421ef27cbd571f17423d6524c914ceace21314d6a2d84e6f2b12d87ede",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "0d6e7c4c6ea2af78adb18497eedaebf746f2cd859e099e98c261c07a12914b71",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "a388ead2732cf6003abc09cef4f366de3a217fe65d42f385193abf7fcee51309",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "15f0939c9bb11d1952a8ed06d4f88d32ee0c610e5b9abd9087e8f9c926d48cea",
+                "origin": "sandbox"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 4384,
+              "encodeLinear": 4428
+            },
+            "result": {
+              "inputRgbaSha256": "0bdb3b81e072682021c269df9e03ca00cd5a825489ab9815f74bcefdfa8a3872",
+              "sceneDigest": "f9ab2974baa416e1dd7c9a9915bebb0e62e8df8ec806c205c245935a58ae7c26",
+              "outcome": "delivered",
+              "matteAlphaSha256": "1a0ec1726a53a525e497cbbb7b520f0f6f2179900318f5993f61f47af732d211",
+              "routedRgbaSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+              "nativeKeepSha256": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+              "nativeWriteAlphaSha256": "f8c798a2e5160636e4fbca83b3fdb36dd9d6f11b3e5de91670b683d2be420512",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 35.536368374999995
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 38.35
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r08-brushed-lock-parts-label",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v2-final.json",
+            "result": {
+              "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+              "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+              "outcome": "delivered",
+              "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+              "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+              "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+              "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "physics-v2",
+            "id": "v2-r08-brushed-lock-parts-label",
+            "workerRequests": [
+              {
+                "digest": "a38162e44302a8fd21a06641a21b6264407e802ef9688dfeddcb6f9245eaea11",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "3486d8ca33317ecf392fb1cee7522a1ebfd2270e888c0cbf2934e3d2c53dd2ab",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "ac87d4f4266e7b1b29dfc1f5834741ce6e1672d71ebe0c5d06d33ad4b029e9c3",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "d0fe187789554763b16870eaaed6580527d56f20a41b6e4dc65beebbbbce5f75",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "e3b88b754e438780f1fdf9dd037cfe84e1ac1380950d002d89fc5b1b175e3a3e",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "49ca273dbd7e58f4a68195004436abcdd88b77c3dd8ae7dc3141ddd009097978",
+                "origin": "sandbox"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 5521,
+              "encodeLinear": 5541
+            },
+            "result": {
+              "inputRgbaSha256": "6f4758fb4800477ea2dbb16546f2db69409e20accef99dbc04687b25a7f939f4",
+              "sceneDigest": "72e8737e46a357df6d8637c68bb8e581ab73749a08b82b010d433a7003c98c3a",
+              "outcome": "delivered",
+              "matteAlphaSha256": "6c4f41ab602b770be55c9ba3969d2db33f242f9add7ced823422752619b359fc",
+              "routedRgbaSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+              "nativeKeepSha256": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+              "nativeWriteAlphaSha256": "081d4ea4054c5a288a0e493a123daaa80f1dedf7d520448ec454c02ff78d9b12",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 48.78851525
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 53.148
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r09-ribbed-metal-price-tag",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v2-final.json",
+            "result": {
+              "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+              "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+              "outcome": "delivered",
+              "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+              "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+              "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+              "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            }
+          },
+          "merged": {
+            "bank": "physics-v2",
+            "id": "v2-r09-ribbed-metal-price-tag",
+            "workerRequests": [
+              {
+                "digest": "1f770d275231f2f150015b78d30656f3d1af997b56dd046310085a42c64a7d65",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "660e5c7ce88a56aad4fd378f7df8f1d1719d5d4abaffb92fd9ea0f59eedec883",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "0fabca811a630858f4b5cc2026efd97c85cbb29543d2bbf8a4e2a49fbb775b05",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "09047b66ea1a67f38c26a8291cc328cad3bc069bf8d16ffdd65e9d712f4d65c4",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "537efa4244df1d30f7429b1dda9ec33ab27af21f78df9860b330d91eae6de301",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "2388306ff357c76ba823c094e83e135cce60617e7c02d95da21581e976370ef4",
+                "origin": "sandbox"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 6892,
+              "encodeLinear": 6900
+            },
+            "result": {
+              "inputRgbaSha256": "0aeffe5355a45b609838905f584e32d5b8100c5ee78d6febcecd1d6789da3ca2",
+              "sceneDigest": "61c7f6bb15faf7005723ab98a12617b8667e222e316b2c835866044f5f2f5146",
+              "outcome": "delivered",
+              "matteAlphaSha256": "02674d8cd79a3e336b9c3f09f17a59e5adcb96454d4ef7f63d50d42db9958bd2",
+              "routedRgbaSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+              "nativeKeepSha256": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+              "nativeWriteAlphaSha256": "cca26570b93d6ed4f1a4de82c7efdc3bc77dafa8648c4a39326e9faf451f2ce2",
+              "removalMethod": "inpaint:donor",
+              "workerRemovalMethod": 3
+            },
+            "wallSeconds": 58.85899475000001
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 62.13
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r10-white-margin-sticker",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v2-final.json",
+            "result": {
+              "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+              "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+              "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+              "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+              "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+              "removalMethod": "inpaint:donor"
+            }
+          },
+          "merged": {
+            "bank": "physics-v2",
+            "id": "v2-r10-white-margin-sticker",
+            "workerRequests": [
+              {
+                "digest": "573cf3df8e570ba9443614ede2a4b601d28082c8ec9cdcdb93498a1defbc2c7e",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "f9d40504f3393d2de913d512cb38b586473fc40654d1f656cf351a04867b063e",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "643991623f3f427e538dad45f6efd7855f863054776a1cef3dfecffa6533f4b1",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "824f9bf088a086f489c8450dc65626c316707eac68efe64e600596c6937876aa",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "31471c39aad4dd30543bec2ea1f10748c0beb754cdd608200899568329067e60",
+                "origin": "sandbox"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 2129,
+              "encodeLinear": 2508
+            },
+            "result": {
+              "inputRgbaSha256": "5257ab6942fe6717786055890a289486884b78a58ccca34baeac978deb6f24b1",
+              "sceneDigest": "f2365185c3ba04dae571b41818cfb6dd106ff12c3da3d86519cc1501800a7c1c",
+              "outcome": "delivered",
+              "matteAlphaSha256": "6862d44adb1e482e229df990df21ca499a93e42e7e6bc58512757db2d658d20c",
+              "routedRgbaSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+              "nativeKeepSha256": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+              "nativeWriteAlphaSha256": "1d9f398a003690f68100ddcfc2f0c1c6ccf1a7acee95d625b50a6d2ece5c04d1",
+              "removalMethod": "inpaint:donor"
+            },
+            "wallSeconds": 39.02609545799999
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 44.985
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r11-see-through-shop-caption",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v2-final.json",
+            "result": {
+              "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+              "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+              "outcome": "delivered",
+              "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+              "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+              "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+              "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+              "removalMethod": "inpaint:lama"
+            }
+          },
+          "merged": {
+            "bank": "physics-v2",
+            "id": "v2-r11-see-through-shop-caption",
+            "workerRequests": [
+              {
+                "digest": "d9ced027f05d9232d304d17b2ef85b380a107df199bd84a5788b4b7e49ea6ae0",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "18efa78a1507f805f3135c408841e4b67b46c5e71f268c60053e837eb5e4c707",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "7ac6dc8f56f59164fb771e763bf3df22c785fab5ff178f0df268ad2f2da3423a",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "c3fcf98c06a433fc711ed8c6fb13d810c944f32fa7e5c5c9c47d0af504536070",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "f659a543c06b0584c5c5e67f081220d155d6c42bd75af6feee623b4558da6db2",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "34cf1b9536e4f63d0d581c321477f7c052ea840dbcb25a36ce740643796bb6bc",
+                "origin": "sandbox"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 8872,
+              "encodeLinear": 8916
+            },
+            "result": {
+              "inputRgbaSha256": "18ccf5275706b0cf4f739c57c5cf8d055b5c552b0cdf5029a78cd60fa8e6b9be",
+              "sceneDigest": "825e06953df581ebbfb0005962663f69f00ae919b477db67235bcde3a62f8074",
+              "outcome": "delivered",
+              "matteAlphaSha256": "cf15b39b2f94dabb3c3ada5c4135f65af998c373daddfab419afbae1743d97e1",
+              "routedRgbaSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+              "nativeKeepSha256": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+              "nativeWriteAlphaSha256": "dd3490730a38021d3a0e41738af182e87e08e064eee950078a80fa5af657f414",
+              "removalMethod": "inpaint:lama"
+            },
+            "wallSeconds": 34.976085083
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 38.09
+      },
+      {
+        "bank": "physics-v2",
+        "id": "v2-r12-see-through-inventory-caption",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "revisions": {
+          "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+          "merged": "5818b9a335ba0071e7892aba375539c64a69e6bd",
+          "original": "d49edc4404ae9dcee3c8cb365856174f5083607c",
+          "current-main": "60e72296fe709d487f6a0390d8837f85fa8fd9b9"
+        },
+        "arms": {
+          "base": {
+            "origin": "cx-g1fast/main-identity-v2-final.json",
+            "result": {
+              "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+              "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+              "outcome": "delivered",
+              "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+              "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+              "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+              "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            }
+          },
+          "merged": {
+            "bank": "physics-v2",
+            "id": "v2-r12-see-through-inventory-caption",
+            "workerRequests": [
+              {
+                "digest": "36e9caeea6914d7ce1a5ff7ad9bd726d69477b476fe3c633e1765eab40bd7ac4",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "8dbade55e5e5e185827d0ef0448197416a2b5a67cf8b088de8d8a4de4ae55800",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "2680e13924190395f45063688f030ae581fed2257ed7b07ad91921982c6baec7",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "a79211a35ebef03296064456ea41c0fd94011df2eeaecd3da878611ebba83ed4",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "2f0ae362302ec142a82ac9f05fb991dcb59da087687502210d46361529b0c229",
+                "origin": "sandbox"
+              },
+              {
+                "digest": "5f400078c176fc2d8a97cf34c5fe8d9ce0116178d2f7dfe1e98d5f0025cddac8",
+                "origin": "sandbox"
+              }
+            ],
+            "calls": {
+              "linearToSrgb": 7904,
+              "encodeLinear": 7908
+            },
+            "result": {
+              "inputRgbaSha256": "83cff906de85984619aabfa4c775f8997d993c47ce02625003f63e17523a7626",
+              "sceneDigest": "d621e8468d5a82552af24eb7316ca9ad0d686efa726c7f0ebaed5e5641c00648",
+              "outcome": "delivered",
+              "matteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+              "routedRgbaSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+              "nativeKeepSha256": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+              "nativeWriteAlphaSha256": "6618225d1a563a655341971147a461d6a73708063c889255bb6f10d592f3dc76",
+              "removalMethod": "op:remove-mark",
+              "workerRemovalMethod": 2
+            },
+            "wallSeconds": 38.291127124999996
+          }
+        },
+        "mergedDifferences": [],
+        "wallSeconds": 40.775
+      }
+    ],
+    "upstreamAttribution": {
+      "case": "L-mailbox-hard",
+      "upstreamCommit": "d9ca9155e",
+      "code": "scripts/generalImageWorker/measuredMarkRemoval.py:264",
+      "mechanism": "Measured removal skips the opaque ink inside the translucent overlay mask.",
+      "workerPixelChecks": [
+        {
+          "workerRequestOrdinal": 0,
+          "changedPixelsAgainstOriginal": 243,
+          "protectedOpaqueInkPixels": 243,
+          "pixelsEqualCurrentMain": true
+        },
+        {
+          "workerRequestOrdinal": 1,
+          "changedPixelsAgainstOriginal": 267,
+          "protectedOpaqueInkPixels": 267,
+          "pixelsEqualCurrentMain": true
+        }
+      ]
+    }
+  },
+  "totals": {
+    "caseBankTotal": 94,
+    "historicalInheritedMatches": 74,
+    "freshMergedMatches": 19,
+    "confirmedAcrossOriginalAndMergedRevisions": 94,
+    "confirmedForOriginalCandidate": 82,
+    "historicalMatchesUsingMergedPendingReplay": 93
+  }
+}

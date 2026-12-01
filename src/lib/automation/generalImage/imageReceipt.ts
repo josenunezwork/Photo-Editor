@@ -1,7 +1,7 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import type { GeneralImageImageReceipt, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from './types';
+import type { GeneralImageImageReceipt, GeneralImageOutboundDisclosure, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from './types';
 
-const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs'];
+const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs', 'no-charge-reported'];
 
 /** Maximum retained characters for an upstream error message text on a not-billed receipt. */
 export const GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS = 200;
@@ -106,16 +106,32 @@ function isValidUsageStatusForReceipt(
   hasUsage: boolean,
 ): usageStatus is GeneralImageUsageStatus {
   if (typeof usageStatus !== 'string' || !(USAGE_STATUSES as readonly string[]).includes(usageStatus) || hasUsage) return false;
-  if (usageStatus === 'not-billed-provider-docs') return costStatus === 'reported' && chargedMicros === 0;
+  if (usageStatus === 'not-billed-provider-docs' || usageStatus === 'no-charge-reported') return costStatus === 'reported' && chargedMicros === 0;
   return costStatus === 'upper-bound';
+}
+
+export function parseGeneralImageOutboundDisclosure(value: unknown): GeneralImageOutboundDisclosure | null {
+  const record = readExactDataRecord(value, { required: ['scope', 'referenceCount', 'outboundBytes'], optional: ['cropRect'] });
+  const integer = (n: unknown, min: number, max: number): n is number =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= min && n <= max;
+  if (!record || !integer(record.referenceCount, 0, 16) || !integer(record.outboundBytes, 1, 512 * 1024 * 1024)) return null;
+  const { scope, referenceCount, outboundBytes } = record;
+  if (scope === 'full-frame' && record.cropRect === undefined) return { scope, referenceCount, outboundBytes };
+  if (scope !== 'crop') return null;
+  const rect = readExactDataRecord(record.cropRect, { required: ['x', 'y', 'width', 'height'] });
+  if (!rect || !integer(rect.x, 0, 65535) || !integer(rect.y, 0, 65535)
+    || !integer(rect.width, 1, 65536) || !integer(rect.height, 1, 65536)) return null;
+  return { scope, referenceCount, outboundBytes, cropRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
 }
 
 /** Spending survives unusable pixels; this parser admits only the receipt, independently of the image. */
 export function parseGeneralImageImageReceipt(value: unknown): GeneralImageImageReceipt | null {
-  const v = readExactDataRecord(value, { required: ['chargedMicros', 'costStatus'], optional: ['usage', 'reservedMicros', 'usageStatus', 'upstreamFailure', 'pricingBasis'] });
+  const v = readExactDataRecord(value, { required: ['chargedMicros', 'costStatus'], optional: ['usage', 'reservedMicros', 'usageStatus', 'upstreamFailure', 'pricingBasis', 'disclosure'] });
   const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   if (!v || !count(v.chargedMicros) || (v.costStatus !== 'actual' && v.costStatus !== 'reported' && v.costStatus !== 'upper-bound')) return null;
   if (v.reservedMicros !== undefined && (!count(v.reservedMicros) || v.reservedMicros < 1 || v.reservedMicros > 100_000_000)) return null;
+  const disclosure = parseGeneralImageOutboundDisclosure(v.disclosure);
+  if (v.disclosure !== undefined && !disclosure) return null;
   const costStatus = v.costStatus as GeneralImageImageReceipt['costStatus'];
   if (v.usageStatus !== undefined && !isValidUsageStatusForReceipt(v.usageStatus, costStatus, v.chargedMicros, v.usage !== undefined)) return null;
   let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
@@ -132,6 +148,7 @@ export function parseGeneralImageImageReceipt(value: unknown): GeneralImageImage
   return {
     chargedMicros: v.chargedMicros,
     costStatus,
+    ...(disclosure ? { disclosure } : {}),
     ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros as number }),
     ...(v.usageStatus !== undefined ? { usageStatus: v.usageStatus as GeneralImageUsageStatus } : {}),
     ...(upstreamFailure ? { upstreamFailure } : {}),
@@ -144,6 +161,7 @@ export function generalImageReceiptFromResult(result: GeneralImageImageReceipt):
   return {
     chargedMicros: result.chargedMicros,
     costStatus: result.costStatus,
+    ...(result.disclosure ? { disclosure: result.disclosure } : {}),
     ...(result.reservedMicros === undefined ? {} : { reservedMicros: result.reservedMicros }),
     ...(result.usage ? { usage: result.usage } : {}),
     ...(result.usageStatus ? { usageStatus: result.usageStatus } : {}),

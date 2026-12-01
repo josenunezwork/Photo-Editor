@@ -193,6 +193,23 @@ export function layerWriteScope(
   };
 }
 
+/** The measured paid matte can extend the positive mark, while every independent exclusion still applies. */
+export function paidMarkWriteScope(
+  program: LayerProgram, layer: Layer, atlas: PartAtlas,
+  permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
+): MatteWriteScope {
+  const bounds = [
+    layerWriteScope(program, layer, { writeScope: matteWriteScope(layer.where, atlas) }, atlas),
+    groundedMarkWriteScope(layer.where, layer.protect, atlas, false),
+    protectedMarkWriteScope(layer.where, atlas, true),
+    ...permissions.flatMap(permission => permission ? [
+      ((grid, roi, output) => projectWriteScope(permission.alpha, permission.size,
+        output ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize), roi)) satisfies MatteWriteScope,
+    ] : []),
+  ];
+  return combineScopes(bounds.filter((bound): bound is MatteWriteScope => bound !== undefined));
+}
+
 /** Preserve the fitted result inside scope and restore the source bytes outside it. */
 export function constrainMatteWrites(
   before: Raster, after: Raster, roi: PixelRect, limit: Uint8Array | undefined, preserveAlpha = false,

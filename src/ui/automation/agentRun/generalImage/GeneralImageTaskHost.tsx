@@ -26,6 +26,8 @@ import { COLLECTION_COPY } from './collection/collectionCopy';
 import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 const projectProgramMemories = new Map<string, ProgramMemoryStore>();
@@ -140,6 +142,13 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
     {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    onRepeatInProject={handoff ? undefined : (id, goal) => {
+      requestProjectMethods(id, goal);
+      const library = useLibraryStore.getState();
+      library.setHubSection('projects');
+      library.selectHubProject(id);
+      useEditorStore.getState().setHubOpen(true);
+    }}
     autoStartLocalUpscale={autoStartLocalUpscale && !handoff}
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}

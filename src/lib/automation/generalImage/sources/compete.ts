@@ -203,6 +203,7 @@ export interface ProposeCandidatesOptions {
   readonly markRemovalAvailable?: boolean;
   readonly refusedSourceKinds?: ReadonlySet<string>;
   readonly planCandidates?: readonly Source[];
+  readonly prioritizeMeasuredRemoval?: boolean;
   readonly maxCandidates?: number;
 }
 
@@ -240,8 +241,26 @@ export function proposeLayerCandidates(
     }));
   };
 
+  const pushMeasuredRemoval = () => {
+    if (options.markRemovalAvailable !== false) {
+      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
+        ? readParams(layer.source.params)
+        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
+      pushCandidate(
+        'remove-mark',
+        Object.freeze({
+          op: 'remove-mark' as const,
+          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
+        }),
+        'Measured mark removal / overlay unmix.',
+        'none',
+      );
+    }
+  };
+
   // Candidate A is always the planned baseline Source and detail mode.
   pushCandidate('baseline', layer.source, 'Planned baseline Source.', layer.detail);
+  if (kind === 'removal' && options.prioritizeMeasuredRemoval) pushMeasuredRemoval();
 
   // Incorporate any plan-proposed on-device candidate variants first.
   for (let i = 0; i < (options.planCandidates?.length ?? 0); i += 1) {
@@ -296,20 +315,7 @@ export function proposeLayerCandidates(
     if (options.inpaintLamaAvailable === true) {
       pushCandidate('lama', Object.freeze({ inpaint: 'lama' as const }), 'Local LaMa inpainting.', 'none');
     }
-    if (options.markRemovalAvailable !== false) {
-      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
-        ? readParams(layer.source.params)
-        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
-      pushCandidate(
-        'remove-mark',
-        Object.freeze({
-          op: 'remove-mark' as const,
-          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
-        }),
-        'Measured mark removal / overlay unmix.',
-        'none',
-      );
-    }
+    if (!options.prioritizeMeasuredRemoval) pushMeasuredRemoval();
     pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'none');
   } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {
     const p = readParams(layer.source.params);
@@ -372,7 +378,7 @@ function sliceCrop(raster: Raster, roi: PixelRect): RgbCrop {
   return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data });
 }
 
-function rastersIdenticalInRoi(a: Raster, b: Raster, roi: PixelRect): boolean {
+export function rastersIdenticalInRoi(a: Raster, b: Raster, roi: PixelRect): boolean {
   if (a.width !== b.width || a.height !== b.height) return false;
   for (let ry = 0; ry < roi.height; ry += 1) {
     const start = ((roi.y + ry) * a.width + roi.x) * 4;

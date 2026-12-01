@@ -242,6 +242,17 @@ describe('general image protocol', () => {
     expect(parseGeneralImageProposal({ kind: 'region', operation: inverse, explanation: 'Use the background around the protected subject.' })).toMatchObject({ kind: 'region', operation: inverse });
     expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Keep the hiker in front of the title.', plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'ALPINE', color: '#ffffff', fontSize: 80, x: 0, y: 0, name: 'Headline' } })).toMatchObject({ kind: 'compose' });
   });
+  it('admits explicit quality and crop-only scope only for a masked edit', () => {
+    const pixels = encodeGeneralImagePixels(2, 1, new Uint8Array(8).fill(255))!;
+    const source = { ...pixels, id: 'source', role: 'source', name: 'Photo' };
+    const mask = { ...pixels, id: 'mask', role: 'mask', name: 'Mask' };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source, mask, maxCostMicros: 60_000 };
+    expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, quality: 'low' })).toMatchObject({ cropOnly: true, quality: 'low' });
+    for (const invalid of [{ quality: 'auto' }, { quality: 'medium' }, { cropOnly: false }, { quality: 'high', mask: null },
+      { cropOnly: true, mask: null }, { cropOnly: true, approvedReferenceDigests: [] }]) {
+      expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
+    }
+  });
   it('admits target rects only as one to four whole-pixel boxes inside the source', () => {
     const wide = { ...encodeGeneralImagePixels(8, 4, new Uint8Array(8 * 4 * 4).fill(255))!, id: 'source', role: 'source', name: 'Photo' };
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source: wide, mask: null, maxCostMicros: 1500000 };

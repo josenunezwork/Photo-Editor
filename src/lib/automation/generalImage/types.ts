@@ -440,7 +440,7 @@ export interface GeneralImageExperimentRequest { readonly maskRegionIds?: readon
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
 /** Person-attached reference photo explicitly disclosed at send time; absent by default so no reference bytes leave. */
 export interface GeneralImageApprovedReference { readonly asset: GeneralImageAsset; readonly purpose: string; readonly disclosed: true; readonly pixelSha256?: string }
-export interface GeneralImageServiceRequest { readonly framedInput?: import('./framing').GeneralImageFramedServiceInput; readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly targetRegionId?: string; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
+export interface GeneralImageServiceRequest { readonly framedInput?: import('./framing').GeneralImageFramedServiceInput; readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly quality?: 'low' | 'high'; readonly cropOnly?: true; readonly targetRegionId?: string; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 export interface GeneralImageImageUsage {
   readonly textInputTokens: number;
   readonly imageInputTokens: number;
@@ -448,7 +448,7 @@ export interface GeneralImageImageUsage {
   readonly cachedImageInputTokens: number;
   readonly imageOutputTokens: number;
 }
-export type GeneralImageUsageStatus = 'unavailable' | 'estimated-failed-no-image' | 'not-billed-provider-docs';
+export type GeneralImageUsageStatus = 'unavailable' | 'estimated-failed-no-image' | 'not-billed-provider-docs' | 'no-charge-reported';
 /** Bounded, sanitized upstream failure reason recorded on a not-billed receipt; never carries credentials or image bytes. */
 export interface GeneralImageUpstreamFailureReason {
   readonly httpStatus?: number;
@@ -456,8 +456,15 @@ export interface GeneralImageUpstreamFailureReason {
   readonly blockReason?: string;
   readonly message?: string;
 }
-export type GeneralImageImageReceipt = Pick<GeneralImageServiceResult, 'chargedMicros' | 'costStatus' | 'usage' | 'reservedMicros' | 'usageStatus' | 'pricingBasis'> & Readonly<{ readonly upstreamFailure?: GeneralImageUpstreamFailureReason }>;
-export interface GeneralImageServiceResult extends GeneralImageExperimentResult { /** The worker's deterministic check, present only when the request asked for it. */ readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticReport; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly workingOutput?: GeneralImageWorkingOutputProof; readonly usageStatus?: GeneralImageUsageStatus; readonly pricingBasis?: string; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' | 'actual'; readonly usage?: GeneralImageImageUsage; readonly reservedMicros?: number; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
+export interface GeneralImageOutboundDisclosure {
+  readonly scope: 'crop' | 'full-frame';
+  readonly cropRect?: Readonly<{ x: number; y: number; width: number; height: number }>;
+  readonly referenceCount: number;
+  /** Encoded body bytes, excluding transport headers and multipart framing. */
+  readonly outboundBytes: number;
+}
+export type GeneralImageImageReceipt = Pick<GeneralImageServiceResult, 'chargedMicros' | 'costStatus' | 'usage' | 'reservedMicros' | 'usageStatus' | 'pricingBasis' | 'disclosure'> & Readonly<{ readonly upstreamFailure?: GeneralImageUpstreamFailureReason }>;
+export interface GeneralImageServiceResult extends GeneralImageExperimentResult { readonly disclosure?: GeneralImageOutboundDisclosure; /** The worker's deterministic check, present only when the request asked for it. */ readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticReport; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly workingOutput?: GeneralImageWorkingOutputProof; readonly usageStatus?: GeneralImageUsageStatus; readonly pricingBasis?: string; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' | 'actual'; readonly usage?: GeneralImageImageUsage; readonly reservedMicros?: number; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
 /** Display-only progressive frame from an in-flight image edit; never a candidate, never keepable, never stored. */
 export interface GeneralImagePartialPreview { readonly index: number; readonly total: number; readonly pixels: GeneralImagePixels }
 export type GeneralImagePartialPreviewListener = (partial: GeneralImagePartialPreview) => void;
@@ -572,6 +579,7 @@ export interface GeneralImageSpendConflictReceipt {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly disclosure?: GeneralImageOutboundDisclosure;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly recordedAt: number;
 }
@@ -589,6 +597,7 @@ export interface GeneralImageSpendCallEntry {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly disclosure?: GeneralImageOutboundDisclosure;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly overageMicros?: number;
   readonly settledAt?: number;
@@ -607,6 +616,7 @@ export interface GeneralImageSpendUnmatchedReceipt {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly disclosure?: GeneralImageOutboundDisclosure;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly recordedAt: number;
 }

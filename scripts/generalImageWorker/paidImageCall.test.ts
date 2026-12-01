@@ -139,7 +139,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     expect(ledger.assignmentSnapshot('asg-pricing').settledMicros).toBe(795_456);
   });
 
-  it('OpenAI single and native 3-image HTTP 500 and negative-usage replies settle at the trusted request quote (never the hold) and flag invalidUsageFlag', async () => {
+  it('OpenAI settles only a delivered image when failed or invalid replies lack valid usage', async () => {
     const inputSpy = vi.spyOn(imagePrices, 'openAIImageInputTokenBound').mockReturnValue(1000);
     try {
     expect(splitQuoteMicros(100, 3)).toEqual([34, 33, 33]);
@@ -154,7 +154,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     };
     const badUsage = { input_tokens: 1500, output_tokens: -1, total_tokens: 1499, input_tokens_details: { text_tokens: 500, image_tokens: 1000 } };
 
-    // 1. OpenAI single HTTP 500 without usage -> settles at quote ($0.221435), not $0.25 hold.
+    // A provider error with no image or usage supplies no charge evidence.
     {
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-oai-500', 2_000_000);
@@ -174,11 +174,11 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
         dispatch: sig => backend.imageEdit(req, sig),
       });
       expect(outcome.kind).toBe('failed-settled');
-      expect(ledger.assignmentSnapshot('asg-oai-500').settledMicros).toBe(221_435);
-      expect(ledger.get(resId)?.estimated).toBe(true);
+      expect(ledger.assignmentSnapshot('asg-oai-500')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+      expect(ledger.get(resId)).toMatchObject({ estimated: false, usageStatus: 'no-charge-reported' });
     }
 
-    // 2. OpenAI single HTTP 200 with negative usage and invalid data -> settles at quote ($0.221435) AND sets invalidUsageFlag.
+    // Invalid usage remains visible even when the malformed reply produces no charge.
     {
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-oai-neg', 2_000_000);
@@ -198,9 +198,8 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
         dispatch: sig => backend.imageEdit(req, sig),
       });
       expect(outcome.kind).toBe('failed-settled');
-      expect(ledger.assignmentSnapshot('asg-oai-neg').settledMicros).toBe(221_435);
-      expect(ledger.get(resId)?.invalidUsageFlag).toBe(true);
-      expect(ledger.get(resId)?.estimated).toBe(true);
+      expect(ledger.assignmentSnapshot('asg-oai-neg')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+      expect(ledger.get(resId)).toMatchObject({ invalidUsageFlag: true, estimated: false, usageStatus: 'no-charge-reported' });
     }
 
     // 3. OpenAI native 3-image HTTP 200 with negative usage -> settles at total quote ($0.664305) across 3 calls AND flags invalidUsageFlag.
@@ -231,7 +230,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
       expect(resIds.every(id => ledger.get(id)?.invalidUsageFlag === true && ledger.get(id)?.estimated === true)).toBe(true);
     }
 
-    // 4. OpenAI native 3-image HTTP 500 -> settles at total quote ($0.664305), not $0.75 hold.
+    // A failed native batch with no usage or image settles each reservation at zero.
     {
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-oai-3-500', 2_000_000);
@@ -251,7 +250,8 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
         dispatch: sig => backend.imageEditMany!(req, 3, sig),
       });
       expect(outcomes.every(o => o.kind === 'failed-settled')).toBe(true);
-      expect(ledger.assignmentSnapshot('asg-oai-3-500').settledMicros).toBe(664_305);
+      expect(ledger.assignmentSnapshot('asg-oai-3-500')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+      expect(resIds.every(id => ledger.get(id)?.usageStatus === 'no-charge-reported')).toBe(true);
     }
 
     // 5. Gemini HTTP 500 with negative usage -> settles at Gemini quote ($0.795456) and flags invalidUsageFlag.
@@ -414,4 +414,24 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
       invalidUsageFlag: true,
     });
   });
+});
+
+it.each([false, true])('retains adapter disclosure after worker settlement (failure=%s)', async failure => {
+  const ledger = createInMemoryImageReservationLedger();
+  const runner = createPaidImageCallRunner(() => ledger);
+  const reservedMicros = 250_000;
+  const assignmentId = 'disclosure';
+  await ledger.checkOrCreateAssignment(assignmentId, reservedMicros);
+  const reservationId = await runner.reserveSingle({ assignmentId, taskId: 'disclosure', reservedMicros });
+  const disclosure = { scope: 'crop' as const, cropRect: { x: 5, y: 7, width: 50, height: 60 }, referenceCount: 0, outboundBytes: 12_345 };
+  const result = await runner.dispatchReserved({
+    assignmentId, reservationId: reservationId!, reservedMicros, signal: new AbortController().signal,
+    dispatch: async () => {
+      const sent = { ...VALID_RESULT, reservedMicros, disclosure };
+      if (failure) throw new ImageServiceFailure('invalid', 'sent', undefined, undefined, undefined, sent);
+      return sent;
+    },
+  });
+  expect(result).toMatchObject({ kind: failure ? 'failed-settled' : 'ok', receipt: { disclosure } });
+  expect(ledger.assignmentSnapshot(assignmentId).calls).toMatchObject([{ status: 'settled', disclosure }]);
 });

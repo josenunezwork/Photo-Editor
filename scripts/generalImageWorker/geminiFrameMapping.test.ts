@@ -185,7 +185,7 @@ describe('Gemini full-frame mapping', () => {
 
       const reg = registerGeminiCarrierFrame({
         candidate: shiftedCarrier, candidateWidth: cw, candidateHeight: ch,
-        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping, requireFarAgreement: true,
       });
       expect(reg.reRegistered).toBe(true);
       expect(Math.abs(reg.shiftX - 4.5)).toBeLessThanOrEqual(0.35);
@@ -201,7 +201,7 @@ describe('Gemini full-frame mapping', () => {
       const transformed = transformToCarrier(regEdited, -3, 2, 1.025, 8);
       const reg = registerGeminiCarrierFrame({
         candidate: transformed, candidateWidth: cw, candidateHeight: ch,
-        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping, requireFarAgreement: true,
       });
       expect(reg.reRegistered).toBe(true);
       expect(Math.abs(reg.shiftX - (-3))).toBeLessThanOrEqual(0.5);
