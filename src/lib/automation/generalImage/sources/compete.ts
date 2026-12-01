@@ -192,6 +192,10 @@ function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
     }
     return out;
   };
+  if ('op' in source && source.op === 'ground-composite') {
+    const { harmonize: _harmonize, contact, ...params } = readParams(source.params);
+    return JSON.stringify({ source: normalize({ ...source, params: { ...params, contact: contact ?? 0.5 } }), detail });
+  }
   return JSON.stringify({ source: normalize(source), detail });
 }
 
@@ -326,25 +330,16 @@ export function proposeLayerCandidates(
         op: 'ground-composite' as const,
         params: Object.freeze({ ...p, harmonize: 0, contact: 0.65 }),
       }),
-      'Contact shadow only (harmonize=0) to prevent mid-frame tonal seams.',
-      'none',
-    );
-    pushCandidate(
-      'gentle-ground',
-      Object.freeze({
-        op: 'ground-composite' as const,
-        params: Object.freeze({ ...p, harmonize: 0.25, contact: 0.65 }),
-      }),
-      'Gentle lighting match (harmonize=0.25) with crisp base contact shadow.',
+      'Stronger floor contact shadow.',
       'none',
     );
     pushCandidate(
       'soft-contact',
       Object.freeze({
         op: 'ground-composite' as const,
-        params: Object.freeze({ ...p, harmonize: 0.4, contact: 0.35 }),
+        params: Object.freeze({ ...p, harmonize: 0, contact: 0.35 }),
       }),
-      'Moderate tone match with softer base shadow.',
+      'Softer floor contact shadow.',
       'none',
     );
   } else if (kind === 'cutout' && 'op' in layer.source && (layer.source.op === 'cutout-background' || layer.source.op === 'replace-background')) {
