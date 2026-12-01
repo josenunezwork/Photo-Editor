@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryDocumentVersion } from '@/lib/library/types';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { TooltipProvider } from '@/ui/primitives';
 import { ProjectQuickLook, type ProjectQuickLookProps } from './ProjectQuickLook';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
@@ -46,8 +47,8 @@ const fitted = {
 const toggle = () => screen.getByRole('button', { name: COPY.quickLookShowBefore });
 const press = (key: string, repeat = false) => fireEvent.keyDown(window, { key, repeat });
 
-function open(subject: LibraryDocumentRef) {
-  const props = { count: 2, index: 0, onClose: vi.fn(), onNavigate: vi.fn(), photo: subject } satisfies ProjectQuickLookProps;
+function open(subject: LibraryDocumentRef, index = 0) {
+  const props = { count: 2, index, onClose: vi.fn(), onNavigate: vi.fn(), photo: subject } satisfies ProjectQuickLookProps;
   const view = render(<ProjectQuickLook {...props} />, { wrapper: TooltipProvider });
   return {
     ...props,
@@ -172,14 +173,29 @@ describe('ProjectQuickLook before and after', () => {
     expect(mocks.loadFitted).toHaveBeenCalledTimes(2);
   });
 
-  it('lets the focused toggle handle Space while preserving the dialog shortcut elsewhere', async () => {
+  it.each([
+    { name: COPY.quickLookNext, index: 0 },
+    { name: COPY.quickLookPrevious, index: 1 },
+    { name: COPY.cancel, index: 0 },
+    { name: COPY.quickLookShowBefore, index: 0 },
+    { name: dialogCloseMeta(COPY.quickLook).ariaLabel, index: 0 },
+  ])('leaves Space activation to the focused $name button', async ({ name, index }) => {
+    const { onClose, onNavigate } = open(kept('keyboard'), index);
+    const button = screen.getByRole('button', { name });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    expect(fireEvent.keyDown(button, { key: ' ' })).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
+    await screen.findByText(COPY.previewUnavailable);
+  });
+
+  it('restores focus when the Before toggle disappears and lets Space dismiss from a non-control target', async () => {
     const { onClose, navigateTo } = open(kept('keyboard'));
     toggle().focus();
-    expect(fireEvent.keyDown(toggle(), { key: ' ' })).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
     navigateTo(photo('plain'), 1);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.cancel }));
-    expect(press(' ')).toBe(false);
+    expect(fireEvent.keyDown(screen.getByRole('dialog', { name: COPY.quickLook }), { key: ' ' })).toBe(false);
     expect(onClose).toHaveBeenCalledOnce();
     await screen.findByText(COPY.previewUnavailable);
   });
