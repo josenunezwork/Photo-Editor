@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eb98712fd9f417b5f9bfc0663e1741b280118686",
-  "editorRevision": "eb98712fd9f417b5f9bfc0663e1741b280118686",
+  "qualifiedBase": "00dca45d321da3298178b80714b565db438dd353",
+  "editorRevision": "00dca45d321da3298178b80714b565db438dd353",
   "files": [
     {
       "path": "index.html",
@@ -12966,8 +12966,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useSelectionRefinementWorkflow.ts",
-      "sha256": "3983c3b31bb435d2e9177dcfc3e670d007c5a91f9fef18bde75c5e920289fb7a",
-      "bytes": 22830
+      "sha256": "c6f59cea935a0aa1e744f094d986a774c341ee415c29956ce6c8fb97a546bee0",
+      "bytes": 22597
     },
     {
       "path": "src/ui/canvas/hooks/useStraightPaintGesture.ts",
@@ -13481,13 +13481,13 @@
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPreview.tsx",
-      "sha256": "5cd49ca28c5feed0c164e1a692f87a3e055320b18e1035a864d330000263c478",
-      "bytes": 7908
+      "sha256": "f7a01b71ed36f973e15408bbffd0ca964685ea81c9a57f5fa18c5926941ce6bc",
+      "bytes": 8431
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/refinement.worker.ts",
-      "sha256": "2700e531d062ed268587b35d6b2452a5dee74b6ec13fd07142a0325f9f63d85e",
-      "bytes": 2321
+      "sha256": "098e728206a6b22bed4d6df720f814192a072de6a70af123aa79f490a12876fe",
+      "bytes": 3362
     },
     {
       "path": "src/ui/canvas/selectionRefinementCopy.ts",
