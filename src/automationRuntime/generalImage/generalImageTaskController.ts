@@ -4,6 +4,7 @@ import {
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
+import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { createGeneralImageLocalGeometryDelivery } from './generalImageLocalGeometryDelivery';
 import { planLocalGeometry, type LocalGeometryPlan } from './generalImageLocalGeometry';
@@ -241,7 +242,8 @@ export function createGeneralImageTaskController(
     && !lifecycle.running
     && view.taskId !== null
     && (now() >= deadline || lifecycle.abort?.signal.aborted === true);
-  const canUsePlannerAfterLocalFrame = () => input?.sharePreviews === true && input.maxModelCostMicros > 0;
+  const canUsePlannerAfterLocalFrame = () => input?.sharePreviews === true && input.maxModelCostMicros > 0
+    && view.layerProgram?.reframe?.kind !== 'perspective' && readPerspectiveStraightenRequest(input.goal) === null;
   const keptFrameCandidate = () => {
     const lastKeep = view.steps.at(-1);
     return lastKeep?.taskId === view.taskId
@@ -699,12 +701,20 @@ export function createGeneralImageTaskController(
       if (live(runEpoch)) await runLocalUpscale(geometry, runEpoch);
       return;
     }
+    if (geometry?.kind === 'perspective-refused') {
+      fail(runEpoch, 'planner-unsupported', geometry.summary, 'unsupported');
+      return;
+    }
     const revision = view.intentRevision;
     set({ phase: 'planning', question: null, delivery: null });
     if (!live(runEpoch)) return;
     const localCurrent = () => live(runEpoch) && view.intentRevision === revision && pendingDirection === null;
     const localCandidate = geometry ? stageMeasuredFrame(geometry, localCurrent) : null;
     if ((geometry && !localCandidate) || !live(runEpoch)) return;
+    if (localCandidate && geometry?.program.reframe.kind === 'perspective') {
+      finishMeasuredDraft(localCandidate, localCurrent, true);
+      return;
+    }
     const finishLocalUnchecked = () => {
       if (localCandidate) finishMeasuredDraft(localCandidate, localCurrent);
     };
@@ -1211,7 +1221,7 @@ export function createGeneralImageTaskController(
         lifecycle.currentSourceKey = input.sourceKey;
         lifecycle.transition = null;
         localUpscaleTaskId = geometry?.kind === 'upscale' ? nextTaskId : null;
-        localFrameTaskId = geometry?.kind === 'frame' ? nextTaskId : null;
+        localFrameTaskId = geometry?.kind === 'frame' || geometry?.kind === 'perspective-refused' ? nextTaskId : null;
         localFrameUsedWorker = false;
         upscaleUsedWorker = false;
         layerProgramSession = null;
@@ -1422,6 +1432,10 @@ export function createGeneralImageTaskController(
           || !['ready', 'partial', 'unsupported'].includes(view.phase) || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
         const update = await planLocalGeometry({ ...current, goal: correction }, source, signal);
         if (disposed || signal.aborted || lifecycle.epoch !== revision || lifecycle.keeping || lifecycle.transition || taskRetired()) return;
+        if (update?.kind === 'perspective-refused') {
+          set({ summary: update.summary });
+          return;
+        }
         const kind = isLocalFrameTask() ? 'frame' : 'upscale';
         if (update && update.kind === kind) {
           if (advanceIntent() === null) return;
