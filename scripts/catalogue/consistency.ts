@@ -4,6 +4,7 @@ import { cleanProductComponents, preserveProductInteriors, productBackground, se
 import { cutoutBorderStatistics, removeEnclosedBackground, preserveAttachedCutoutParts } from '@/lib/marketplace/cutoutDetails';
 import { resampleComposite } from '@/lib/marketplace/resample';
 import { maskSanity } from '@/lib/marketplace/subject';
+import { measureToneQuantiles, toneLuminanceDiffers } from '@/lib/marketplace/toneSampling';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
 
@@ -57,6 +58,7 @@ export interface CutoutCandidate {
 }
 
 const linear = Float64Array.from({ length: 256 }, (_, i) => srgbToLinearChannel(i / 255));
+const exposureQuantiles = [{ minimum: 16, max: 1, differs: toneLuminanceDiffers, checkCoverage: true }];
 const smoothstep = (edge0: number, edge1: number, value: number): number => {
   const t = Math.max(0, Math.min(1, (value - edge0) / Math.max(1e-6, edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -467,24 +469,28 @@ export function measure(source: DecodedSource, matte: CutoutCandidate = cutout(s
   const grey = neutral.reduce((s, v) => s + v, 0) / 3;
   const gains = neutral.map(v => grey / Math.max(v, 0.001));
   let squared = 0, count = 0;
-  const luminance: number[] = [];
   const stride = Math.max(1, Math.ceil(source.width * source.height / 65536));
   for (let i = 0; i < source.width * source.height; i += stride) {
     if (!source.alphaInput && (box ? matte.alpha[i]! < 8 : (i < source.width || i >= source.width * (source.height - 1) || i % source.width === 0 || i % source.width === source.width - 1))) {
       for (let c = 0; c < 3; c++) squared += (source.rgba[i * 4 + c]! - bg.rgb[c]!) ** 2;
       count++;
     }
-    if (box ? matte.alpha[i]! >= 250 : source.rgba[i * 4 + 3]! >= 250) {
-      const l = 0.2126 * linear[source.rgba[i * 4]!]! * (neutralReference ? gains[0]! : 1) + 0.7152 * linear[source.rgba[i * 4 + 1]!]! * (neutralReference ? gains[1]! : 1) + 0.0722 * linear[source.rgba[i * 4 + 2]!]! * (neutralReference ? gains[2]! : 1);
-      if (l > 0.001 && l < 0.98) luminance.push(l);
-    }
   }
+  const { values: [luminance] } = measureToneQuantiles(source.width, source.height, stride, exposureQuantiles, (i, values) => {
+    if ((box ? matte.alpha[i]! : source.rgba[i * 4 + 3]!) < 250) return false;
+    const p = i * 4;
+    const l = 0.2126 * linear[source.rgba[p]!]! * (neutralReference ? gains[0]! : 1)
+      + 0.7152 * linear[source.rgba[p + 1]!]! * (neutralReference ? gains[1]! : 1)
+      + 0.0722 * linear[source.rgba[p + 2]!]! * (neutralReference ? gains[2]! : 1);
+    values[0] = l;
+    return l > 0.001 && l < 0.98;
+  });
   const separation = (matte.usable && box) || (matte.route === 'plain-background-field' && box) ? matte.route : 'review-required';
   return { width: source.width, height: source.height, aspect: source.width / source.height, megapixels: source.width * source.height / 1e6,
     background: { rgb: bg.rgb, rms: count ? Math.sqrt(squared / (count * 3)) : 0, uniformFraction: bg.uniformFraction, samples: count },
     subject: box ? { box, fill: Math.max(box.width / source.width, box.height / source.height), centre: [(box.x + box.width / 2) / source.width, (box.y + box.height / 2) / source.height], margins: [box.x / source.width, box.y / source.height, (source.width - box.x - box.width) / source.width, (source.height - box.y - box.height) / source.height] } : null,
     neutralReference, whiteBalance: neutralReference ? [Math.log2(neutral[0]! / neutral[1]!), Math.log2(neutral[2]! / neutral[1]!)] : null,
-    exposure: luminance.length >= 16 ? Math.log2(median(luminance)) : null,
+    exposure: luminance == null ? null : Math.log2(luminance),
     exposureBasis: box ? 'subject' : 'frame',
     clippedBackdrop,
     separation, reasons: matte.reasons };

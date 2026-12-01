@@ -44,6 +44,7 @@ export interface CatalogueSubjectSupport {
 export interface CatalogueMethodInput {
   readonly method: unknown;
   readonly roleProgram?: RoleProgram;
+  readonly baseline?: number;
   readonly onProgramRendered?: (program: LayerProgram) => void;
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
@@ -168,6 +169,7 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     const capabilityOptions = {
       ...(activeCapabilitySessions && activeCapabilitySessions.size > 0 ? { capabilitySessions: activeCapabilitySessions } : {}),
       ...(input.roleProgram ? { roleProgram: input.roleProgram } : {}),
+      ...(input.baseline !== undefined ? { baseline: input.baseline } : {}),
       ...(input.onProgramRendered ? { onProgramRendered: input.onProgramRendered } : {}),
     };
     const subject = input.subject

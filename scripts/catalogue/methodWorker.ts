@@ -19,6 +19,7 @@ interface MethodWorkContext {
   readonly roleProgram?: RoleProgram;
   readonly captureProgram?: boolean;
   readonly parameters: LocalMethodParameters;
+  readonly baseline?: number;
   readonly allowSmaller?: boolean;
   readonly matteDirectory?: string;
   readonly markSet?: BrandMarkSet;

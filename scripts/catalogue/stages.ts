@@ -27,6 +27,7 @@ import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, countNewClipping, isHardwareAdjustment, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
 import { renderPresentationMark } from './presentationMarkProgram';
 import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
+import type { Rect } from '@/lib/marketplace/types';
 
 export interface StageContext {
   source: string;
@@ -39,7 +40,10 @@ export interface StageContext {
   skipIntermediateMasterPng?: boolean;
   editorRendered?: RenderedCandidatePayload | null;
   markBinding?: PresentationMarkBinding | null;
+  markSize?: { width: number; height: number } | null;
   frameContinuation?: PresentationFrameContinuation | null;
+  baseline?: number;
+  baselineMarkBoxes?: Readonly<Record<string, Rect | null>>;
 }
 
 export interface SeparationResult {
@@ -127,9 +131,12 @@ export const builtinStages: StageRegistry = {
               backgroundHex: spec.background,
               shadow: spec.shadow ?? 'keep',
               margin: spec.framing.margin,
-              sizes: spec.sizes,
+              sizes: context.baselineMarkBoxes ? spec.sizes.map(size => ({ ...size, markBox: context.baselineMarkBoxes?.[size.name] })) : spec.sizes,
+              ...(context.baseline !== undefined ? { baseline: context.baseline } : {}),
               toneAdjustment: context.toneAdjustment ?? null,
               markBinding: context.markBinding ?? null,
+              approvedCropAnchor: spec.framing.approvedCropAnchors?.[cacheKey],
+              markSize: context.markSize ?? null,
             });
           } catch (error) {
             throw new StageFailure('marketplace', message(error), { source: basename(source) });

@@ -5,7 +5,7 @@ export type MarkResult = { image: Raster; placement: Box; visibleChangedPixels: 
 
 export const compositeByte = compositeBrandMarkChannel;
 
-export function markPlacement(source: Raster, mark: Raster, options: MarkOptions): Box {
+export function markPlacement(source: Pick<Raster, 'width' | 'height'>, mark: Pick<Raster, 'width' | 'height'>, options: MarkOptions): Box {
   const edge = Math.min(source.width, source.height);
   const box = brandMarkAnchorBox(source, mark, {
     kind: 'canvas-anchor', corner: options.anchor, size: mark.width / edge,

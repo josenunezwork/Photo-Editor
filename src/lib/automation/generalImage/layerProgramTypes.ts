@@ -77,7 +77,7 @@ export type DetailTransferMode = 'none' | 'preserve-hf' | 'match-grain';
  * a Source has no path to write pixels outside `alpha`.
  */
 export type Source =
-  | Readonly<{ fill: Rgb | 'transparent' | 'match-ring' }>
+  | Readonly<{ fill: Rgb | 'transparent' | 'match-ring' | 'continue-seam' }>
   | Readonly<{ op: OperationKind; params: unknown }>
   | Readonly<{ inpaint: 'donor' | 'lama' }>
   | Readonly<{ asset: string; fit: 'contain' | 'corner-inset' }>
@@ -355,6 +355,7 @@ export interface PartAtlas {
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
 export interface RgbCrop extends RgbaImage {
   readonly roi: PixelRect;
+  readonly seamContinuation?: import('./sources/seamContinuation').SeamContinuation;
 }
 
 /** Full-frame straight-RGBA raster produced by `render`. */
@@ -376,6 +377,7 @@ export type StandardLayerEdgeReplay =
       solverAlpha?: Uint8Array;
     }>
   | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>
+  | Readonly<{ kind: 'seam'; continuation: NonNullable<RgbCrop['seamContinuation']> }>
   | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{

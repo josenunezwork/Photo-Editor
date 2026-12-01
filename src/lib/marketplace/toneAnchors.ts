@@ -1,11 +1,11 @@
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { encodeLinear, median } from './color';
 import { luma, meanOne, type ToneAnchorEvidence, type ToneAnchorKind, type ToneAnchorRegion, type ToneRgb } from './toneAnchorEvidence';
-import { blendToneRegion, buildToneChannelLuts, distinctToneCaptures, toneReferenceCounts, type ImageToneAdjustment, type ToneCapture } from './toneMatch';
+import { backdropToneTarget, blendToneRegion, buildToneChannelLuts, distinctToneCaptures, mixedToneGroups, planBackdropToneCorrection, subjectToneGroup, toneReferenceCounts, type ComparableToneSubject, type ImageToneAdjustment, type ToneCapture } from './toneMatch';
 
 export { extractToneAnchors, type ToneAnchorEvidence } from './toneAnchorEvidence';
 
-export interface AnchorToneSample extends ToneAnchorEvidence, ToneCapture {
+export interface AnchorToneSample extends ToneAnchorEvidence, ComparableToneSubject, ToneCapture {
   readonly productGroup: string | null;
 }
 
@@ -15,6 +15,7 @@ type Conflict = 'wb-anchor-disagreement' | 'hardware-albedo-mismatch-skipped' | 
 export interface AnchorToneAdjustment extends ImageToneAdjustment {
   readonly regional: true;
   readonly hardwareAnchors: true;
+  readonly independentBackdrop?: true;
   readonly expSources: readonly ExposureSource[];
   readonly wbSource: readonly ToneAnchorKind[];
   readonly exposureStatus: 'matched' | 'abstained';
@@ -112,6 +113,8 @@ function spread(points: readonly { rgb: ToneRgb; ev: number }[]) {
 
 export function planAnchorToneMatch(samples: readonly AnchorToneSample[], referenceId?: string) {
   const verified = samples.filter(sample => sample.frameKind === 'product');
+  const mixed = mixedToneGroups(samples);
+  const scoped = (sample: AnchorToneSample) => sample.comparableView !== undefined || (sample.productGroup !== null && mixed.has(sample.productGroup));
   const measured = verified.map(sample => {
     const conflicts: Conflict[] = [];
     return { sample, conflicts, wb: illuminant(sample, conflicts) };
@@ -125,36 +128,72 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
     : reference?.wb?.point ?? null;
   const anchorY = (sample: AnchorToneSample, kind: 'hardware' | 'compact-hardware' | 'backdrop') =>
     sample.anchors.find(anchor => anchor.kind === kind && anchor.canExp)?.luminance;
-  const targetY = (kind: 'hardware' | 'compact-hardware' | 'backdrop') => referenceId === undefined
-    ? pairedTarget(distinctToneCaptures(verified.filter(sample => anchorY(sample, kind) !== undefined)).map(sample => anchorY(sample, kind)!))
-    : reference ? anchorY(reference.sample, kind) ?? null : null;
+  const targetY = (kind: 'hardware' | 'compact-hardware' | 'backdrop', peers = verified) => referenceId === undefined
+    ? pairedTarget(distinctToneCaptures(peers.filter(sample => anchorY(sample, kind) !== undefined)).map(sample => anchorY(sample, kind)!))
+    : reference && peers.includes(reference.sample) ? anchorY(reference.sample, kind) ?? null : null;
   const targets = { backdrop: targetY('backdrop'), hardware: targetY('hardware'), 'compact-hardware': targetY('compact-hardware') };
+  const paperRgb = (sample: AnchorToneSample) => {
+    const anchor = sample.anchors.find(item => item.kind === 'backdrop' && item.canExp);
+    return anchor ? rgbMap(c => anchor.neutralRgb[c] * anchor.luminance / luma(anchor.neutralRgb)) : null;
+  };
+  const paperTarget = samples.some(scoped) ? backdropToneTarget(distinctToneCaptures(verified.filter(sample => paperRgb(sample))).flatMap(sample => {
+    const rgb = paperRgb(sample);
+    return rgb ? [rgb] : [];
+  })) : null;
+  const scopedPeers = new Map<string, typeof measured>();
+  for (const row of measured) {
+    if (!scoped(row.sample)) continue;
+    const key = subjectToneGroup(row.sample, mixed);
+    if (!key || !row.sample.bodyRgb) continue;
+    const peers = scopedPeers.get(key) ?? [];
+    peers.push(row);
+    scopedPeers.set(key, peers);
+  }
+  const scopedTargets = new Map([...scopedPeers].flatMap(([key, peers]) => {
+    const members = peers.map(row => row.sample);
+    if (distinctToneCaptures(members).length < 2) return [];
+    const whiteSamples = distinctToneCaptures(peers.flatMap(row => row.wb ? [{ ...row.sample, point: row.wb.point }] : []));
+    const points = whiteSamples.map(sample => sample.point);
+    return [[key, {
+      white: points.length >= 2 ? meanOne(medianRgb(points)) : null,
+      hardware: targetY('hardware', members),
+      'compact-hardware': targetY('compact-hardware', members),
+    }] as const];
+  }));
 
   const rows = measured.map(({ sample, conflicts, wb }) => {
-    const enabled = wb !== null && whiteTarget !== null && whitePoints.length >= 2;
-    const raw = enabled ? rgbMap(c => 1 + clamp(whiteTarget[c] / wb.point[c] - 1, 0.14)) : IDENTITY;
+    const key = subjectToneGroup(sample, mixed);
+    const view = key ? scopedTargets.get(key) : undefined;
+    const tagged = scoped(sample);
+    const white = tagged ? view?.white ?? null : whitePoints.length >= 2 ? whiteTarget : null;
+    const enabled = wb !== null && white !== null;
+    const raw = enabled ? rgbMap(c => 1 + clamp(white[c] / wb.point[c] - 1, 0.14)) : IDENTITY;
     const gains = rgbMap(c => raw[c] / luma(raw));
     const vote = (kind: 'hardware' | 'compact-hardware' | 'backdrop') => {
-      const y = anchorY(sample, kind), target = targets[kind];
+      const y = anchorY(sample, kind);
+      const target = tagged ? (kind === 'backdrop' ? null : view?.[kind] ?? null) : targets[kind];
       return y && target !== null ? Math.log2(target / y) : null;
     };
     return { sample, conflicts, wb: enabled ? wb : null, point: wb?.point ?? null, gains, backdrop: vote('backdrop'), hardware: vote('hardware'), compact: vote('compact-hardware'),
+      key, tagged, hasViewPeer: view !== undefined,
       body: sample.bodyRgb ? multiply(sample.bodyRgb, gains) : null };
   });
   const byId = new Map(rows.map(row => [row.sample.id, row]));
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
-    const group = row.sample.productGroup;
+    const group = row.key;
     if (!group) continue;
     const peers = groups.get(group) ?? [];
     peers.push(row);
     groups.set(group, peers);
   }
   const colourwayVotes = new Map<string, number>();
+  let eligibleComparablePairs = 0;
   const comparable = [...whites];
   for (const group of groups.values()) {
     const peers = distinctToneCaptures(group.map(row => row.sample)).map(sample => byId.get(sample.id)!);
     if (peers.length < 2 || peers.some((row, i) => peers.slice(i + 1).some(other => !row.body || !other.body || !samePaint(row.body, other.body)))) continue;
+    if (peers[0]!.tagged) eligibleComparablePairs += peers.length * (peers.length - 1) / 2;
     const anchored = peers.flatMap(peer => {
       const hardware = peer.compact ?? peer.hardware;
       const ev = peer.backdrop ?? (hardware !== null && Math.abs(hardware) <= 0.85 ? hardware : null);
@@ -203,14 +242,19 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
     const maxHueShift = wbSource.includes('backdrop') || votes.has('hardware') || votes.has('compact-hardware') ? 4 : 2;
     const wbGains = limitPaintHue(sample.bodyRgb, gains, exposureEv, maxHueShift);
     if (wbGains !== gains) conflicts.push('paint-hue-guard');
-    const abstained = !weight && !wbSource.length;
+    const paper = row?.tagged && paperTarget ? paperRgb(sample) : null;
+    const backdrop = paper && paperTarget ? planBackdropToneCorrection(paper, paperTarget, { maxExposureEv: 0.6, maxWbGainDelta: 0.14 }) : undefined;
+    const abstained = !weight && !wbSource.length && (!backdrop || backdrop.identity);
     const adjustment: AnchorToneAdjustment = {
       id: sample.id, regional: true, hardwareAnchors: true, exposureEv, wbGains,
       identity: exposureEv === 0 && wbGains.every(gain => gain === 1),
+      ...(row?.tagged ? { independentBackdrop: true } : {}),
+      ...(backdrop ? { backdrop } : {}),
       expSources: [...votes.keys()], wbSource, exposureStatus: weight ? 'matched' : 'abstained',
       wbStatus: wbSource.length ? 'matched' : 'abstained', abstained,
       abstainReason: sample.frameKind !== 'product' ? 'unverified-product-matte'
-        : abstained ? 'no-trustworthy-anchor'
+        : row?.tagged && !row.hasViewPeer ? 'no-comparable-view-peer'
+          : abstained ? 'no-trustworthy-anchor'
           : !weight ? 'no-invariant-exposure-anchor' : !wbSource.length ? 'no-neutral-wb-anchor' : null,
       conflictFlags: conflicts, excludedRegions: sample.excludedRegions ?? [],
     };
@@ -224,6 +268,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
   return {
     adjustments,
     toneReferences: toneReferenceCounts(samples, comparable),
+    eligibleComparablePairs,
     receipt: {
       mode: 'hardware' as const, sheetModel: 'none' as const, sheetCalls: 0, providerSpendMicros: 0,
       batchTargetOffset: { exposureEv: 0, wbGains: IDENTITY, source: 'median' as const },
@@ -241,16 +286,26 @@ export function applyAnchorTone(
   adjustment: AnchorToneAdjustment,
   cleanSweep?: Uint8Array,
 ): Uint8Array {
-  if (adjustment.identity) return rgba;
+  const backdrop = adjustment.backdrop;
+  const paperMask = backdrop && !backdrop.identity && cleanSweep
+    ? Uint8Array.from(cleanSweep, (clean, i) => clean && alpha[i] === 0 ? rgba[i * 4 + 3]! : 0)
+    : null;
+  if (adjustment.identity && !paperMask) return rgba;
   const pixels = rgba.slice();
   // The source mask is applied before framing. Pixels in the clipped white margin have zero coverage.
-  const mask = cleanSweep ? Uint8Array.from(alpha, (coverage, i) => cleanSweep[i] ? rgba[i * 4 + 3]! : coverage) : alpha.slice();
+  const mask = !adjustment.independentBackdrop && !backdrop && cleanSweep
+    ? Uint8Array.from(alpha, (coverage, i) => cleanSweep[i] ? rgba[i * 4 + 3]! : coverage)
+    : alpha.slice();
   const height = alpha.length / width;
   for (const [left, top, right, bottom] of adjustment.excludedRegions) {
     const x0 = Math.floor(left * width), x1 = Math.ceil(right * width);
-    for (let y = Math.floor(top * height); y < Math.ceil(bottom * height); y++) mask.fill(0, y * width + x0, y * width + x1);
+    for (let y = Math.floor(top * height); y < Math.ceil(bottom * height); y++) {
+      mask.fill(0, y * width + x0, y * width + x1);
+      paperMask?.fill(0, y * width + x0, y * width + x1);
+    }
   }
-  blendToneRegion(pixels, mask, buildToneChannelLuts(adjustment));
+  if (!adjustment.identity) blendToneRegion(pixels, mask, buildToneChannelLuts(adjustment));
+  if (paperMask && backdrop) blendToneRegion(pixels, paperMask, buildToneChannelLuts(backdrop));
   return pixels;
 }
 

@@ -6,7 +6,7 @@ import * as pngDecoder from '@/lib/image/pngDecoder';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
-import { srgbToLinearChannel } from '@/lib/color/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, learnBrandMarks } from './methodBrandMarks';
@@ -21,6 +21,7 @@ import {
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import { compileMethodV6ToRoleProgram } from './roleProgram';
 import { buildMethodCapabilityBinding } from './methodRecipeProtocol';
 import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
 import { CAPABILITY_VERDICT_REASONS } from './capability/capabilityProtocol';
@@ -65,6 +66,43 @@ export function product(width = 200, height = 160): LocalMethodSource {
   return { width, height, rgba, identity: 'source', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
 }
 
+function referenceLogoOnWhite(art: { width: number; height: number; rgba: Uint8Array }, width: number, height: number) {
+  const weights = (from: number, to: number, pixel: number) => {
+    const ratio = from / to;
+    const center = (pixel + 0.5) * ratio - 0.5;
+    return Array.from({ length: from }, (_, i) => Math.max(0, 1 - Math.abs(i - center) / Math.max(1, ratio)));
+  };
+  const result = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 0; y < height; y++) {
+    const vertical = weights(art.height, height, y);
+    for (let x = 0; x < width; x++) {
+      const horizontal = weights(art.width, width, x);
+      let total = 0;
+      let coverage = 0;
+      const premultiplied = [0, 0, 0];
+      for (let sy = 0; sy < art.height; sy++) {
+        for (let sx = 0; sx < art.width; sx++) {
+          const weight = vertical[sy]! * horizontal[sx]!;
+          const i = (sy * art.width + sx) * 4;
+          const coveredWeight = weight * art.rgba[i + 3]! / 255;
+          total += weight;
+          coverage += coveredWeight;
+          for (let c = 0; c < 3; c++) {
+            premultiplied[c]! += coveredWeight * srgbToLinearChannel(art.rgba[i + c]! / 255);
+          }
+        }
+      }
+      const alpha = Math.round(255 * coverage / total) / 255;
+      if (alpha === 0) continue;
+      for (let c = 0; c < 3; c++) {
+        const straight = Math.round(255 * linearToSrgbChannel(premultiplied[c]! / coverage)) / 255;
+        result[(y * width + x) * 4 + c] = Math.round(255 * linearToSrgbChannel(1 - alpha + alpha * srgbToLinearChannel(straight)));
+      }
+    }
+  }
+  return result;
+}
+
 function clippedProduct() {
   const source = product();
   for (let y = 36; y < 124; y++) {
@@ -74,6 +112,56 @@ function clippedProduct() {
 }
 
 describe('local frozen method execution', () => {
+  it('aligns a wide product to its approved baseline without changing the scale or source', async () => {
+    const method = await whiteMethod();
+    const source = product(200, 100);
+    const before = source.rgba.slice();
+    const measure = vi.spyOn(framing, 'measureProductContactY');
+    try {
+      const centre = await runLocalMethod(method, source);
+      expect(measure).toHaveBeenCalledTimes(0);
+      const aligned = await runLocalMethod(method, source, {}, undefined, { baseline: 0.85 });
+      expect(measure).toHaveBeenCalledTimes(1);
+      expect(centre.status).toBe('checks-passed');
+      expect(aligned).toMatchObject({ status: 'checks-passed', candidate: { transform: { mode: 'groundline', placedBox: { bottom: 102 } } },
+        receipt: { baseline: { status: 'aligned', requested: 0.85, actual: expect.closeTo(0.85, 10) } } });
+      if (centre.status !== 'checks-passed' || aligned.status !== 'checks-passed') throw new Error(aligned.receipt.failures.join(', '));
+      expect(aligned.candidate.transform.scale).toBe(centre.candidate.transform.scale);
+      expect(aligned.candidate.transform.placedBox.top).toBeGreaterThanOrEqual(12);
+      expect(aligned.candidate.mask).toEqual(centre.candidate.mask);
+      expect(aligned.receipt.checks.find(check => check.metric === 'source-preservation')?.value).toBe(0);
+      expect(source.rgba).toEqual(before);
+    } finally { measure.mockRestore(); }
+  });
+
+  it('replays the approved position at full size and preserves the product interior at both sizes', async () => {
+    const method = await whiteMethod();
+    Object.assign(method.artifact.targetProfile, { width: 720, height: 720, shadow: 'remove' });
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const source = product(1440, 640);
+    const options = { baseline: 0.89 };
+    const review = await runLocalMethod(method, source, {}, undefined, options, 'review');
+    const direct = await runLocalMethod(method, source, {}, undefined, options);
+    if (review.status !== 'review-draft' || direct.status !== 'checks-passed') throw new Error(JSON.stringify([review.receipt.failures, direct.receipt.failures]));
+    expect(review.receipt.baseline).toMatchObject({ status: 'aligned', actual: expect.closeTo(0.89, 10), sourceContactY: 512 });
+    const full = await finishLocalMethodReview(review.candidate, review.receipt, method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2], {});
+    if (full.status !== 'checks-passed') throw new Error(full.receipt.failures.join(', '));
+    expect(full.receipt.baseline).toEqual(review.receipt.baseline);
+    expect(full.receipt.outputPixelDigest).toBe(direct.receipt.outputPixelDigest);
+    for (const candidate of [review.candidate, full.candidate]) {
+      const { width, height, rgba } = candidate.preview;
+      const bottom = Math.floor(height * 0.89);
+      for (let y = bottom - 100; y < bottom - 2; y++) {
+        for (let x = 120; x < width - 120; x++) {
+          const offset = (y * width + x) * 4;
+          if (rgba[offset] !== 80 || rgba[offset + 1] !== 100 || rgba[offset + 2] !== 120 || rgba[offset + 3] !== 255) {
+            throw new Error(`Product pixel differs at ${x}, ${y} on ${width} × ${height}.`);
+          }
+        }
+      }
+    }
+  });
+
   it('refuses a source-clipped bag by default and keeps its cut edge flush when opted in', async () => {
     const method = await whiteMethod();
     const source = clippedProduct();
@@ -85,6 +173,9 @@ describe('local frozen method execution', () => {
     const { preview, transform } = result.candidate;
     expect(transform.translateX).toBe(0);
     expect(preview.rgba[(60 * preview.width) * 4]).toBe(80);
+    const optedIn = await runLocalMethod(method, source, {}, undefined, { baseline: 0.85 });
+    expect(optedIn.receipt.baseline).toMatchObject({ status: 'unavailable', reason: 'source-clip' });
+    expect(optedIn.receipt.outputPixelDigest).toBe(result.receipt.outputPixelDigest);
   });
   it('fails anchored position and fill checks even when the preview matches a misplaced, undersized plan', async () => {
     const method = await whiteMethod();
@@ -353,6 +444,140 @@ function studioProductWithCornerMark(options: {
   }
   return { width, height, rgba, identity: 'studio', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
 }
+
+describe('product outline logo clearance', () => {
+  it('dilates ink and its low-alpha edges without reserving transparent artwork padding', () => {
+    const box = { x: 16, y: 18, width: 32, height: 32 };
+    const rgba = new Uint8Array(box.width * box.height * 4);
+    rgba[(1 * box.width + 1) * 4 + 3] = 1;
+    rgba[(30 * box.width + 30) * 4 + 3] = 255;
+    const logo = { box, rgba };
+    const canvas = { width: 80, height: 80 };
+    expect(framing.measureLocalMethodLogoClearance(logo, canvas, (x, y) => x === 20 && y === 19))
+      .toEqual({ testedPixels: 98, intersectingPixels: 1 });
+    expect(framing.measureLocalMethodLogoClearance(logo, canvas, (x, y) => x === 32 && y === 34))
+      .toEqual({ testedPixels: 98, intersectingPixels: 0 });
+  });
+
+  it('counts a native frame-edge tap even when the output centre rounds just outside', () => {
+    const source = { width: 32, height: 32 };
+    const matte = new Uint8Array(source.width * source.height);
+    matte[10 * source.width] = 1;
+    const box = { x: 25, y: 10, width: 4, height: 1 };
+    const logo = { box, rgba: new Uint8Array(16).fill(255) };
+    const transform: NonNullable<ReturnType<typeof framing.planLocalMethodLayout>> = {
+      canvas: { width: 80, height: 80 }, scale: 1, translateX: 32.500001, translateY: 0,
+      mode: 'centre', placedBox: { left: 32.500001, right: 64.500001, top: 0, bottom: 32 },
+    };
+    expect(framing.measureProjectedLogoClearance(logo, source, matte, transform).intersectingPixels).toBe(1);
+  });
+
+  it('keeps the full L layout through both runners and full-size review', async () => {
+    const base = await whiteMethod();
+    const rgba = new Uint8Array(40 * 40 * 4);
+    for (let i = 0; i < rgba.length; i += 4) rgba.set([24, 48, 96, 255], i);
+    const mark = await encodeReplacementMarkPng({ width: 40, height: 40, rgba, corner: 'bottom-right', size: 0.2 });
+    const method = { ...base, artifact: { ...base.artifact, logos: { policy: 'replace' as const, mark },
+      targetProfile: { ...base.artifact.targetProfile, width: 1001, height: 997 },
+      helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.08 } : h) } };
+    const checks = method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2];
+    const roleProgram = compileMethodV6ToRoleProgram(method);
+    const mainDigests = {
+      solid: '9ddeeeafe8c2e9d325051d64ea3dc02a058b3e95350a93638f7bf9539d288d30',
+      wire: '061df85298a41c8bb1bb6e451d0ce75979244cec506b55e855676f6ef523c3d5',
+      soft: '5f80e332a6a2095d4c83af5385f8003f1834a08912d2638303229bf238990311',
+      uncertain: '65acf55b507899f8ab63ec65227d13d925d49f51a3ef6d28f198e6396bfb736a',
+    };
+    const projected = vi.spyOn(framing, 'measureProjectedLogoClearance');
+    const rendered = vi.spyOn(framing, 'measureLocalMethodLogoClearance');
+    try {
+      for (const shape of ['L', 'L-baseline', 'solid', 'wire', 'soft', 'uncertain', 'paper', 'paper-wire'] as const) {
+        projected.mockClear();
+        rendered.mockClear();
+        const width = 1201, height = 1103;
+        const rgba = new Uint8Array(width * height * 4);
+        const hasPaper = shape === 'paper' || shape === 'paper-wire';
+        if (hasPaper) rgba.fill(255);
+        const bottom = shape === 'L-baseline' ? 900 : 1025;
+        for (let y = 85; y < bottom; y++) for (let x = 130; x < 1070; x++) {
+          const alpha = shape === 'solid' || x < 310 || y < 265 ? 255
+            : x === 906 && y < 1010 ? (shape === 'wire' ? 255 : shape === 'soft' ? 1 : 0) : 0;
+          if (alpha) rgba.set([80, 100, 120, alpha], (y * width + x) * 4);
+        }
+        if (shape === 'paper-wire') rgba[(1009 * width + 906) * 4] = 254;
+        const pixelDigest = await sha256Bytes(rgba);
+        const source: LocalMethodSource = {
+          width, height, rgba, identity: shape, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+          markEvidence: { width, height, pixelDigest, setLearnedLogos: true },
+        };
+        if (shape === 'uncertain') source.evidence = { width, height, pixelDigest, confidence: 0.95,
+          alpha: Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!) };
+        const placement = shape === 'L-baseline' ? { baseline: 0.9 } : undefined;
+        const saved = await runLocalMethod(method, source, {}, undefined, placement, 'review');
+        if (hasPaper) {
+          expect(saved).toMatchObject({ status: 'review-draft', receipt: { subject: { route: 'plain-background' } } });
+          if (shape === 'paper') {
+            expect(projected).toHaveBeenCalledTimes(2);
+            expect(saved.receipt.derived?.logoClearance?.native.intersectingPixels).toBe(0);
+          } else {
+            expect(projected).toHaveBeenCalledTimes(1);
+            expect(projected.mock.results[0]?.value.intersectingPixels).toBeGreaterThan(0);
+            expect(saved.receipt.derived?.logoClearance).toBeUndefined();
+          }
+          continue;
+        }
+        const onProgramRendered = vi.fn();
+        const role = await runLocalMethod(method, source, {}, undefined, { roleProgram, onProgramRendered, ...placement });
+        if (saved.status !== 'review-draft' || role.status !== 'checks-passed') {
+          throw new Error(`${shape}: ${saved.receipt.failures.join(', ')} / ${role.receipt.failures.join(', ')}`);
+        }
+        const full = await finishLocalMethodReview(saved.candidate, saved.receipt, checks, {});
+        if (full.status !== 'checks-passed') throw new Error(full.receipt.failures.join(', '));
+        expect(onProgramRendered).toHaveBeenCalledTimes(1);
+        expect(full.candidate.transform).toEqual(role.candidate.transform);
+        expect(full.receipt.outputPixelDigest).toBe(role.receipt.outputPixelDigest);
+        expect(full.candidate.logo?.box).toEqual({ x: 781, y: 777, width: 200, height: 200 });
+        if (shape === 'L') {
+          expect(full.candidate.transform.placedBox.bottom).toBeCloseTo(997 * 0.92);
+          expect(saved.receipt.derived?.logoClearance).toEqual({
+            native: { testedPixels: 49_992, intersectingPixels: 0 },
+            review: { testedPixels: expect.any(Number), intersectingPixels: 0 },
+          });
+          expect(full.receipt.planDigest).toBe(saved.receipt.planDigest);
+          expect(full.receipt.planDigest).toBe(role.receipt.planDigest);
+          expect(full.receipt.derived?.logoClearance).toEqual(saved.receipt.derived?.logoClearance);
+          expect(projected).toHaveBeenCalledTimes(3);
+          expect(rendered).toHaveBeenCalledTimes(2);
+          expect(rendered.mock.results.map(result => result.value.intersectingPixels)).toEqual([0, 0]);
+          const lateEdge = saved.candidate.mask.slice();
+          lateEdge[1009 * width + 906] = 1;
+          const held = await finishLocalMethodReview({ ...saved.candidate, mask: lateEdge }, saved.receipt, checks, {});
+          expect(held).toMatchObject({ status: 'needs-check', receipt: { failures: ['mark-overlap'] } });
+          expect(held).not.toHaveProperty('candidate');
+          expect(rendered.mock.results[2]?.value.intersectingPixels).toBeGreaterThan(0);
+        } else if (shape === 'L-baseline') {
+          expect(saved.receipt.baseline).toMatchObject({ status: 'aligned', requested: 0.9, actual: 0.9, sourceContactY: bottom });
+          expect(full.receipt.baseline).toEqual(saved.receipt.baseline);
+          expect(role.receipt.baseline).toEqual(saved.receipt.baseline);
+          expect(full.candidate.transform.placedBox.bottom).toBeCloseTo(997 * 0.9);
+          expect(saved.receipt.derived?.logoClearance).toMatchObject({
+            native: { intersectingPixels: 0 }, review: { intersectingPixels: 0 },
+          });
+          expect(full.receipt.planDigest).toBe(role.receipt.planDigest);
+        } else {
+          expect(full.receipt.outputPixelDigest).toBe(mainDigests[shape]);
+          expect(saved.receipt.derived?.logoClearance).toBeUndefined();
+          expect(projected).toHaveBeenCalledTimes(shape === 'uncertain' ? 0 : 2);
+          expect(projected.mock.results.every(result => result.value.intersectingPixels > 0)).toBe(true);
+          expect(rendered).not.toHaveBeenCalled();
+        }
+      }
+    } finally {
+      projected.mockRestore();
+      rendered.mockRestore();
+    }
+  }, 90_000);
+});
 
 describe('brand marks, overlay text, enlargement cap, and keep-size policies', () => {
   it('enforces both sides of maxEnlargement (explicit 1.0, 1.25 default, 1.5) and keep-size native framing', async () => {
@@ -1178,6 +1403,119 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       const box = legacyRes.candidate.logo!.box;
       expect(1000 - (box.x + box.width)).toBe(20);
       expect(1000 - (box.y + box.height)).toBe(20);
+    }
+  });
+
+  it.each([
+    {
+      output: [1001, 997], review: [640, 637], nativeBox: [849, 951, 137, 25], reviewBox: [543, 608, 88, 16], solid: false,
+      nativeDigest: 'e1f43f8a6c864e696556ceb739f17eb3b5ef65bda14d33aeaf8987ecac6d2a0c',
+      outsideDigest: '818958278d6541f1a49af64c20a2935a2331a57bfcf9a79d7d62285dcf938c8e',
+      logoDigest: '3a388feaeac769334b97955c2b6ba145e70512fd1f11ba49e760f4b0ef3ceeb6',
+    },
+    {
+      output: [977, 1013], review: [617, 640], nativeBox: [828, 968, 134, 24], reviewBox: [523, 612, 85, 15], solid: false,
+      nativeDigest: 'c59e9c37d1cbff53c6fde0b63b9520aa41fec44a8da44e55743958c8e77d5139',
+      outsideDigest: '8e8c9a68dfd2ed3fb67bec750dd7e43c3d72337a2ad2ff3d117efa4b2f662137',
+      logoDigest: 'ef665ce2733784c84e155eb701e3521ad58712e847356f8937e0829c4c854831',
+    },
+    {
+      output: [641, 639], review: [640, 638], nativeBox: [543, 610, 88, 16], reviewBox: [542, 609, 88, 16], solid: true,
+      nativeDigest: 'e7dbb257d3bd1cecb168cebfbf5407eb4b7672de82345354390b4af9211d6083',
+      outsideDigest: '9b6cb57cc645b2e2600cd16939609a80079e1f03add9dbe88e5c71b70e204a1f',
+      logoDigest: 'a737f73f893bcdd40f40e3adfe09a0f7cda29e22f9cb92957d2b90cffdce87fb',
+    },
+  ] as const)('samples approved logo artwork directly for a deferred $output review', async fixture => {
+    const { output: [width, height], review, nativeBox, reviewBox: [x, y, w, h], solid } = fixture;
+    const ink = [62, 78, 98] as const;
+    const learnedSet = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
+      productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+    })));
+    const clean = studioProductWithCornerMark({
+      width: 600, height: 600, productBox: { x: 160, y: 60, w: 280, h: 460, rgb: ink }, withMark: false,
+    });
+    const source = { ...clean, markEvidence: await buildLocalMethodMarkEvidence(clean, learnedSet) };
+    const art = { width: 159, height: 29, rgba: new Uint8Array(159 * 29 * 4) };
+    for (let y = 0; y < art.height; y++) {
+      for (let x = 0; x < art.width; x++) {
+        const pixel = solid || x % 4 === 0 ? [...ink, 255]
+          : x % 4 === 1 && y % 3 !== 0 ? [188, 36, 17, 96]
+          : [14, 220, 41, 0];
+        art.rgba.set(pixel, (y * art.width + x) * 4);
+      }
+    }
+    const mark = await encodeReplacementMarkPng({
+      ...art, corner: 'bottom-right', size: 0.137, insetX: 0.015, insetY: 0.021,
+    });
+    const base = await whiteMethod();
+    const method = { ...base, artifact: {
+      ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width, height },
+      logos: { policy: 'replace' as const, mark }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const,
+    } };
+    const draft = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+    if (draft.status !== 'review-draft' || !draft.candidate.logo) throw new Error(draft.receipt.failures.join(', '));
+    const { logo, preview } = draft.candidate;
+    expect([logo.box.x, logo.box.y, logo.width, logo.height]).toEqual(nativeBox);
+    expect([preview.width, preview.height]).toEqual(review);
+
+    const reference = referenceLogoOnWhite(art, w, h);
+    const actual = new Uint8Array(reference.length);
+    const outside = preview.rgba.slice();
+    for (let row = 0; row < h; row++) {
+      const start = ((y + row) * preview.width + x) * 4;
+      actual.set(preview.rgba.subarray(start, start + w * 4), row * w * 4);
+      outside.fill(0, start, start + w * 4);
+    }
+
+    const direct = await runLocalMethod(method, source);
+    const checks = method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2];
+    const finished = await finishLocalMethodReview(draft.candidate, draft.receipt, checks, {});
+    if (direct.status !== 'checks-passed' || finished.status !== 'checks-passed') {
+      throw new Error([...direct.receipt.failures, ...finished.receipt.failures].join(', '));
+    }
+    expect(await sha256Bytes(outside)).toBe(fixture.outsideDigest);
+    expect(draft.receipt.logoDigest).toBe(fixture.logoDigest);
+    expect(direct.receipt.outputPixelDigest).toBe(fixture.nativeDigest);
+    expect(finished.receipt.outputPixelDigest).toBe(fixture.nativeDigest);
+    expect(finished.candidate.logo).toEqual(direct.candidate.logo);
+    let driftedPixels = 0;
+    for (let i = 0; i < actual.length; i += 4) {
+      if (actual.subarray(i, i + 4).some((value, channel) => value !== reference[i + channel])) driftedPixels++;
+    }
+    expect(driftedPixels).toBe(0);
+  });
+
+  it('uses the prepared logo when an approved canvas anchor changes the artwork', async () => {
+    const markSet = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
+      productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+    })));
+    const clean = studioProductWithCornerMark({
+      width: 600, height: 600, productBox: { x: 160, y: 60, w: 280, h: 460 }, withMark: false,
+    });
+    const source = { ...clean, markEvidence: await buildLocalMethodMarkEvidence(clean, markSet) };
+    const art = { width: 159, height: 29, rgba: new Uint8Array(159 * 29 * 4).fill(255) };
+    for (let y = 8; y < 21; y++) {
+      for (let x = 21; x < 138; x++) art.rgba.set([45, 52, 61, 255], (y * art.width + x) * 4);
+    }
+    const mark = await encodeReplacementMarkPng({
+      ...art, placement: 'canvas-anchor', corner: 'bottom-right', size: 0.137, insetX: 0.015, insetY: 0.021,
+    });
+    const base = await whiteMethod();
+    const method = { ...base, artifact: {
+      ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width: 701, height: 697 },
+      logos: { policy: 'replace' as const, mark }, maxEnlargement: 1.25,
+    } };
+    const draft = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+    if (draft.status !== 'review-draft' || !draft.candidate.logo) throw new Error(draft.receipt.failures.join(', '));
+    const { logo, preview } = draft.candidate;
+    const scale = preview.width / draft.candidate.width;
+    const x = Math.round(logo.box.x * scale), y = Math.round(logo.box.y * scale);
+    const width = Math.round(logo.width * scale), height = Math.round(logo.height * scale);
+    const expected = referenceLogoOnWhite(logo, width, height);
+    expect(referenceLogoOnWhite(art, width, height)).not.toEqual(expected);
+    for (let row = 0; row < height; row++) {
+      const start = ((y + row) * preview.width + x) * 4;
+      expect(preview.rgba.subarray(start, start + width * 4)).toEqual(expected.subarray(row * width * 4, (row + 1) * width * 4));
     }
   });
 

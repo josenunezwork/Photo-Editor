@@ -54,15 +54,15 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
     equivalent: '561c17a24ad24308ecdfcce63180a9b0fa9b5ef6ee565eeb26f01667145e36b5',
   }],
-  // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
+  // Native parity and the deferred-logo tests bind the existing raster, editable plan and Review sampling.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: '66e80ba3214a0c853b7737dd98e0a50da4fe65d6be8c2ada3574f445678c6c0f',
+    equivalent: '9cd03b69ca5000a3b2cf903ba5eef6563d14a0b3614111c38cff691d0d1dfab3',
   }],
-  // Placement is opt-in in the saved Look. The absent field uses the qualified algorithms.
+  // Placement is opt-in. The visibility advisory measures new replacement artwork without changing its native composition.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {
     qualified: 'b26066bc243c7b03ca921aa89abf8e655f4a9487dba300fbfcf5af9ec1831355',
-    equivalent: '1637836188b5d779068740846c7a37f232bc904da5bc8c2baaace7174f5dff4c',
+    equivalent: '010ef58fe0c2cd0e52fd947655e6bb6c3bccf4fa3b4a909162cd713b165ffd72',
   }],
   ['src/lib/automation/generalImage/methodLocalSubject.ts', {
     qualified: 'f4979710f4b32b2056d490c7cfc94d91a4985d78d41f17b92421b349991d7465',
@@ -82,15 +82,15 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['scripts/catalogue/localMethod.ts', {
     qualified: '9302d7e6977854779cb2634e0fccddb8f76a93c63e7f6b1751829c399530af06',
-    equivalent: 'a4d9fd3295281953065ce00c0a6adb8d121c1ded12aef557ea5e796a436bc33f',
+    equivalent: '5a49e2a101acea83aea76c67aa66ba8beb9d7f0116999df3ceed05b189b166cd',
   }],
   ['scripts/catalogue/methodRun.ts', {
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
-    equivalent: '609e2d077aa140c2bbb6179b67b3c5cfa329af4ef9a4fc288dd1a486d9504fee',
+    equivalent: 'c2f2a5742bfaef566b580b6a2046f66c573c90081882319250f9a02ab167ac9d',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
-    equivalent: '9d91925cde581a928b06c00345026db5c50034b0aed491986a244e90df694259',
+    equivalent: 'befc5270180c27b1df0961092cfa753291fd79acad3f0cbecf505a1c9927886c',
   }],
   ['src/lib/marketplace/resample.ts', {
     // Area downsampling and framing resample are opt-in for on-device framing; saved Look tent resampling is unchanged.
@@ -111,14 +111,44 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b',
   }],
   ['src/lib/marketplace/toneMatch.ts', {
-    // The hardware anchor field is type-only, and toneMatch.test.ts pins the qualified tone outputs.
+    // Qualified unlabelled samples still match the correction and raster digests in toneMatch.test.ts.
     qualified: '186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9',
-    equivalent: 'daa24510b442065af356f86b0949048166bb7ecc9ce58eae025d680ce6554622',
+    equivalent: '28aa5b2f39cca9be8f896267c43f5592649e4f0209544dc6a56601aa5826e1fd',
+  }],
+  ['src/lib/marketplace/plainBackgroundCutout.ts', {
+    // Studio illumination adds separate fit and verification helpers without changing the qualified cutout.
+    qualified: 'af1ee0e0afecfa20a299daf28f27ec2907d289e355ff47f74b2f5594b87732eb',
+    equivalent: '58748614b859c81878c9b56bf11b7346061dbc81827f103a2fbc8933ae8d766f',
   }],
   ['src/lib/selection/subjectBackgroundFill.ts', {
     // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
     qualified: 'fb367664ce7d0ecee2e2c9bde4afc736917eb07481294fd30f82eebd0cc71938',
     equivalent: '502f09d2a59edb125286eb07b6d754b11d9f1beed28f9cd08d87e22e88817545',
+  }],
+  ['src/lib/automation/generalImage/methodLocalFraming.ts', {
+    // Baseline approval and proved outline clearance preserve the qualified default framing path.
+    qualified: '52cfc3208a08c41d3e065fe9834a0a878c6e0eecfdd5b4ba6c864d714c2491fa',
+    equivalent: '1224ba7d25eb6bdea73475cdb5fbf16ca79d3ce0779cb35dbed8137869aae4c5',
+  }],
+  ['src/lib/marketplace/layout.ts', {
+    // Approved baseline placement is opt-in. Existing Looks keep their qualified framing path.
+    qualified: 'cca2ca98b08d4343938b5e5d145511e53668a13d9bd326bda7a2f5a742474c3b',
+    equivalent: '229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a',
+  }],
+  ['src/lib/marketplace/qualification.ts', {
+    // Encoded qualification uses approved bounds or baseline only when the exporter supplies them.
+    qualified: 'fe1100a1c1192c06fd0a3679be30ebcf03d5f741a482d2f574b0a74df3f00279',
+    equivalent: '38548169a1833b8cd233aa87394aba3ff3308dc6c47dbcc8d4cb5efa56a6e376',
+  }],
+  ['src/lib/segmentation/sam31Protocol.ts', {
+    // The worker batch names the existing text request shape without changing its validation.
+    qualified: 'e3d387c25e98855d92b74988ceaea14cafa2d8b6b1535572c1d5eb2131af7063',
+    equivalent: '244e4abca6b5e01150fec12f4b9c688f7ce13452c0d196570cf730478c654e0e',
+  }],
+  ['scripts/generalImageWorker/sam31Runner.ts', {
+    // Saved Looks keep the qualified single-request wire and response checks when the worker supports batching.
+    qualified: 'd6238e7f05b3e3a2de628ed9b92654448caccbdf4c3f3826986ab9834fe37619',
+    equivalent: '65bcbc4177cdf0807cdf130da47eba22fc14b6dd8e7116731ce9e6ba5f4b65a1',
   }],
 ]);
 
