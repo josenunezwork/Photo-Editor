@@ -145,7 +145,7 @@ export function computeRing(mask: Uint8Array, width: number, height: number, px:
   return out;
 }
 
-function tightBounds(alpha: Uint8Array, width: number, height: number): PixelRect {
+export function tightBounds(alpha: Uint8Array, width: number, height: number): PixelRect {
   let minX = width;
   let minY = height;
   let maxX = -1;

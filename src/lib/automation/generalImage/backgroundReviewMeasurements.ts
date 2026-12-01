@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from './layerProgramTypes';
+import { isStructuralRemovalFill } from './structuralRemovalFill';
 import type { Layer, PixelRect, Raster, Rgb } from './layerProgramTypes';
 
 export type BackgroundReviewTarget = Rgb | 'transparent';

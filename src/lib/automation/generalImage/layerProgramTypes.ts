@@ -72,10 +72,6 @@ export interface AdjustmentNodeValue {
 /** High-frequency detail restoration mode when compositing a working-resolution patch at native size. */
 export type DetailTransferMode = 'none' | 'preserve-hf' | 'match-grain';
 
-export function isStructuralRemovalFill(fill: unknown): fill is 'continue-seam' | 'extrude-rail' {
-  return fill === 'continue-seam' || fill === 'extrude-rail';
-}
-
 /**
  * Plug-in pixel producer seam. The device composites the returned crop through the layer's resolved matte;
  * a Source has no path to write pixels outside `alpha`.

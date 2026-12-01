@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from './layerProgramTypes';
+import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
