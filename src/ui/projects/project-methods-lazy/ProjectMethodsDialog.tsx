@@ -1340,8 +1340,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (!runTarget) setView('list');
     }
   }, [onReviewJob, project.id, runTarget, start]);
-  const applyAgain = async (documentRefId: string, undoneOperationId: string) => {
-    if (!reviewedPlan) return;
+  const applyAgain = async (documentRefId: string, undoneOperationId?: string) => {
+    if (!reviewedPlan?.projectMethod?.targets.some(target => target.documentRefId === documentRefId)
+      || !projectPhotoIds.includes(documentRefId)) return;
     const retryMessage = retryPhotoMessage(documentRefId, undoneOperationId);
     if (retryMessage) { setMessage(retryMessage); return; }
     try {
@@ -2096,6 +2097,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           } : undefined}
           onStopRun={async () => (await coordinator.requestJobControl(jobId, 'cancel')).status === 'updated'}
           onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
+          onRetryChangedPhoto={reviewedPlan?.projectMethod ? id => void applyAgain(id) : undefined}
           onApplyUpdatedLook={
             !fixedScope && reviewedMethod && reviewedMethod.versions.at(-1) && !reviewedMethod.versions.at(-1)!.stale
               ? () => {

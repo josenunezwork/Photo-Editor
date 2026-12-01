@@ -73,6 +73,7 @@ interface ProjectMethodReviewProps {
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onChangeSettings?: () => void;
   readonly onApplyAgain?: (documentRefId: string, undoneOperationId: string) => void;
+  readonly onRetryChangedPhoto?: (documentRefId: string) => void;
   readonly onRetryStaleLook?: () => void;
   readonly onApplyUpdatedLook?: () => void;
   readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
@@ -130,7 +131,7 @@ function PreparedResultCard({ ordinal, onVisible, ...props }: ComponentPropsWith
   }} />;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onStopRun, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onStopRun, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -1192,6 +1193,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onLeaveOutMarginText={(ordinals, marks) => void resolveMarginText(ordinals, marks)}
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
+        onRetryChangedPhoto={jobVersion && !staleLook && !checkingLookVersion ? onRetryChangedPhoto : undefined}
         onSelectInProject={onSelectInProject}
         onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? (group, opener) => onTeachStep({ group, opener, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
         onTryGroupAgain={onTryGroupAgain}
