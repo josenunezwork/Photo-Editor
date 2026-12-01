@@ -54,10 +54,10 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
     equivalent: '561c17a24ad24308ecdfcce63180a9b0fa9b5ef6ee565eeb26f01667145e36b5',
   }],
-  // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
+  // Native parity and the deferred-logo tests bind the existing raster, editable plan and Review sampling.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: 'eedae8240377e75dee11e1d34bb40ca3410abb361975d8aad1376b8e2d8fa579',
+    equivalent: '9cd03b69ca5000a3b2cf903ba5eef6563d14a0b3614111c38cff691d0d1dfab3',
   }],
   // Placement is opt-in. The visibility advisory measures new replacement artwork without changing its native composition.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {

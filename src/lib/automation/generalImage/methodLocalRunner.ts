@@ -826,7 +826,8 @@ export function localMethodReviewSize({ width, height }: Size): Size {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-function localMethodReviewFrame(candidate: LocalMethodRasterCandidate, cleanSource: Size, working: Size): LocalMethodRasterCandidate {
+function localMethodReviewFrame(candidate: LocalMethodRasterCandidate, cleanSource: Size, working: Size,
+  approvedArtwork: ReplacementMarkMatchInput | null): LocalMethodRasterCandidate {
   const canvas = localMethodReviewSize(candidate);
   const scale = LOCAL_METHOD_REVIEW_EDGE / Math.max(candidate.width, candidate.height);
   const { transform, logo } = candidate;
@@ -845,8 +846,10 @@ function localMethodReviewFrame(candidate: LocalMethodRasterCandidate, cleanSour
   const y = Math.min(canvas.height - 1, Math.round(logo.box.y * scale));
   const width = Math.max(1, Math.min(canvas.width - x, Math.round(logo.width * scale)));
   const height = Math.max(1, Math.min(canvas.height - y, Math.round(logo.height * scale)));
+  // Use the native layer for placement and sample approved artwork once so fine strokes survive Review.
+  const artwork = approvedArtwork ?? logo;
   return { ...frame, logo: { width, height, box: { x, y, width, height },
-    rgba: resampleStraightRgbaLinear(logo.rgba, logo.width, logo.height, width, height) } };
+    rgba: resampleStraightRgbaLinear(artwork.rgba, artwork.width, artwork.height, width, height) } };
 }
 
 function renderLocalMethodReview(frame: LocalMethodRasterCandidate, cleanSource: LocalMethodSource,
@@ -1597,6 +1600,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     let preflight: LocalMethodRasterCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
       effects, ...(logo ? { logo } : {}) };
     const deferred = output === 'review' && framed && Math.max(target.width, target.height) > LOCAL_METHOD_REVIEW_EDGE;
+    // Measured placement prepares the ink and geometry together in the logo layer.
+    const reviewArtwork = placement ? null : decodedReplacementMark;
     let reviewFrame: LocalMethodRasterCandidate | undefined;
     let logoClearance: LocalMethodDerivedSummary['logoClearance'];
     if (logo && framingOptions && reservedMark && framed && !anchored
@@ -1619,7 +1624,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           logo, source, mask, full, sourceForeground));
         if (native.testedPixels && native.intersectingPixels === 0) {
           const proposed = { ...preflight, transform: full };
-          const reduced = deferred ? localMethodReviewFrame(proposed, cleanSource, working) : undefined;
+          const reduced = deferred ? localMethodReviewFrame(proposed, cleanSource, working, reviewArtwork) : undefined;
           const review = reduced?.logo ? measureProjectedLogoClearance(reduced.logo, working, reduced.mask, reduced.transform) : undefined;
           if (!review || review.testedPixels && review.intersectingPixels === 0) {
             if (fullBaseline) receipt = { ...receipt, baseline: fullBaseline.evidence };
@@ -1645,7 +1650,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (programResult) options?.onProgramRendered?.(programResult.program);
     const rendered: (Raster & { readonly replacementLogoVisibility?: ReplacementLogoVisibilityAdvisory }) | null =
       programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
-        ? renderLocalMethodReview(reviewFrame ?? localMethodReviewFrame(preflight, cleanSource, working),
+        ? renderLocalMethodReview(reviewFrame ?? localMethodReviewFrame(preflight, cleanSource, working, reviewArtwork),
             cleanSource, working, sweep, toneLuts, refractiveTrimap, newReplacement)
         : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
