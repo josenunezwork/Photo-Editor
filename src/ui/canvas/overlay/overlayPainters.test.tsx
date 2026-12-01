@@ -18,7 +18,6 @@ import {
   CANVAS_GUIDE_DRAFT_ID,
   drawPenAnchors,
   drawVectorEditAnchors,
-  eraseCoverageForTarget,
   guideAccessibleLabel,
   guidePositionAnnouncement,
   guideStrokeStyle,
@@ -420,7 +419,7 @@ describe('vector overlay geometry', () => {
   });
 });
 
-describe('overlay labels and coverage', () => {
+describe('overlay labels', () => {
   it('uses compact picker labels for both targets, sources, and sample sizes', () => {
     expect(pickerTargetShortLabel('foreground')).toBe('FG');
     expect(pickerTargetShortLabel('background')).toBe('BG');
@@ -428,36 +427,6 @@ describe('overlay labels and coverage', () => {
     expect(pickerSourceShortLabel('layer')).toBe('Layer');
     expect(pickerSampleSizeShortLabel(1)).toBe('Point');
     expect(pickerSampleSizeShortLabel(5)).toBe('5×5');
-  });
-
-  it('maps document selection coverage back onto target source pixels as grayscale RGBA', () => {
-    const layer = createRasterLayer({
-      id: 'eraser-target',
-      name: 'Eraser target',
-      width: 2,
-      height: 2,
-      offset: { x: 0.75, y: 0.75 },
-    });
-    const data = new Float32Array(4 * 4);
-    data[1 * 4 + 2] = 0.5;
-    data[2 * 4 + 1] = 1;
-    data[2 * 4 + 2] = 0.25;
-    const selection = createSelectionFromMask(4, 4, data);
-    const target = {
-      layer,
-      kind: 'layer' as const,
-      width: 2,
-      height: 2,
-      offset: { x: 0.75, y: 0.75 },
-    };
-
-    expect(eraseCoverageForTarget(target, selection)).toEqual(new Uint8Array([
-      0, 0, 0, 255,
-      128, 128, 128, 255,
-      255, 255, 255, 255,
-      64, 64, 64, 255,
-    ]));
-    expect(eraseCoverageForTarget(target, null)).toEqual(new Uint8Array(16).fill(255));
   });
 });
 
