@@ -82,8 +82,10 @@ export function recoveryReviewCount(count: number): string {
   return countNoun(count, 'recovery checkpoint');
 }
 
-export function recoveryReviewAutosave(age: string): string {
-  return 'Autosave ' + age;
+const olderRecoveryCopy = 'This copy may be missing your latest edits.';
+
+export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false): string {
+  return 'Autosave ' + age + (mayMissLatestEdits ? '. ' + olderRecoveryCopy : '');
 }
 
 export function recoveryReviewSelectedCount(count: number): string {
@@ -97,8 +99,8 @@ export function recoveryReviewRestoreLabel(selected: number, offered: number): s
   return offered > 1 ? 'Restore All ' + offered.toString() : 'Restore';
 }
 
-export function recoveryReviewSelectionLabel(summary: string, age: string): string {
-  return 'Select recovery checkpoint: ' + summary + ' · ' + recoveryReviewAutosave(age);
+export function recoveryReviewSelectionLabel(summary: string, age: string, mayMissLatestEdits = false): string {
+  return 'Select recovery checkpoint: ' + summary + ' · ' + recoveryReviewAutosave(age, mayMissLatestEdits);
 }
 
 export function recoveryReviewRestoreSummary(restored: number, attempted: number, retained: number): string {
@@ -149,6 +151,9 @@ export const RECOVERY_REVIEW_COPY = {
 export const RECOVERY_STARTUP_NOTICE_COPY = {
   waiting: (count: number) => 'Recovery copies from an earlier session are available for ' + countNoun(count, 'document') + '.',
   single: (name: string, age: string) => `Recovery copy of “${name.trim() || 'Untitled'}” from an earlier session (${age}).`,
+  olderCopy: olderRecoveryCopy,
+  olderCopies: 'Some copies may be missing your latest edits.',
+  missing: (count: number) => `No recovery copy was found for ${countNoun(count, 'document')} with unsaved work when you left.`,
   restoring: (name: string) => 'Restoring “' + (name.trim() || 'Untitled') + '”…',
   unconfirmed: 'Recovery checkpoints from an earlier session could not be read. Unsaved work may still be on this device.',
   unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
