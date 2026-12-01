@@ -17,7 +17,7 @@ import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, typ
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
+import { BatchJournal, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
@@ -73,7 +73,9 @@ function identityFor(
   const shared = {
     revision: REVISION,
     separationRevision,
-    ...(spec.stages.separation === 'editor' && spec.mark ? { markQualification: 'encoded-footprint-v1' } : {}),
+    ...(spec.stages.separation === 'editor' && spec.mark ? {
+      markQualification: spec.format === 'jpeg' ? 'encoded-product-protection-v1' : 'encoded-footprint-v1',
+    } : {}),
     sourceSha256,
     sourceError,
     specSha256,
@@ -421,7 +423,7 @@ async function processRow(
           const path = join(candidateAttempt, item.filenames[index]!);
           await candidate(root, path, Buffer.from(encoded.bytes.buffer, encoded.bytes.byteOffset, encoded.bytes.byteLength));
 
-          const qualification = await timed('qualification', async () => {
+          const { qualification, spillReference } = await timed('qualification', async () => {
             const diskBytes = new Uint8Array(await readFile(path));
             const decodedOut = redecode({ format: row.presentationSpec.format, bytes: diskBytes, encoder: { name: 'disk-reopen' } });
             if (marked && (decodedOut.width !== renderedSize.width || decodedOut.height !== renderedSize.height)) {
@@ -430,7 +432,8 @@ async function processRow(
             if (marked && encoded.format === 'png' && hash(decodedOut.rgba) !== marked.evidence.mark.alpha.pixelSha256) {
               throw new StageFailure('qualification', 'native-png-roundtrip-mismatch', { size: renderedSize.name });
             }
-            return qualifyEncodedProductImage({
+            const markReference = marked ? presentationMarkReference(marked.result, encoded) : undefined;
+            const qualification = qualifyEncodedProductImage({
               encodedBytes: diskBytes,
               expectedFormat: row.presentationSpec.format,
               decoded: decodedOut,
@@ -440,7 +443,7 @@ async function processRow(
               ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
               canvasAlpha: renderedSize.canvasAlpha,
               shadowFootprint: renderedSize.shadowFootprint,
-              markReference: marked ? presentationMarkReference(marked.result, row.presentationSpec.format, row.presentationSpec.quality) : undefined,
+              markReference,
               expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
               segmentationStatus: rendered.segmentationStatus,
               segmentationReason: rendered.segmentationReason,
@@ -449,6 +452,9 @@ async function processRow(
               sourceCutoutNormBbox: rendered.sourceCutoutNormBbox,
               sourceEnvelope: rendered.sourceEnvelope,
             });
+            const spillReference = qualification.checks.some(check => check.check === 'mark-product' && !check.passed)
+              ? markReference : undefined;
+            return { qualification, spillReference };
           });
 
           if (qualification.verdict !== 'pass') {
@@ -458,6 +464,15 @@ async function processRow(
                 qualification,
               }, true);
             }
+          }
+
+          let encodedMarkBefore: (BatchArtifact & { region: Rect }) | undefined;
+          if (spillReference) {
+            const { region, unmarked } = spillReference;
+            const bytes = encodeRgba8Png({ width: region.width, height: region.height, data: unmarked });
+            const before = join(work, `branding-no-logo-${renderedSize.name}.png`);
+            await batchWrite(root, before, bytes);
+            encodedMarkBefore = { region, path: relative(root, before), sha256: hash(bytes) };
           }
 
           let beforeDetailSha256: string | undefined;
@@ -480,6 +495,7 @@ async function processRow(
               ...(markPolicy ? { markPolicy } : {}),
               ...(baseline ? { baseline } : {}),
               ...(cropAnchor ? { cropAnchor } : {}),
+              ...(encodedMarkBefore ? { encodedMarkBefore } : {}),
               qualification,
             },
           });
@@ -622,11 +638,17 @@ export async function runCatalogue(
     if (!Array.isArray(row.outputs) || !row.outputs.length) return false;
     if (row.status === 'prepared' && row.outputs.length !== spec.sizes.length) return false;
     const names = new Map(spec.sizes.map((size, index) => [size.name, item.filenames[index]]));
+    const artifacts: BatchArtifact[] = [...row.outputs];
     for (const output of row.outputs) {
       if (!output || typeof output.path !== 'string' || names.get(output.size) !== basename(output.path)) return false;
       names.delete(output.size);
+      const before = isRecord(output.evidence) ? output.evidence.encodedMarkBefore : undefined;
+      if (before !== undefined) {
+        if (!isRecord(before) || typeof before.path !== 'string' || typeof before.sha256 !== 'string') return false;
+        artifacts.push({ path: before.path, sha256: before.sha256 });
+      }
     }
-    return verifyBatchArtifacts(root, row.outputs);
+    return verifyBatchArtifacts(root, artifacts);
   };
   log(`${listings.length} listings; ${planned.length} images; ${selected.length} selected; ${spec.sizes.length} sizes. Provider requests/spend: 0/0.`);
 
