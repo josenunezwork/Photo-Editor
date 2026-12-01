@@ -31,7 +31,7 @@ import { PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
-import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
+import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
