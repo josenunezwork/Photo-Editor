@@ -1469,8 +1469,12 @@ function layersAdmitted(
   return true;
 }
 
+function isReferenceLookLayer(layer: Layer): boolean {
+  return layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look';
+}
+
 function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec | null): boolean {
-  if (reframe && post.some(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look')) return false;
+  if (reframe && post.some(isReferenceLookLayer)) return false;
   return !(reframe?.kind === 'frame' && reframe.expand && reframe.padding === 'transparent'
     && post.some(layer => layer.kind === 'patch' && 'generative' in layer.source));
 }
@@ -1684,6 +1688,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (context.mode !== 'plan') return false;
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
     if (!validateQueries(reply.queries) || !postFrameSourcesAdmitted(reply.post, reply.reframe)) return false;
+    if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
@@ -1723,6 +1728,7 @@ export function generalImageLayerProgramReplyAllowed(
       && JSON.stringify(replacement.where) === JSON.stringify(target.where)
       && JSON.stringify(replacement.protect) === JSON.stringify(target.protect)) return false;
     const effectiveFrame = reply.reframe ?? repairProgram.reframe;
+    if (effectiveFrame && repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]).some(isReferenceLookLayer)) return false;
     const post = reframeTarget ? [...repairProgram.post, ...reply.replacementLayers]
       : repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
     if (post.length > LIMIT.maxPostLayers || !postFrameSourcesAdmitted(post, effectiveFrame)) return false;
@@ -1748,6 +1754,8 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
+    if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
+      || reply.upsertPre.some(isReferenceLookLayer))) return false;
     const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;

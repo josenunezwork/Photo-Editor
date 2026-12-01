@@ -72,6 +72,7 @@ describe('reference look match', () => {
     expect(runSource).not.toHaveBeenCalled();
     expect(preview.retainedPatches).toHaveLength(0);
     expect(preview.retainedAdjustments).toHaveLength(2);
+    expect(preview.retainedAdjustments.map(item => item.curveSampling)).toEqual(['editor', 'editor']);
     expect(preview.retainedAdjustments.every(item => isCurveMap(item.node.params.curves))).toBe(true);
     expect(error(preview.raster, reference, 20, 20)).toBeLessThan(error(source, reference, 20, 20));
     expect(error(preview.raster, reference, 126, 115)).toBeLessThan(error(source, reference, 126, 115));
@@ -80,6 +81,7 @@ describe('reference look match', () => {
     expect(g).toBeLessThan(b);
 
     const retained = buildLayerProgramOperationRaster(preview);
+    expect(retained.adjustments?.map(item => item.curveSampling)).toEqual(['editor', 'editor']);
     const keep = renderLayerProgramPublication(native, retained.programSteps!);
     expect(keep.base).toBe(native);
     expect(keep.layers.map(layer => layer.kind)).toEqual(['adjust', 'adjust']);

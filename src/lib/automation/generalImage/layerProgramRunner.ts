@@ -102,6 +102,7 @@ export interface RetainedProgramAdjustmentLayer {
   readonly section: 'pre' | 'post';
   readonly layerId: string;
   readonly id?: string;
+  readonly curveSampling?: 'editor';
   readonly name: string;
   readonly node: AdjustmentNodeValue;
   readonly roi: PixelRect;
@@ -1101,7 +1102,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
-        if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || frame) {
+        if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
           throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referenceToneUnavailable);
         }
         const reference = input.readToneReference?.();
@@ -1120,10 +1121,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         for (const [index, tone] of tones.entries()) {
           const alpha = limitWriteAlpha(projectWriteScope(tone.mask, tone.size, size, roi), allowed);
           if (!alpha.some(Boolean)) continue;
-          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node);
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, 'editor');
           const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
           retainedAdjustments.push(Object.freeze({
             section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
+            curveSampling: 'editor',
             nativeWriteLimit: (nativeRoi: PixelRect, output: Size) => {
               let limit = projectWriteScope(mask, size, output, nativeRoi);
               if (nativeWriteLimit) limit = limitWriteAlpha(limit, nativeWriteLimit(nativeRoi, output));

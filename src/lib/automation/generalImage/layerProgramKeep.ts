@@ -78,6 +78,7 @@ export function buildLayerProgramOperationRaster(
       id: adj.id ?? adj.layerId,
       name: adj.name,
       node: adj.node,
+      ...(adj.curveSampling ? { curveSampling: adj.curveSampling } : {}),
       roi: adj.roi,
       mask: adj.mask.slice(),
       maskSize: Object.freeze({ ...adj.maskSize }),
