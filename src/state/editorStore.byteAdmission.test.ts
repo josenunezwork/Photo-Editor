@@ -385,5 +385,5 @@ describe('the live selection mask is charged once beside history', () => {
 
     expect(currentWarning()).toBeNull();
     expect(duplicateLayer).toHaveBeenCalledTimes(1);
-  });
+  }, 120_000); // Four 96 MB masks: about 25 s on an idle Mac.
 });

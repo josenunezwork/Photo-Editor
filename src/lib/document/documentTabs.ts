@@ -6,7 +6,7 @@ import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { historyRetainedBufferBytes } from '@/state/history';
+import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 
 /**
  * Count cap on open document tabs.
