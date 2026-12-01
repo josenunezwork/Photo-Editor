@@ -6,7 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { type Selection, createSelectionFromMask, featherSelection, growSelection, shrinkSelection, borderSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
-import { refinementMask, edgeRefinementMask, type RefinementKind } from '@/lib/selection/refinementMask';
+import { refinementMask, edgeRefinementMask, edgeRefinementSeed, type RefinementKind } from '@/lib/selection/refinementMask';
 import { useSelectionRefinementWorkflow } from './useSelectionRefinementWorkflow';
 
 const initial = useEditorStore.getState();
@@ -57,13 +57,18 @@ describe('selection refinement publication', () => {
   });
   it('uses a softened unknown band and a finer grid for image-aware edge refinement', async () => {
     const source = useEditorStore.getState().document!.selection!;
-    const soft = featherSelection(source, 8, true);
-    const refineSubjectCutoutGpu = vi.fn(async () => Uint8Array.from(soft.data, (value) => Math.round(value * 255)));
+    const seed = edgeRefinementSeed(featherSelection(source, 8, true));
+    const alpha = new Uint8Array(seed.length);
+    const refineSubjectCutoutGpu = vi.fn(async () => alpha);
     const hook = renderHook(() => useSelectionRefinementWorkflow({ current: { refineSubjectCutoutGpu } as unknown as Compositor }));
-    const result = await hook.result.current.refineEdge(source, 8, soft);
-    expect(refineSubjectCutoutGpu).toHaveBeenCalledWith(useEditorStore.getState().document,
-      Uint8Array.from(soft.data, (value) => Math.round(value * 255)), { width: 10, height: 7 });
-    expect(result?.data).toEqual(Float32Array.from(soft.data, (value) => Math.round(value * 255) / 255));
+    const controller = new AbortController();
+    const result = await hook.result.current.refineEdge(source, 8, seed, controller.signal);
+    expect(refineSubjectCutoutGpu).toHaveBeenCalledWith(useEditorStore.getState().document, seed,
+      { width: 10, height: 7 }, controller.signal);
+    expect(result).toBe(alpha);
+    controller.abort();
+    expect(await hook.result.current.refineEdge(source, 8, seed, controller.signal)).toBeNull();
+    expect(refineSubjectCutoutGpu).toHaveBeenCalledTimes(1);
   });
   it('keeps the compact adjustment fallback reversible without a live display', async () => {
     const hook = open(), view = hook.result.current.view!;
