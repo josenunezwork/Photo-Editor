@@ -238,7 +238,7 @@ async function writeMask(path: string, geometry: Raster, alpha: Uint8Array): Pro
 }
 
 export function replayRehearsalCandidate(
-  candidate: Pick<RenderedLayerCandidate, 'proposal' | 'alpha' | 'nativeReplay' | 'crop'>,
+  candidate: Pick<RenderedLayerCandidate, 'proposal' | 'alpha' | 'nativeReplay' | 'crop'> & { readonly preserveCoverage?: true },
   matte: ResolvedMatte,
   working: Raster,
   native: Raster,
@@ -255,6 +255,7 @@ export function replayRehearsalCandidate(
     band: matte.band,
     detail: candidate.proposal.detail,
     nativeReplay: candidate.nativeReplay,
+    ...(candidate.preserveCoverage ? { preserveCoverage: true, preserveAlpha: true } as const : {}),
     ...(writeScope ? { nativeWriteLimit: (roi: PixelRect) => writeScope('native-roi', roi, native) } : {}),
     featherPx: 0,
   }, undefined, false, undefined, admitted);
@@ -418,6 +419,7 @@ export interface CompetitionIdentityTrace {
 interface IdentityCapture {
   readonly sourcePath?: string;
   readonly competition?: CompetitionIdentityTrace;
+  readonly onRouted?: (preview: Raster, keep: Raster, preserveCoverage?: true) => void;
   result?: RemovalIdentity;
 }
 
@@ -526,6 +528,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   if (identity?.result) {
     const winner = competition.winner;
     const replay = keepGrid === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
+    identity.onRouted?.(winner.raster, replay?.result ?? winner.raster, winner.preserveCoverage);
     const alpha = workingLimit ? winner.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : winner.alpha;
     const writeDigest = rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, keepGrid));
     Object.assign(identity.result, {

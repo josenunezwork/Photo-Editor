@@ -1,4 +1,5 @@
 import {
+  GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
   GENERAL_IMAGE_WORKER_LAYER_SOURCES,
   type GeneralImageLayerSourceRequest,
   type GeneralImageLayerSourceResult,
@@ -397,6 +398,9 @@ export async function executeWorkerLayerSource(
   }
   if (request.kind === 'donor') {
     if (measurements.donorApplied !== 1 || (request.requireVerified !== false && measurements.donorVerified === 0)) {
+      if (measurements.donorPhaseChecked === 1 && measurements.donorVerified === 0) {
+        return refused(request.kind, GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+      }
       return refused(request.kind, summary);
     }
     const sliced = slicePixelsRoi(outcome.pixels, request.roi);

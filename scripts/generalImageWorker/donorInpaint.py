@@ -375,6 +375,61 @@ def _find_top_shifts(
     return found
 
 
+def _periodic_origins(invalid, mask_indices, ys, xs, dy, dx):
+    """Follow each mask ray to its first original sample, or -1 if the ray is blocked."""
+    h, w = invalid.shape
+    next_y, next_x = ys + dy, xs + dx
+    inside = (next_y >= 0) & (next_y < h) & (next_x >= 0) & (next_x < w)
+    links = np.arange(h * w + 1, dtype=np.int32)
+    links[:-1][invalid.ravel()] = -1
+    links[-1] = -1
+    links[mask_indices] = np.where(inside, next_y * w + next_x, -1)
+    # Double the number of hops per pass. Original samples and blocked rays are fixed points.
+    while True:
+        previous = links[mask_indices]
+        following = links[previous]
+        if np.array_equal(following, previous):
+            return following
+        links[mask_indices] = following
+
+
+def _periodic_phase_agrees(rgb, invalid, forward, backward, dy, dx):
+    """Require independent, source-only support for the phase on each side of the hole."""
+    if np.any(forward < 0) or np.any(backward < 0):
+        return False
+    h, w = invalid.shape
+    flat = rgb.reshape(-1, 3)
+    blocked = invalid.ravel()
+
+    def agrees(first, second):
+        delta = flat[first] - flat[second]
+        delta -= np.clip(np.median(delta, axis=0), -42.0, 42.0)
+        # A mean over the ring can bury a small fastener whose phase disagrees across the fill.
+        return bool(np.all(np.abs(delta).mean(axis=1) <= _MAX_ACCEPT_RING_MAE))
+
+    if not agrees(forward, backward):
+        return False
+    for origins, step in ((forward, 1), (backward, -1)):
+        anchors = np.unique(origins)
+        minimum = max(_MIN_RING_PIXELS, (anchors.size + 3) // 4)
+        for period in range(2):
+            y, x = np.divmod(anchors, w)
+            y, x = y + step * dy, x + step * dx
+            inside = (y >= 0) & (y < h) & (x >= 0) & (x < w)
+            use = np.flatnonzero(inside)
+            shifted = y[use] * w + x[use]
+            original = ~blocked[shifted]
+            if np.count_nonzero(original) < minimum:
+                if period == 0:
+                    return False
+                break
+            shifted = shifted[original]
+            if not agrees(anchors[use[original]], shifted):
+                return False
+            anchors = shifted
+    return True
+
+
 def donor_inpaint(
     source: np.ndarray,
     mask: np.ndarray,
@@ -709,59 +764,51 @@ def donor_inpaint(
 
     if best_p_shift is not None:
         dy_p, dx_p = best_p_shift
-        work = rgb_f.astype(np.float64).copy()
-        remaining = mask_bool.copy()
-        # Propagate along (dy_p, dx_p), trying opposite direction (-dy_p, -dx_p) for pixels near edges.
-        for _ in range(max(mh, mw) // 2 + 2):
-            if not np.any(remaining):
-                break
-            progressed = False
-            for sdy, sdx in ((dy_p, dx_p), (-dy_p, -dx_p)):
-                ry_r, rx_r = np.nonzero(remaining)
-                if ry_r.size == 0:
-                    break
-                sy_r = ry_r + sdy
-                sx_r = rx_r + sdx
-                ok = (sy_r >= 0) & (sy_r < h) & (sx_r >= 0) & (sx_r < w)
-                ok_idx = np.flatnonzero(ok)
-                if ok_idx.size == 0:
-                    continue
-                # Each filled pixel inherits a clean origin, and a prohibited coordinate cannot relay it.
-                clean = ~remaining[sy_r[ok_idx], sx_r[ok_idx]] & visible[sy_r[ok_idx], sx_r[ok_idx]]
-                fill_idx = ok_idx[clean]
-                if fill_idx.size > 0:
-                    work[ry_r[fill_idx], rx_r[fill_idx]] = work[sy_r[fill_idx], sx_r[fill_idx]]
-                    remaining[ry_r[fill_idx], rx_r[fill_idx]] = False
-                    progressed = True
-            if not progressed:
-                break
-        if not np.any(remaining):
-            donor_crop = work[cy0:cy1, cx0:cx1]
-            blended_crop = _harmonic_illumination_transfer(
-                target_crop, donor_crop, mask_crop, ring_crop,
-                boundary_valid=visible[cy0:cy1, cx0:cx1] if clean_taps else None,
-            )
+        rgb_mae, grad_mae = best_p_metrics[1:]
+        ring_verified = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD
+        verified = False
+        applied = False
+        if ring_verified or not require_verified:
+            mask_indices = ys_m * w + xs_m
+            forward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, dy_p, dx_p)
+            backward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, -dy_p, -dx_p)
+            verified = ring_verified and _periodic_phase_agrees(rgb_f, invalid_bool, forward, backward, dy_p, dx_p)
+            if verified or (not require_verified and np.all((forward >= 0) | (backward >= 0))):
+                # Keep the nearest original seed, preferring the forward ray on equal distances.
+                use_forward = (forward >= 0) & ((backward < 0) | (
+                    np.abs(forward - mask_indices) <= np.abs(backward - mask_indices)))
+                origins = np.where(use_forward, forward, backward)
+                applied = True
+        if applied:
+            donor_crop = target_crop.copy()
+            donor_crop[mask_crop] = rgb_f.reshape(-1, 3)[origins]
+            blended_crop = _harmonic_illumination_transfer(target_crop, donor_crop, mask_crop, ring_crop)
             patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
             output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
-            _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1], excluded_crop)
-            rgb_mae, grad_mae = best_p_metrics[1], best_p_metrics[2]
-            confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
-            return {
-                "pixels": output,
-                "measurements": {
-                    "donorApplied": 1,
-                    "donorShiftX": float(dx_p),
-                    "donorShiftY": float(dy_p),
-                    "donorRingMae": round(float(rgb_mae), 3),
-                    "donorRingGradMae": round(float(grad_mae), 3),
-                    "donorConfidence": round(confidence, 4),
-                },
-            }
+            _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1])
+        confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
+        return {
+            "pixels": output,
+            "measurements": {
+                "donorApplied": int(applied),
+                "donorVerified": int(verified),
+                "donorPeriodic": 1,
+                "donorPhaseChecked": int(ring_verified),
+                "donorShiftX": float(dx_p),
+                "donorShiftY": float(dy_p),
+                "donorRingMae": round(float(rgb_mae), 3),
+                "donorRingGradMae": round(float(grad_mae), 3),
+                "donorConfidence": round(confidence, 4) if verified else 0.0,
+            },
+        }
 
     return {
         "pixels": output,
         "measurements": {
             "donorApplied": 0,
+            "donorVerified": 0,
+            "donorPeriodic": 1,
+            "donorPhaseChecked": 0,
             "donorShiftX": 0.0,
             "donorShiftY": 0.0,
             "donorRingMae": 255.0,

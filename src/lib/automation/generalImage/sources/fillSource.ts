@@ -141,6 +141,77 @@ export function fillMatchRing(rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Ar
   return { width, height, roi: { ...roi }, data: out };
 }
 
+const FLAT_WITNESS_PIXELS = 3;
+
+function forEachFlatSpan(
+  crop: RgbCrop,
+  alpha: Uint8Array,
+  columns: boolean,
+  visit: (start: number, length: number, stride: number, color: number) => void,
+) {
+  const { width, height, data } = crop;
+  const lineLength = columns ? height : width;
+  const lineCount = columns ? width : height;
+  const stride = columns ? width : 1;
+  const lineStride = columns ? 1 : width;
+  const witness = (pixel: number) => {
+    const offset = pixel * 4;
+    if (alpha[pixel] || data[offset + 3] !== 255) return 0;
+    return 1 + (data[offset]! * 65536 + data[offset + 1]! * 256 + data[offset + 2]!);
+  };
+  for (let line = 0; line < lineCount; line++) {
+    const first = line * lineStride;
+    let pos = 0;
+    while (pos < lineLength) {
+      if (!alpha[first + pos * stride]) {
+        pos++;
+        continue;
+      }
+      const start = pos;
+      while (pos < lineLength && alpha[first + pos * stride]) pos++;
+      if (start < FLAT_WITNESS_PIXELS || pos + FLAT_WITNESS_PIXELS > lineLength) continue;
+      const color = witness(first + (start - 1) * stride);
+      if (!color) continue;
+      let agrees = true;
+      for (let sample = 0; sample < FLAT_WITNESS_PIXELS; sample++) {
+        if (witness(first + (start - 1 - sample) * stride) !== color
+          || witness(first + (pos + sample) * stride) !== color) {
+          agrees = false;
+          break;
+        }
+      }
+      if (agrees) visit(first + start * stride, pos - start, stride, color);
+    }
+  }
+}
+
+/** Fill only where original, opaque samples bracketing the mark agree on a flat surface in both axes. */
+export function fillAgreedSurround(crop: RgbCrop, alpha: Uint8Array, limit?: Uint8Array) {
+  if (limit && limit.length !== alpha.length) return null;
+  const horizontal = new Uint32Array(alpha.length);
+  forEachFlatSpan(crop, alpha, false, (start, length, _stride, color) => {
+    horizontal.fill(color, start, start + length);
+  });
+  const data = crop.data.slice();
+  const writes = new Uint8Array(alpha.length);
+  forEachFlatSpan(crop, alpha, true, (start, length, stride, color) => {
+    const packed = color - 1;
+    const r = packed >>> 16, g = (packed >>> 8) & 255, b = packed & 255;
+    for (let i = start; i < start + length * stride; i += stride) {
+      const offset = i * 4;
+      if (horizontal[i] !== color || data[offset + 3] !== 255) continue;
+      if (data[offset] === r && data[offset + 1] === g && data[offset + 2] === b) continue;
+      const write = limit ? Math.min(limit[i]!, alpha[i]!) : alpha[i]!;
+      if (!write) continue;
+      data[offset] = r;
+      data[offset + 1] = g;
+      data[offset + 2] = b;
+      writes[i] = write;
+    }
+  });
+  return writes.some(Boolean) ? { crop: { ...crop, data }, alpha: writes } : null;
+}
+
 export const fillSourcePlugin: SourcePlugin = Object.freeze({
   id: 'builtin:fill',
   canHandle(source: Source): boolean {
