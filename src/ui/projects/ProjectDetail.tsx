@@ -641,7 +641,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
-    open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
+    open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin, undo: gridUndo,
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
@@ -705,6 +705,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reserve: selection.reserveWork, isCurrentView: selection.isCurrentView,
   });
   useProjectEditingSession(project, openSession.sessions);
+  const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+    if (ref.source.kind === 'placeholder') return;
+    // The grid opens the same session it uses for the photo's live appearance.
+    const shown = editSession(ref);
+    const target = openSession.sessions.get(ref.id)?.find(session => session.tabId === shown?.tabId);
+    if (target) openSession.begin([target], opener);
+    else void handleOpenDocument(ref);
+  };
   const canContinueProject = project.documents.length > 0 && hasProjectContinueHistory(project, openSession.sessions);
   const titleRow = useProjectTitleRow(project.documents.length > 0, canContinueProject);
   const detailTitleRef = titleRow.title;
@@ -1830,7 +1838,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
       },
-      open: ref => { void handleOpenDocument(ref); },
+      open: openGridPhoto,
       keyDown: grid.keyDown,
       focus: grid.focus,
       blur: grid.blur,
@@ -2413,7 +2421,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               if (opener) rememberDialogOpener(opener);
               setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id) });
             }}
-            onOpenPhoto={ref => gridTileHost.current?.open(ref)}
+            onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
             onQuickLookPhoto={grid.openQuickLook}
             onRatePhoto={(ref, value) => gridMetadata.rate(ref.id, value)}
