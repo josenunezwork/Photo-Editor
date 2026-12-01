@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cacb54b452025ff6388e5ff6daec9ee6bc6540af",
-  "editorRevision": "cacb54b452025ff6388e5ff6daec9ee6bc6540af",
+  "qualifiedBase": "6313e2a309f4e976d468525204ecef7dd7403ea9",
+  "editorRevision": "6313e2a309f4e976d468525204ecef7dd7403ea9",
   "files": [
     {
       "path": "index.html",
@@ -13060,6 +13060,11 @@
       "bytes": 336
     },
     {
+      "path": "src/ui/canvas/inlineTextDraftAdmission.ts",
+      "sha256": "8e4977e1e3e0bb0b24a3eb8c06d0e1d1b2b1a19e775314891cf4d40ecf8bc131",
+      "bytes": 1177
+    },
+    {
       "path": "src/ui/canvas/inlineTextDraftBounds.ts",
       "sha256": "54943badf08a5ff9452919f862b48372bf26c25abb091a86da00419fab61380a",
       "bytes": 699
@@ -13601,8 +13606,8 @@
     },
     {
       "path": "src/ui/canvas/textEditCopy.ts",
-      "sha256": "ba36dca602639a6c14c2810d93d5db45acfa9ec5bb09e54e9884a7d9729945ba",
-      "bytes": 3214
+      "sha256": "776edd14887a2fab8d93255396b4174970f8ae430da7a5208ee263e8cc4f4502",
+      "bytes": 3197
     },
     {
       "path": "src/ui/canvas/transientDocumentLifecycle.ts",
@@ -14456,8 +14461,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "629fb023744c1299c3ec3ad80a26c45de2060b8187ae2e9eec5e8ef4e304c881",
-      "bytes": 243891
+      "sha256": "987eed243ab54d534080dfb018697be3772f94e0bf100c6f109128dcb1a7eeaf",
+      "bytes": 244470
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -14751,8 +14756,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "1e5167cfe315bc52e152429cf3a5e5077b29aebf6f5595e7f6fbc67ed6d95780",
-      "bytes": 165773
+      "sha256": "b7c127ae484d067cfc6eb2a0ee85a41149347226ba9478b1d8d18ed8defec18c",
+      "bytes": 166780
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -14776,8 +14781,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "b6c05f208c32f95fee9578577ae1e3d32b878dd22f83934388dab9cf0d55236d",
-      "bytes": 189555
+      "sha256": "1f5d527e3dcf46e35c4a02eb43bff908a2e8f515edcf705040bc81a37c2ed3cc",
+      "bytes": 189418
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -16016,8 +16021,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoFilterBar.tsx",
-      "sha256": "e4783ce4216f0b9ed5ea1f07e1dfeeb3a420dd57a2cc8841a21400cbf27ceddf",
-      "bytes": 12205
+      "sha256": "95494d1573ce7966b4fbf1c4e7034f647f83c2e8e7cfc6f7bf49d1008546b886",
+      "bytes": 12151
     },
     {
       "path": "src/ui/projects/ProjectPhotoQuickFilters.tsx",
@@ -16721,8 +16726,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
-      "sha256": "0e8769729bce4cdae56bd392456151cc7dd45ad15b8e683d3fa6de4383e251f3",
-      "bytes": 501
+      "sha256": "1c6b96d95789fd4bc3235424136b482ce5c2f00f4685fc6c989c58b5b04e4bbe",
+      "bytes": 1187
     },
     {
       "path": "src/ui/projects/projectDocumentBatch.ts",
@@ -17056,8 +17061,8 @@
     },
     {
       "path": "src/ui/projects/useProjectDocumentSelection.ts",
-      "sha256": "5e9585857d09a96edac162c0e6266aa5624fc57c7c6bfadc57dc88a7fc42d43a",
-      "bytes": 22381
+      "sha256": "8348d49424f93d7eda8ee1129f6ac611df4f9ca764f230e4ed3bf1052c52bb4a",
+      "bytes": 23232
     },
     {
       "path": "src/ui/projects/useProjectDuplicateWorkflow.ts",
