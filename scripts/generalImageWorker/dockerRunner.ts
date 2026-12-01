@@ -49,7 +49,7 @@ export class GeneralImageDockerRunner {
   private quarantined = false;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   private readonly label: string;
-  private readonly maxConcurrentJobs: number;
+  readonly maxConcurrentJobs: number;
   private readonly onReconciled: (() => void) | undefined;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
     const namespace = options.namespace ?? '1';

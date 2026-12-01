@@ -1,0 +1,280 @@
+{
+  "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "dispatch": "7564f07dd",
+  "photo": "scripts/generalImageWorker/__fixtures__/overlay-structure/T3-mailbox-text-02/source.png",
+  "grid": [
+    384,
+    384
+  ],
+  "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+  "calls": 11,
+  "maxPackedCharacters": 30829,
+  "headroom": 1939,
+  "receipts": [
+    {
+      "kind": "removal",
+      "samples": [
+        {
+          "duration": 22648.872667,
+          "workers": 1
+        },
+        {
+          "duration": 11117.938791999997,
+          "workers": 1
+        },
+        {
+          "duration": 33968.78408299999,
+          "workers": 1
+        },
+        {
+          "duration": 5.135416000004625,
+          "workers": 0
+        }
+      ],
+      "serial": {
+        "peak": 1,
+        "firstPatchMs": 67735.595542,
+        "firstDraftMs": 67740.730958,
+        "finalMs": 67740.730958,
+        "winner": "removal:lama",
+        "candidates": [
+          [
+            "removal:lama",
+            "4b274b5714c004acbc77a2065c8c1ae282d667ac989f437e22bdc03e630af078",
+            "4b274b5714c004acbc77a2065c8c1ae282d667ac989f437e22bdc03e630af078",
+            "f3b93fdac68bd3d25991687e687aa024e873b6d58ebd6081791624228e453151"
+          ],
+          [
+            "removal:match-ring",
+            "d1edf57c91d241ef532bed0d1d75b2ff5f2ff6c2b75d84dae0dd6b80802869bf",
+            "d1edf57c91d241ef532bed0d1d75b2ff5f2ff6c2b75d84dae0dd6b80802869bf",
+            "f3b93fdac68bd3d25991687e687aa024e873b6d58ebd6081791624228e453151"
+          ]
+        ],
+        "refused": [
+          [
+            "removal:baseline",
+            "op:remove-mark",
+            "The available methods could not establish a supported removal."
+          ],
+          [
+            "removal:donor",
+            "inpaint:donor",
+            "No verified same-photo donor patch was available for the masked region."
+          ]
+        ]
+      },
+      "parallel": {
+        "peak": 3,
+        "firstPatchMs": 11123.074208000002,
+        "firstDraftMs": 33968.78408299999,
+        "finalMs": 33968.78408299999,
+        "winner": "removal:lama",
+        "candidates": [
+          [
+            "removal:lama",
+            "4b274b5714c004acbc77a2065c8c1ae282d667ac989f437e22bdc03e630af078",
+            "4b274b5714c004acbc77a2065c8c1ae282d667ac989f437e22bdc03e630af078",
+            "f3b93fdac68bd3d25991687e687aa024e873b6d58ebd6081791624228e453151"
+          ],
+          [
+            "removal:match-ring",
+            "d1edf57c91d241ef532bed0d1d75b2ff5f2ff6c2b75d84dae0dd6b80802869bf",
+            "d1edf57c91d241ef532bed0d1d75b2ff5f2ff6c2b75d84dae0dd6b80802869bf",
+            "f3b93fdac68bd3d25991687e687aa024e873b6d58ebd6081791624228e453151"
+          ]
+        ],
+        "refused": [
+          [
+            "removal:baseline",
+            "op:remove-mark",
+            "The available methods could not establish a supported removal."
+          ],
+          [
+            "removal:donor",
+            "inpaint:donor",
+            "No verified same-photo donor patch was available for the masked region."
+          ]
+        ]
+      }
+    },
+    {
+      "kind": "recolor",
+      "samples": [
+        {
+          "duration": 2185.0702500000043,
+          "workers": 1
+        },
+        {
+          "duration": 1798.0559159999975,
+          "workers": 1
+        },
+        {
+          "duration": 2332.394457999995,
+          "workers": 1
+        },
+        {
+          "duration": 1076.590292000008,
+          "workers": 1
+        }
+      ],
+      "serial": {
+        "peak": 1,
+        "firstPatchMs": 2185.0702500000043,
+        "firstDraftMs": 7392.110916000005,
+        "finalMs": 7392.110916000005,
+        "winner": "recolor:no-unmix-sharp",
+        "candidates": [
+          [
+            "recolor:baseline",
+            "4f9c9055c4e5c50dbfb4b694a0fd55abf2ae49138841bf0dbecfaf1726677f5f",
+            "4f9c9055c4e5c50dbfb4b694a0fd55abf2ae49138841bf0dbecfaf1726677f5f",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ],
+          [
+            "recolor:rim-sharp",
+            "33c6ac464ea9627299b1c08a8c092ec57c178b232ef7d54a8751611a9d70a1a1",
+            "33c6ac464ea9627299b1c08a8c092ec57c178b232ef7d54a8751611a9d70a1a1",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ],
+          [
+            "recolor:no-unmix",
+            "f63b4ff47fd2fd05673bbc5568ea0dcbe5ceb04cd95878ca57178b4cff30db76",
+            "f63b4ff47fd2fd05673bbc5568ea0dcbe5ceb04cd95878ca57178b4cff30db76",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ],
+          [
+            "recolor:no-unmix-sharp",
+            "290a7e934333b24800ec6440a7ef3183272d91b8e3a286428e4db3fa4c22c3b8",
+            "290a7e934333b24800ec6440a7ef3183272d91b8e3a286428e4db3fa4c22c3b8",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ]
+        ],
+        "refused": []
+      },
+      "parallel": {
+        "peak": 3,
+        "firstPatchMs": 1798.0559159999975,
+        "firstDraftMs": 2874.6462080000056,
+        "finalMs": 2874.6462080000056,
+        "winner": "recolor:no-unmix-sharp",
+        "candidates": [
+          [
+            "recolor:baseline",
+            "4f9c9055c4e5c50dbfb4b694a0fd55abf2ae49138841bf0dbecfaf1726677f5f",
+            "4f9c9055c4e5c50dbfb4b694a0fd55abf2ae49138841bf0dbecfaf1726677f5f",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ],
+          [
+            "recolor:rim-sharp",
+            "33c6ac464ea9627299b1c08a8c092ec57c178b232ef7d54a8751611a9d70a1a1",
+            "33c6ac464ea9627299b1c08a8c092ec57c178b232ef7d54a8751611a9d70a1a1",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ],
+          [
+            "recolor:no-unmix",
+            "f63b4ff47fd2fd05673bbc5568ea0dcbe5ceb04cd95878ca57178b4cff30db76",
+            "f63b4ff47fd2fd05673bbc5568ea0dcbe5ceb04cd95878ca57178b4cff30db76",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ],
+          [
+            "recolor:no-unmix-sharp",
+            "290a7e934333b24800ec6440a7ef3183272d91b8e3a286428e4db3fa4c22c3b8",
+            "290a7e934333b24800ec6440a7ef3183272d91b8e3a286428e4db3fa4c22c3b8",
+            "0ecaa3216cd83e28c1ce0598d2fb1f68dd7839e3dadbc0549380c11975045a37"
+          ]
+        ],
+        "refused": []
+      }
+    },
+    {
+      "kind": "composite",
+      "samples": [
+        {
+          "duration": 801.9049579999992,
+          "workers": 1
+        },
+        {
+          "duration": 1508.9670419999893,
+          "workers": 1
+        },
+        {
+          "duration": 1716.9090419999993,
+          "workers": 1
+        },
+        {
+          "duration": 1285.1630830000067,
+          "workers": 1
+        }
+      ],
+      "serial": {
+        "peak": 1,
+        "firstPatchMs": 801.9049579999992,
+        "firstDraftMs": 5312.9441249999945,
+        "finalMs": 5312.9441249999945,
+        "winner": "composite:soft-contact",
+        "candidates": [
+          [
+            "composite:baseline",
+            "f56fd93a757fd38edd0a1079d4ce07cf1b72fe678d94c824b8e96d0bd1add870",
+            "f56fd93a757fd38edd0a1079d4ce07cf1b72fe678d94c824b8e96d0bd1add870",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ],
+          [
+            "composite:shadow-only",
+            "860adca8bae60488b7e69f9449461e15e91087a8c6621e0fe311e909ff18289e",
+            "860adca8bae60488b7e69f9449461e15e91087a8c6621e0fe311e909ff18289e",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ],
+          [
+            "composite:gentle-ground",
+            "b9ae34c8dea490d0689df7f2411bc47f093d6d96bf66907708646016021af310",
+            "b9ae34c8dea490d0689df7f2411bc47f093d6d96bf66907708646016021af310",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ],
+          [
+            "composite:soft-contact",
+            "ed622b73d875d6ff73cbc27ec404e34e7a2538303093e6fec4218f341e529958",
+            "ed622b73d875d6ff73cbc27ec404e34e7a2538303093e6fec4218f341e529958",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ]
+        ],
+        "refused": []
+      },
+      "parallel": {
+        "peak": 3,
+        "firstPatchMs": 801.9049579999992,
+        "firstDraftMs": 2087.068041000006,
+        "finalMs": 2087.068041000006,
+        "winner": "composite:soft-contact",
+        "candidates": [
+          [
+            "composite:baseline",
+            "f56fd93a757fd38edd0a1079d4ce07cf1b72fe678d94c824b8e96d0bd1add870",
+            "f56fd93a757fd38edd0a1079d4ce07cf1b72fe678d94c824b8e96d0bd1add870",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ],
+          [
+            "composite:shadow-only",
+            "860adca8bae60488b7e69f9449461e15e91087a8c6621e0fe311e909ff18289e",
+            "860adca8bae60488b7e69f9449461e15e91087a8c6621e0fe311e909ff18289e",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ],
+          [
+            "composite:gentle-ground",
+            "b9ae34c8dea490d0689df7f2411bc47f093d6d96bf66907708646016021af310",
+            "b9ae34c8dea490d0689df7f2411bc47f093d6d96bf66907708646016021af310",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ],
+          [
+            "composite:soft-contact",
+            "ed622b73d875d6ff73cbc27ec404e34e7a2538303093e6fec4218f341e529958",
+            "ed622b73d875d6ff73cbc27ec404e34e7a2538303093e6fec4218f341e529958",
+            "32295b58aae522d4bd7532baaa43ada6e3f513feb4756353427f9ceb529d8614"
+          ]
+        ],
+        "refused": []
+      }
+    }
+  ]
+}

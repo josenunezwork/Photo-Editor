@@ -29,6 +29,8 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
+import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 export interface CompetitionKindCalibrationEntry {
   readonly enabled: boolean;
@@ -405,6 +407,7 @@ export interface RunLayerCompetitionInput {
   readonly runSource: RunSourceFn;
   readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
+  readonly sandboxConcurrency?: number;
   readonly sharePreviews: boolean;
   readonly rankCandidates?: CandidateRankerFn;
   readonly personMask?: Uint8Array | null;
@@ -412,6 +415,53 @@ export interface RunLayerCompetitionInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
   readonly signal?: AbortSignal;
+}
+
+type CandidateRender =
+  | { proposal: ProposedLayerCandidate; composited: CompositedLayerSource }
+  | { refused: RefusedLayerCandidate }
+  | { error: unknown };
+
+async function renderCompetingSources(input: RunLayerCompetitionInput): Promise<readonly CandidateRender[]> {
+  if (input.signal?.aborted) return [];
+  const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
+  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
+  const stage = input.stage ? { ...input.stage, raster: input.baseRaster } : undefined;
+  const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
+    input.runSource(source, crop, alpha, band, sourceStage, input.signal);
+  const advertised = input.sandboxConcurrency ?? 1;
+  // Donor retains the whole render grid. Avoid overlapping those buffers on native-size grids.
+  const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
+    && Number.isSafeInteger(advertised) && advertised > 0
+    ? Math.min(advertised, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY) : 1;
+  const results: CandidateRender[] = [];
+  let next = 0;
+  let failed = false;
+
+  async function renderNext() {
+    while (next < proposals.length && !failed && !input.signal?.aborted) {
+      const index = next++;
+      const proposal = proposals[index]!;
+      try {
+        const composited = await renderLayerSource(proposal.source, rgbCrop, input.matte, stage, runSource, input.baseRaster, proposal.detail);
+        results[index] = { proposal, composited };
+      } catch (error) {
+        if (error instanceof SourceUnavailableError) {
+          results[index] = { refused: Object.freeze({
+            proposal,
+            sourceKind: error.sourceKind,
+            reason: error.message,
+          }) };
+        } else {
+          results[index] = { error };
+          failed = true;
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(capacity, proposals.length) }, renderNext));
+  return results;
 }
 
 /**
@@ -427,29 +477,18 @@ export async function runLayerCompetition(
     return null;
   }
 
-  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
-  const stage = input.stage ? { ...input.stage, raster: input.baseRaster } : undefined;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
-
-  for (const proposal of input.proposals) {
+  const results = await renderCompetingSources(input);
+  if (input.signal?.aborted) return null;
+  for (const result of results) {
     if (input.signal?.aborted) return null;
-    if (!isOnDeviceSource(proposal.source)) continue;
-    let composited: CompositedLayerSource;
-    try {
-      composited = await renderLayerSource(proposal.source, rgbCrop, input.matte, stage, input.runSource, input.baseRaster, proposal.detail);
-    } catch (error) {
-      if (error instanceof SourceUnavailableError) {
-        refused.push(Object.freeze({
-          proposal,
-          sourceKind: error.sourceKind,
-          reason: error.message,
-        }));
-        continue;
-      }
-      throw error;
+    if ('error' in result) throw result.error;
+    if ('refused' in result) {
+      refused.push(result.refused);
+      continue;
     }
-    if (input.signal?.aborted) return null;
+    const { proposal, composited } = result;
 
     const limit = input.writeLimit?.(proposal.source);
     const raster = limit

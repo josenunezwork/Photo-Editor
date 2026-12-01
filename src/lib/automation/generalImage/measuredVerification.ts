@@ -71,7 +71,8 @@ function sourceNeedsSurfaceCheck(source: Source): boolean {
   if ('inpaint' in source || 'generative' in source) return true;
   if ('fill' in source) return source.fill === 'match-ring';
   if ('op' in source) {
-    return source.op !== 'frame' && source.op !== 'straighten' && source.op !== 'adjust-tone-colour';
+    return source.op !== 'frame' && source.op !== 'straighten' && source.op !== 'adjust-tone-colour'
+      && source.op !== 'match-reference-look';
   }
   return false;
 }
