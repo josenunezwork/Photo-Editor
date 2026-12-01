@@ -37,8 +37,30 @@ export function toneReferenceCounts(rows: readonly ToneCapture[], comparable: re
   return { rowCount: rows.length, captureCount: distinctToneCaptures(rows).length, comparablePeerCount: distinctToneCaptures(comparable).length };
 }
 
-export interface ProductToneSample extends ToneCapture {
+export interface ComparableToneSubject {
   readonly productGroup?: string | null;
+  /** A trusted view and finish key. Null means the view is unknown in an annotated cohort. */
+  readonly comparableView?: string | null;
+}
+
+export function mixedToneGroups(samples: readonly ComparableToneSubject[]): ReadonlySet<string> {
+  const groups = new Set<string>();
+  for (const sample of samples) {
+    if (sample.productGroup && sample.comparableView !== undefined) groups.add(sample.productGroup);
+  }
+  return groups;
+}
+
+export function subjectToneGroup(sample: ComparableToneSubject, mixed: ReadonlySet<string>): string | null {
+  if (!sample.productGroup) return null;
+  if (mixed.has(sample.productGroup)) {
+    // Encode a tuple so separators in one component cannot change the boundary between components.
+    return sample.comparableView ? 'view:' + JSON.stringify([sample.productGroup, sample.comparableView]) : null;
+  }
+  return mixed.size && sample.productGroup.startsWith('view:') ? 'view:' + JSON.stringify([sample.productGroup]) : sample.productGroup;
+}
+
+export interface ProductToneSample extends ComparableToneSubject, ToneCapture {
   /** Median linear-light Rec.709 luminance of confident opaque foreground pixels, or `null` when unavailable. */
   readonly subjectLuminance: number | null;
   /** Estimated scene illuminant ratios `[r, g, b]` normalized to mean `1`. */
@@ -141,6 +163,7 @@ const backdropQuantiles = [backdropQuantile, backdropQuantile, backdropQuantile]
  */
 export function measureProductToneSample(input: {
   readonly id: string;
+  readonly comparableView?: string | null;
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array;
@@ -236,6 +259,7 @@ export function measureProductToneSample(input: {
   const covered = sampledPixels * (subject.pass === 'legacy' ? stride : n / subject.visited);
   return {
     id,
+    ...(input.comparableView !== undefined ? { comparableView: input.comparableView } : {}),
     subjectLuminance: subject.values[0] ?? null,
     neutralPoint,
     neutralSource,
@@ -357,16 +381,18 @@ export function backdropToneTarget(references: readonly Rgb[]): ToneTarget | nul
 export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: ToneBounds = {}): SetTonePlan {
   if (bounds.scope === 'whole-set') return planWholeSetToneMatch(samples, bounds);
 
+  const mixed = mixedToneGroups(samples);
   const lightable = (sample: ProductToneSample) => sample.subjectMeasured !== false
     && sample.subjectLuminance !== null && sample.sampledPixels >= 32;
   const eligible = samples.filter(sample => !sample.excludeFromTargets);
   const backdropRefs = distinctToneCaptures(eligible.filter(sample => sample.neutralSource === 'backdrop' && sample.backdropRgb));
   const subjectRefs = new Map<string, ProductToneSample[]>();
   for (const sample of eligible) {
-    if (!sample.productGroup || sample.includeInSetMedian === false || !lightable(sample)) continue;
-    const group = subjectRefs.get(sample.productGroup) ?? [];
+    const key = subjectToneGroup(sample, mixed);
+    if (!key || sample.includeInSetMedian === false || !lightable(sample)) continue;
+    const group = subjectRefs.get(key) ?? [];
     group.push(sample);
-    subjectRefs.set(sample.productGroup, group);
+    subjectRefs.set(key, group);
   }
 
   const groups = new Map<string, ToneTarget>();
@@ -387,10 +413,11 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
   const backdropTarget = backdropToneTarget(backdropRefs.map(sample => sample.backdropRgb!));
   const adjustments = new Map<string, ImageToneAdjustment>();
   for (const sample of samples) {
-    const group = sample.productGroup ? groups.get(sample.productGroup) : null;
+    const key = subjectToneGroup(sample, mixed);
+    const group = key ? groups.get(key) : null;
     const matchSubject = group?.targetLuminance != null && lightable(sample);
     const subject = matchSubject
-      ? planCorrection(sample.subjectLuminance!, group.targetLuminance!, sample.subjectNeutralPoint ?? null, groupNeutrals.get(sample.productGroup!) ?? null, bounds)
+      ? planCorrection(sample.subjectLuminance!, group.targetLuminance!, sample.subjectNeutralPoint ?? null, groupNeutrals.get(key!) ?? null, bounds)
       : { exposureEv: 0, wbGains: identityGains(), identity: true };
     const backdrop = backdropTarget && sample.neutralSource === 'backdrop' && sample.backdropRgb
       ? planBackdropToneCorrection(sample.backdropRgb, backdropTarget, bounds)

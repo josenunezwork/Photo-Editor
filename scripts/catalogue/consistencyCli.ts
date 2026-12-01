@@ -1,10 +1,11 @@
 import { batchWrite } from './batchJournal';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
-export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware]
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG, no symlinks.
+Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
@@ -47,10 +48,11 @@ async function main() {
       continue;
     }
     const value = argv[++i];
-    if (!['--input', '--report', '--out', '--width', '--height', '--margin'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
+    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--comparable-views'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
+  if (wholeSet && options.has('--comparable-views')) throw new Error('Comparable views cannot be combined with whole-set tone');
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
   if (removeSharedOverlay) {
@@ -69,7 +71,7 @@ async function main() {
     if (onError !== 'report-and-continue' && (result.withheld || result.partial)) process.exitCode = 2;
   } else {
     if (!options.has('--input')) throw new Error('--input required');
-    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups', toneAnchors === 'hardware', resume);
+    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups', toneAnchors === 'hardware', resume, options.get('--comparable-views'));
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && result.errors) process.exitCode = 2;
   }

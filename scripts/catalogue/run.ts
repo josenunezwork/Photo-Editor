@@ -21,6 +21,7 @@ import { writeBatchTriage } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
+import { readComparableViews } from './comparableViews';
 
 const REVISION = 'catalogue-prepare-v1';
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
@@ -486,8 +487,18 @@ export async function runCatalogue(
   const input = await readJson(options.listings), spec = parseSpec(await readJson(options.spec));
   if (options.hardwareTone && spec.stages.tone !== 'match') throw new CatalogueUsageError('--tone-anchors=hardware requires stages.tone set to match');
   if (options.hardwareTone && options.toneScope === 'whole-set') throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
+  if (options.comparableViewsPath && (spec.stages.tone !== 'match' || options.toneScope === 'whole-set')) {
+    throw new CatalogueUsageError('Comparable views require product-group tone matching');
+  }
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
   for (const item of planned) refuseHeldOutPath(item.image.path);
+  const views = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath,
+    planned.map(({ image }) => ({ path: image.path, productGroup: productToneGroup(image.path) }))) : null;
+  const sampleLabels = (path: string) => {
+    const productGroup = productToneGroup(path);
+    const comparableView = views?.get(path);
+    return comparableView === undefined ? { productGroup } : { productGroup: productGroup ?? 'photo:' + path, comparableView };
+  };
   const assets = await batchInput(options.assets), root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
   const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
   if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) {
@@ -587,6 +598,7 @@ export async function runCatalogue(
       captureIdentities.set(sourceSha256, identity);
       return identity;
     };
+    let eligiblePairs = 0;
     if (options.hardwareTone) {
       const samples: AnchorToneSample[] = [];
       for (const item of planned) {
@@ -614,16 +626,18 @@ export async function runCatalogue(
             }
           }
         }
-        samples.push({ ...evidence, id: item.id, productGroup: productToneGroup(item.image.path), ...(captureIdentity ? { captureIdentity } : {}) });
+        samples.push({ ...evidence, id: item.id, ...sampleLabels(item.image.path), ...(captureIdentity ? { captureIdentity } : {}) });
         tonePassMs.set(item.id, performance.now() - start);
       }
       const plan = planAnchorToneMatch(samples);
+      eligiblePairs = plan.eligibleComparablePairs;
       for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
       await atomic(root, 'tone-references.json', plan.toneReferences);
       await atomic(root, 'tone-plan.json', {
         schema: 'catalogue-tone-plan-v1',
         scope: 'product-groups',
         toneAnchors: hardwareToneReceipt(plan),
+        ...(views ? { eligibleComparablePairs: eligiblePairs } : {}),
         anchorEvidence: Object.fromEntries(samples.map(({ captureIdentity: _captureIdentity, ...sample }) => [sample.id, sample])),
         adjustments: Object.fromEntries(plan.adjustments),
       });
@@ -633,6 +647,7 @@ export async function runCatalogue(
         const ext = extname(item.image.path).toLowerCase();
         if (!['.png', '.jpg', '.jpeg'].includes(ext)) continue;
         const loaded = await sourceFor(assets, item, spec, specSha256);
+        if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
         if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) continue;
         const tAnalyze0 = performance.now();
         try {
@@ -641,7 +656,7 @@ export async function runCatalogue(
             fileName: basename(item.image.path),
             cacheKey: loaded.sourceSha256,
           });
-          samples.push({ ...analyzed.toneSample, id: item.id, productGroup: productToneGroup(item.image.path),
+          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item.image.path),
             captureIdentity: captureIdentityFor(loaded.source, loaded.sourceSha256) });
           toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
@@ -650,6 +665,8 @@ export async function runCatalogue(
         }
       }
       const plan = planSetToneMatch(samples, { scope: options.toneScope });
+      if (views) eligiblePairs = [...plan.groups].reduce((pairs, [key, target]) => key.startsWith('view:')
+        ? pairs + target.referenceCount * (target.referenceCount - 1) / 2 : pairs, 0);
       for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
       await atomic(root, 'tone-references.json', {
         ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - samples.length,
@@ -664,6 +681,7 @@ export async function runCatalogue(
         backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
         groups: Object.fromEntries(plan.groups),
         productGroups: Object.fromEntries(samples.map(sample => [sample.id, sample.productGroup])),
+        ...(views ? { comparableViews: Object.fromEntries(views), eligibleComparablePairs: eligiblePairs } : {}),
         adjustments: Object.fromEntries([...plan.adjustments.entries()]),
       });
     }
@@ -698,7 +716,8 @@ export async function runCatalogue(
       const itemToneAdj = toneAdjustments.get(item.id) ?? null;
       const { source, sourceError, sourceSha256, fingerprint } = await sourceFor(assets, item, spec, specSha256, itemToneAdj);
       if (toneSourceHashes.has(item.id) && sourceSha256 !== toneSourceHashes.get(item.id)) {
-        throw new CatalogueUsageError('Source changed during tone planning: ' + item.image.path + '. Rerun with --resume.');
+        throw new CatalogueUsageError('Source changed during ' + (options.hardwareTone ? 'hardware tone' : 'tone')
+          + ' planning: ' + item.image.path + '. Rerun with --resume.');
       }
       const previous = rows.get(item.id);
       let row = await recoverAttempt(root, item.id, fingerprint, options.resume && !options.only.length);
@@ -732,6 +751,11 @@ export async function runCatalogue(
 
     await checkpoint();
     const result = manifest(), exceptions: ExceptionRow[] = result.rows.flatMap(row => row.exceptions);
+    if (views) {
+      const subjectCorrections = result.rows.filter(row => row.outputs.length && views.has(row.sourceImage)
+        && toneAdjustments.get(row.imageId)?.identity === false).length;
+      log(JSON.stringify({ comparableViews: { eligiblePairs, subjectCorrections } }));
+    }
     await atomic(root, 'summary.json', imageSummary(result.rows, selected.length, skipped));
     await atomic(root, 'exceptions.json', {
       schema: 'catalogue-exceptions-v1',
