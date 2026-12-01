@@ -151,7 +151,7 @@ export interface LayerProgramRunnerDeps {
   readonly goal?: string;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: Readonly<{ alpha: Uint8Array; size: Size; nativeRect?: PixelRect }> | null;
   /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
   readonly onPartialPreview?: LayerProgramPartialListener;
   /** Optional abort signal cancelling async source execution cleanly. */
@@ -895,7 +895,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
-  const product = grounding ? resolveCompositeProduct(atlas, grounding, input.writePermissionMask?.size, [...program.pre, ...program.post]) : null;
+  const product = grounding ? resolveCompositeProduct(atlas, grounding, [...program.pre, ...program.post], input.writePermissionMask) : null;
   if (grounding && (!product || program.reframe)) {
     throw new LayerSourceRefusedError(grounding.id, 'op:ground-composite', COPY.protectedContentUnresolved);
   }

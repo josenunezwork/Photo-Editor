@@ -147,7 +147,7 @@ function encodeQuickPreviewPngBytes(raster: DecodedPacketRaster, entry: RecentWo
 
 export type PixelPreparation =
   | { readonly kind: 'partial'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly protectionMask: GeneralImagePixels | null }
-  | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array | GeneralImagePixels; readonly requestWidth: number; readonly requestHeight: number; readonly encodePng?: boolean; readonly overlay?: boolean }
+  | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array | GeneralImagePixels; readonly requestWidth: number; readonly requestHeight: number; readonly encodePng?: boolean; readonly overlay?: boolean; readonly protectedAlpha?: Uint8Array }
   | { readonly kind: 'nativeScaled'; readonly product?: CompositeProductInterior; readonly original: Uint8Array; readonly source: Uint8Array; readonly candidate: GeneralImagePixels; readonly documentWidth: number; readonly documentHeight: number; readonly rect: Readonly<{ x: number; y: number; width: number; height: number }> }
   | { readonly kind: 'packet'; readonly body: unknown; readonly known: readonly string[] }
   | { readonly kind: 'decodePacket'; readonly bytes: Uint8Array }
@@ -197,7 +197,7 @@ export async function preparePixels(input: PixelPreparation) {
           : resolvePreparedRasterBytes(input.candidate);
         if (!candidateBytes) return null;
         const base = input.base ?? downsampleWholePhotoRgba(input.source, input.requestWidth, input.requestHeight, input.width, input.height);
-        const rendered = renderScaledPreviewWithPlan(base, input.width, input.height, input.source, candidateBytes, input.requestWidth, input.requestHeight, input.overlay);
+        const rendered = renderScaledPreviewWithPlan(base, input.width, input.height, input.source, candidateBytes, input.requestWidth, input.requestHeight, input.overlay, input.protectedAlpha);
         if (!rendered) return null;
         if (!input.encodePng) return rendered;
         const pngBytes = encodeRgba8PngFastBytes({ width: input.width, height: input.height, data: rendered.previewRgba });

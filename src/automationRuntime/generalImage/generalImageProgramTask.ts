@@ -402,6 +402,9 @@ export function createGeneralImageProgramTask<RequestToken>(
 
     const nativeGrid = captured.nativeSourceSize ?? captured.canonicalRegion ?? source;
     const nativeSize = { width: nativeGrid.width, height: nativeGrid.height };
+    const areaWriteScope = captured.areaEdit && captured.binding
+      ? await canvas.readAreaWriteScope?.(captured.binding, signal) : null;
+    if (!current()) return;
     let session = ports.session();
     if (session?.taskId !== taskId) session = null;
     if (!session) {
@@ -604,7 +607,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           parts: Object.freeze(parts),
           ...(wireQualifiedMethods.length > 0 ? { qualifiedMethods: Object.freeze(wireQualifiedMethods) } : {}),
         });
-        const baseAtlas = sceneModel?.toPartAtlas() ?? null;
+        const baseAtlas = sceneModel?.toPartAtlas(undefined, areaWriteScope?.size) ?? null;
         const hasNumberedParts = numberedParts.length > 0;
         const fullMask = () => new Uint8Array(source.width * source.height).fill(255);
         atlas = {
@@ -615,6 +618,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask();
             return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask();
           },
+          ...(baseAtlas?.nativeSilhouetteSize ? { nativeSilhouetteSize: baseAtlas.nativeSilhouetteSize } : {}),
           getNativeSilhouette: (ref, roi) => baseAtlas?.getNativeSilhouette?.(ref, roi) ?? null,
           getWriteScope: ref => baseAtlas?.getWriteScope?.(ref),
           getMarkCore: (ref, grid, roi) => baseAtlas?.getMarkCore?.(ref, grid, roi) ?? null,
@@ -1282,8 +1286,6 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
 
     const canonical = captured.canonicalRegion;
-    const areaWriteScope = captured.areaEdit && captured.binding
-      ? await canvas.readAreaWriteScope?.(captured.binding, signal) : null;
     const writePermissionMask = areaWriteScope ?? (canonical
       && (!captured.areaEdit || captured.nativeSourceSize)
       && canonical.width === nativeSize.width && canonical.height === nativeSize.height

@@ -1,14 +1,16 @@
+import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
 import { assertCompositeProductBytes, bindCompositeProductPreview, compositeProductPreviewCrop, hasCompositeProductPreview } from './compositeProductProtection';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram, type LayerProgramPartialListener } from './layerProgramRunner';
-import type { LayerProgram, PartAtlas, PixelRect, Raster, RunSourceFn } from './layerProgramTypes';
+import type { Layer, LayerProgram, PartAtlas, PixelRect, Raster, RunSourceFn } from './layerProgramTypes';
 import { projectWriteScope } from './matteExpr';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { preparePixels } from './pixelPreparation';
-import { encodeGeneralImagePixels } from './pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import type { GeneralImageWorkerPort } from './types';
 import { buildTier0SceneModel, createScenePartMaskHandle } from './sceneModel';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
@@ -124,6 +126,10 @@ describe('native composite product protection', () => {
       expect((await scene.groundPartQuery('cabinet', { kind: 'find', noun: label, count: 'one' })).status).toBe('resolved');
       expect(scene.getPart('cabinet')?.kind).toBe('custom');
       expect(scene.getPart('cabinet')?.label).toBe(label);
+      const floor = Uint8Array.from(subject, (value, i) => !value && i >= 63 * room.width ? 255 : 0);
+      scene.registerPart({ ...scene.getPart('cabinet')!, name: 'floor', kind: 'floor', label: 'Floor',
+        mask: createScenePartMaskHandle({ workingAlpha: floor, working: room, native: size }),
+      });
       const roomProgram: LayerProgram = { ...program, pre: [
         {
           id: 'ground', kind: 'patch', source: { op: 'ground-composite', params: legacyBox
@@ -133,15 +139,31 @@ describe('native composite product protection', () => {
         },
         ...(legacyBox ? [program.pre[1]!] : []),
       ] };
-      const solver = vi.fn<RunSourceFn>((_source, crop) => ({
-        ...crop, data: Uint8Array.from(crop.data, (value, i) => i % 4 === 3 ? value : 60),
-      }));
+      const source = { ...encodeGeneralImagePixels(room.width, room.height, room.data)!, id: 'source', name: 'Room', role: 'source' as const };
+      const unavailable = async (): Promise<never> => { throw new Error('Only the local floor solver is used.'); };
+      const runLayerSource = vi.fn<NonNullable<GeneralImageWorkerPort['runLayerSource']>>(async request => {
+        if (request.kind !== 'ground-composite') throw new Error('Expected the floor solver.');
+        expect(request.crop.width).toBe(room.width);
+        expect(request.crop.height).toBe(room.height);
+        expect(Buffer.compare(Buffer.from(request.subjectAlpha8Base64, 'base64'), subject)).toBe(0);
+        expect(Buffer.compare(Buffer.from(request.floorAlpha8Base64, 'base64'), floor)).toBe(0);
+        const rgba = decodeGeneralImagePixels(request.crop)!;
+        for (let i = 0; i < floor.length; i++) {
+          if (floor[i]) rgba.fill(60, i * 4, i * 4 + 3);
+        }
+        return { kind: 'pixels', pixels: encodeGeneralImagePixels(room.width, room.height, rgba)!,
+          summary: 'Floor shadow', measurements: { groundApplied: 1 } };
+      });
+      const solver = createGeneralImageProgramWorkerSources({
+        runLayerSource, status: unavailable, propose: unavailable, experiment: unavailable, imageEdit: unavailable, cancel: unavailable,
+      }, { source, workingBytes: room.data, nativeSize: size, assets: [source], layerSources: ['ground-composite'],
+        sceneModel: scene, taskId: 'room', signal: new AbortController().signal, dispatchGenerativeSource: unavailable,
+      });
       const execution = await executeLayerProgram({
         program: roomProgram, atlas: scene.toPartAtlas(), cache: createLayerRenderCache(), target: 'preview',
         workingSource: room, resolveMatte: adaptResolveMatteForRunner(), runSource: solver,
       });
-      expect(solver).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(),
-        expect.objectContaining({ compositeSubject: { part: 'cabinet' } }));
+      expect(runLayerSource).toHaveBeenCalledOnce();
       assertCompositeProductBytes(room.data, execution.raster.data, subject);
       expect(execution.raster.data[pixel(50, 74) * 4]).not.toBe(room.data[pixel(50, 74) * 4]);
       const operation = buildLayerProgramOperationRaster(execution);
@@ -373,10 +395,10 @@ describe('native composite product protection', () => {
     ['Match the locker colour to the navy swatch.', 'recolor'],
     ['Clean up the rough edges of the red sticker on the locker.', 'clean'],
   ])('renders ordinary product edits unchanged by composite wording at preview and native Keep (%s)', async (goal, edit) => {
-    const layer = edit === 'grade' ? { ...program.pre[1]!, where: { part: 'product' } } as const : {
+    const layer: Layer = edit === 'grade' ? { ...program.pre[1]!, where: { part: 'product' } } : {
       id: edit, kind: 'patch', where: { part: edit === 'clean' ? 'mark' : 'product' }, detail: 'none',
       source: edit === 'clean' ? { fill: 'match-ring' } : { op: 'recolor-surface', params: {} },
-    } as const;
+    };
     const mark = rectangle({ x: 125, y: 70, width: 35, height: 25 });
     const editAtlas: PartAtlas = {
       ...atlas,

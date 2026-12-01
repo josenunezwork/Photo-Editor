@@ -4,6 +4,7 @@ import { collectMatteRefs, computeHolesOf, projectWriteScope } from './matteExpr
 import type { Layer, PartAtlas, PartRef, PixelRect } from './layerProgramTypes';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
 import type { GeneralImagePixels } from './types';
+import { resamplePermissionMaskAlpha8 } from './wholePhotoScale';
 
 interface ProductMask {
   readonly size: Size;
@@ -77,34 +78,47 @@ function subjectMask(alpha: Uint8Array, size: Size, includeHoles: boolean): Uint
 
 /** The product matte sets the boundary. Colour similarity to the destination grants no write permission. */
 export function resolveCompositeProduct(
-  atlas: PartAtlas, grounding: Layer, nativeSize = atlas.nativeSize, layers: readonly Layer[] = [grounding],
+  atlas: PartAtlas, grounding: Layer, layers: readonly Layer[],
+  scope?: Readonly<{ size: Size; nativeRect?: PixelRect }> | null,
 ): CompositeProductProtection | null {
-  const size = Object.freeze({ ...nativeSize });
+  const size = Object.freeze({ ...(scope?.size ?? atlas.nativeSize) });
   const { width, height } = size;
-  const cropGrid = atlas.nativeSize.width !== width || atlas.nativeSize.height !== height;
-  const grid = cropGrid ? 'working' : 'native-roi';
+  const nativeGrid = atlas.nativeSilhouetteSize ?? atlas.nativeSize;
+  const cropGrid = nativeGrid.width !== width || nativeGrid.height !== height;
+  const crop = scope?.nativeRect;
+  const nativeCrop = cropGrid && crop && crop.width === width && crop.height === height
+    && crop.x >= 0 && crop.y >= 0 && crop.x + width <= nativeGrid.width && crop.y + height <= nativeGrid.height ? crop : undefined;
+  let projectedWorking = false;
   let subjectRef: PartRef | null = null;
   let grounded: Uint8Array | null = null;
   for (const ref of compositeSubjectRefs(atlas, grounding, layers)) {
     if (!atlas.isReliable(ref)) continue;
-    const mask = grid === 'native-roi'
-      ? atlas.getNativeSilhouette?.(ref) ?? atlas.getMask(ref, grid)
-      : atlas.getMask(ref, grid);
-    if (mask?.some(Boolean)) {
+    const native = !cropGrid || nativeCrop
+      ? atlas.getNativeSilhouette?.(ref, nativeCrop) ?? atlas.getMask(ref, 'native-roi', nativeCrop)
+      : null;
+    if (native?.length === width * height && (native.some(Boolean) || (nativeCrop && atlas.getMask(ref, 'working')?.some(Boolean)))) {
       subjectRef = ref;
-      grounded = mask;
+      grounded = native;
+      break;
+    }
+    if (!cropGrid) continue;
+    const working = atlas.getMask(ref, 'working');
+    if (working?.length === atlas.workingSize.width * atlas.workingSize.height && working.some(Boolean)) {
+      subjectRef = ref;
+      grounded = working;
+      projectedWorking = true;
       break;
     }
   }
   // Area captures are crop-local even when the scene atlas reports the document size.
   // Transfer coverage from the crop's working matte without making an edge pixel writable.
-  const matte = grounded && cropGrid
+  const matte = grounded && projectedWorking
     ? projectWriteScope(grounded.map(value => value ? 0 : 255), atlas.workingSize, size, { x: 0, y: 0, ...size })
       .map(value => value ? 0 : 255)
     : grounded;
-  const hasMatte = matte?.length === width * height && matte.some(Boolean);
+  const hasMatte = matte?.length === width * height;
   const product = hasMatte ? matte : boxedProduct(grounding, size);
-  if (!product?.some(Boolean)) return null;
+  if (!product || (!hasMatte && !product.some(Boolean))) return null;
   // An enclosed gap can be missing subject coverage. A layer with an aperture target
   // can still edit the opening while the surrounding product stays protected.
   const subjectId = subjectRef && ('part' in subjectRef ? subjectRef.part : atlas.getPartMeta?.(subjectRef)?.id);
@@ -162,6 +176,14 @@ const previewInteriors = new WeakMap<GeneralImagePixels, CompositeProductInterio
 
 export function bindCompositeProductPreview(pixels: GeneralImagePixels, interior: CompositeProductInterior): void {
   previewInteriors.set(pixels, interior);
+}
+
+export function getCompositeProductPreview(pixels: GeneralImagePixels): CompositeProductInterior | undefined {
+  return previewInteriors.get(pixels);
+}
+
+export function projectCompositePreviewMask(product: CompositeProductInterior, size: Size): Uint8Array {
+  return resamplePermissionMaskAlpha8(product.alpha, product.size.width, product.size.height, size.width, size.height);
 }
 
 export function hasCompositeProductPreview(pixels: GeneralImagePixels | undefined): boolean {

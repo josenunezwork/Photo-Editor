@@ -211,7 +211,7 @@ export interface LayerProgramFlowInput {
   readonly imageServicesAllowed: boolean;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
   readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
@@ -1321,7 +1321,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
           const grounding = activeProgram.pre.find(isGroundCompositeLayer) ?? activeProgram.post.find(isGroundCompositeLayer);
           const product = grounding && !activeProgram.reframe
-            ? resolveCompositeProduct(sectionAtlas, grounding, input.writePermissionMask?.size, [...activeProgram.pre, ...activeProgram.post]) : null;
+            ? resolveCompositeProduct(sectionAtlas, grounding, [...activeProgram.pre, ...activeProgram.post], input.writePermissionMask) : null;
           const sourcePermission = conservativeWritePermission(product?.interior.size ?? atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
           const writePermissionMask = frame
             ? reframeLayerProgramPermission(sourcePermission, frame, initialBase, true) : sourcePermission;
@@ -1495,7 +1495,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   runSource: (source, crop, alpha, band, prefixStage) =>
                     runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
                   userPermissionMask: sectionPermissionMask,
-                  writePermissionMask,
+                  writePermissionMask: frame ? writePermissionMask : input.writePermissionMask ?? writePermissionMask,
                   signal,
                   isSteerEpochCurrent,
                 });
