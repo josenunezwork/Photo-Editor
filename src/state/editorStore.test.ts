@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/shell/panelDock';
+import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { getTextStylePreset } from '@/lib/text/textStylePresets';
@@ -1905,6 +1906,12 @@ function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}):
     };
   }
   return bridge;
+}
+
+function deferredLayerSelectionReadback() {
+  let resolve!: (pixels: LayerSelectionPixels) => void;
+  const promise = new Promise<LayerSelectionPixels>((done) => { resolve = done; });
+  return { promise, resolve };
 }
 
 function withCanvasDocumentStub(run: () => void): void {
@@ -4727,17 +4734,117 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it.each(['luminosity', 'alpha'] as const)('waits for async %s readback before creating one undoable selection', async (channel) => {
+    const layer = createRasterLayer({ id: 'async-coverage', name: 'Coverage', width: 1, height: 1 });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Coverage', width: 1, height: 1, layers: [layer], activeLayerId: layer.id,
+    }));
+    const before = useEditorStore.getState().document;
+    const pixels = { width: 1, height: 1, packedAlpha: channel === 'alpha', data: new Uint8Array(channel === 'alpha' ? [0, 0, 0, 63] : [255, 255, 255, 255]) };
+    const readback = deferredLayerSelectionReadback();
+    const overrides = {
+      readLayerSelectionPixelsAsync: vi.fn(() => readback.promise),
+      readLayerPixels: vi.fn(() => pixels),
+      captureDrawableTiles: vi.fn(() => []),
+    };
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock(overrides));
+
+    const pending = channel === 'luminosity'
+      ? useEditorStore.getState().selectLuminosity()
+      : useEditorStore.getState().alphaToSelection();
+    expect(overrides.readLayerSelectionPixelsAsync).toHaveBeenCalledOnce();
+    expect(overrides.readLayerPixels).not.toHaveBeenCalled();
+    expect(overrides.captureDrawableTiles).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    readback.resolve(pixels);
+    expect(await pending).toBe('applied');
+    expect(useEditorStore.getState().document?.selection?.data[0]).toBe(channel === 'alpha' ? 0.5 : 1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it.each(['luminosity', 'alpha'] as const)('discards pending %s after Deselect on an unselected document', async (channel) => {
+    const state = useEditorStore.getState;
+    state().setDocument(createBlankDocument(1, 1));
+    const pixels = { width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) };
+    const readback = deferredLayerSelectionReadback();
+    const readLayerSelectionPixelsAsync = vi.fn<NonNullable<LayerResourceBridge['readLayerSelectionPixelsAsync']>>(() => readback.promise);
+    state().setResourceBridge(createResourceBridgeMock({ readLayerSelectionPixelsAsync }));
+    const before = state().document;
+    const history = state().history;
+
+    const pending = channel === 'luminosity' ? state().selectLuminosity() : state().alphaToSelection();
+    expect(readLayerSelectionPixelsAsync).toHaveBeenCalledWith(expect.anything(), channel === 'alpha', expect.any(AbortSignal));
+    state().selectNone();
+    readback.resolve(pixels);
+
+    expect(await pending).toBe('superseded');
+    expect(state().document).toBe(before);
+    expect(state().history).toBe(history);
+  });
+
+  it('lets the latest layer selection commit when an earlier read finishes afterwards', async () => {
+    const state = useEditorStore.getState;
+    state().setDocument(createBlankDocument(1, 1));
+    const pixels = { width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 128) };
+    const readback = deferredLayerSelectionReadback();
+    state().setResourceBridge(createResourceBridgeMock({
+      readLayerSelectionPixelsAsync: async (_layer, alpha) => alpha ? pixels : readback.promise,
+    }));
+
+    const previous = state().selectLuminosity();
+    expect(await state().alphaToSelection()).toBe('applied');
+    const after = state().document;
+    readback.resolve(pixels);
+
+    expect(await previous).toBe('superseded');
+    expect(state().document).toBe(after);
+    expect(state().history.undoStack).toHaveLength(1);
+  });
+
+  it('uses the requested layer and combine mode for alpha and preserves selection on an empty source', async () => {
+    const state = useEditorStore.getState;
+    const active = createRasterLayer({ id: 'active-alpha', name: 'Active', width: 2, height: 1 });
+    const source = createRasterLayer({ id: 'other-alpha', name: 'Source', width: 1, height: 1, offset: { x: 1, y: 0 } });
+    state().setDocument(createDocument({ width: 2, height: 1, name: 'Alpha', layers: [active, source], activeLayerId: active.id }));
+    const readLayerSelectionPixelsAsync = vi.fn(async () => ({ width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) }));
+    state().setResourceBridge(createResourceBridgeMock({ readLayerSelectionPixelsAsync }));
+    state().selectAll();
+    const previous = state().document;
+
+    expect(await state().alphaToSelection(source.id, 'subtract')).toBe('applied');
+    expect(readLayerSelectionPixelsAsync).toHaveBeenCalledWith(source, true, expect.any(AbortSignal));
+    expect(state().document?.selection?.data).toEqual(Float32Array.of(1, 0));
+    expect(state().history.undoStack.at(-1)?.label).toBe('Subtract alpha from selection');
+    state().undo();
+    expect(state().document).toBe(previous);
+
+    readLayerSelectionPixelsAsync.mockResolvedValue({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 0) });
+    expect(await state().alphaToSelection(source.id, 'intersect')).toBe('empty');
+    expect(await state().alphaToSelection('unknown')).toBe('no-layer');
+    expect(state().document).toBe(previous);
+    expect(state().history.undoStack).toHaveLength(1);
+
+    state().setResourceBridge(null);
+    expect(await state().alphaToSelection()).toBe('unavailable');
+    state().setDocument(null);
+    expect(await state().alphaToSelection()).toBe('no-document');
+  });
+
   it('maps mask and continuous luminosity source coverage into document selections', async () => {
     const layer = createRasterLayer({ id: 'coverage', name: 'Coverage', width: 2, height: 1 });
     useEditorStore.getState().setDocument(createDocument({ name: 'Coverage', width: 2, height: 1, layers: [{ ...layer, hasMask: true }], activeLayerId: layer.id }));
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
-      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([128, 128, 128, 255, 0, 0, 0, 128]) }),
+      readLayerSelectionPixelsAsync: async () => ({ width: 2, height: 1, data: new Uint8Array([128, 128, 128, 255, 0, 0, 0, 128]) }),
       readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([64, 64, 64, 255, 192, 192, 192, 255]) }),
     }));
 
     await useEditorStore.getState().selectFromActiveLayerMask();
     expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual(expect.arrayContaining([expect.closeTo(64 / 255), expect.closeTo(192 / 255)]));
-    useEditorStore.getState().selectLuminosity();
+    await useEditorStore.getState().selectLuminosity();
     expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([expect.closeTo(0.21586, 4), 0]);
   });
 
@@ -4769,7 +4876,7 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
 
-  it('refuses a layer with no light pixels instead of committing an empty luminosity selection', () => {
+  it('refuses a layer with no light pixels instead of committing an empty luminosity selection', async () => {
     const layer = createRasterLayer({ id: 'dark', name: 'Dark', width: 2, height: 1 });
     useEditorStore.getState().setDocument(createDocument({
       activeLayerId: layer.id,
@@ -4779,7 +4886,7 @@ describe('editorStore layer properties', () => {
       width: 2,
     }));
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
-      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]) }),
+      readLayerSelectionPixelsAsync: async () => ({ width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]) }),
     }));
     useEditorStore.getState().setSelectionDirect(
       createSelectionFromMask(2, 1, new Float32Array([1, 1])),
@@ -4789,7 +4896,7 @@ describe('editorStore layer properties', () => {
     const kept = useEditorStore.getState().document?.selection;
     const historyDepth = useEditorStore.getState().history.undoStack.length;
 
-    expect(useEditorStore.getState().selectLuminosity()).toBe('empty');
+    expect(await useEditorStore.getState().selectLuminosity()).toBe('empty');
     expect(useEditorStore.getState().document?.selection).toBe(kept);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
@@ -4814,7 +4921,7 @@ describe('editorStore layer properties', () => {
       width: 2,
     }));
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
-      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
+      readLayerSelectionPixelsAsync: async () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
       readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
     }));
     useEditorStore.getState().setSelectionDirect(
@@ -4826,7 +4933,7 @@ describe('editorStore layer properties', () => {
     const historyDepth = useEditorStore.getState().history.undoStack.length;
 
     expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('empty');
-    expect(useEditorStore.getState().selectLuminosity()).toBe('empty');
+    expect(await useEditorStore.getState().selectLuminosity()).toBe('empty');
     expect(useEditorStore.getState().document?.selection).toBe(kept);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
   });
@@ -4841,19 +4948,19 @@ describe('editorStore layer properties', () => {
       width: 2,
     }));
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
-      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
+      readLayerSelectionPixelsAsync: async () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
       readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
     }));
 
     expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('applied');
-    expect(useEditorStore.getState().selectLuminosity()).toBe('applied');
+    expect(await useEditorStore.getState().selectLuminosity()).toBe('applied');
   });
 
   it('names which precondition is missing rather than returning silently', async () => {
     useEditorStore.getState().setDocument(null);
 
     expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-document');
-    expect(useEditorStore.getState().selectLuminosity()).toBe('no-document');
+    expect(await useEditorStore.getState().selectLuminosity()).toBe('no-document');
 
     const layer = createRasterLayer({ id: 'unmasked', name: 'Unmasked', width: 2, height: 1 });
     useEditorStore.getState().setDocument(createDocument({
@@ -4866,7 +4973,7 @@ describe('editorStore layer properties', () => {
 
     // No mask on the active layer, and no compositor behind either command.
     expect(await useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-layer');
-    expect(useEditorStore.getState().selectLuminosity()).toBe('unavailable');
+    expect(await useEditorStore.getState().selectLuminosity()).toBe('unavailable');
   });
 
   it('selects a newly added mask target and restores the prior target on undo', () => {

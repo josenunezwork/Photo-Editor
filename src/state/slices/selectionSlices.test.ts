@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import { createBlankDocument, setDocumentSelection, type Document } from '@/model/Document';
-import { createSelectionFromMask, type Selection, type SelectionCombineMode } from '@/model/Selection';
+import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import {
   createSavedSelection,
   MAX_SAVED_SELECTION_DOCUMENTS,
@@ -10,10 +9,6 @@ import {
   type SavedSelection,
 } from '@/model/SavedSelection';
 
-import {
-  createAlphaSelectionSlice,
-  writeTileAlphaCoverage,
-} from './selectionSlices';
 import { useEditorStore } from '@/state/editorStore';
 
 function blockSelection(width = 16, height = 16): Selection {
@@ -199,116 +194,5 @@ describe('saved selection slice', () => {
     expect(test.state().savedSelectionDialog).toBe('load');
     test.slice.openSavedSelectionDialog(null);
     expect(test.state().savedSelectionDialog).toBeNull();
-  });
-});
-
-function floatTile(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  alpha: (column: number, row: number) => number,
-): RawTextureTileSnapshot {
-  const data = new Float32Array(width * height * 4);
-
-  for (let row = 0; row < height; row += 1) {
-    for (let column = 0; column < width; column += 1) {
-      data[(row * width + column) * 4 + 3] = alpha(column, row);
-    }
-  }
-
-  return { role: 'resource-color', storage: 'rgba16f-float32', x, y, width, height, glY: 0, data };
-}
-
-describe('alpha coverage from raster tiles', () => {
-  it('flips WebGL readback rows back into editor order', () => {
-    const coverage = new Float32Array(2 * 2);
-    // readPixels row 0 is the tile's BOTTOM editor row, so alpha=1 on the first
-    // returned row must land on editor row 1.
-    writeTileAlphaCoverage(coverage, 2, 2, [floatTile(0, 0, 2, 2, (_column, row) => (row === 0 ? 1 : 0))]);
-
-    expect(Array.from(coverage)).toEqual([0, 0, 1, 1]);
-  });
-
-  it('scales 8-bit tiles and ignores single-channel mask tiles', () => {
-    const coverage = new Float32Array(1);
-    writeTileAlphaCoverage(coverage, 1, 1, [{
-      role: 'resource-color',
-      storage: 'rgba8',
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-      glY: 0,
-      data: new Uint8Array([0, 0, 0, 255]),
-    }]);
-    expect(coverage[0]).toBe(1);
-
-    const untouched = new Float32Array(1);
-    writeTileAlphaCoverage(untouched, 1, 1, [{
-      role: 'resource-mask',
-      storage: 'r8',
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-      glY: 0,
-      data: new Uint8Array([255]),
-    }]);
-    expect(untouched[0]).toBe(0);
-  });
-});
-
-describe('alpha selection slice', () => {
-  function alphaHarness(document: Document | null, captureLayerTiles: () => RawTextureTileSnapshot[] | null) {
-    const applySelection = vi.fn<(selection: Selection, mode: SelectionCombineMode, label: string) => void>();
-    const slice = createAlphaSelectionSlice({
-      get: () => ({ document }),
-      applySelection,
-      captureLayerTiles,
-    });
-
-    return { applySelection, slice };
-  }
-
-  it('reports the precondition it failed rather than silently no-opping', () => {
-    expect(alphaHarness(null, () => []).slice.alphaToSelection()).toBe('no-document');
-
-    const document = createBlankDocument(8, 8);
-    expect(alphaHarness(document, () => []).slice.alphaToSelection('missing-layer')).toBe('no-layer');
-    expect(alphaHarness(document, () => null).slice.alphaToSelection()).toBe('unavailable');
-  });
-
-  it('reports an empty result for a fully transparent layer', () => {
-    const document = createBlankDocument(8, 8);
-    const test = alphaHarness(document, () => [floatTile(0, 0, 8, 8, () => 0)]);
-
-    expect(test.slice.alphaToSelection()).toBe('empty');
-    expect(test.applySelection).not.toHaveBeenCalled();
-  });
-
-  it('turns the active layer’s alpha into a document-space selection', () => {
-    const document = createBlankDocument(8, 8);
-    const test = alphaHarness(
-      document,
-      () => [floatTile(0, 0, 8, 8, (column, row) => (column < 4 && row >= 4 ? 1 : 0))],
-    );
-
-    expect(test.slice.alphaToSelection()).toBe('applied');
-
-    const [selection, mode, label] = test.applySelection.mock.calls[0]!;
-    expect(mode).toBe('replace');
-    expect(label).toBe('Alpha to selection');
-    // Rows 4..7 of the readback are editor rows 3..0, columns 0..3.
-    expect(selection.bounds).toEqual({ x: 0, y: 0, w: 4, h: 4 });
-  });
-
-  it('honors an explicit combine mode', () => {
-    const document = createBlankDocument(8, 8);
-    const test = alphaHarness(document, () => [floatTile(0, 0, 8, 8, () => 1)]);
-
-    expect(test.slice.alphaToSelection(null, 'subtract')).toBe('applied');
-    expect(test.applySelection.mock.calls[0]![1]).toBe('subtract');
-    expect(test.applySelection.mock.calls[0]![2]).toBe('Subtract alpha from selection');
   });
 });
