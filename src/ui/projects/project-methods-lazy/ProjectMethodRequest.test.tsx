@@ -37,9 +37,11 @@ const detectedMarkSet: BrandMarkSet = {
 function makePngFile(width: number, height: number, name = 'new-logo.png'): File {
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = 24;
-    data[i + 1] = 80;
-    data[i + 2] = 170;
+    const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+    const border = x < 2 || y < 2 || x >= width - 2 || y >= height - 2;
+    data[i] = border ? 255 : 24;
+    data[i + 1] = border ? 255 : 80;
+    data[i + 2] = border ? 255 : 170;
     data[i + 3] = 255;
   }
   return new File([encodeRgba8Png({ width, height, data })], name, { type: 'image/png' });
@@ -223,9 +225,46 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(view.getAllByRole('slider', { name: new RegExp(COPY.logoInsetLabel) })).toHaveLength(1);
   expect(view.getByText(/new logo, top left/)).toBeTruthy();
 
+  const placement = group.getByRole('combobox', { name: COPY.logoCornerLabel });
+  fireEvent.change(placement, { target: { value: 'surface-quad' } });
+  expect(latest.logos).toMatchObject({ policy: 'replace', mark: { placement: 'surface-quad' } });
+  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) })).toHaveProperty('disabled', true);
+  expect(view.getByText(COPY.logoSummaryMatched, { exact: false })).toBeTruthy();
+
+
   const replacedBuilt = await handBuiltMethodVersion(latest);
   if (replacedBuilt.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');
   expect(replacedBuilt.definition.artifact.logos).toEqual(latest.logos);
+});
+
+it('explains an incompatible sample ratio and restores the preview when a corner stamp is chosen', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const pixels = { width: 140, height: 100, rgba: new Uint8Array(140 * 100 * 4).fill(255) };
+  const box = { x: 43, y: 80, width: 90, height: 12 };
+  vi.spyOn(brandMarkUi, 'loadSampleFramePreviewSource').mockResolvedValue({
+    pixels, sourceSize: pixels, oldMarkBox: box, subjectAlpha: null, subjectBounds: null,
+    originalMark: {
+      pixels, corner: 'bottom-right',
+      detected: { grid: pixels, box, corners: [{ x: 43, y: 80 }, { x: 133, y: 80 }, { x: 133, y: 92 }, { x: 43, y: 92 }],
+        ink: new Uint8Array(box.width * box.height).fill(255) },
+    },
+  });
+  const sample: LibraryDocumentRef = {
+    id: 'sample', title: 'Sample', width: 140, height: 100, layerCount: 1, thumbnail: null,
+    addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'sample' },
+  };
+  const view = render(<Request firstSample={sample} markSet={detectedMarkSet} />);
+  const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  fireEvent.change(document.querySelector('[data-project-method-logo-file-input]')!, { target: { files: [makePngFile(44, 44)] } });
+  const placement = await group.findByRole('combobox', { name: COPY.logoCornerLabel });
+  fireEvent.change(placement, { target: { value: 'surface-quad' } });
+  expect(await group.findByText(COPY.logoAspectMismatch)).toBeTruthy();
+  expect(document.querySelector('[data-project-method-logo-preview]')).toBeNull();
+  fireEvent.change(placement, { target: { value: 'top-left' } });
+  expect(group.queryByText(COPY.logoAspectMismatch)).toBeNull();
+  expect(document.querySelector('[data-project-method-logo-preview]')).not.toBeNull();
 });
 
 it('shows too-small handling only when smaller photos exist and adjusts maxEnlargement inside the Adjust disclosure', async () => {

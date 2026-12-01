@@ -70,6 +70,7 @@ const replacementMarkSchema = {
     inset: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
     insetX: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
     insetY: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
+    placement: enumeration('canvas-anchor', 'surface-quad'),
   },
 };
 const logosSchema = {
