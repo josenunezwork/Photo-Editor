@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bb8457305065316a037ea044e81ad7502413a194",
-  "editorRevision": "bb8457305065316a037ea044e81ad7502413a194",
+  "qualifiedBase": "96f6014fa91d75d91e25252484167fcda40f446f",
+  "editorRevision": "96f6014fa91d75d91e25252484167fcda40f446f",
   "files": [
     {
       "path": "index.html",
@@ -1741,8 +1741,8 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "381e133748e5523455c2be1cfddef4664c333d20659f14dce854ee7e64aa623c",
-      "bytes": 19733
+      "sha256": "73ae27a87517472c55f78e966ca47d59b0f71308bd3d797a8a0ef7d7d27bd4e1",
+      "bytes": 19935
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -2831,8 +2831,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
-      "sha256": "bb6ce084e20426ff83b71a44a08d0758e317ed8feab91a634afffe5e30b4b425",
-      "bytes": 22101
+      "sha256": "88b664b5834cae02b11f33066b3172cbbe9ae6a363403b13513ca5f7a5ca4dfb",
+      "bytes": 25138
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgress.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "f446519313660fe823c8a8b591468bb368b759e970073ce996d0915554c84554",
-      "bytes": 145492
+      "sha256": "403cc80d3b9c9b31c6d1f3bf6a5179eddbed66eef07d9b0b3687e092e4915eda",
+      "bytes": 145877
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -5476,8 +5476,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "91d188c23d417dbdf57bbd7cd6fcf27489e37593d53aa1ba598eefe5aa00be23",
-      "bytes": 75463
+      "sha256": "03bc4dc6f2bef8d2e70345d3b734f14555e0f9431d3675ba5bcc519418d21ea1",
+      "bytes": 75626
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5486,13 +5486,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "147467a2121ae766ed56579b4bf65edf73b95946fed61db44d365516c7acc90e",
-      "bytes": 22115
+      "sha256": "8876d7076930fc2eb19ba79b00925a116490f460d4200008bd400c08fdff92e2",
+      "bytes": 22300
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
-      "sha256": "a7d6c2c07b842f477c4f925f8c9a623784810fe4fe5209ad0a794a5948d10810",
-      "bytes": 12364
+      "sha256": "6013a8a75ee4fd0dac6d9dea63fabd96333685d6437ca2e5a4263fb23ea57d0b",
+      "bytes": 12740
     },
     {
       "path": "src/lib/automation/generalImage/localCriticProtocol.ts",
