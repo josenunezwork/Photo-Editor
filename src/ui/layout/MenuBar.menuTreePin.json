@@ -7796,6 +7796,15 @@
       {
         "items": [
           {
+            "label": "Preferences…",
+            "opensDialog": true
+          }
+        ],
+        "label": "Edit"
+      },
+      {
+        "items": [
+          {
             "label": "Keyboard Shortcuts",
             "shortcut": "?",
             "opensDialog": true

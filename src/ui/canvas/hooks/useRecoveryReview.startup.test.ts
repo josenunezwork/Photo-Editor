@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RecoveryInventoryReadResult, StoredSession } from '@/lib/platform/sessionRecovery';
+import { recordRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
 import { createDocument } from '@/model/Document';
 
 const readRecoveryInventory = vi.fn<() => Promise<RecoveryInventoryReadResult>>();
@@ -29,6 +30,7 @@ function restored(sessions: StoredSession[]) {
 describe('startup recovery tells, it does not open the review', () => {
   beforeEach(() => {
     readRecoveryInventory.mockReset();
+    window.sessionStorage.clear();
     useEditorStore.setState({ document: null, hubOpen: true });
     useDocumentTabsStore.getState().publish([], null);
   });
@@ -63,6 +65,66 @@ describe('startup recovery tells, it does not open the review', () => {
     await act(async () => { await Promise.resolve(); });
     expect(result.current.startupNotice).toBeNull();
     expect(result.current.open).toBe(false);
+  });
+
+  it('discloses that a just-written recovery copy can miss the edit completed before reload', async () => {
+    const earlierCopy = { ...offer('locker', 'Blue locker', Date.now()), layerCount: 2 };
+    recordRecoveryDeparture([['locker', []]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [earlierCopy] });
+    const restoreSessions = vi.fn(restored);
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.startupNotice?.message).toBe(copy.single('Blue locker', 'just now') + ' ' + copy.olderCopy);
+    act(() => { result.current.startupNotice!.onRestore(); });
+    expect(restoreSessions.mock.calls[0]![0]).toEqual([earlierCopy]);
+    await waitFor(() => expect(result.current.startupNotice).toBeNull());
+  });
+
+  it.each([
+    ['landed', 'departing-capture', false],
+    ['already committed', 'committed-focus-capture', false],
+    ['older', 'previous-capture', true],
+  ] as const)('checks the stored checkpoint identity when the %s capture is offered', async (_capture, checkpointId, mayMissLatestEdits) => {
+    const locker = {
+      ...offer('locker', 'Blue locker'),
+      kind: 'tiled-v2',
+      checkpointId,
+      tileDocumentId: 'recovery-v2/locker',
+    } as StoredSession;
+    recordRecoveryDeparture([['locker', ['departing-capture', 'committed-focus-capture']]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [locker, offer('other', 'Unrelated')] });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.startupNotice?.message).toBe(copy.waiting(2) + (mayMissLatestEdits ? ' ' + copy.olderCopies : ''));
+    act(() => { result.current.startupNotice!.onDismiss(); });
+    await act(async () => { await result.current.review(); });
+    expect(result.current.rows.map((row) => row.mayMissLatestEdits)).toEqual([mayMissLatestEdits, false]);
+    act(() => result.current.observeHandled(locker));
+    expect(readRecoveryDeparture().has('locker')).toBe(false);
+  });
+
+  it('reports a missing checkpoint even when the inventory has no offers', async () => {
+    recordRecoveryDeparture([['locker', []]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
+    const restoreSessions = vi.fn(restored);
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+
+    await waitFor(() => expect(result.current.startupNotice).toMatchObject({ message: copy.missing(1), actionLabel: copy.review }));
+    act(() => { result.current.startupNotice!.onRestore(); });
+    await waitFor(() => expect(result.current.open && result.current.phase === 'ready').toBe(true));
+    expect(result.current.notice).toBe(copy.missing(1));
+    expect(restoreSessions).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges missing coverage on Dismiss without forgetting unreviewed older copies', async () => {
+    recordRecoveryDeparture([['missing', []], ['older', []]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('older', 'Earlier')] });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    act(() => result.current.startupNotice!.onDismiss());
+    expect([...readRecoveryDeparture()]).toEqual([['older', []]]);
   });
 
   it('names exactly one checkpoint and restores it directly through the review restore, without opening the review', async () => {
