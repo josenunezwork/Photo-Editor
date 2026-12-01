@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "89b0b68047152d88472344453c8c19f3ce239cb5",
-  "editorRevision": "89b0b68047152d88472344453c8c19f3ce239cb5",
+  "qualifiedBase": "32cd9f23f418efec9cedc7b07889ed25136d5221",
+  "editorRevision": "32cd9f23f418efec9cedc7b07889ed25136d5221",
   "files": [
     {
       "path": "index.html",
@@ -1471,8 +1471,8 @@
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
-      "sha256": "6b1b68040a8ec8bd64e39251f29ad9326e5f74b83c56ed5376ee1350763ffba5",
-      "bytes": 19066
+      "sha256": "7480c9afd83493dc501b45848e57e8017b224a5b7505e539cae6f4962edd4ddd",
+      "bytes": 34626
     },
     {
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
@@ -1806,8 +1806,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Native.py",
-      "sha256": "761939416cf6bda1f07e949b531170d328189d23a43aa400c2d9c6c97d7a1c6b",
-      "bytes": 19842
+      "sha256": "ec8f26c3fff2fd6ff1022853c8268f2a7b318a4a3b800eac33d8cb543bc27565",
+      "bytes": 19991
     },
     {
       "path": "scripts/generalImageWorker/sam31Native_scores_test.py",
@@ -1816,8 +1816,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Runner.ts",
-      "sha256": "641d331f316ad9445b39f3fcf45c7a7b66903acfdc40b052146800fdebe25b41",
-      "bytes": 12731
+      "sha256": "d6238e7f05b3e3a2de628ed9b92654448caccbdf4c3f3826986ab9834fe37619",
+      "bytes": 15362
     },
     {
       "path": "scripts/generalImageWorker/samCleanup.ts",
@@ -1841,13 +1841,13 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "bc30411783c03f4f8b0e7cf26c558ae88754959a85d83c23fba91d064a9b74fc",
-      "bytes": 244248
+      "sha256": "5dd8536f7f773259e3e64959554f61c6eed36f60eb021d4a83b45205a06fdb00",
+      "bytes": 248009
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
-      "sha256": "df34f36cd96d4762269c44f92727defa6512b5a863a9223592394ad7b7cdad0b",
-      "bytes": 5344
+      "sha256": "814f9558240fa0600aff1c110f8a21845c83bc32b1c206771ab8c74b18a13062",
+      "bytes": 5942
     },
     {
       "path": "scripts/generalImageWorker/supportSetPreparation.ts",
@@ -4851,8 +4851,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "b610c8212c4abd05a0d2750f54562e589ea64daf9e116a94f5ecd9220d5cefa8",
-      "bytes": 44240
+      "sha256": "24d4f63e3aa262ec93c3c28d81b6c00915b0fc710770c034ece8c8a2f4ad64bf",
+      "bytes": 46247
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
