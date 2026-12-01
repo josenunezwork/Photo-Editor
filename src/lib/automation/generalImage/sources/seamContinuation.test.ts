@@ -167,8 +167,13 @@ describe('single witnessed seam continuation', () => {
     const across = vertical ? 'x' : 'y';
     expect(fitSeamContinuation({ ...marked, roi: matte.roi }, matte.alpha)?.transposed).toBe(vertical);
     const input = { layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals, sharePreviews: false };
-    const result = await runLayerCompetition(input);
+    const main = await runLayerCompetition(input);
+    const evidence = vi.fn();
+    const result = await runLayerCompetition({ ...input, writeLimit: () => matte.alpha,
+      smoothSurface: { evidence, confirmNative: () => false } });
     const winner = result!.winner;
+    expect(evidence).not.toHaveBeenCalled();
+    expect(winner.raster.data).toEqual(main!.winner.raster.data);
     expect(winner.proposal.sourceKind).toBe('fill:continue-seam');
     expect(winner.score.passedHardChecks).toBe(true);
     expect(winner.nativeReplay?.kind).toBe('seam');
@@ -176,10 +181,12 @@ describe('single witnessed seam continuation', () => {
     expect(error(winner.raster, truth, matte.alpha)).toBeLessThan(2);
     expect(error(winner.raster, truth, matte.alpha, across)).toBeLessThan(2);
 
-    const kept = applyRetainedMaskedPatch(native.marked, {
-      sourceSize: marked, roi: matte.roi, patch: winner.crop, mask: winner.alpha,
-      band: matte.band, detail: winner.proposal.detail, featherPx: 0, preserveCoverage: true, nativeReplay: winner.nativeReplay,
+    const keep = (candidate: typeof winner) => applyRetainedMaskedPatch(native.marked, {
+      sourceSize: marked, roi: matte.roi, patch: candidate.crop, mask: candidate.alpha,
+      band: matte.band, detail: candidate.proposal.detail, featherPx: 0, preserveCoverage: true, nativeReplay: candidate.nativeReplay,
     }, native.matte.alpha);
+    const kept = keep(winner);
+    expect(kept.data).toEqual(keep(main!.winner).data);
     expect(exteriorWrites(native.marked, kept, native.matte.alpha)).toBe(0);
     expect(error(kept, native.truth, native.matte.alpha)).toBeLessThan(4);
     expect(error(kept, native.truth, native.matte.alpha, across)).toBeLessThan(3);

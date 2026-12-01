@@ -7,6 +7,7 @@ import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGen
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
+import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { renderBackgroundLayerSource } from './sources/opSource';
 import { replayRailExtrusion } from './sources/railExtrusion';
 import { renderSeamContinuation } from './sources/seamContinuation';
@@ -251,6 +252,24 @@ export function applyRetainedMaskedPatch(
     const center = nativeRoi.y + y + 0.5;
     return (mapping ? mapping.toPreviewY(center) : center * scaleY) - workingRoi.y - 0.5;
   };
+  if (step.nativeReplay?.kind === 'smooth-surface') {
+    if (mapping || !step.mask || !fitAlpha || !limit || step.mask.length !== workingRoi.width * workingRoi.height
+      || limit.length !== fitAlpha.length || (permission && permission.length !== current.width * current.height)) return current;
+    const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
+    const { witness } = step.nativeReplay;
+    if (!confirmsSmoothSurface(crop, witness, mapX, mapY)) return current;
+    const protection = step.nativeProtection?.(nativeRoi, current);
+    if (step.nativeProtection && (!protection || protection.length !== limit.length)) return current;
+    const allowed = limit.map((value, i) => {
+      const x = nativeRoi.x + i % nativeRoi.width;
+      const y = nativeRoi.y + Math.floor(i / nativeRoi.width);
+      return protection?.[i] ? 0 : Math.min(value, permission?.[y * current.width + x] ?? 255);
+    });
+    const fill = renderSmoothSurface(crop, fitAlpha, allowed, witness, mapX, mapY);
+    return fill ? compositeDetailTransferPatch({
+      destination: current, roi: nativeRoi, alpha: fill.alpha, patch: fill.crop, detail: 'none',
+    }).raster : current;
+  }
   const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
   // Removal patches already carry the intended coverage. Softening it brings the removed pigment back.
   const smoothInside = !sameGrid && !mapping && !step.preserveCoverage
