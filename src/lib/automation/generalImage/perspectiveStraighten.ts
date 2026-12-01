@@ -1,6 +1,6 @@
 import { applyHomography, homographyFromUnitSquare, invertHomography, type Homography, type QuadCorners } from '@/lib/homography';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import { generalImagePerspectivePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 
 const MAX_DETECTION_SIDE = 640;
 const MAX_SLOPE = 0.36;
@@ -211,12 +211,12 @@ export function measurePerspectiveCorrection(image: RgbaImage, native: Size): Pe
 
 export function planPerspectiveFrame(source: RgbaImage, native: Size, preview: boolean): GeneralImageRetainedFrame | null {
   const correction = measurePerspectiveCorrection(source, native);
-  const output = correction && (preview ? generalImageFramePreviewSize(correction.output) : correction.output);
+  const output = correction && (preview ? generalImagePerspectivePreviewSize(source, correction.output) : correction.output);
   if (!correction || !output) return null;
   const transform = parseGeneralImageFrameTransform({
     source: { width: source.width, height: source.height },
     output, centerX: source.width / 2, centerY: source.height / 2, scale: 1, rotation: 0,
     perspective: correction.inverse,
-  }, !preview);
+  }, !preview, true);
   return transform ? Object.freeze({ transform, requestedSize: Object.freeze(correction.output), subjectMask: null }) : null;
 }

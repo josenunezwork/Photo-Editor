@@ -51,8 +51,9 @@ export function parseGeneralImageFrameOperation(program: string): GeneralImageFr
     ? { kind: 'crop', centerX: crop.centerX, centerY: crop.centerY, zoom: crop.zoom, rotation: crop.rotation } : null;
 }
 
-export function parseGeneralImageFrameTransform(value: unknown, native = false): GeneralImageFrameTransform | null {
-  const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'], optional: ['perspective'] });
+export function parseGeneralImageFrameTransform(value: unknown, native = false, allowPerspective = false): GeneralImageFrameTransform | null {
+  const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'],
+    optional: allowPerspective ? ['perspective'] : [] });
   const source = v && frameSize(v.source, native), output = v && frameSize(v.output, native);
   const matrix = v?.perspective === undefined ? undefined : readDenseDataArray(v.perspective, 9);
   if (matrix !== undefined && (!matrix || matrix.length !== 9 || !matrix.every(n => bounded(n, -4, 4)))) return null;
@@ -163,6 +164,10 @@ export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding
     width: requested.width - expansion.left - expansion.right,
     height: requested.height - expansion.top - expansion.bottom,
   }, expansion);
+  if (keep.transform.perspective) {
+    const preview = requested && generalImagePerspectivePreviewSize(source, requested);
+    return !!preview && sameFrameSize(pixels, preview) && !keep.subjectMask;
+  }
   return (expansion ? Boolean(expansionPreview && sameGeneralImageFrameTransform(keep.transform, expansionPreview))
       : !requested || sameFrameSize(pixels, generalImageFramePreviewSize(requested) ?? { width: 0, height: 0 })
         || keep.operationRaster !== undefined && sameFrameSize(keep.transform.source, keep.transform.output))
@@ -208,6 +213,15 @@ export function generalImageFramePreviewSize(size: Size): Size | null {
   if (generalImageByteLength(width, height) !== null) return { width, height };
   const scale = Math.sqrt(GENERAL_IMAGE_LIMITS.maxPixels / (width * height));
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+}
+
+/** A perspective preview uses the same crop as Keep within the captured sampling grid. */
+export function generalImagePerspectivePreviewSize(source: Size, requested: Size): Size | null {
+  const limit = generalImageFramePreviewSize(requested);
+  if (!limit) return null;
+  const scale = Math.min(1, source.width / requested.width, source.height / requested.height,
+    limit.width / requested.width, limit.height / requested.height);
+  return { width: Math.max(1, Math.floor(requested.width * scale)), height: Math.max(1, Math.floor(requested.height * scale)) };
 }
 
 /** Node and the editor may use different implementations of the trigonometric functions. */

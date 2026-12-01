@@ -14,7 +14,7 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize, isProportionalEnlargement, planGeneralImageExpansion } from './framing';
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize, generalImagePerspectivePreviewSize, isProportionalEnlargement, planGeneralImageExpansion } from './framing';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -1077,7 +1077,8 @@ export function evaluateProgramMeasuredChecks(
 
     if (expected) {
       const expectedPreview = expansion ? planGeneralImageExpansion(before, nativeSource, expansion)?.output
-        : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
+        : reframe.kind === 'perspective' ? generalImagePerspectivePreviewSize(before, expected)
+          : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
       const previewMatches =
         (after.width === expectedPreview?.width && after.height === expectedPreview.height)
         || (after.width === expected.width && after.height === expected.height);

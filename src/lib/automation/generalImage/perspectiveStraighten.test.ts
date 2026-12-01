@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { perspectiveRoomFixture as grid } from '@/test/perspectiveRoomFixture';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { parseGeneralImageFrameTransform } from './framing';
-import { renderGeneralImageFrame } from './framingRaster';
+import { renderGeneralImageFrame, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { parseGeneralImageDeliveryGateEvaluateRequest } from './deliveryGateProtocol';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 } from './deliveryGateTypes';
+import { encodeGeneralImagePixels } from './pixels';
 import { applyLayerReframe, createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import { measurePerspectiveCorrection } from './perspectiveStraighten';
 import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from './perspectiveStraightenRequest';
@@ -37,7 +40,7 @@ function maxMeasuredRailAngle(raster: RgbaImage): number {
 describe('perspective straightening', () => {
   it('rectifies seven independently measured rails in preview and native pixels with no new transparent edge', () => {
     const source = grid();
-    const native = grid(6);
+    const native = grid(2);
     const correction = measurePerspectiveCorrection(source, native);
     expect(correction).toMatchObject({ verticalLines: 7 });
     expect(correction!.horizontalLines).toBeGreaterThanOrEqual(2);
@@ -71,8 +74,27 @@ describe('perspective straightening', () => {
   it('rejects projective coordinates that cross the horizon or sample outside the source', () => {
     const source = { width: 320, height: 240 };
     const raw = { source, output: source, centerX: 160, centerY: 120, scale: 1, rotation: 0 };
-    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0, 0, 1, 0, 0, -2, 1] })).toBeNull();
-    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0.05, 0, 1, 0, 0, 0, 1] })).toBeNull();
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0, 0, 1, 0, 0, -2, 1] }, false, true)).toBeNull();
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0.05, 0, 1, 0, 0, 0, 1] }, false, true)).toBeNull();
+  });
+
+  it('aligns the identity check mask with the photometric crop without admitting it as an edit mask', () => {
+    const source = { width: 20, height: 20 }, output = { width: 10, height: 10 };
+    const frame = { source, output, centerX: 10, centerY: 10, scale: 1, rotation: 0,
+      perspective: [0.5, 0, 0.25, 0, 0.5, 0.25, 0, 0.04, 1] };
+    expect(parseGeneralImageFrameTransform(frame)).toBeNull();
+    const admitted = parseGeneralImageDeliveryGateEvaluateRequest({ version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2,
+      taskId: 'perspective', sourceSha256: 'a'.repeat(64), promptsSha256: 'b'.repeat(64),
+      candidate: encodeGeneralImagePixels(10, 10, new Uint8Array(400)), targetAlpha8Base64: null, frame });
+    expect(admitted?.frame?.perspective).toEqual(frame.perspective);
+    const alpha = new Uint8Array(400);
+    alpha[0] = 255;
+    alpha[10 * 20 + 10] = 255;
+    const warped = warpGeneralImageFrameMask(alpha, admitted!.frame!);
+    expect(warped.retained).toBe(0.5);
+    expect(warped.mask[5 * 10 + 5]).toBe(255);
+    expect(warped.mask.filter(Boolean)).toHaveLength(1);
+    expect(() => warpGeneralImageFrameMaskOnto(alpha, admitted!.frame!, source, output, true)).toThrow();
   });
 
   it('rejects a selection and post-frame layers before touching the source', async () => {
@@ -124,5 +146,8 @@ describe('perspective request routing', () => {
     'Fix the keystone without cropping.',
     'Correct the perspective by 2°.',
     'Straighten these verticals. Remove the logo.',
+    'Straighten only the vertical lines in the cabinet.',
+    'Fix the perspective while preserving the label.',
+    'Straighten the leaning shelves without touching the neighboring products.',
   ])('refuses an unsupported scope for %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBe('unsupported-scope'));
 });

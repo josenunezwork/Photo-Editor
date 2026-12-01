@@ -57,10 +57,10 @@ describe('layerProgramContract', () => {
     expect(reply).not.toBeNull();
     const requestedScene = { ...baseScene, perspective: true as const };
     const context = { ...planContext, scene: requestedScene };
-    const schema = JSON.stringify(generalImageLayerProgramSchema(context));
+    const schema = JSON.stringify(generalImageLayerProgramSchema(context, false));
     expect(schema).toContain('"perspective"');
     expect(schema.length).toBeLessThan(55 * 1024);
-    expect(JSON.stringify(generalImageLayerProgramSchema(planContext))).not.toContain('"perspective"');
+    expect(JSON.stringify(generalImageLayerProgramSchema(planContext, false))).not.toContain('"perspective"');
     expect(generalImageLayerProgramReplyAllowed(reply, context, false)).toBe(true);
     expect(generalImageLayerProgramReplyAllowed(reply, planContext, false)).toBe(false);
     expect(generalImageLayerProgramReplyAllowed(reply, { ...context, scene: { ...requestedScene, hasUserMask: true } }, false)).toBe(false);
