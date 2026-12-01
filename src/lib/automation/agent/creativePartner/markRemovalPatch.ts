@@ -1,5 +1,5 @@
 import { applyCapabilityExclusionMask, localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
-import { proposeDetachedCornerMarks, proposeDetachedMarginMarks, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
+import { BRAND_MARK_RULES, proposeDetachedCornerMarks, proposeDetachedMarginMarks, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import { dilate } from '@/lib/marketplace/morphology';
 import { MARK_REMOVAL_INITIAL_PERMILLE, type MarkRemovalRequest } from './markRemovalRequest';
 
@@ -11,6 +11,8 @@ export interface MarkRemovalPatch {
   readonly rgba: Uint8Array;
   readonly core: Uint8Array;
 }
+
+const INK_DISTANCE = 12;
 
 export function prepareMarkRemovalPatch(source: BrandMarkRaster, request: MarkRemovalRequest): MarkRemovalPatch | null {
   if (!request.supported) return null;
@@ -36,6 +38,28 @@ export function prepareMarkRemovalPatch(source: BrandMarkRaster, request: MarkRe
   const top = Math.max(0, Math.floor((box.y - 1) * scaleY));
   const right = Math.min(width, Math.ceil((box.x + box.width + 1) * scaleX));
   const bottom = Math.min(height, Math.ceil((box.y + box.height + 1) * scaleY));
+  const distance = (p: number) => Math.max(Math.abs(rgba[p]! - backgroundRgb[0]), Math.abs(rgba[p + 1]! - backgroundRgb[1]),
+    Math.abs(rgba[p + 2]! - backgroundRgb[2]));
+  // Allow a faint diagonal speck only if the next native row or column breaks the connection.
+  const hasBackdropOutside = (x: number, y: number, dx: number, dy: number) => {
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || nx >= width || ny < 0 || ny >= height || distance((ny * width + nx) * 4) > INK_DISTANCE) return false;
+    let inkAlongEdge = 0;
+    for (const offset of [-1, 1]) {
+      const sx = nx + offset * dy, sy = ny + offset * dx;
+      if (sx < 0 || sx >= width || sy < 0 || sy >= height) continue;
+      if (distance(((sy - dy) * width + sx - dx) * 4) > INK_DISTANCE) inkAlongEdge++;
+      const sideDistance = distance((sy * width + sx) * 4);
+      if (sideDistance > BRAND_MARK_RULES.inkDistance) return false;
+      if (sideDistance <= INK_DISTANCE) continue;
+      for (let across = -1; across <= 1; across++) {
+        const ox = sx + dx + across * dy, oy = sy + dy + across * dx;
+        if (ox < 0 || ox >= width || oy < 0 || oy >= height || distance((oy * width + ox) * 4) > INK_DISTANCE) return false;
+      }
+    }
+    // A pale rail can follow the edge without crossing it.
+    return inkAlongEdge < 2;
+  };
   const mask = new Uint8Array(width * height);
   let red = 0;
   let ink = 0;
@@ -43,12 +67,19 @@ export function prepareMarkRemovalPatch(source: BrandMarkRaster, request: MarkRe
     for (let x = left; x < right; x++) {
       const i = y * width + x;
       const p = i * 4;
-      const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
-      if (Math.max(Math.abs(r - backgroundRgb[0]), Math.abs(g - backgroundRgb[1]), Math.abs(b - backgroundRgb[2])) <= 12) continue;
-      // An ink stroke leaving the padded candidate box could belong to an adjacent object.
-      if (x === left || x === right - 1 || y === top || y === bottom - 1) return null;
+      const pixelDistance = distance(p);
+      if (pixelDistance <= INK_DISTANCE) continue;
+      if (x === left || x === right - 1 || y === top || y === bottom - 1) {
+        // Faint corner ringing can straddle the padded edge. A stroke must still be bounded by paper at native resolution.
+        if (!('corner' in mark) || pixelDistance > BRAND_MARK_RULES.inkDistance
+          || (x === left && !hasBackdropOutside(x, y, -1, 0))
+          || (x === right - 1 && !hasBackdropOutside(x, y, 1, 0))
+          || (y === top && !hasBackdropOutside(x, y, 0, -1))
+          || (y === bottom - 1 && !hasBackdropOutside(x, y, 0, 1))) return null;
+      }
       mask[i] = 1;
       ink++;
+      const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
       if (r > g + 25 && r > b + 25) red++;
     }
   }
