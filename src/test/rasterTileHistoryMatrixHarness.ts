@@ -16,7 +16,6 @@ import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { selectByColor } from '@/tools/select/fuzzy';
 import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import { useCanvasInteraction, useCanvasInteractionState } from '@/ui/canvas/hooks/useCanvasInteraction';
-import { eraseCoverageForTarget } from '@/ui/canvas/overlay/overlayPainters';
 import { commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 import { coverageFromSelection, fillSelectionRegion, selectionValue } from '@/ui/canvas/pixelOps/coverage';
 import {
@@ -794,7 +793,7 @@ export function executeOrderedToolPairMatrix(
         const target = { layer: liveLayer, kind: 'layer' as const, width: sourceSize.w, height: sourceSize.h, offset: liveLayer.offset };
         const eraseCoverage = currentDoc.selection
           ? coverageFromSelection(target, colorMatch, arenaMask, false)
-          : eraseCoverageForTarget(target, arenaMask);
+          : coverageFromSelection(target, arenaMask, null, true);
         const backupId = createId('cut-backup');
         bridge.copyLayer(liveLayer.id, backupId);
         bridge.applyCoverage(liveLayer.id, 'layer', sourceSize.w, sourceSize.h, eraseCoverage, [0, 0, 0, 0], 1, true);
