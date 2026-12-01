@@ -82,6 +82,7 @@ import {
 import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
   classifyCompetitionKind,
@@ -1577,7 +1578,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     });
                     const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
                     const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
-                    cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
+                    cache.set(runningDigest, winningLayerHash, {
+                      raster: competed.winner.raster, patch: competed.winner.crop,
+                      patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay,
+                      preserveCoverage: competed.winner.preserveCoverage,
+                    });
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     // A runner-up is a whole draft only at the end of the program. Earlier choices would require
@@ -1586,7 +1591,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       && (section === 'post' || (!activeProgram.reframe && activeProgram.post.length === 0))) {
                       const distinct = [competed.winner.raster.data];
                       for (const runner of passingRunners) {
-                        const { raster, crop, alpha, nativeReplay, proposal } = runner;
+                        const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal } = runner;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
@@ -1596,7 +1601,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                           option: proposal.id.slice(layer.id.length + 1),
                           parentDigest: runningDigest,
                           layerHash: computeLayerHash(runnerLayer, runnerMatteDigest, 'preview'),
-                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay },
+                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
                         });
                       }
                     }
@@ -2732,9 +2737,10 @@ export function computeRasterMeanAbsError(a: Raster, b: Raster): number {
 }
 
 /** Adapts L1's real `SceneModel.groundPartQuery` into L4's `PartQueryResolver` seam. */
-export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQueryResolver {
+export function createSceneModelQueryResolver(sceneModel: SceneModel, nativeMarkRead?: NativeMarkRead): PartQueryResolver {
   return async (entry, signal, context): Promise<GroundedQueryOutcome> => {
-    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal, context);
+    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal,
+      context?.nativeMarkRemoval && nativeMarkRead ? { ...context, nativeMarkRead } : context);
     if (result.status === 'resolved') {
       const first = result.parts[0];
       return Object.freeze({
