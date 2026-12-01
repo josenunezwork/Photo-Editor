@@ -459,7 +459,7 @@ describe('ExportDialog', () => {
     const view = renderExportDialog(props);
     await fillExportQueue(user, 2);
     await user.type(screen.getByRole('textbox', { name: EXPORT_WORKSPACE_COPY.presetName }), 'Two sizes');
-    await user.click(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.save, exact: true }));
+    await user.click(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.save }));
     const inventory = () => screen.getByRole('combobox', { name: EXPORT_PRESET_INVENTORY_COPY.label });
     const saved = () => within(inventory()).getByRole('option', { name: /Two sizes/u });
     expect((saved() as HTMLOptionElement).selected).toBe(true);
