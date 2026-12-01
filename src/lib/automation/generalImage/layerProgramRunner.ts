@@ -16,6 +16,7 @@ import {
   type GeneralImageRetainedFrame,
 } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -142,6 +143,7 @@ export interface LayerProgramExecutionResult {
   readonly postReframeRaster?: Raster | null;
   readonly retainedPatches: readonly RetainedProgramPatchLayer[];
   readonly retainedAdjustments: readonly RetainedProgramAdjustmentLayer[];
+  readonly productInterior?: CompositeProductInterior;
   readonly aborted: boolean;
 }
 
@@ -172,7 +174,7 @@ export interface LayerProgramRunnerDeps {
   readonly recolorTargets?: ReadonlyMap<string, RecolorTarget>;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: Readonly<{ alpha: Uint8Array; size: Size; nativeRect?: PixelRect }> | null;
   /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
   readonly onPartialPreview?: LayerProgramPartialListener;
   /** Optional abort signal cancelling async source execution cleanly. */
@@ -661,8 +663,7 @@ function generativeDetailExclusion(
 }
 
 function hasCompositeGrounding(program: LayerProgram): boolean {
-  return [...program.pre, ...program.post].some(layer =>
-    layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'ground-composite');
+  return [...program.pre, ...program.post].some(isGroundCompositeLayer);
 }
 
 function generativeProtection(layer: Layer, atlas: PartAtlas, composite: boolean): MatteExpr | undefined {
@@ -913,9 +914,18 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   }
   const recolorTargets = input.recolorTargets ?? resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
-  const composite = hasCompositeGrounding(program);
+  const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
+  const product = grounding ? resolveCompositeProduct(atlas, grounding, [...program.pre, ...program.post], input.writePermissionMask) : null;
+  if (grounding && (!product || program.reframe)) {
+    throw new LayerSourceRefusedError(grounding.id, 'op:ground-composite', COPY.protectedContentUnresolved);
+  }
+  const protectedProduct = program.reframe ? null : product;
+  const productInterior = protectedProduct?.interior;
+  const sourceRoi = { x: 0, y: 0, width: source.width, height: source.height };
+  const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
+    ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
-  const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
+  const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
@@ -931,6 +941,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const emitStepPartial = (layerId: string, raster: Raster) => {
     const stepIndex = completedSteps;
     completedSteps += 1;
+    if (previewInterior) assertCompositeProductBytes(source.data, raster.data, previewInterior);
     if (target !== 'preview' || !input.onPartialPreview || isStale()) return;
     const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
     if (!encoded) return;
@@ -945,6 +956,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       },
       {
         expectedSize: { width: raster.width, height: raster.height },
+        productInterior,
         signal,
         isSteerEpochCurrent,
       },
@@ -969,7 +981,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const generative = isGenerativePatch(layer);
       const referenceTone = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look';
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
-      const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
+      const protection = generative ? generativeProtection(layer, sectionAtlas, Boolean(grounding)) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
       const measuredCollar = hasMeasuredMarkCollar(layer);
       const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
@@ -981,7 +993,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
         : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
       if (generative) {
-        const requireProtection = !extension && (composite || input.requireGenerativeProtection === true);
+        const requireProtection = !extension && (Boolean(grounding) || input.requireGenerativeProtection === true);
         const protectedMatte = protection
           ? clampGenerativeMatte(matte, resolveMatte(protection, undefined, sectionAtlas, matteGrid), size, requireProtection)
           : null;
@@ -1031,14 +1043,18 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const surface = markTarget && userScoped && layer.kind === 'patch' && 'inpaint' in layer.source
         ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped),
           !layer.protect && !layer.over) : null;
-      const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
+      const scopedWriteLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
+      const groundComposite = isGroundCompositeLayer(layer);
+      const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current);
+      const writeLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
+        : productLimit ?? scopedWriteLimit;
       const effectiveMatte = (referenceTone || generative || measuredCollar || markTarget || recolor || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
-      const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
+      const scopedNativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
         const nativeFrame = nativeFrameFor(output);
         if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
@@ -1055,6 +1071,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission, markTarget)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
+      const nativeWriteLimit = protectedProduct ? (roi: PixelRect, output: Size) => {
+        const allowed = protectedProduct.writeLimit(roi, output);
+        return scopedNativeWriteLimit ? limitWriteAlpha(scopedNativeWriteLimit(roi, output), allowed) : allowed;
+      } : scopedNativeWriteLimit;
       const basePatchWriteLimit = measuredCollar && nativeWriteLimit
         ? (roi: PixelRect, raster: Raster) => {
           const nativeFrame = nativeFrameFor(raster);
@@ -1204,6 +1224,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
             raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where, recolorTarget,
+            ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
@@ -1407,6 +1428,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     postReframeRaster,
     retainedPatches: Object.freeze(retainedPatches),
     retainedAdjustments: Object.freeze(retainedAdjustments),
+    ...(productInterior ? { productInterior } : {}),
     aborted: false,
   });
 }
@@ -1420,6 +1442,7 @@ export function emitFencedPartialPreview(
   frame: LayerProgramPartialFrame,
   options: Readonly<{
     expectedSize: Size;
+    productInterior?: CompositeProductInterior;
     signal?: AbortSignal;
     isSteerEpochCurrent?: (epoch: number) => boolean;
   }>,
@@ -1427,17 +1450,13 @@ export function emitFencedPartialPreview(
   if (!listener || options.signal?.aborted) return false;
   if (options.isSteerEpochCurrent && !options.isSteerEpochCurrent(frame.steerEpoch)) return false;
   if (frame.pixels.width !== options.expectedSize.width || frame.pixels.height !== options.expectedSize.height) return false;
-  listener(Object.freeze({
-    layerId: frame.layerId,
-    steerEpoch: frame.steerEpoch,
-    index: frame.index,
-    total: frame.total,
-    pixels: Object.freeze({
-      width: frame.pixels.width,
-      height: frame.pixels.height,
-      rgbaBase64: frame.pixels.rgbaBase64,
-    }),
-  }));
+  const pixels = Object.freeze({
+    width: frame.pixels.width,
+    height: frame.pixels.height,
+    rgbaBase64: frame.pixels.rgbaBase64,
+  });
+  if (options.productInterior) bindCompositeProductPreview(pixels, options.productInterior);
+  listener(Object.freeze({ layerId: frame.layerId, steerEpoch: frame.steerEpoch, index: frame.index, total: frame.total, pixels }));
   return true;
 }
 
