@@ -527,7 +527,9 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     const exposureOnly = evaluateProgramMeasuredChecks({ before, after, program: makeProgram({ pre: [exposure] }) });
     expect(exposureOnly.measurements.backgroundChecks).toEqual([]);
 
-    const reframe: ReframeSpec = { kind: 'frame', width: 104, height: 96, padding: 'auto' };
+    const reframe: Extract<ReframeSpec, { kind: 'frame' }> = {
+      kind: 'frame', width: 104, height: 96, square: false, margin: null, marginPixels: null, padding: 'auto',
+    };
     const framed = solidRaster(104, 96, [245, 245, 245], 0);
     for (let y = 0; y < after.height; y++) {
       framed.data.set(after.data.subarray(4 * (y * after.width + 24), 4 * (y + 1) * after.width), 4 * y * framed.width);
