@@ -57,12 +57,12 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: '66e80ba3214a0c853b7737dd98e0a50da4fe65d6be8c2ada3574f445678c6c0f',
+    equivalent: 'c331ac947f3b082dd3e9c942919ac80177a1ca9236df904804c24abd89e74fb9',
   }],
-  // Placement is opt-in in the saved Look. The absent field uses the qualified algorithms.
+  // Placement is opt-in. The visibility advisory measures new replacement artwork without changing its native composition.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {
     qualified: 'b26066bc243c7b03ca921aa89abf8e655f4a9487dba300fbfcf5af9ec1831355',
-    equivalent: '1637836188b5d779068740846c7a37f232bc904da5bc8c2baaace7174f5dff4c',
+    equivalent: '010ef58fe0c2cd0e52fd947655e6bb6c3bccf4fa3b4a909162cd713b165ffd72',
   }],
   ['src/lib/automation/generalImage/methodLocalSubject.ts', {
     qualified: 'f4979710f4b32b2056d490c7cfc94d91a4985d78d41f17b92421b349991d7465',
@@ -111,9 +111,14 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b',
   }],
   ['src/lib/marketplace/toneMatch.ts', {
-    // Comparable views are opt-in for batch inputs. The qualified unlabelled samples keep their correction and raster digests.
+    // Qualified unlabelled samples still match the correction and raster digests in toneMatch.test.ts.
     qualified: '186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9',
-    equivalent: '9afa4e1e89c01f60d9d590b3771f336894704443b0eb03e3e8585324a5bad7ae',
+    equivalent: '28aa5b2f39cca9be8f896267c43f5592649e4f0209544dc6a56601aa5826e1fd',
+  }],
+  ['src/lib/marketplace/plainBackgroundCutout.ts', {
+    // Studio illumination adds separate fit and verification helpers without changing the qualified cutout.
+    qualified: 'af1ee0e0afecfa20a299daf28f27ec2907d289e355ff47f74b2f5594b87732eb',
+    equivalent: '58748614b859c81878c9b56bf11b7346061dbc81827f103a2fbc8933ae8d766f',
   }],
   ['src/lib/selection/subjectBackgroundFill.ts', {
     // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
