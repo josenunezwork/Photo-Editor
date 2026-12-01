@@ -60,13 +60,15 @@ const DESTRUCTIVE_ACTION = 'Rasterize text layer';
 
 let restoreCanvas: (() => void) | null = null;
 
-function CanvasActionsFixture({ actions }: { actions: CanvasActions }) {
+type TextDraftCanvasActions = Pick<CanvasActions, 'hasInlineTextDraft' | 'showToast'>;
+
+function CanvasActionsFixture({ actions }: { actions: TextDraftCanvasActions }) {
   const { setActions } = useCanvasActionsRegistry();
-  useLayoutEffect(() => { setActions(actions); }, [actions, setActions]);
+  useLayoutEffect(() => { setActions(actions as CanvasActions); }, [actions, setActions]);
   return null;
 }
 
-function renderInspectorWithTextLayer(actions?: CanvasActions): void {
+function renderInspectorWithTextLayer(actions?: TextDraftCanvasActions): void {
   useEditorStore.getState().newDocument(120, 60, 'transparent');
   useEditorStore.getState().addTextLayer({ content: 'Headline' });
 
@@ -121,20 +123,24 @@ describe('Inspector text quick actions', () => {
     let draftDocumentId: string | undefined;
     const hasInlineTextDraft = vi.fn((documentId: string) => documentId === draftDocumentId);
     const showToast = vi.fn();
-    renderInspectorWithTextLayer({ hasInlineTextDraft, showToast } as unknown as CanvasActions);
+    renderInspectorWithTextLayer({ hasInlineTextDraft, showToast });
     const before = useEditorStore.getState();
     const document = before.document!;
     const layerId = before.activeLayerId!;
     draftDocumentId = document.id;
 
     const right = screen.getByRole('radio', { name: 'Align text right' });
-    for (const control of [right, quickAction('Center text in canvas'), quickAction('Text to selection'), quickAction(DESTRUCTIVE_ACTION)]) {
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) }));
+    for (const control of [
+      right, quickAction('Center text in canvas'), quickAction('Text to selection'), quickAction(DESTRUCTIVE_ACTION),
+      quickAction('Nudge layer right 1 px'),
+    ]) {
       fireEvent.click(control);
       expect(useEditorStore.getState().document).toBe(document);
       expect(useEditorStore.getState().history).toBe(before.history);
     }
-    expect(hasInlineTextDraft.mock.calls).toEqual(Array.from({ length: 4 }, () => [document.id]));
-    expect(showToast.mock.calls).toEqual(Array.from({ length: 4 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
+    expect(hasInlineTextDraft.mock.calls).toEqual(Array.from({ length: 5 }, () => [document.id]));
+    expect(showToast.mock.calls).toEqual(Array.from({ length: 5 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
 
     act(() => {
       expect(before.commitTextSplices(layerId, {
@@ -159,7 +165,7 @@ describe('Inspector text quick actions', () => {
   it('keeps Inspector content readable without opening a competing text draft', () => {
     const hasInlineTextDraft = vi.fn(() => true);
     const showToast = vi.fn();
-    renderInspectorWithTextLayer({ hasInlineTextDraft, showToast } as CanvasActions);
+    renderInspectorWithTextLayer({ hasInlineTextDraft, showToast });
     const before = useEditorStore.getState();
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: textPlacementCopy.layerContent });
 

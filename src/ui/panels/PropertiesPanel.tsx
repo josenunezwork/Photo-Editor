@@ -1667,6 +1667,23 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
 // ── 4. Geometry and layout frames ────────────────────────────────────────────
 
+function inspectorTextDraftAdmission(actions: ReturnType<typeof useCanvasActions>) {
+  // Inspector edits would replace the exact document that the canvas draft must commit against.
+  const canvasDraftIsOpen = () => {
+    const documentId = useEditorStore.getState().document?.id;
+    return !!documentId && actions?.hasInlineTextDraft?.(documentId) === true;
+  };
+  const admitInspectorEdit = () => {
+    if (!canvasDraftIsOpen()) return true;
+    actions?.showToast(textPlacementCopy.finishCanvasDraft, 'info');
+    return false;
+  };
+  const runInspectorEdit = (edit: () => void) => {
+    if (admitInspectorEdit()) edit();
+  };
+  return { canvasDraftIsOpen, admitInspectorEdit, runInspectorEdit };
+}
+
 function LayerPositionSection({
   handoffOpen,
   hasSelection,
@@ -1679,6 +1696,7 @@ function LayerPositionSection({
   onHandoffOpenChange: (open: boolean) => void;
 }) {
   const actions = useCanvasActions();
+  const { runInspectorEdit } = inspectorTextDraftAdmission(actions);
   const alignLayer = useEditorStore((state) => state.alignLayer);
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
   const centerLayer = useEditorStore((state) => state.centerLayer);
@@ -1712,14 +1730,14 @@ function LayerPositionSection({
     }
   };
   const nudgeLayer = (dx: number, dy: number) => {
-    setLayerOffset(layer.id, { x: layer.offset.x + dx, y: layer.offset.y + dy });
+    runInspectorEdit(() => setLayerOffset(layer.id, { x: layer.offset.x + dx, y: layer.offset.y + dy }));
   };
   const centerButton = (target: LayerAlignTarget, label: string, disabledReason: string | null) => (
     <TooltipButton
       className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
       disabled={Boolean(disabledReason)}
       label={label}
-      onClick={() => centerLayer(layer.id, target)}
+      onClick={() => runInspectorEdit(() => centerLayer(layer.id, target))}
       tooltip={disabledReason ?? label}
     >
       <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1737,7 +1755,7 @@ function LayerPositionSection({
       disabled={Boolean(disabledReason)}
       icon={icon}
       label={label}
-      onClick={() => alignLayer(layer.id, kind, target)}
+      onClick={() => runInspectorEdit(() => alignLayer(layer.id, kind, target))}
       tooltip={disabledReason ?? label}
     />
   );
@@ -1756,7 +1774,7 @@ function LayerPositionSection({
               icon={<LayerAnchorGlyph anchor={option.anchor} />}
               key={target + '-' + option.anchor}
               label={label}
-              onClick={() => snapLayerToAnchor(layer.id, option.anchor, target)}
+              onClick={() => runInspectorEdit(() => snapLayerToAnchor(layer.id, option.anchor, target))}
               tooltip={disabledReason ?? label}
             />
           );
@@ -1815,7 +1833,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={canvasDisabled}
           label="Rotate layer left 90 degrees"
-          onClick={() => rotateLayerByDegrees(layer.id, -90)}
+          onClick={() => runInspectorEdit(() => rotateLayerByDegrees(layer.id, -90))}
           tooltip={canvasDisabledReason ?? 'Rotate layer left 90 degrees'}
         >
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1825,7 +1843,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={canvasDisabled}
           label="Reset layer transform"
-          onClick={() => resetLayerTransform(layer.id)}
+          onClick={() => runInspectorEdit(() => resetLayerTransform(layer.id))}
           tooltip={canvasDisabledReason ?? 'Reset layer position and rotation'}
         >
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1835,7 +1853,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={canvasDisabled}
           label="Rotate layer right 90 degrees"
-          onClick={() => rotateLayerByDegrees(layer.id, 90)}
+          onClick={() => runInspectorEdit(() => rotateLayerByDegrees(layer.id, 90))}
           tooltip={canvasDisabledReason ?? 'Rotate layer right 90 degrees'}
         >
           <RotateCw aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1847,7 +1865,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={canvasDisabled}
           label="Flip layer horizontal"
-          onClick={() => flipLayer(layer.id, 'horizontal')}
+          onClick={() => runInspectorEdit(() => flipLayer(layer.id, 'horizontal'))}
           tooltip={canvasDisabledReason ?? 'Flip layer horizontal'}
         >
           <FlipHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1857,7 +1875,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={canvasDisabled}
           label="Flip layer vertical"
-          onClick={() => flipLayer(layer.id, 'vertical')}
+          onClick={() => runInspectorEdit(() => flipLayer(layer.id, 'vertical'))}
           tooltip={canvasDisabledReason ?? 'Flip layer vertical'}
         >
           <FlipVertical aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1869,7 +1887,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={Boolean(fitCanvasDisabledReason)}
           label="Fit layer to canvas"
-          onClick={() => fitLayerToBounds(layer.id)}
+          onClick={() => runInspectorEdit(() => fitLayerToBounds(layer.id))}
           tooltip={fitCanvasDisabledReason ?? 'Fit pixel layer inside the canvas'}
         >
           <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1879,7 +1897,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={Boolean(fitSelectionDisabledReason)}
           label="Fit layer to selection"
-          onClick={() => fitLayerToBounds(layer.id, 'selection')}
+          onClick={() => runInspectorEdit(() => fitLayerToBounds(layer.id, 'selection'))}
           tooltip={fitSelectionDisabledReason ?? 'Fit pixel layer inside the selection'}
         >
           <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1891,7 +1909,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={Boolean(fillCanvasDisabledReason)}
           label="Fill layer to canvas"
-          onClick={() => fillLayerToBounds(layer.id)}
+          onClick={() => runInspectorEdit(() => fillLayerToBounds(layer.id))}
           tooltip={fillCanvasDisabledReason ?? 'Fill canvas by cropping this pixel layer'}
         >
           <Crop aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1901,7 +1919,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={Boolean(fillSelectionDisabledReason)}
           label="Fill layer to selection"
-          onClick={() => fillLayerToBounds(layer.id, 'selection')}
+          onClick={() => runInspectorEdit(() => fillLayerToBounds(layer.id, 'selection'))}
           tooltip={fillSelectionDisabledReason ?? 'Fill selection by cropping this pixel layer'}
         >
           <Crop aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1913,7 +1931,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={Boolean(cropCanvasDisabledReason)}
           label="Crop layer to canvas"
-          onClick={() => cropLayerToBounds(layer.id)}
+          onClick={() => runInspectorEdit(() => cropLayerToBounds(layer.id))}
           tooltip={cropCanvasDisabledReason ?? 'Trim this pixel layer to the canvas bounds'}
         >
           <Scissors aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1923,7 +1941,7 @@ function LayerPositionSection({
           className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           disabled={Boolean(cropSelectionDisabledReason)}
           label="Crop layer to selection"
-          onClick={() => cropLayerToBounds(layer.id, 'selection')}
+          onClick={() => runInspectorEdit(() => cropLayerToBounds(layer.id, 'selection'))}
           tooltip={cropSelectionDisabledReason ?? 'Trim this pixel layer to the selection bounds'}
         >
           <Scissors aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2135,19 +2153,7 @@ function TextEditorSection({
   const contentTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const contentId = useId();
   const formatCancelRef = useRef<HTMLButtonElement>(null);
-  // Inspector edits would replace the exact document that the canvas draft must commit against.
-  const canvasDraftIsOpen = () => {
-    const documentId = useEditorStore.getState().document?.id;
-    return !!documentId && actions?.hasInlineTextDraft?.(documentId) === true;
-  };
-  const admitInspectorTextEdit = () => {
-    if (!canvasDraftIsOpen()) return true;
-    actions?.showToast(textPlacementCopy.finishCanvasDraft, 'info');
-    return false;
-  };
-  const runInspectorTextEdit = (edit: () => void) => {
-    if (admitInspectorTextEdit()) edit();
-  };
+  const { canvasDraftIsOpen, admitInspectorEdit, runInspectorEdit } = inspectorTextDraftAdmission(actions);
   const textContentIsSettled = () => !canvasDraftIsOpen() && !contentComposingRef.current && !contentBlurPendingRef.current
     && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0;
   const selectedTextFormatting = useSelectedTextFormatting({
@@ -2209,7 +2215,7 @@ function TextEditorSection({
   useEffect(() => { contentDraftRef.current = contentDraft; }, [contentDraft]);
   const text = layer.text;
 
-  const update = (partial: Partial<NonNullable<Layer['text']>>) => runInspectorTextEdit(() => setTextContent(layer.id, partial));
+  const update = (partial: Partial<NonNullable<Layer['text']>>) => runInspectorEdit(() => setTextContent(layer.id, partial));
   const commitContentDraft = () => {
     if (contentCancelledRef.current) {
       contentCancelledRef.current = false;
@@ -2221,7 +2227,7 @@ function TextEditorSection({
 
     const draft = contentDraftRef.current;
     if (!draft) return;
-    if (draft.session.current.spliceCount > 0 && !admitInspectorTextEdit()) {
+    if (draft.session.current.spliceCount > 0 && !admitInspectorEdit()) {
       const retained = { ...draft, retainAfterRefusal: true };
       contentDraftRef.current = retained;
       setContentDraft(retained);
@@ -2305,7 +2311,7 @@ function TextEditorSection({
       });
     },
     onRejected: (rejection: TextInputRejected) => {
-      if (admitInspectorTextEdit()) actions?.showToast(textInputRefusalMessage(rejection.reason), 'error');
+      if (admitInspectorEdit()) actions?.showToast(textInputRefusalMessage(rejection.reason), 'error');
     },
     value: contentDraft?.session.current.currentText.content ?? text?.content ?? '',
   });
@@ -2369,7 +2375,7 @@ function TextEditorSection({
         }}
         onChange={() => undefined}
         onFocus={(event) => {
-          if (!currentDocument || !text || layer.locked || !admitInspectorTextEdit()) return;
+          if (!currentDocument || !text || layer.locked || !admitInspectorEdit()) return;
           const retained = contentDraftRef.current;
           if (retained && retained.layerId === layer.id && retained.document.id === currentDocument.id && (retained.document === currentDocument || retained.retainAfterRefusal)) return;
           const node = event.currentTarget;
@@ -2429,16 +2435,16 @@ function TextEditorSection({
       </Dialog> : null}
       <div className="space-y-1.5" data-inspector-text-quick-actions="true">
         <div aria-label="Place text" className="flex gap-1" role="group">
-          <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => runInspectorTextEdit(() => centerTextLayer(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
+          <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => runInspectorEdit(() => centerTextLayer(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
             <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => runInspectorTextEdit(() => fitTextLayerToBounds(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
+          <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => runInspectorEdit(() => fitTextLayerToBounds(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
             <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => runInspectorTextEdit(() => fitTextLayerToWidth(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
+          <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => runInspectorEdit(() => fitTextLayerToWidth(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
             <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton label="Text to selection" onClick={() => runInspectorTextEdit(() => textLayerToSelection(layer.id))} side="bottom" tooltip="Text to selection">
+          <TooltipIconButton label="Text to selection" onClick={() => runInspectorEdit(() => textLayerToSelection(layer.id))} side="bottom" tooltip="Text to selection">
             <SquareDashed aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
         </div>
@@ -2449,7 +2455,7 @@ function TextEditorSection({
             disabled={locked}
             icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
             label="Rasterize text layer"
-            onClick={() => runInspectorTextEdit(() => rasterizeTextLayer(layer.id))}
+            onClick={() => runInspectorEdit(() => rasterizeTextLayer(layer.id))}
             tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
           />
         </div>
@@ -2752,7 +2758,7 @@ function TextEditorSection({
                 className="focus-ring h-6 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 key={preset.id}
                 label={presetMeta.ariaLabel}
-                onClick={() => runInspectorTextEdit(() => applyTextStylePreset(preset.id))}
+                onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
               >
                 {preset.label}
@@ -2771,7 +2777,7 @@ function TextEditorSection({
               <TooltipButton
                 className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
                 label={presetMeta.ariaLabel}
-                onClick={() => runInspectorTextEdit(() => applyTextStylePreset(preset.id))}
+                onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
               >
                 {preset.label}
