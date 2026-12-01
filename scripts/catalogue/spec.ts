@@ -30,6 +30,11 @@ export interface PresentationSpec {
   stages: { separation: string; tone: string };
 }
 
+export function reviewsAspectVariantsSeparately(spec: PresentationSpec): boolean {
+  const anchors = spec.framing.approvedCropAnchors;
+  return anchors !== undefined && Object.keys(anchors).length > 0 && hasAspectVariants(spec.sizes);
+}
+
 export const QC_RULES = ['background', 'fill', 'size', 'aspect', 'centre', 'halo', 'fringe', 'holes', 'components', 'shadow', 'drift', 'subjectArea', 'subjectVisible', 'sourceFrame', 'enlargement', 'segmentation', 'specks', 'subjectContrast', 'backdropLeak', 'debris'] as const satisfies readonly RuleId[];
 const _exhaustiveQcRules: Exclude<RuleId, (typeof QC_RULES)[number]> extends never ? true : never = true;
 void _exhaustiveQcRules;

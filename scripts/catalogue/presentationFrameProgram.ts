@@ -68,19 +68,20 @@ export type PresentationCropDecision = { readonly reference: string } & (
   | { readonly mode: 'independent'; readonly reason: Extract<AnchoredFramePlan, { reason: string }>['reason'] | 'subject-unverified' | 'source-resized' }
 );
 
-function padMarkBox(output: Size, { x, y, width, height }: Rect): Rect {
-  const left = Math.max(0, x - 4), top = Math.max(0, y - 4);
-  return { x: left, y: top, width: Math.min(output.width, x + width + 4) - left, height: Math.min(output.height, y + height + 4) - top };
+function padMarkBox(output: Size, { x, y, width, height }: Rect, pad: number): Rect {
+  const left = Math.max(0, x - pad), top = Math.max(0, y - pad);
+  return { x: left, y: top, width: Math.min(output.width, x + width + pad) - left,
+    height: Math.min(output.height, y + height + pad) - top };
 }
 
-export function presentationMarkClearance(output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null): Rect | null {
+export function presentationMarkClearance(output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null, pad = 4): Rect | null {
   if (mark.relative) {
     const placement = relativeMarkVariant(mark, output.name)?.placement;
-    return placement ? padMarkBox(output, placement) : null;
+    return placement ? padMarkBox(output, placement, pad) : null;
   }
   if (!markSize) return null;
   try {
-    return padMarkBox(output, markPlacement(output, markSize, mark.options));
+    return padMarkBox(output, markPlacement(output, markSize, mark.options), pad);
   } catch (error) {
     if (error instanceof AssetHold) return null;
     throw error;

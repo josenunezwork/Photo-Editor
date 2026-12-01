@@ -14,7 +14,7 @@ import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } fr
 import { canonical, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
-import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
+import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
@@ -30,6 +30,8 @@ const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
 const RENDER_REVISION: number = 1;
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
+// Revisit retained variants that may have used an out-of-bounds or overlapping mark.
+const ASPECT_MARK_SEPARATION_REVISION = 'editor-cutout-v1-aspect-mark-v1';
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
 
 async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknown> {
@@ -65,7 +67,9 @@ function identityFor(
   profile: { toneMode: string; toneLabels: { productGroup: string | null; comparableView?: string | null } | null; markSize: { width: number; height: number } | null },
   toneAdjustment: ImageToneAdjustment | null,
 ): CatalogueRenderIdentity {
-  const separationRevision = spec.stages.separation === 'editor' ? EDITOR_SEPARATION_REVISION : SEGMENTATION_REVISION;
+  const separationRevision = spec.stages.separation !== 'editor' ? SEGMENTATION_REVISION
+    : spec.mark && spec.mark.mode !== 'relative' && reviewsAspectVariantsSeparately(spec)
+      ? ASPECT_MARK_SEPARATION_REVISION : EDITOR_SEPARATION_REVISION;
   const shared = {
     revision: REVISION,
     separationRevision,
@@ -222,25 +226,6 @@ function triageMarkDetail(root: string, evidenceDirectory: string, output: Outpu
   };
 }
 
-function computeMarkBox(
-  spec: PresentationSpec,
-  markSize: { width: number; height: number } | null,
-  canvasWidth: number,
-  canvasHeight: number,
-  pad = 4,
-): Rect | null {
-  if (!spec.mark || spec.mark.mode === 'relative' || !markSize) return null;
-  const inset = spec.mark.inset;
-  const x = spec.mark.anchor.endsWith('right') ? canvasWidth - inset - markSize.width : inset;
-  const y = spec.mark.anchor.startsWith('bottom') ? canvasHeight - inset - markSize.height : inset;
-  return {
-    x: Math.max(0, x - pad),
-    y: Math.max(0, y - pad),
-    width: Math.min(canvasWidth, markSize.width + pad * 2),
-    height: Math.min(canvasHeight, markSize.height + pad * 2),
-  };
-}
-
 function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string) {
   const variant = relativeMarkVariant(binding, size);
   if (!binding?.relative || !variant) throw new Error('Missing relative placement for presentation output.');
@@ -311,6 +296,7 @@ async function processRow(
     await writeFile(markFile, markBytes, { flag: 'wx' });
   }
   const markSize = approvedMark ? { width: approvedMark.raster.width, height: approvedMark.raster.height } : null;
+  const reviewVariantsSeparately = reviewsAspectVariantsSeparately(row.presentationSpec);
   const approved = row.presentationSpec.framing.baseline;
   const baseline = approved && item.image.role === approved.role && item.image.view === approved.view ? approved.fraction : undefined;
   const context: StageContext = {
@@ -326,9 +312,11 @@ async function processRow(
     editorRendered: null,
     markBinding,
     frameContinuation: null,
-    ...(baseline !== undefined ? { baseline, baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
-      [size.name, markBinding?.relative ? relativeMarkVariant(markBinding, size.name)?.placement ?? null
-        : computeMarkBox(row.presentationSpec, markSize, size.width, size.height, 0)])) } : {}),
+    ...(baseline !== undefined ? {
+      baseline,
+      baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
+        [size.name, markBinding ? presentationMarkClearance(size, markBinding, markSize, 0) : null])),
+    } : {}),
   };
   let stage = 'tone';
   const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
@@ -382,7 +370,7 @@ async function processRow(
         const relativePlan = markBinding?.relative ? relativeMarkPlan(markBinding, renderedSize.name) : null;
         if (baseline && baseline.status !== 'aligned') {
           exception(row, 'framing', `baseline-${baseline.status}`, { size: renderedSize.name, baseline }, baselineMarkBlocked);
-          if (baselineMarkBlocked && !cropAnchor && !relativePlan) continue;
+          if (baselineMarkBlocked && !reviewVariantsSeparately && !relativePlan) continue;
         }
         try {
           if (cropAnchor) {
@@ -392,16 +380,18 @@ async function processRow(
                 row.presentationSpec.blockingQc.includes(rule.rule));
             }
           }
-          if (cropAnchor?.mode === 'independent') {
+          const cropReportedMarkClearance = cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance';
+          if (cropAnchor?.mode === 'independent' && !(baselineMarkBlocked && cropReportedMarkClearance && !relativePlan)) {
             exception(row, 'qc', 'crop-anchor:' + cropAnchor.reason, { size: renderedSize.name, cropAnchor });
           }
-          const markBox = relativePlan ? relativePlan.placement
-            : cropAnchor && markBinding ? presentationMarkClearance(renderedSize, markBinding, markSize)
-            : computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height);
-          const markBlocked = !relativePlan && (baselineMarkBlocked || Boolean(cropAnchor && markBinding && (!markBox
+          // Variant review defers mark fit from preflight for every row, even when this photo has no crop approval.
+          const reviewFixedMark = reviewVariantsSeparately && markBinding && !markBinding.relative;
+          const markBox = reviewFixedMark ? presentationMarkClearance(renderedSize, markBinding, markSize) : null;
+          const markBlocked = !relativePlan && (baselineMarkBlocked || Boolean(reviewFixedMark && (!markBox
             || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox))));
-          if (markBlocked && !(cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance')) {
-            exception(row, 'qc', 'crop-anchor:mark-clearance', { size: renderedSize.name, markBox });
+          if (markBlocked && !baselineMarkBlocked && !cropReportedMarkClearance) {
+            exception(row, cropAnchor ? 'qc' : 'framing', cropAnchor ? 'crop-anchor:mark-clearance' : 'mark-clearance',
+              { size: renderedSize.name, markBox });
           }
 
           const applyMark = () => timed('mark', () => {
@@ -412,7 +402,7 @@ async function processRow(
           let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
           if (relativePlan) {
             const prepared = await prepareRelativeMark(row, relativePlan, box =>
-              baselineMarkBlocked || (cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance')
+              baselineMarkBlocked || cropReportedMarkClearance
                 || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
             marked = prepared.output;
             markPolicy = prepared.evidence;
