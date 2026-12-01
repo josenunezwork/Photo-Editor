@@ -7,6 +7,7 @@
  * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
  * --competition records production sandbox replies on serial main and replays identical requests
  * through candidate dispatch, comparing every draft and reporting worker-call overlap by case.
+ * --reuse-replies resumes from a reply bank bound to the same main revision and worker image.
  * --catalogue-only and --skip-catalogue let the independent catalogue comparison run separately.
  */
 import { execFile, spawn } from 'node:child_process';
@@ -87,6 +88,7 @@ async function main() {
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     out: { type: 'string' }, prepared: { type: 'string' }, 'prepared-v2': { type: 'string' },
     competition: { type: 'boolean' },
+    'reuse-replies': { type: 'string' },
     'catalogue-only': { type: 'boolean' }, 'skip-catalogue': { type: 'boolean' },
     'v1-only': { type: 'boolean' }, 'v2-only': { type: 'boolean' }, 'sam-fixtures-v2': { type: 'string' },
   } });
@@ -95,6 +97,7 @@ async function main() {
   }
   const v1Only = values['v1-only'] === true, v2Only = values['v2-only'] === true;
   const catalogueOnly = values['catalogue-only'] === true, skipCatalogue = values['skip-catalogue'] === true;
+  if (values['reuse-replies'] && !values.competition) throw new Error('Only competition can reuse recorded replies.');
   if ((v1Only && (v2Only || values['prepared-v2'] || values['sam-fixtures-v2']))
     || (v2Only && values.prepared)) throw new Error('The prepared paths and selected case banks must agree.');
   if (catalogueOnly && (skipCatalogue || v1Only || v2Only || values.prepared || values['prepared-v2'] || values.competition)) {
@@ -125,8 +128,20 @@ async function main() {
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--out', prepared, '--photo-root', photos], repo);
     }
     const physics = v1Only || catalogueOnly ? '' : preparedV2 ?? join(scratch, 'physics-inputs');
-    const recordedReplies = values.competition ? join(scratch, 'worker-replies') : '';
-    if (recordedReplies) await mkdir(recordedReplies);
+    const reuse = values['reuse-replies'] && await developmentPath(values['reuse-replies']);
+    const recordedReplies = values.competition ? reuse || join(scratch, 'worker-replies') : '';
+    if (recordedReplies) {
+      const manifest = join(recordedReplies, 'manifest.json');
+      const binding = JSON.stringify({ base, image });
+      if (reuse) {
+        if ((await readFile(await developmentPath(manifest), 'utf8')).trim() !== binding) {
+          throw new Error('The reply bank belongs to a different baseline or worker image.');
+        }
+      } else {
+        await mkdir(recordedReplies);
+        await writeFile(manifest, binding + '\n', { flag: 'wx' });
+      }
+    }
     if (physics && !preparedV2) {
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--physics-v2',
         '--out', physics, '--photo-root', photos], repo);

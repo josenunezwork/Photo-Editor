@@ -58,6 +58,17 @@ const removals: Record<string, RemovalIdentity> = {};
 const competition: Record<string, CompetitionIdentityTrace> = {};
 const concurrency = concurrencyArg === '3' ? 3 : 1;
 
+async function forCases<T>(items: readonly T[], run: (item: T) => Promise<void>) {
+  // Each photo still uses main's serial candidate loop. Independent recordings share the
+  // same Docker runner, which bounds sandbox pressure while preserving request identity.
+  const width = recordedReplies && concurrency === 1 ? 3 : 1;
+  for (let index = 0; index < items.length; index += width) {
+    const results = await Promise.allSettled(items.slice(index, index + width).map(run));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+}
+
 function captureCompetition(id: string) {
   if (!concurrencyArg) return {};
   const trace: CompetitionIdentityTrace = { concurrency, calls: 0, peak: 0 };
@@ -145,7 +156,7 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
   // with room for the entire input, independent of the fixed working-grid rehearsal.
   const retained = recorded ?? startRehearsalWorker('1024m');
   try {
-    for (const task of liveTasks) {
+    await forCases(liveTasks, async task => {
       const { id } = task;
       const box = task.evaluationTargetBoxes?.[0] ?? (typeof task.approvedArea === 'object' ? task.approvedArea.boxes[0] : null);
       if (!box || task.photoPaths.length !== 1) throw new Error(`Missing retained input or target for ${id}.`);
@@ -162,7 +173,7 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
       retained.assertHealthy();
       removals[id] = capture.result!;
       console.log(id, capture.result!.removalMethod ?? capture.result!.outcome);
-    }
+    });
   } finally {
     if (!recorded) await retained.close();
   }
@@ -173,13 +184,13 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
 async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], memory?: string, recorded?: RehearsalWorker) {
   const backend = recorded ?? startRehearsalWorker(memory);
   try {
-    for (const item of bank) {
+    await forCases(bank, async item => {
       const capture: { result?: RemovalIdentity } = { ...captureCompetition(item.id) };
       await rehearseCase(item, join(directory, item.id), backend.worker, rehearsalMaskMode(item, sam), capture);
       backend.assertHealthy();
       removals[item.id] = capture.result!;
       console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
-    }
+    });
   } finally {
     if (!recorded) await backend.close();
   }
@@ -231,4 +242,9 @@ async function replayCatalogue() {
 }
 
 const catalogue = (catalogueArg === 'only' || (prepared && catalogueArg !== 'skip')) ? await replayCatalogue() : {};
-await writeFile(output, JSON.stringify({ removals, catalogue, ...(concurrencyArg ? { competition } : {}) } satisfies IdentityArm, null, 2) + '\n');
+const byId = <T>(record: Record<string, T>) => Object.fromEntries(Object.keys(record).sort().map(key => [key, record[key]!]));
+await writeFile(output, JSON.stringify({
+  removals: recordedReplies ? byId(removals) : removals,
+  catalogue,
+  ...(concurrencyArg ? { competition: byId(competition) } : {}),
+} satisfies IdentityArm, null, 2) + '\n');
