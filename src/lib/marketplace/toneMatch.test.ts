@@ -49,6 +49,46 @@ function makeSyntheticScene(options: {
 }
 
 describe('shared set tone matching', () => {
+  it.each(['product-groups', 'whole-set'] as const)('gives copies of a capture one vote in %s', scope => {
+    const samples = [0.35, 0.40, 0.48].map((subjectLuminance, index) => ({
+      id: `view-${index}`, captureIdentity: `capture-${index}`, productGroup: 'product',
+      subjectLuminance, neutralPoint: [1, 1, 1] as const, neutralSource: 'backdrop' as const,
+      backdropRgb: [0.64 + index * 0.08, 0.64 + index * 0.08, 0.64 + index * 0.08] as const,
+      p99ChannelLinear: 0.8, sampledPixels: 500,
+    }));
+    const main = planSetToneMatch(samples, { scope });
+    for (const count of [1, 4, 16]) {
+      const copies = Array.from({ length: count }, (_, i) => ({ ...samples[2]!, id: `copy-${i}` }));
+      for (const rows of [[...samples, ...copies], [...copies, ...samples].reverse()]) {
+        const plan = planSetToneMatch(rows, { scope });
+        expect(plan.targetLuminance).toBe(main.targetLuminance);
+        expect(plan.groups).toEqual(main.groups);
+        expect(plan.backdropTarget).toEqual(main.backdropTarget);
+        expect(plan.toneReferences).toEqual({ rowCount: rows.length, captureCount: 3, comparablePeerCount: 3 });
+        expect(plan.adjustments.size).toBe(rows.length);
+        for (const sample of rows) {
+          const original = samples.find(source => source.captureIdentity === sample.captureIdentity)!;
+          expect(plan.adjustments.get(sample.id)).toEqual({ ...main.adjustments.get(original.id), id: sample.id });
+        }
+      }
+    }
+  });
+
+  it('ignores ineligible evidence before choosing a representative and keeps unidentified rows separate', () => {
+    const first = { id: 'b', captureIdentity: 'same', productGroup: 'product', subjectLuminance: 0.4,
+      backdropRgb: [0.6, 0.6, 0.6] as const, neutralPoint: [1, 1, 1] as const, neutralSource: 'backdrop' as const,
+      p99ChannelLinear: 0.8, sampledPixels: 500 };
+    const excluded = { ...first, id: 'a', subjectLuminance: 0.2, excludeFromTargets: true };
+    const copy = { ...first, id: 'c' };
+    const single = planSetToneMatch([excluded, copy, first]);
+    expect(single.groups.size).toBe(0);
+    expect(single.backdropTarget).toBeNull();
+    expect(single.toneReferences).toEqual({ rowCount: 3, captureCount: 1, comparablePeerCount: 1 });
+    const peers = planSetToneMatch([excluded, copy, first, { ...first, id: 'unknown', captureIdentity: undefined, subjectLuminance: 0.36 }]);
+    expect(peers.groups.get('product')).toMatchObject({ targetLuminance: 0.38, referenceCount: 2 });
+    expect(peers.backdropTarget?.referenceCount).toBe(2);
+  });
+
   it('matches the qualified colour corrections and raster bytes in both tone modes', async () => {
     const scenes = [
       makeSyntheticScene({ id: 'front', bgRgb: [232, 232, 232], fgRgb: [148, 148, 148] }),

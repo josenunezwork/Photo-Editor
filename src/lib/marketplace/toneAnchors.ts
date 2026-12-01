@@ -1,12 +1,11 @@
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { encodeLinear, median } from './color';
 import { luma, meanOne, type ToneAnchorEvidence, type ToneAnchorKind, type ToneAnchorRegion, type ToneRgb } from './toneAnchorEvidence';
-import { blendToneRegion, buildToneChannelLuts, type ImageToneAdjustment } from './toneMatch';
+import { blendToneRegion, buildToneChannelLuts, distinctToneCaptures, toneReferenceCounts, type ImageToneAdjustment, type ToneCapture } from './toneMatch';
 
 export { extractToneAnchors, type ToneAnchorEvidence } from './toneAnchorEvidence';
 
-export interface AnchorToneSample extends ToneAnchorEvidence {
-  readonly id: string;
+export interface AnchorToneSample extends ToneAnchorEvidence, ToneCapture {
   readonly productGroup: string | null;
 }
 
@@ -117,20 +116,22 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
     const conflicts: Conflict[] = [];
     return { sample, conflicts, wb: illuminant(sample, conflicts) };
   });
-  const whites = measured.flatMap(row => row.wb ? [row.wb.point] : []);
+  const whites = distinctToneCaptures(verified.filter(sample => sample.anchors.length > 0));
+  const whiteIds = new Set(whites.map(sample => sample.id));
+  const whitePoints = measured.flatMap(row => row.wb && whiteIds.has(row.sample.id) ? [row.wb.point] : []);
   const reference = measured.find(row => row.sample.id === referenceId);
   const whiteTarget = referenceId === undefined
-    ? whites.length >= 2 ? meanOne(medianRgb(whites)) : IDENTITY
+    ? whitePoints.length >= 2 ? meanOne(medianRgb(whitePoints)) : IDENTITY
     : reference?.wb?.point ?? null;
   const anchorY = (sample: AnchorToneSample, kind: 'hardware' | 'compact-hardware' | 'backdrop') =>
     sample.anchors.find(anchor => anchor.kind === kind && anchor.canExp)?.luminance;
   const targetY = (kind: 'hardware' | 'compact-hardware' | 'backdrop') => referenceId === undefined
-    ? pairedTarget(verified.flatMap(sample => anchorY(sample, kind) ?? []))
+    ? pairedTarget(distinctToneCaptures(verified.filter(sample => anchorY(sample, kind) !== undefined)).map(sample => anchorY(sample, kind)!))
     : reference ? anchorY(reference.sample, kind) ?? null : null;
   const targets = { backdrop: targetY('backdrop'), hardware: targetY('hardware'), 'compact-hardware': targetY('compact-hardware') };
 
   const rows = measured.map(({ sample, conflicts, wb }) => {
-    const enabled = wb !== null && whiteTarget !== null && whites.length >= 2;
+    const enabled = wb !== null && whiteTarget !== null && whitePoints.length >= 2;
     const raw = enabled ? rgbMap(c => 1 + clamp(whiteTarget[c] / wb.point[c] - 1, 0.14)) : IDENTITY;
     const gains = rgbMap(c => raw[c] / luma(raw));
     const vote = (kind: 'hardware' | 'compact-hardware' | 'backdrop') => {
@@ -140,6 +141,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
     return { sample, conflicts, wb: enabled ? wb : null, point: wb?.point ?? null, gains, backdrop: vote('backdrop'), hardware: vote('hardware'), compact: vote('compact-hardware'),
       body: sample.bodyRgb ? multiply(sample.bodyRgb, gains) : null };
   });
+  const byId = new Map(rows.map(row => [row.sample.id, row]));
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
     const group = row.sample.productGroup;
@@ -149,7 +151,9 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
     groups.set(group, peers);
   }
   const colourwayVotes = new Map<string, number>();
-  for (const peers of groups.values()) {
+  const comparable = [...whites];
+  for (const group of groups.values()) {
+    const peers = distinctToneCaptures(group.map(row => row.sample)).map(sample => byId.get(sample.id)!);
     if (peers.length < 2 || peers.some((row, i) => peers.slice(i + 1).some(other => !row.body || !other.body || !samePaint(row.body, other.body)))) continue;
     const anchored = peers.flatMap(peer => {
       const hardware = peer.compact ?? peer.hardware;
@@ -157,9 +161,14 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
       return ev === null ? [] : [luma(peer.body!) * 2 ** ev];
     });
     const target = median(anchored.length ? anchored : peers.map(peer => luma(peer.body!)));
-    for (const peer of peers) colourwayVotes.set(peer.sample.id, Math.log2(target / luma(peer.body!)));
+    comparable.push(...peers.map(peer => peer.sample).filter(sample => !whiteIds.has(sample.id)));
+    const representatives = new Set(peers);
+    for (const peer of group) {
+      if (peer.body && (representatives.has(peer) || peers.every(other => samePaint(peer.body!, other.body!)))) {
+        colourwayVotes.set(peer.sample.id, Math.log2(target / luma(peer.body)));
+      }
+    }
   }
-  const byId = new Map(rows.map(row => [row.sample.id, row]));
   const adjustments = new Map<string, AnchorToneAdjustment>();
   const before: { rgb: ToneRgb; ev: number }[] = [], after: typeof before = [];
   for (const sample of samples) {
@@ -206,7 +215,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
       conflictFlags: conflicts, excludedRegions: sample.excludedRegions ?? [],
     };
     adjustments.set(sample.id, adjustment);
-    if (row?.point) {
+    if (row?.point && whiteIds.has(sample.id)) {
       const ev = -(row.backdrop ?? row.compact ?? row.hardware ?? 0);
       before.push({ rgb: rgbMap(c => 0.45 * row.point![c] * 2 ** ev), ev });
       after.push({ rgb: rgbMap(c => 0.45 * row.point![c] * wbGains[c] * 2 ** (ev + exposureEv)), ev: ev + exposureEv });
@@ -214,6 +223,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
   }
   return {
     adjustments,
+    toneReferences: toneReferenceCounts(samples, comparable),
     receipt: {
       mode: 'hardware' as const, sheetModel: 'none' as const, sheetCalls: 0, providerSpendMicros: 0,
       batchTargetOffset: { exposureEv: 0, wbGains: IDENTITY, source: 'median' as const },
