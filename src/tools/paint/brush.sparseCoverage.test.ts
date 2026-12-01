@@ -13,6 +13,7 @@ import {
   coverageToTextureBytesRegion,
   extendBrushStroke,
   forkBrushStroke,
+  readStrokeCoverageRegion,
   strokeCoverageAt,
   strokeCoverageSource,
   strokeDirtyRect,
@@ -125,5 +126,39 @@ describe('sparse tile-paged brush coverage at 48 MP', () => {
     expect(strokeHasCoverage(sparse)).toBe(true);
     expect(strokeCoverageAt(sparse, 95, 100)).toBeGreaterThan(0);
     expect(strokeCoverageAt(sparse, 105, 100)).toBe(0);
+  });
+});
+
+describe('readStrokeCoverageRegion', () => {
+  function expectRegionMatches(stroke: ReturnType<typeof beginBrushStroke>, rect: { x: number; y: number; w: number; h: number }, region: Float32Array): void {
+    expect(region.length).toBe(rect.w * rect.h);
+    for (let row = 0; row < rect.h; row += 1) {
+      for (let col = 0; col < rect.w; col += 1) {
+        expect(region[row * rect.w + col]).toBe(strokeCoverageAt(stroke, rect.x + col, rect.y + row));
+      }
+    }
+  }
+
+  it('copies sparse tile coverage across tile seams without materializing a flat buffer', () => {
+    const opts = brushOptions({ size: 90 });
+    const stroke = beginBrushStroke(1500, 1100, { x: 0, y: 0 }, { x: 230, y: 240, pressure: 1 }, opts, null);
+    extendBrushStroke(stroke, { x: 300, y: 290, pressure: 1 }, opts, null);
+    // Straddles the 256 px tile seams at x = 256 and y = 256, and reaches past the canvas edge.
+    const rects = [
+      { x: 180, y: 190, w: 170, h: 150 },
+      { x: 1450, y: 1050, w: 80, h: 80 },
+      { x: -5, y: -5, w: 12, h: 9 },
+    ];
+    const scratch = new Float32Array(200_000).fill(7);
+    for (const rect of rects) expectRegionMatches(stroke, rect, readStrokeCoverageRegion(stroke, rect, scratch));
+    expect(strokeCoverageSource(stroke)).not.toBeInstanceOf(Float32Array);
+  });
+
+  it('copies flat coverage on a small canvas', () => {
+    const opts = brushOptions({ size: 30 });
+    const stroke = beginBrushStroke(200, 160, { x: 0, y: 0 }, { x: 60, y: 70, pressure: 1 }, opts, null);
+    extendBrushStroke(stroke, { x: 130, y: 90, pressure: 1 }, opts, null);
+    const rect = { x: 40, y: 50, w: 110, h: 60 };
+    expectRegionMatches(stroke, rect, readStrokeCoverageRegion(stroke, rect));
   });
 });

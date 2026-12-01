@@ -758,6 +758,60 @@ export function coverageToTextureBytesRegion(
   return pixels;
 }
 
+/**
+ * Copy the stroke's float coverage inside `rect` into a rect-packed array (row-major,
+ * `rect.w` wide), a tile row span at a time. A region effect that read coverage through
+ * `strokeCoverageSource(...).coverageAt` paid a deferred-dab check and a tile lookup for
+ * every pixel; this pays one copy per span and leaves the stroke's backing untouched
+ * (it never materializes a whole-canvas flat buffer). Pixels outside the stroke canvas
+ * read as zero. `scratch` is reused when large enough; the returned view is exactly
+ * `rect.w * rect.h` long.
+ */
+export function readStrokeCoverageRegion(stroke: BrushStroke, rect: StrokeDirtyRect, scratch?: Float32Array): Float32Array {
+  const length = Math.max(0, rect.w) * Math.max(0, rect.h);
+  const buffer = scratch && scratch.length >= length ? scratch : new Float32Array(length);
+  const out = buffer.length === length ? buffer : buffer.subarray(0, length);
+  out.fill(0);
+  const backing = strokeCoverageBackings.get(stroke);
+  if (backing) flushDeferredCpuDabs(backing);
+  const width = stroke.width;
+  const height = stroke.height;
+  const x0 = Math.max(0, rect.x);
+  const x1 = Math.min(width, rect.x + rect.w);
+  const y0 = Math.max(0, rect.y);
+  const y1 = Math.min(height, rect.y + rect.h);
+  if (x1 <= x0 || y1 <= y0) return out;
+
+  const tiles = backing && !backing.flat ? backing.tiles : null;
+  if (backing && tiles) {
+    for (let y = y0; y < y1; y += 1) {
+      const destRow = (y - rect.y) * rect.w - rect.x;
+      const tileRow = (y >>> SPARSE_COVERAGE_TILE_SHIFT) * backing.tilesX;
+      const localYOffset = (y & SPARSE_COVERAGE_TILE_MASK) << SPARSE_COVERAGE_TILE_SHIFT;
+      let x = x0;
+      while (x < x1) {
+        const localX = x & SPARSE_COVERAGE_TILE_MASK;
+        const span = Math.min(x1 - x, SPARSE_COVERAGE_TILE_SIZE - localX);
+        const tile = tiles.get(tileRow + (x >>> SPARSE_COVERAGE_TILE_SHIFT));
+        if (tile) {
+          const start = localYOffset + localX;
+          out.set(tile.subarray(start, start + span), destRow + x);
+        }
+        x += span;
+      }
+    }
+    return out;
+  }
+
+  const flat = backing ? backing.flat : stroke.coverage;
+  if (!flat) return out;
+  for (let y = y0; y < y1; y += 1) {
+    const start = y * width + x0;
+    out.set(flat.subarray(start, start + (x1 - x0)), (y - rect.y) * rect.w + (x0 - rect.x));
+  }
+  return out;
+}
+
 function getRadialBrushLut(hardness: number, exponent: number): Float32Array {
   const key = Math.round(hardness * 1e6);
   let lut = cachedRadialLuts.get(key);

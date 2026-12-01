@@ -36,6 +36,7 @@ import {
   GPU_COVERAGE_BLEED_PX,
   mergeContiguousTileRects,
   pruneIdenticalRawTextureTilePairs,
+  RASTER_HISTORY_TILE_SIZE,
   rawTextureTilesByteLength,
   STROKE_HISTORY_SUBTILE_SIZE,
   tightenTileRectsByCoverage,
@@ -116,12 +117,12 @@ import {
   strokeCoverageSource,
   strokeDirtyRect,
   strokeHasCoverage,
+  strokePendingDirtyRect,
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
-import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
@@ -223,6 +224,8 @@ import {
   cloneFramePixels,
   clonePixelsFromStroke,
   coverageEffectForTool,
+  convolveFramePixels,
+  convolveWholeDrawablePixels,
   coverageFlushFingerprint,
   healPixelsFromStroke,
   spotHealLayerIsEligible,
@@ -257,6 +260,7 @@ import type {
   MagneticLassoInteraction,
   PenDraftAnchor,
   PenInteraction,
+  RasterFrameFlush,
   SmudgeSession,
   TransformInteraction,
 } from './interactionTypes';
@@ -436,6 +440,23 @@ interface PaintFrameFlushPort {
   readonly schedulePaintFrameFlush?: (flush: () => void) => void;
   readonly presentPaintFrameNow?: () => void;
   readonly pendingAsyncCommitRef: MutableRefObject<PendingAsyncTileCommit | null>;
+}
+
+function rasterFrameFlush(
+  portRef: MutableRefObject<PaintFrameFlushPort> | undefined,
+  isActive: () => boolean,
+): RasterFrameFlush | null {
+  if (!portRef) return null;
+  const port = portRef.current;
+  return {
+    flushedOnce: false,
+    pendingFrameFlush: false,
+    dirtyRef: port.dirtyRef,
+    scheduleFrameFlush: port.schedulePaintFrameFlush,
+    presentNow: port.presentPaintFrameNow,
+    pendingAsyncCommitRef: port.pendingAsyncCommitRef,
+    isActive,
+  };
 }
 
 const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
@@ -798,6 +819,102 @@ function tryScheduleSmudgeAsyncCommit(
   );
 }
 
+/**
+ * Uploads one Blur/Sharpen frame: the pixels whose coverage changed since the
+ * previous frame, convolved from the stroke-start source and written over the
+ * drawable in replace mode. A pixel's result depends only on that source and its
+ * own coverage, and coverage changes only inside the stroke's pending rect, so
+ * every pixel outside it still holds a correct earlier frame. Recomputing and
+ * uploading the cumulative dirty rect instead made each sample cost more as the
+ * stroke grew. Samples inside one display frame coalesce through `frameFlush`,
+ * as Smudge's do; `forceSync` settles them now.
+ */
+function flushConvolveSession(
+  session: ConvolveSession,
+  target: DrawableTarget,
+  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
+  forceSync = false,
+  presentAfter = forceSync,
+): void {
+  const flush = session.frameFlush;
+  if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
+    if (!flush.pendingFrameFlush) {
+      flush.pendingFrameFlush = true;
+      const queuedIn = useEditorStore.getState().document;
+      flush.scheduleFrameFlush(() => {
+        flush.pendingFrameFlush = false;
+        if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
+        flushConvolveSession(session, target, applyImageReplaceScoped, true, false);
+      });
+    }
+    return;
+  }
+  if (flush) flush.pendingFrameFlush = false;
+  const rect = strokePendingDirtyRect(session.stroke);
+  clearPendingStrokeBounds([session.stroke]);
+  if (!rect) return;
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  const full = { x: 0, y: 0, w: target.width, h: target.height };
+  if (session.wholeDrawableRewrite) {
+    const pixels = convolveWholeDrawablePixels(session);
+    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
+  } else if (applyImageReplaceScoped(target, session.backupId, rect, convolveFramePixels(session, rect))) {
+    recordConvolveWrittenTiles(session, rect);
+  } else {
+    // The region seam refused: rewrite the whole drawable, now and on every later frame.
+    session.wholeDrawableRewrite = true;
+    const pixels = convolveWholeDrawablePixels(session);
+    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
+  }
+  if (flush) {
+    flush.flushedOnce = true;
+    if (presentAfter && wasFlushedOnce) flush.presentNow?.();
+  }
+}
+
+function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionRect): void {
+  const size = RASTER_HISTORY_TILE_SIZE;
+  const tilesX = Math.ceil(session.width / size);
+  const tx1 = Math.floor((rect.x + rect.w - 1) / size);
+  const ty1 = Math.floor((rect.y + rect.h - 1) / size);
+  for (let ty = Math.floor(rect.y / size); ty <= ty1; ty += 1) {
+    for (let tx = Math.floor(rect.x / size); tx <= tx1; tx += 1) session.writtenTiles.add(ty * tilesX + tx);
+  }
+}
+
+/** The history tiles a Blur/Sharpen gesture wrote, in grid order, or null when it wrote none. */
+function convolveWrittenTileRects(session: ConvolveSession): TileCaptureRect[] | null {
+  if (session.writtenTiles.size === 0) return null;
+  const size = RASTER_HISTORY_TILE_SIZE;
+  const tilesX = Math.ceil(session.width / size);
+  return [...session.writtenTiles].sort((a, b) => a - b).map((key) => {
+    const x = (key % tilesX) * size;
+    const y = Math.floor(key / tilesX) * size;
+    return { x, y, width: Math.min(size, session.width - x), height: Math.min(size, session.height - y) };
+  });
+}
+
+function tryScheduleConvolveAsyncCommit(
+  ports: ConvolveFinishPorts,
+  session: ConvolveSession,
+  target: DrawableTarget,
+  rects: readonly TileCaptureRect[],
+  label: string,
+): boolean {
+  const pendingRef = session.frameFlush?.pendingAsyncCommitRef;
+  if (!pendingRef) return false;
+  return tryScheduleAsyncLayerTileCommit(
+    pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
+    target,
+    session.backupId,
+    rects,
+    label,
+    ports.commitRegionTileCommand,
+    { consumesFreshCanvas: true },
+    false,
+  );
+}
+
 function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): BrushOptions {
   return {
     size: toolOptions.brushSize,
@@ -1075,16 +1192,6 @@ type ApplyImageRegionPort = (
   opacity: number,
 ) => boolean;
 
-function applyScopedRasterFrame(
-  session: ConvolveSession | SmudgeSession,
-  target: DrawableTarget,
-  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
-  rect: PixelRegionRect | null,
-  pixels: Uint8Array,
-): void {
-  if (!applyImageReplaceScoped(target, session.backupId, rect, pixels)) session.wholeDrawableRewrite = true;
-}
-
 /**
  * One Clone frame, scoped to the stroke's dirty rect when the seam allows it.
  * The rect MUST be `strokeDirtyRect` (cumulative), never the pending one:
@@ -1167,6 +1274,7 @@ interface ConvolveBeginPorts {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly copyTarget: CopyTargetPort;
   readonly mode: EditorState['toolOptions']['blurSharpenMode'];
+  readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
   readonly rate: number;
 }
 
@@ -1174,8 +1282,6 @@ interface ConvolveFramePorts {
   readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
   readonly brushOptions: () => BrushOptions;
   readonly document: EditorDocument | null;
-  readonly mode: EditorState['toolOptions']['blurSharpenMode'];
-  readonly rate: number;
 }
 
 interface ConvolveContinuePorts extends ConvolveFramePorts {
@@ -1368,22 +1474,21 @@ const convolveSessionMachine = createLayerSessionMachine<
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     const point = documentToSourcePoint(target.layer, docPoint);
     if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
-    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return null;
-
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
+    // The stroke-start pixels come from the backup a frame's footprint at a time;
+    // a whole-layer readback here froze a 16 MP press for hundreds of milliseconds.
+    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
+    const sourcePixels = sourceSnapshot
+      ? { width: sourceSnapshot.width, height: sourceSnapshot.height, data: new Uint8Array(0) }
+      : compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
+      sourceSnapshot?.dispose();
+      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+      return null;
+    }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
     const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, ports.brushOptions(), currentDocument.selection, target.layer);
-    const outputPixels = convolveStroke(
-      sourcePixels.data,
-      target.width,
-      target.height,
-      strokeCoverageSource(stroke),
-      strokeDirtyRect(stroke),
-      ports.mode,
-      ports.rate,
-    );
     const session: ConvolveSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -1391,18 +1496,20 @@ const convolveSessionMachine = createLayerSessionMachine<
       height: target.height,
       backupId,
       stroke,
+      mode: ports.mode,
+      rate: ports.rate,
+      sourceSnapshot,
       sourcePixels,
-      outputPixels,
+      writtenTiles: new Set(),
       smoother: createSmoother(initial),
       lastRaw: initial,
+      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
       kind: 'session',
       target,
       session,
-      apply: () => applyScopedRasterFrame(
-        session, target, ports.applyImageReplaceScoped, strokeDirtyRect(session.stroke), session.outputPixels,
-      ),
+      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, true),
     };
   },
   motion: {
@@ -1410,27 +1517,20 @@ const convolveSessionMachine = createLayerSessionMachine<
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
       extendBrushStroke(session.stroke, sample, ports.brushOptions(), ports.document?.selection ?? null);
-      session.outputPixels = convolveStroke(
-        session.sourcePixels.data,
-        session.width,
-        session.height,
-        strokeCoverageSource(session.stroke),
-        strokeDirtyRect(session.stroke),
-        ports.mode,
-        ports.rate,
-      );
-      applyScopedRasterFrame(session, target, ports.applyImageReplaceScoped, strokeDirtyRect(session.stroke), session.outputPixels);
+      flushConvolveSession(session, target, ports.applyImageReplaceScoped);
     },
   },
   planFinish: (ports, session, target) => {
+    flushConvolveSession(session, target, ports.applyImageReplaceScoped, true);
+    session.sourceSnapshot?.dispose();
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
-    const label = ports.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
-    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
-    // Scoped replace uploads the entire rectangular dirtyRect from 8-bit pixels,
-    // including zero-coverage corner tiles, so every tile intersecting dirtyRect
-    // must participate in the before/after diff.
-    const plan = dirtyRect
-      ? ports.planTileHistory(target, session.backupId, regionTileRects(dirtyRect, target.width, target.height))
+    const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
+    // Every frame replaced its whole rect from 8-bit pixels, zero-coverage texels
+    // included, so the history tiles are every tile a frame wrote — never fewer.
+    const tileRects = session.wholeDrawableRewrite ? null : convolveWrittenTileRects(session);
+    if (tileRects && tryScheduleConvolveAsyncCommit(ports, session, target, tileRects, label)) return { kind: 'discard' };
+    const plan = tileRects
+      ? ports.planTileHistory(target, session.backupId, tileRects)
       : ({ status: 'unavailable' } as const);
     return { kind: 'history', label, finalIdPrefix: 'convolve-final', plan, options: { consumesFreshCanvas: true } };
   },
@@ -1479,7 +1579,7 @@ const smudgeSessionMachine = createLayerSessionMachine<
       sourceSnapshot,
       smoother: createSmoother(initial),
       lastRaw: initial,
-      frameFlush: ports.paintFrameFlushPortRef ? { flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
+      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
       kind: 'session',
@@ -3471,7 +3571,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     convolveRef, getDrawableTarget,
     {
       applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, copyTarget,
-      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate,
+      mode: toolOptions.blurSharpenMode, paintFrameFlushPortRef, rate: toolOptions.blurSharpenRate,
     },
     event, docPoint,
   ), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
@@ -3479,21 +3579,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => convolveSessionMachine.continue(
     convolveRef, getDrawableTarget,
     {
-      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, document,
-      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate, smoothing: toolOptions.brushSmoothing,
+      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, document, smoothing: toolOptions.brushSmoothing,
     },
     event, docPoint,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
+  ), [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.brushSmoothing]);
 
   const finishConvolve = useCallback((pointerId: number) => convolveSessionMachine.finish(
     convolveRef, getDrawableTarget,
     {
       applyImageReplaceScoped, brushOptions: brushOptionsForEffect, copyTarget, restoreTarget,
       commitRegionTileCommand, commitCompletedResourceCommand, document, planTileHistory,
-      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate,
     },
     pointerId,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget]);
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.begin(
     smudgeRef, getDrawableTarget,
@@ -5290,6 +5388,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (convolve) {
       bridge?.restoreLayer(convolve.backupId, convolve.layerId);
+      convolve.sourceSnapshot?.dispose();
       bridge?.disposeBackup(convolve.backupId);
       convolveRef.current = null;
     }
@@ -6871,6 +6970,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (convolve?.pointerId === event.pointerId) {
         bridge?.restoreLayer(convolve.backupId, convolve.layerId);
+        convolve.sourceSnapshot?.dispose();
         bridge?.disposeBackup(convolve.backupId);
         convolveRef.current = null;
       }
