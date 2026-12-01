@@ -444,6 +444,10 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
   if (replay.kind === 'rail') return { ...replay, extrusion: structuredClone(replay.extrusion), excluded: replay.excluded.slice() };
   if (replay.kind === 'smooth-surface') return { ...replay, witness: structuredClone(replay.witness) };
   if (replay.kind === 'recolor') return { ...replay, allowed: replay.allowed.slice() };
+  if (replay.kind === 'surface-asset') {
+    return { ...replay, asset: { ...replay.asset, data: replay.asset.data.slice() } };
+  }
+  if (replay.kind === 'match-ring') return { ...replay };
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },

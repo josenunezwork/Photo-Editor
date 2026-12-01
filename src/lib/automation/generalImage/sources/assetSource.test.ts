@@ -1,11 +1,15 @@
 import { expect, it } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import {
+  buildLayerProgramOperationRaster,
+  renderLayerProgramPublication,
+  renderNativeLayerProgramPublication,
+} from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeBrandMarkChannel } from '@/lib/automation/generalImage/logoPlacement';
-import { runSourceWithContext } from './runSource';
+import { runSource, runSourceWithContext } from './runSource';
 
 function panel(scale = 1) {
   const width = Math.round(112 * scale), height = Math.round(88 * scale);
@@ -118,4 +122,126 @@ it('rejects even faint same-colour ink over an internal protected pixel at both 
   }
   expect(rejected).toBe(2);
   console.log(`paintBrandMark scope reached=2 triggered=2 adversarialRejected=${rejected}`);
+});
+
+it('matches cold native execution byte for byte on retained native Keep for surface add and mark replace', async () => {
+  const working = panel(1);
+  const native = panel(2.15);
+  const makeOldMark = (raster: RgbCrop, scale: number) => {
+    const mask = new Uint8Array(raster.width * raster.height);
+    const data = raster.data.slice();
+    const x0 = Math.round(30 * scale), x1 = Math.round(52 * scale);
+    const y0 = Math.round(32 * scale), y1 = Math.round(54 * scale);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = y * raster.width + x;
+      mask[i] = 255;
+      data.set([220, 45, 35, 255], i * 4);
+    }
+    return { raster: { ...raster, data }, mask };
+  };
+  const workingMarked = makeOldMark(working.raster, 1);
+  const nativeMarked = makeOldMark(native.raster, 2.15);
+  const cropMask = (mask: Uint8Array, width: number, roi?: { x: number; y: number; width: number; height: number }) => {
+    if (!roi) return mask;
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) {
+      const offset = (roi.y + y) * width + roi.x;
+      out.set(mask.subarray(offset, offset + roi.width), y * roi.width);
+    }
+    return out;
+  };
+  const atlas: PartAtlas = {
+    workingSize: working.raster, nativeSize: native.raster,
+    listParts: () => ['panel', 'old-mark'], listPicks: () => [], isReliable: () => true,
+    getMask: (ref, grid, roi) => {
+      if (!('part' in ref)) return null;
+      const isWorking = grid === 'working';
+      const width = isWorking ? working.raster.width : native.raster.width;
+      const mask = ref.part === 'panel'
+        ? (isWorking ? working.allowed : native.allowed)
+        : (isWorking ? workingMarked.mask : nativeMarked.mask);
+      return cropMask(mask, width, roi);
+    },
+  };
+  const art = graphic();
+  const run = (src: Parameters<typeof runSource>[0], crop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
+    'asset' in src ? runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => art }) : runSource(src, crop, alpha, ring);
+
+  for (const replace of [false, true]) {
+    const workingSource = replace ? workingMarked.raster : working.raster;
+    const nativeSource = replace ? nativeMarked.raster : native.raster;
+    const program: LayerProgram = {
+      programId: replace ? 'surface-replace' : 'surface-add',
+      sourceSha256: 'e'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], post: [], reframe: null,
+      pre: [
+        ...(replace ? [{ id: 'remove-old', kind: 'patch', where: { part: 'old-mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const] : []),
+        { id: 'insert', kind: 'patch', where: { part: 'panel' }, source: operation, detail: 'none' },
+      ],
+    };
+    const draft = await executeLayerProgram({
+      program, atlas, target: 'preview', workingSource, nativeSource,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: nativeSource, alpha: native.allowed },
+    });
+    const retained = buildLayerProgramOperationRaster(draft);
+    const publication = await renderNativeLayerProgramPublication(
+      nativeSource, retained.programSteps!, AbortSignal.timeout(10_000), native.allowed,
+    );
+    const cold = await executeLayerProgram({
+      program, atlas, target: 'native-keep', workingSource, nativeSource,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: nativeSource, alpha: native.allowed },
+    });
+    let mismatched = 0, maxDelta = 0, first = -1;
+    for (let i = 0; i < publication.after.data.length; i++) {
+      const delta = Math.abs(publication.after.data[i]! - cold.raster.data[i]!);
+      if (delta > 0) {
+        if (first < 0) first = i;
+        mismatched++;
+        maxDelta = Math.max(maxDelta, delta);
+      }
+    }
+    expect({ replace, mismatched, maxDelta, first }).toEqual({ replace, mismatched: 0, maxDelta: 0, first: -1 });
+    expect(publication.after.data).toEqual(cold.raster.data);
+  }
+});
+
+it('refuses native Keep writes when a native-only protected pixel lies under the artwork', async () => {
+  const working = panel(1);
+  const native = panel(2.15);
+  const protectedPixel = Math.floor(43 * 2.15) * native.raster.width + Math.floor(54 * 2.15);
+  const nativeAllowed = native.allowed.slice();
+  nativeAllowed[protectedPixel] = 0;
+  const atlas: PartAtlas = {
+    workingSize: working.raster, nativeSize: native.raster,
+    listParts: () => ['panel'], listPicks: () => [], isReliable: () => true,
+    getMask: (_ref, grid, roi) => {
+      const width = grid === 'working' ? working.raster.width : native.raster.width;
+      const mask = grid === 'working' ? working.allowed : nativeAllowed;
+      if (!roi) return mask;
+      const out = new Uint8Array(roi.width * roi.height);
+      for (let y = 0; y < roi.height; y++) {
+        const offset = (roi.y + y) * width + roi.x;
+        out.set(mask.subarray(offset, offset + roi.width), y * roi.width);
+      }
+      return out;
+    },
+  };
+  const program: LayerProgram = {
+    programId: 'native-protected', sourceSha256: 'd'.repeat(64), steerEpoch: 0,
+    intent: [], queries: [], attempts: [], post: [], reframe: null,
+    pre: [{ id: 'insert', kind: 'patch', where: { part: 'panel' }, source: operation, detail: 'none' }],
+  };
+  const draft = await executeLayerProgram({
+    program, atlas, target: 'preview', workingSource: working.raster, nativeSource: native.raster,
+    cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(),
+    runSource: (src, crop, alpha, ring) => runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => graphic() }),
+    writePermissionMask: { size: native.raster, alpha: nativeAllowed },
+  });
+  const retained = buildLayerProgramOperationRaster(draft);
+  const publication = await renderNativeLayerProgramPublication(
+    native.raster, retained.programSteps!, AbortSignal.timeout(10_000), nativeAllowed,
+  );
+  expect(publication.after.data).toEqual(native.raster.data);
 });

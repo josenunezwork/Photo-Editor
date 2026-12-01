@@ -118,7 +118,15 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
           allowed: alpha, surface: { finish: 'print', panel: box },
         });
         if (!surface) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
-        return { ...rgbCrop, data: surface.data };
+        return {
+          ...rgbCrop,
+          data: surface.data,
+          surfaceAsset: {
+            asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+            finish: 'print' as const,
+            insetPx: 2,
+          },
+        };
       }
     }
 
