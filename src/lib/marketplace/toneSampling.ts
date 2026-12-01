@@ -21,6 +21,7 @@ const HISTOGRAM_BUDGET = 131_072;
 const HISTOGRAM_BINS = 8_192;
 
 export function toneLuminanceDiffers(a: number, b: number): boolean {
+  // Compare at display-code precision so tiny sampling fluctuations cannot rewrite stable receipts.
   return Math.abs(encodeLinear(a) - encodeLinear(b)) > 3;
 }
 
@@ -162,15 +163,28 @@ export function measureToneQuantiles(
   const fast = result(legacy, Math.ceil(pixels / stride), 'legacy');
   if (stride === 1) return fast;
 
+  const coverageDiffers = (metric: number, coverage: number) => (
+    specs[metric]!.checkCoverage && Math.abs(legacy[metric]!.count / fast.visited - coverage) > 0.08
+  );
+  const confirmed = (samples: readonly QuantileSample[], visited: number, pass: ToneSamplingPass) => {
+    const alternate = result(samples, visited, pass);
+    const changesEvidence = specs.some((spec, metric) => {
+      const original = fast.values[metric] ?? null;
+      const updated = alternate.values[metric] ?? null;
+      return coverageDiffers(metric, samples[metric]!.count / visited)
+        || (original == null || updated == null ? original !== updated : spec.differs(original, updated));
+    });
+    return changesEvidence ? alternate : fast;
+  };
+
   const probeValues = specs.map(() => [] as number[]);
   const probed = visitStrata(width, height, COMPANION_BUDGET, 0x51a7, readInto((metric, value) => probeValues[metric]!.push(value)));
   const disagrees = specs.some((spec, metric) => {
     const probe = sortedSample(probeValues[metric]!);
     const count = probe.count;
     const original = fast.values[metric];
-    const oldCoverage = legacy[metric]!.count / fast.visited;
     const newCoverage = count / probed;
-    if (spec.checkCoverage && Math.abs(oldCoverage - newCoverage) > 0.08) return true;
+    if (coverageDiffers(metric, newCoverage)) return true;
     if (count === 0) return original != null;
     if (original == null) return count >= 2 && newCoverage * fast.visited >= spec.minimum;
     const probeSpec = { ...spec, minimum: 1 };
@@ -186,10 +200,10 @@ export function measureToneQuantiles(
     return crossesGap(histogram, spec) || (histogram.count < spec.minimum && (histogram.count > 0
       || legacy[metric]!.count > 0 || probeValues[metric]!.length > 0));
   });
-  if (!needsFull) return result(histograms, sampled, 'stratified');
+  if (!needsFull) return confirmed(histograms, sampled, 'stratified');
 
   const full = specs.map(spec => new QuantileHistogram(spec.max));
   const visitFull = readInto((metric, value) => full[metric]!.add(value));
   for (let i = 0; i < pixels; i++) visitFull(i);
-  return result(full, pixels, 'full');
+  return confirmed(full, pixels, 'full');
 }

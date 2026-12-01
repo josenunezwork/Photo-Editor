@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
-import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { digestCanonicalJson, sha256Bytes } from '@/lib/automation/core/digest';
 import { estimateStudioSweepField, type StudioSweepField } from './plainBackgroundCutout';
 import { linearLuma709, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import {
@@ -104,7 +104,7 @@ describe('shared set tone matching', () => {
     }
   });
 
-  it('uses the same matte, glass and clipping rules on the full fallback, including neutral evidence', () => {
+  it('uses the same matte, glass and clipping rules on the full fallback, including neutral evidence', async () => {
     const width = 1024, height = 512;
     const scene = makeSyntheticScene({ id: 'sweep', bgRgb: [220, 220, 220], fgRgb: [92, 94, 96] });
     expect(scene.sweep).not.toBeNull();
@@ -120,6 +120,7 @@ describe('shared set tone matching', () => {
         rgba.set(rgb, i * 4);
         subjectAlpha[i] = rgba[i * 4 + 3] = !inProduct ? 0 : row === 3 ? 180 : 255;
       }
+      const original = await Promise.all([sha256Bytes(rgba), sha256Bytes(subjectAlpha)]);
       const passes: string[] = [];
       const sample = measureProductToneSample({ id: 'mixed', width, height, rgba, subjectAlpha, sweep: scene.sweep,
         onSampling: (surface, pass) => passes.push(`${surface}:${pass}`) });
@@ -136,6 +137,7 @@ describe('shared set tone matching', () => {
       for (let channel = 0; channel < 3; channel++) {
         expect(sample.subjectNeutralPoint?.[channel]).toBeCloseTo((normalized[0]![channel]! + normalized[1]![channel]!) / 2, 12);
       }
+      expect(await Promise.all([sha256Bytes(rgba), sha256Bytes(subjectAlpha)])).toEqual(original);
     }
   });
 
