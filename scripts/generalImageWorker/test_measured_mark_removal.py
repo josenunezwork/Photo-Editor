@@ -68,8 +68,44 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
 
     def test_mark_colour_can_differ_from_a_surround_with_matching_channel_ranges(self):
         backdrop = np.array([(shade,) * 3 for shade in range(120, 170, 2)], dtype=np.uint8)
-        target = np.tile([124, 144, 164], (4, 1)).astype(np.uint8)
-        self.assertTrue(_removal_has_mark(target, backdrop))
+        target = np.tile([124, 144, 164], (2, 2, 1)).astype(np.uint8)
+        self.assertTrue(_removal_has_mark(target, np.ones((2, 2), dtype=bool), backdrop))
+
+    def test_same_colour_neighbour_cannot_hide_a_mark_or_receive_its_fill(self):
+        for height, width in ((100, 100), (200, 200), (203, 201)):
+            with self.subTest(height=height, width=width):
+                y, x = np.indices((height, width))
+                left, right = width // 3, width * 2 // 3
+                top, bottom = height // 3, height * 2 // 3
+                self.mask = (x >= left) & (x < right) & (y >= top) & (y < bottom)
+                clean = np.full((height, width, 4), 255, dtype=np.uint8)
+                clean[..., :3] = 160
+                neighbour = (y >= top) & (y < top + 2) & (x >= right) & (x < right + 18)
+                clean[neighbour, :3] = 146
+                marked = clean.copy()
+                ink = self.mask & (x >= right - 5) & (y < bottom - 4)
+                marked[ink, :3] = 146
+                with patch.object(removal, '_removal_has_mark', wraps=_removal_has_mark) as admission:
+                    result = self.run_edit(marked)
+                self.assertEqual(admission.call_count, 1)
+                self.assertEqual(result['measurements']['removalMethod'], 1)
+                self.assertLess(np.abs(result['pixels'][ink, :3].astype(int) - 160).mean(), 14)
+                np.testing.assert_array_equal(result['pixels'][neighbour], clean[neighbour])
+
+    def test_a_continuing_same_colour_seam_is_not_a_mark(self):
+        for height, width in ((100, 100), (200, 200), (203, 201)):
+            with self.subTest(height=height, width=width):
+                y, x = np.indices((height, width))
+                self.mask = ((x >= width // 3) & (x < width * 2 // 3)
+                             & (y >= height // 3) & (y < height * 2 // 3))
+                source = np.full((height, width, 4), 255, dtype=np.uint8)
+                source[..., :3] = 160
+                source[height // 2:height // 2 + 2, :, :3] = 146
+                with patch.object(removal, '_removal_has_mark', wraps=_removal_has_mark) as admission:
+                    result = self.run_edit(source)
+                self.assertEqual(admission.call_count, 1)
+                self.assertEqual(result['measurements']['removalMethod'], 0)
+                np.testing.assert_array_equal(result['pixels'], source)
 
     def test_distinct_printed_sticker_over_texture_uses_the_qualified_inpainter(self):
         self.source[:, ::4, :3] = (25, 32, 41)

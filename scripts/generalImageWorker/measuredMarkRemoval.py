@@ -178,7 +178,7 @@ def edit(images, context):
         # A rectangle that includes a seam or product edge is unsafe even when the larger ring looks plain.
         exterior_edge = rgb[distance == 1].astype(np.int16)
         if np.max(np.abs(exterior_edge - fill)) <= 18:
-            if not _removal_has_mark(rgb[mask], uniform_samples):
+            if not _removal_has_mark(rgb, mask, uniform_samples):
                 return finish("No mark found to remove.")
             # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank when the guard is enabled.
             if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):

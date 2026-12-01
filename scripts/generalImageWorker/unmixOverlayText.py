@@ -254,11 +254,34 @@ def _uot_robust_rgb_span(samples):
     return float(np.max(hi - lo))
 
 
-def _removal_has_mark(target, backdrop):
+def _removal_flanking_colours(rgb, mask, rows, cols):
+    width = mask.shape[1]
+    columns = np.arange(width)
+    left = np.maximum.accumulate(np.where(mask, -1, columns), axis=1)[rows, cols]
+    right = np.minimum.accumulate(np.where(mask, width, columns)[:, ::-1], axis=1)[:, ::-1][rows, cols]
+    return rgb[rows, np.maximum(left, 0)], rgb[rows, np.minimum(right, width - 1)], (left >= 0) & (right < width)
+
+
+def _removal_has_mark(rgb, mask, backdrop):
     # Compare actual ring colours so variation in shading cannot hide coloured ink.
     tree = spatial.cKDTree(np.unique(backdrop, axis=0))
-    distance, _ = tree.query(target, p=np.inf, distance_upper_bound=4)
-    return np.count_nonzero(distance >= 4) >= 4
+    distance, _ = tree.query(rgb[mask], p=np.inf, distance_upper_bound=4)
+    if np.count_nonzero(distance >= 4) >= 4:
+        return True
+
+    # A matching colour elsewhere in the ring can belong to nearby hardware or print.
+    # Require a local excursion beyond both axes so a continuing seam is still backdrop evidence.
+    y, x = np.nonzero(mask)
+    region = np.s_[max(0, y.min() - 1):y.max() + 2, max(0, x.min() - 1):x.max() + 2]
+    rgb, mask = rgb[region], mask[region]
+    y, x = np.nonzero(mask)
+    left, right, horizontal = _removal_flanking_colours(rgb, mask, y, x)
+    above, below, vertical = _removal_flanking_colours(rgb.transpose(1, 0, 2), mask.T, x, y)
+    low = np.minimum(np.minimum(left, right), np.minimum(above, below)).astype(np.int16)
+    high = np.maximum(np.maximum(left, right), np.maximum(above, below)).astype(np.int16)
+    target = rgb[y, x].astype(np.int16)
+    excursion = np.any((target <= low - 4) | (target >= high + 4), axis=1)
+    return np.count_nonzero(excursion & horizontal & vertical) >= 4
 
 
 def _removal_surface_faithful_fill(rgb, mask, far, med):

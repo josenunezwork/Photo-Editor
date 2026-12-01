@@ -38,7 +38,6 @@ import {
   qualifiedGeneralImagePythonTools,
 } from './pythonToolContext';
 import { forge, resolveSafeDevPhotoPath } from '../engine-eval/forge';
-import { executeWorkerLayerSource } from './layerSourceExecutor';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
 
 const execFileAsync = promisify(execFile);
