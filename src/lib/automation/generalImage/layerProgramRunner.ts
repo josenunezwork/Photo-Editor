@@ -1,3 +1,4 @@
+import { isStructuralRemovalFill } from './layerProgramTypes';
 import { paidMarkSourceScope } from './paidMarkFootprint';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
@@ -912,7 +913,7 @@ export function localRemovalTarget(program: LayerProgram, layer: Layer, atlas: P
   if (layer.kind !== 'patch') return undefined;
   const intent = program.intent.find(entry => entry.layerId === layer.id)?.say ?? goal ?? '';
   const typed = ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))
-    || ('fill' in layer.source && layer.source.fill === 'continue-seam');
+    || ('fill' in layer.source && isStructuralRemovalFill(layer.source.fill));
   const grounded = ('inpaint' in layer.source || layer.over && 'fill' in layer.source)
     && (isRemovalRequest(intent) || collectMatteRefs(layer.where).some(ref => 'part' in ref
       && program.queries.some(query => query.id === ref.part && query.query.kind === 'mark-stroke')));
@@ -1071,7 +1072,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
       const removalSource = layer.kind === 'patch'
         && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))
-          || ('fill' in layer.source && layer.source.fill === 'continue-seam'));
+          || ('fill' in layer.source && isStructuralRemovalFill(layer.source.fill)));
       const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
         && removalSource;
       let matte = generative
@@ -1320,7 +1321,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
             raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where, recolorTarget,
             ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
-          }, runSource, current, layer.detail, excludeDetailMask);
+          }, runSource, current, layer.detail, excludeDetailMask, matte.alpha);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
             throw new LayerSourceRefusedError(layer.id, error.sourceKind, error.message);

@@ -1,3 +1,4 @@
+import { fitRailExtrusion, renderRailExtrusion } from './railExtrusion';
 import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fitSeamContinuation, renderSeamContinuation } from './seamContinuation';
 import { SourceUnavailableError, type SourcePlugin } from './types';
@@ -229,6 +230,13 @@ export const fillSourcePlugin: SourcePlugin = Object.freeze({
         throw new SourceUnavailableError('fill:continue-seam', 'A seam needs compatible visible edges on both sides of the mark.');
       }
       return { ...renderSeamContinuation(rgbCrop, alpha, seamContinuation), seamContinuation };
+    }
+    if (source.fill === 'extrude-rail') {
+      const railExtrusion = fitRailExtrusion(rgbCrop, alpha);
+      if (!railExtrusion) {
+        throw new SourceUnavailableError('fill:extrude-rail', 'The trim needs matching cross-sections on both sides of the mark.');
+      }
+      return { ...renderRailExtrusion(rgbCrop, alpha, railExtrusion), railExtrusion };
     }
     const { width, height, roi, data } = rgbCrop;
     const out = data.slice();

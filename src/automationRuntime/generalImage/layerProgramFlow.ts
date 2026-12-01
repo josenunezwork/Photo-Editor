@@ -1,3 +1,4 @@
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
@@ -1514,7 +1515,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       if (!markTarget) limits.set(softEdges, limit);
                     }
                     if (productLimit) limit = limitWriteAlpha(limit, productLimit);
-                    if ('fill' in source && source.fill === 'continue-seam' && sectionPermissionMask) {
+                    if ('fill' in source && isStructuralRemovalFill(source.fill) && sectionPermissionMask) {
                       const selection = projectWriteScope(sectionPermissionMask.alpha, sectionPermissionMask.size, runningBase, effectiveMatte.roi);
                       return limitWriteAlpha(limit, selection.map(value => value === 255 ? 255 : 0));
                     }
@@ -1529,6 +1530,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     recolorTarget: recolorTargets.get(layer.id) ?? null,
                     baseRaster: runningBase,
                     matte: effectiveMatte,
+                    structuralExclusion: rawMatte.alpha,
                     runSource,
                     stage: { ...stage, where: layer.where,
                       ...(product && isGroundCompositeLayer(layer) ? { compositeSubject: product.subjectRef } : {}) },
@@ -1622,7 +1624,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
                     if (!recolorTargets.has(layer.id)) {
                       const winningLimit = writeLimit(winningLayer.source);
-                      const winningMatte = competed.winner.nativeReplay?.kind === 'seam' && winningLimit
+                      const winningMatte = ('fill' in winningLayer.source && isStructuralRemovalFill(winningLayer.source.fill)) && winningLimit
                         ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte;
                       const matteDigest = await computeMatteDigest(winningMatte, winningLimit);
                       const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
@@ -2003,7 +2005,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const intent = bestProgram.intent.find(item => item.layerId === target.layerId)?.say ?? goal;
           const removal = layer?.kind === 'patch' && ('op' in layer.source
             ? layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'
-            : ('inpaint' in layer.source || ('fill' in layer.source && (layer.source.fill === 'match-ring' || layer.source.fill === 'continue-seam')))
+            : ('inpaint' in layer.source || ('fill' in layer.source && (layer.source.fill === 'match-ring' || isStructuralRemovalFill(layer.source.fill))))
               && isRemovalRequest(intent));
           const patch = removal && bestExecution.retainedPatches.find(item => item.layerId === target.layerId);
           // Compare before framing for source-grid patches. A post-frame footprint only describes the same pixels under the same frame.
