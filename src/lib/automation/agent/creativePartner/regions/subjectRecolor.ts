@@ -223,17 +223,18 @@ function diffuseFinishReference({ width, height, data }: FinishSample, mask: Uin
   return [byte(reference + red), byte(reference - (0.2126 * red + 0.0722 * blue) / 0.7152), byte(reference + blue)];
 }
 
-function restoreBlockedCoverage(sample: FinishSample, mask: Uint8Array, subject: Uint8Array, reference: Rgb): void {
+function restoreBlockedCoverage(sample: FinishSample, mask: Uint8Array, subject: Uint8Array, reference: Rgb, marked: boolean): void {
   const { width, height, data } = sample;
   const pivot = srgbLuma709(...reference);
+  const uncertain = (i: number) => mask[i]! < 64 && (!marked || subject[i] !== 0);
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const i = y * width + x;
       if (subject[i] !== 255 || mask[i]! < 64 || mask[i] === 255) continue;
       // A weak interior mask weight can be a codec artifact. Zero support or any uncertain
       // adjacent coverage can be a separately coloured part, even on the same luma.
-      if (mask[i - 1]! < 64 || mask[i + 1]! < 64 || mask[i - width]! < 64 || mask[i + width]! < 64
-        || Math.abs(lumaAt(data, i * 4) - pivot) > 12) continue;
+      if (uncertain(i - 1) || uncertain(i + 1) || uncertain(i - width) || uncertain(i + width)
+        || !marked && Math.abs(lumaAt(data, i * 4) - pivot) > 12) continue;
       mask[i] = 255;
     }
   }
@@ -411,7 +412,7 @@ export function prepareSubjectRecolor(
     const targetLuma = srgbLuma709(...target);
     const useRatio = reference !== null && targetLuma >= 23 && targetLuma < finishReference
       && linearReference < 0.95 && linearReference > Math.max(...linearRgb(target));
-    if (reference && !protectAmbiguous) restoreBlockedCoverage(sample, mask, subject, reference);
+    if (reference && !protectAmbiguous) restoreBlockedCoverage(sample, mask, subject, reference, marked);
     const [redByte, greenByte, blueByte] = useRatio ? bracketSwatch(target, reference, finishReference) : target;
     return { alpha8: mask, operation: {
       kind: 'recolor', redByte, greenByte, blueByte,

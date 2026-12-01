@@ -224,7 +224,6 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
       if (!prepared.alpha8[i]) continue;
       const x = i % size - inset, y = Math.floor(i / size) - inset;
       const target = request.destinationRgb;
-      if (x < 1 || x >= size / 2 - inset - 1 || y < 1 || y >= size - 2 * inset - 1) continue;
       if (!stitch(x, y)) {
         deltaBefore += deltaE2000Srgb8(...pixel(before, i), ...target);
         deltaAfter += deltaE2000Srgb8(...pixel(after, i), ...target);
@@ -244,6 +243,7 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     expect(outsideWrites + alphaWrites).toBe(0);
     expect(measured).toBeGreaterThan(0);
     expect(blockCount).toBeGreaterThan(0);
+    expect(pixel(after, 36 * size + size / 2 - 1)).toEqual(request.destinationRgb);
     expect(detail / sourceDetail).toBeGreaterThanOrEqual(0.92);
     expect(detail / sourceDetail).toBeLessThanOrEqual(1.08);
     console.info(`recolour: reached=2 triggered=1 adversarialRejected=3 deltaE00=${(deltaBefore / measured).toFixed(4)}→${(deltaAfter / measured).toFixed(4)} blockGradient=${(blockBefore / blockCount).toExponential(3)}→${(blockAfter / blockCount).toExponential(3)} stitchRatio=${(detail / sourceDetail).toFixed(4)} outsideWrites=${outsideWrites} alphaWrites=${alphaWrites}`);
