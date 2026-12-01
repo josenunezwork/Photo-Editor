@@ -16,6 +16,17 @@
     "croppedSpatialByteIdenticalToMainFullFrame": 108,
     "nonspatialCropsByteIdenticalToMain": 36
   },
+  "previewAndNativeKeepRegression": {
+    "testRevision": "40a3a1c62",
+    "test": "samples outside a spatial adjustment ROI in preview and native Keep without changing protected pixels",
+    "path": "executeLayerProgram and renderLayerProgramPublication both reach gaussianBlurRoi through applyAdjustmentNodeToRaster",
+    "grids": ["96 × 80 preview", "193 × 161 native Keep"],
+    "maximumByteDifferenceAgainstFullFrame": {
+      "main": [58, 16],
+      "candidate": [0, 0]
+    },
+    "outsideMatteDifference": [0, 0]
+  },
   "typecheck": {
     "command": "npm run typecheck",
     "exitCode": 0
