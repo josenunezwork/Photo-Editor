@@ -1027,31 +1027,41 @@ export function MenuBar() {
       })
     : undefined;
 
-  // Seeds the size dialogs' drafts. Keyed on the document's identity and size, not on the
-  // document object: `withTransientRevision` replaces that object on every pointermove tick of a
-  // slider drag, so depending on it re-ran these eight setState calls per frame — and reset a
-  // half-typed Canvas Size draft under the operator if a dialog happened to be open. `documentId`
-  // is here so that opening a different document of the same size still re-seeds.
+  // Seed each visit before paint to keep the previous draft out of the reopened dialog.
+  // `withTransientRevision` replaces the document on slider ticks, so key the seeds on
+  // identity and dimensions to preserve the draft across those revisions.
   const documentId = document?.id ?? null;
   const documentWidth = document?.width ?? null;
   const documentHeight = document?.height ?? null;
 
-  useEffect(() => {
-    if (documentWidth === null || documentHeight === null) {
+  useLayoutEffect(() => {
+    if (!canvasDialogOpen || documentWidth === null || documentHeight === null) {
       return;
     }
-
-    const aspectRatio = documentHeight > 0 ? documentWidth / documentHeight : 1;
-
     setCanvasWidth(documentWidth);
     setCanvasHeight(documentHeight);
+    setCanvasAnchor('center');
+  }, [canvasDialogOpen, documentHeight, documentId, documentWidth]);
+
+  useLayoutEffect(() => {
+    if (!scaleDialogOpen || documentWidth === null || documentHeight === null) {
+      return;
+    }
     setScaleWidth(documentWidth);
     setScaleHeight(documentHeight);
-    setScaleAspectRatio(aspectRatio);
+    setScaleAspectLocked(true);
+    setScaleAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
+  }, [scaleDialogOpen, documentHeight, documentId, documentWidth]);
+
+  useLayoutEffect(() => {
+    if (!casDialogOpen || documentWidth === null || documentHeight === null) {
+      return;
+    }
     setCasWidth(documentWidth);
     setCasHeight(documentHeight);
-    setCasAspectRatio(aspectRatio);
-  }, [documentHeight, documentId, documentWidth]);
+    setCasAspectLocked(false);
+    setCasAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
+  }, [casDialogOpen, documentHeight, documentId, documentWidth]);
 
   const openNewDialog = useCallback(() => {
     setMenuDialogsMounted(true);
