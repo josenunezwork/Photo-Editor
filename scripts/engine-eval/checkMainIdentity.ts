@@ -77,7 +77,7 @@ async function exportArm(repo: string, scratch: string, name: string, revision: 
   await mkdir(snapshot);
   // The driver opens only the named external development inputs for both arms.
   await run('git', ['archive', '--format=tar', '--output', tar, revision, '--',
-    'src', 'scripts', 'package.json', 'tsconfig.json', 'vite.config.ts'], repo);
+    'src', 'scripts', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts'], repo);
   await run('tar', ['-xf', tar, '-C', snapshot], repo);
   await rm(tar);
   const dependencies = join(repo, 'node_modules');
