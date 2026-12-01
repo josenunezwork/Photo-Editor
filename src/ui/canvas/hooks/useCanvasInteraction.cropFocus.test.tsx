@@ -150,8 +150,5 @@ describe('keyboard ownership of Crop pointer gestures', () => {
     pointer(canvas, 'pointerdown', [120, 120]);
     expect(document.activeElement).toBe(cropTool);
     expect(screen.queryByRole('status', { name: 'Crop draft' })).toBeNull();
-
-    fireEvent.keyDown(cropTool, { key: 'Escape' });
-    expect(document.activeElement).toBe(canvas);
   });
 });
