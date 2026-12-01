@@ -2,6 +2,7 @@ import { downsampleWholePhotoRgba } from './wholePhotoScale';
 import { adaptResolveMatteForRunner, measureLayerProgramExecution } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { parseLayerProgram } from './layerProgramContract';
 import {
   applyLayerReframe,
@@ -1121,4 +1122,46 @@ it('clips the editable adjustment mask again on the native grid', async () => {
   expect(layer?.kind).toBe('adjust');
   if (layer?.kind !== 'adjust') throw new Error('Missing editable adjustment');
   expect(layer.adjustment.mask?.slice(32 * native.width + 23, 32 * native.width + 26)).toEqual(Uint8Array.of(0, 0, 255));
+});
+
+it('samples outside a spatial adjustment ROI in preview and native Keep without changing protected pixels', async () => {
+  const working = makePhoto(48, 32);
+  const native = makePhoto(97, 65);
+  const mark = { x: 8, y: 1, width: 24, height: 16 };
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(working, { mark }),
+    nativeSize: native,
+    getWriteScope: () => (grid, roi) => Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+      roi.x + i % roi.width > (grid === 'working' ? 8 : 17) ? 255 : 0),
+  };
+  const node = { type: 'gaussian-blur', params: { stdDevX: 2.4, stdDevY: 1.1 } } as const;
+  const program: LayerProgram = {
+    programId: 'spatial-adjustment-scope', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    intent: [], queries: [], post: [], reframe: null, attempts: [],
+    pre: [{ id: 'blur', kind: 'adjust', where: { part: 'mark' }, node }],
+  };
+  const preview = await executeLayerProgram({
+    atlas, program, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+    resolveMatte: adaptResolveMatteForRunner(), runSource,
+  });
+  const steps = buildLayerProgramOperationRaster(preview).programSteps!;
+  const publication = renderLayerProgramPublication(native, steps);
+  const [keptLayer] = publication.layers;
+  if (keptLayer?.kind !== 'adjust' || !keptLayer.adjustment.mask) throw new Error('Missing native adjustment mask');
+
+  const matrices = [
+    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 8 },
+    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 17 },
+  ];
+  const fullFrameDeltas: number[] = [];
+  for (const { source, result, matte, neighbour } of matrices) {
+    const fullFrame = { x: 0, y: 0, width: source.width, height: source.height };
+    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node);
+    expect(result.data).not.toEqual(source.data);
+    expect(matte[10 * source.width + neighbour]).toBe(0);
+    expect(matte[10 * source.width + neighbour + 1]).toBeGreaterThan(0);
+    expect(measureOutsideMatteMaxDelta(source, result, fullFrame, matte)).toBe(0);
+    fullFrameDeltas.push(measureOutsideMatteMaxDelta(reference, result, fullFrame, new Uint8Array(matte.length)));
+  }
+  expect(fullFrameDeltas).toEqual([0, 0]);
 });
