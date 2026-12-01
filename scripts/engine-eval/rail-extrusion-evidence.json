@@ -1,0 +1,369 @@
+{
+  "verdict": "BLOCKED",
+  "blocker": "The neonplan6 prototype placements and original 60-case manifest remain unavailable.",
+  "engineRevision": "026d42269a8538db3d922874fa3930f8b7eeb3bf",
+  "focusedTestRevision": "90eabb20f",
+  "identity": {
+    "base": "ff38c6b6229a958f3be63faa7f44fb71206a93f1",
+    "candidate": "026d42269a8538db3d922874fa3930f8b7eeb3bf",
+    "mode": "landing",
+    "cases": 94,
+    "wallSeconds": 219.15706725,
+    "allow": [
+      {
+        "id": "v2-r04-wood-door-seam-price-tag",
+        "mainTruthMae": 45.259650495565985,
+        "candidateTruthMae": 41.87023995826813
+      },
+      {
+        "id": "v2-r09-ribbed-metal-price-tag",
+        "mainTruthMae": 10.208381839348078,
+        "candidateTruthMae": 4.249670159099728
+      }
+    ],
+    "unexpected": [],
+    "allowedDifferences": [
+      "v2-r04-wood-door-seam-price-tag: routedRgbaSha256, workingWriteAlphaSha256, removalMethod",
+      "v2-r09-ribbed-metal-price-tag: routedRgbaSha256, workingWriteAlphaSha256, removalMethod"
+    ],
+    "pairedTruthRgbaDigestsMatch": true,
+    "nativeKeepCase": "v2-native-3"
+  },
+  "planted": {
+    "v1": {
+      "cases": 52,
+      "fitCalls": 52,
+      "witnessed": 2,
+      "witnessedWithoutAnisotropy": 4,
+      "changedOutputs": 0
+    },
+    "v2": {
+      "cases": 28,
+      "fitCalls": 28,
+      "witnessed": 2,
+      "witnessedWithoutAnisotropy": 2,
+      "changedOutputs": 2
+    },
+    "savedLive": {
+      "cases": 3,
+      "fitCalls": 3,
+      "witnessed": 0,
+      "witnessedWithoutAnisotropy": 0,
+      "changedOutputs": 0
+    },
+    "byFamily": {
+      "badge": {
+        "cases": 6,
+        "baseline": 33.91729141475212,
+        "candidate": 33.91729141475212,
+        "gains": 0,
+        "losses": 0
+      },
+      "caption": {
+        "cases": 2,
+        "baseline": 7.944464333642767,
+        "candidate": 7.944464333642767,
+        "gains": 0,
+        "losses": 0
+      },
+      "diagonal": {
+        "cases": 6,
+        "baseline": 35.0447135412806,
+        "candidate": 35.0447135412806,
+        "gains": 0,
+        "losses": 0
+      },
+      "diagonal-multi-surface": {
+        "cases": 4,
+        "baseline": 35.21670990007723,
+        "candidate": 35.21670990007723,
+        "gains": 0,
+        "losses": 0
+      },
+      "emboss-bevel": {
+        "cases": 6,
+        "baseline": 10.979162381911832,
+        "candidate": 10.979162381911832,
+        "gains": 0,
+        "losses": 0
+      },
+      "native": {
+        "cases": 8,
+        "baseline": 50.21412288203048,
+        "candidate": 50.21412288203048,
+        "gains": 0,
+        "losses": 0
+      },
+      "opaque": {
+        "cases": 10,
+        "baseline": 24.308395158773546,
+        "candidate": 23.373582937018927,
+        "gains": 2,
+        "losses": 0
+      },
+      "periodic": {
+        "cases": 6,
+        "baseline": 17.28894263065968,
+        "candidate": 17.28894263065968,
+        "gains": 0,
+        "losses": 0
+      },
+      "shadow": {
+        "cases": 14,
+        "baseline": 21.675361229494683,
+        "candidate": 21.675361229494683,
+        "gains": 0,
+        "losses": 0
+      },
+      "tight-shadow-stack": {
+        "cases": 6,
+        "baseline": 24.443459095615953,
+        "candidate": 24.443459095615953,
+        "gains": 0,
+        "losses": 0
+      },
+      "uniform": {
+        "cases": 6,
+        "baseline": 7.349479166666666,
+        "candidate": 7.349479166666666,
+        "gains": 0,
+        "losses": 0
+      },
+      "wide": {
+        "cases": 6,
+        "baseline": 31.93085397223422,
+        "candidate": 31.93085397223422,
+        "gains": 0,
+        "losses": 0
+      }
+    }
+  },
+  "crossings": {
+    "originalPlacements": false,
+    "calls": 90,
+    "accepted": 4,
+    "acceptedWithoutAnisotropy": 6,
+    "withinCropBudget": 90,
+    "medianFitMs": 0.13962500000025102,
+    "families": {
+      "bar": {
+        "cases": 30,
+        "baseline": 54.10008126491362,
+        "candidate": 51.21652993712924,
+        "gains": 3,
+        "losses": 0
+      },
+      "corner": {
+        "cases": 30,
+        "baseline": 59.03437315190545,
+        "candidate": 59.03437315190545,
+        "gains": 0,
+        "losses": 0
+      },
+      "diagonal": {
+        "cases": 30,
+        "baseline": 52.4372181106472,
+        "candidate": 52.06442089049332,
+        "gains": 1,
+        "losses": 0
+      }
+    },
+    "changedOutputs": 4,
+    "exteriorOrAlphaByteWrites": 0,
+    "selectedNativeExteriorOrAlphaByteWrites": 0,
+    "railCases": {
+      "cases": 60,
+      "selected": 4,
+      "selectedWithoutAnisotropy": 6,
+      "gains": 4,
+      "losses": 0,
+      "maskedRgbMae": {
+        "control": 53.26864968778041,
+        "candidate": 51.640475413811274,
+        "withoutAnisotropy": 50.950359948978566
+      }
+    },
+    "selectedRailCases": {
+      "cases": 4,
+      "selected": 4,
+      "selectedWithoutAnisotropy": 4,
+      "gains": 4,
+      "losses": 0,
+      "maskedRgbMae": {
+        "control": 37.9449545934661,
+        "candidate": 13.522340483929089,
+        "withoutAnisotropy": 13.522340483929089
+      }
+    },
+    "cornerControls": {
+      "cases": 30,
+      "selected": 0,
+      "selectedWithoutAnisotropy": 0,
+      "gains": 0,
+      "losses": 0,
+      "maskedRgbMae": {
+        "control": 59.03437315190545,
+        "candidate": 59.03437315190545,
+        "withoutAnisotropy": 59.03437315190545
+      }
+    }
+  },
+  "independent": {
+    "calls": 168,
+    "accepted": 0,
+    "acceptedWithoutAnisotropy": 0,
+    "withinCropBudget": 88,
+    "medianFitMs": 0.0797500000007858,
+    "families": {
+      "fit/badge": {
+        "cases": 12,
+        "baseline": 11.808504195998644,
+        "candidate": 11.808504195998644,
+        "gains": 0,
+        "losses": 0
+      },
+      "fit/caption": {
+        "cases": 12,
+        "baseline": 10.366638950279262,
+        "candidate": 10.366638950279262,
+        "gains": 0,
+        "losses": 0
+      },
+      "fit/engraving": {
+        "cases": 12,
+        "baseline": 4.7847071595856345,
+        "candidate": 4.7847071595856345,
+        "gains": 0,
+        "losses": 0
+      },
+      "fit/logo": {
+        "cases": 12,
+        "baseline": 8.841842406675058,
+        "candidate": 8.841842406675058,
+        "gains": 0,
+        "losses": 0
+      },
+      "fit/sham": {
+        "cases": 12,
+        "baseline": 11.192343690948602,
+        "candidate": 11.192343690948602,
+        "gains": 0,
+        "losses": 0
+      },
+      "fit/sticker": {
+        "cases": 12,
+        "baseline": 6.220420035431888,
+        "candidate": 6.220420035431888,
+        "gains": 0,
+        "losses": 0
+      },
+      "fit/text": {
+        "cases": 12,
+        "baseline": 4.969313118044066,
+        "candidate": 4.969313118044066,
+        "gains": 0,
+        "losses": 0
+      },
+      "test/badge": {
+        "cases": 12,
+        "baseline": 10.321209715122244,
+        "candidate": 10.321209715122244,
+        "gains": 0,
+        "losses": 0
+      },
+      "test/caption": {
+        "cases": 12,
+        "baseline": 7.05254152056732,
+        "candidate": 7.05254152056732,
+        "gains": 0,
+        "losses": 0
+      },
+      "test/engraving": {
+        "cases": 12,
+        "baseline": 6.243329641004114,
+        "candidate": 6.243329641004114,
+        "gains": 0,
+        "losses": 0
+      },
+      "test/logo": {
+        "cases": 12,
+        "baseline": 7.9644063605456585,
+        "candidate": 7.9644063605456585,
+        "gains": 0,
+        "losses": 0
+      },
+      "test/sham": {
+        "cases": 12,
+        "baseline": 9.76176599111867,
+        "candidate": 9.76176599111867,
+        "gains": 0,
+        "losses": 0
+      },
+      "test/sticker": {
+        "cases": 12,
+        "baseline": 11.796472392532687,
+        "candidate": 11.796472392532687,
+        "gains": 0,
+        "losses": 0
+      },
+      "test/text": {
+        "cases": 12,
+        "baseline": 9.340698619480904,
+        "candidate": 9.340698619480904,
+        "gains": 0,
+        "losses": 0
+      }
+    },
+    "changedOutputs": 0,
+    "exteriorOrAlphaByteWrites": 0,
+    "selectedNativeExteriorOrAlphaByteWrites": 0
+  },
+  "nativePhoto": {
+    "megapixels": 16,
+    "width": 4000,
+    "height": 4000,
+    "sourceKind": "fill:extrude-rail",
+    "exteriorOrAlphaByteWrites": 0,
+    "markedTruthMae": 94.32303921568628,
+    "baselineTruthMae": 51.875857843137254,
+    "nativeTruthMae": 2.420057189542484
+  },
+  "browser": {
+    "status": "blocked",
+    "port": 6321,
+    "reason": "The port was occupied by another worktree."
+  },
+  "verification": {
+    "reproducedMissingRouteTests": 3,
+    "runtimeTests": {
+      "files": 41,
+      "tests": 606
+    },
+    "workerTests": {
+      "files": 151,
+      "tests": 1939
+    },
+    "focusedTests": {
+      "files": 9,
+      "tests": 170
+    },
+    "workerPackingAndWireParity": {
+      "files": 2,
+      "tests": 11
+    },
+    "pythonTests": 10,
+    "appTypecheckPassed": true,
+    "proofTypecheckPassed": true,
+    "workerProgramCharactersAdded": 0,
+    "packingHeadroomLowerBound": 1500
+  },
+  "paidCalls": 0,
+  "rawReceiptsSha256": {
+    "identity-final.json": "e1707f324e90272df4b0193d47eb01e177a8edbfa3ea8eaeeb48e85debeeaddd",
+    "identity-reviewed.json": "29e6ee36197029764f713d4de64138ffe6a60b021c59fb7fdb91a26a0f9f2da2",
+    "planted-score.json": "c455933625715fbc7d605682903bf30e066e92d39e2d83eb8ab209870036087c",
+    "crossings-score.json": "cb582ee476b9523ec9f8541c7103d48e2c94568904cd987ed3466a625cff42ba",
+    "independent-score.json": "ee6a14997720913c5d6fd6f3dd4099078e521e76d15859a6c149e023ee92ae05",
+    "native-photo.json": "ca8612d9b11ff7ac853a43c2d168da2b5f0b1e567e6d3e94b0ee1b608b156998"
+  }
+}
