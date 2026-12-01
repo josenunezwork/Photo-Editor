@@ -50,6 +50,29 @@ class DonorInpaintTest(unittest.TestCase):
         self.assertIn("No verified", refused["summary"])
         np.testing.assert_array_equal(refused["pixels"], contaminated)
 
+    def test_fractional_consensus_ignores_grounded_rgb_in_its_fill_and_illumination(self):
+        yy, xx = np.mgrid[:112, :420]
+        phase = xx % 84
+        luma = 148 + 12 * np.sin(yy / 4.1) + 10 * np.cos(phase / 4.3)
+        luma -= 42 * ((phase >= 13) & (phase < 17))
+        source = np.full((112, 420, 4), 255, dtype=np.uint8)
+        source[..., :3] = np.rint(luma[..., None])
+        target = (yy >= 43) & (yy < 65) & (xx >= 111) & (xx < 139)
+        source[target, :3] = (30, 175, 55)
+        donor_interior = (yy >= 47) & (yy < 61) & (xx >= 33) & (xx < 49)
+        donor_perimeter = (yy >= 41) & (yy < 43) & (xx >= 195) & (xx < 222)
+        excluded = donor_interior | donor_perimeter
+        fills = []
+        for colour in ((250, 24, 224), (2, 246, 240)):
+            source[excluded, :3] = colour
+            result = donor_inpaint(source, target, donor_exclusion=excluded)
+            self.assertEqual(result["measurements"]["donorApplied"], 1)
+            self.assertEqual(result["measurements"]["donorConsensusCount"], 3)
+            self.assertNotEqual(result["measurements"]["donorShiftY"] % 1, 0)
+            fills.append(result["pixels"][target])
+            np.testing.assert_array_equal(result["pixels"][~target], source[~target])
+        np.testing.assert_array_equal(*fills)
+
     def test_requires_solid_mark_support_around_enclosed_print(self):
         rgba = np.full((16, 16, 4), 255, dtype=np.uint8)
         mask = np.zeros((16, 16), dtype=bool)

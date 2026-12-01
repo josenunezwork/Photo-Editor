@@ -538,6 +538,7 @@ export type RunSourceFn = {
       where?: MatteExpr;
     }>,
   ): RgbCrop | Promise<RgbCrop>;
+  /** Source read state that can change pixels without changing the destination matte. */
   readonly cacheKey?: (source: Source) => string | undefined;
 };
 
