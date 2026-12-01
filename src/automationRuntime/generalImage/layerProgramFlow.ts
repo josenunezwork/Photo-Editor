@@ -670,7 +670,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission !== undefined;
   const sourcePort = input.runSource ?? defaultRunSource;
   let admittedPaidSource: Parameters<RunSourceFn>[0] | null = null;
-  const runSource: RunSourceFn = (source, crop, alpha, ring, stage) => {
+  const dispatchSource: RunSourceFn = (source, crop, alpha, ring, stage, renderSignal) => {
     if ('generative' in source) {
       if (paidMarkSourceScope(source)) {
         if (source !== admittedPaidSource) {
@@ -681,8 +681,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         throw new SourceUnavailableError('source:generative', 'This edit needs a measured on-device draft first.');
       }
     }
-    return sourcePort(source, crop, alpha, ring, stage);
+    return sourcePort(source, crop, alpha, ring, stage, renderSignal);
   };
+  const runSource = Object.assign(dispatchSource, { cacheKey: sourcePort.cacheKey });
   const cache = input.cache ?? createLayerRenderCache();
   const rankCropsFn = input.rankCrops ?? rankCrops;
   const nextRepairFn = input.nextRepair ?? defaultNextRepair;
@@ -1593,7 +1594,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       detail: competed.winner.proposal.detail,
                     });
                     const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
-                    const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
+                    const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
                     cache.set(runningDigest, winningLayerHash, {
                       raster: competed.winner.raster, patch: competed.winner.crop,
                       patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay,
@@ -1616,7 +1617,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                           program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
                           option: proposal.id.slice(layer.id.length + 1),
                           parentDigest: runningDigest,
-                          layerHash: computeLayerHash(runnerLayer, runnerMatteDigest, 'preview'),
+                          layerHash: computeLayerHash(runnerLayer, runnerMatteDigest, 'preview', runSource.cacheKey?.(proposal.source)),
                           entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
                         });
                       }
@@ -1647,8 +1648,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
-                  runSource: (source, crop, alpha, band, prefixStage) =>
-                    runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
+                  runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'cacheKey'>>(
+                    (source, crop, alpha, band, prefixStage, renderSignal) =>
+                      runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }, renderSignal),
+                    { cacheKey: runSource.cacheKey },
+                  ),
                   readToneReference: input.readToneReference,
                   userPermissionMask: sectionPermissionMask,
                   writePermissionMask: frame ? writePermissionMask : input.writePermissionMask ?? writePermissionMask,
