@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { isCurveMap } from '@/engine/ops/registry';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { fitStudioIllumination, verifiedStudioIlluminationGain } from '@/lib/marketplace/plainBackgroundCutout';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { LayerProgram, PartAtlas, Raster, Rgb } from './layerProgramTypes';
@@ -30,7 +32,119 @@ const error = (a: Raster, b: Raster, x: number, y: number) => {
   return deltaE2000Lab(srgb8ToLab(r, g, blue), srgb8ToLab(br, bg, bb));
 };
 
+function studioPair(width: number, height: number, reference: boolean): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const u = (x + 0.5) / width, v = (y + 0.5) / height;
+    const body = u >= 0.31 && u < 0.69 && v >= 0.25 && v < 0.67;
+    const hole = u >= 0.43 && u < 0.57 && v >= 0.36 && v < 0.49;
+    const handle = u >= 0.29 && u < 0.31 && v >= 0.38 && v < 0.386;
+    const attenuation = u > 0.34 && u < 0.66 && v > 0.67 && v < 0.85
+      ? 1 - 0.48 * Math.sin(Math.PI * (u - 0.34) / 0.32) * (0.85 - v) / 0.18 : 1;
+    const level = reference ? 222 - 9 * (2 * u - 1) + 5 * (2 * v - 1) : 215 + 25 * (2 * u - 1);
+    const rgb = body && !hole || handle ? [72, 87, 94]
+      : [level, level + 2, level + 3].map(value => encodeLinear(SRGB8_TO_LINEAR[Math.round(value)]! * attenuation));
+    data.set([...rgb, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+}
+
 describe('reference look match', () => {
+  it('matches a verified paper field without altering a thin product edge or enclosed paper at preview and native Keep', async () => {
+    const working = studioPair(320, 290, false);
+    const native = studioPair(643, 587, false);
+    const target = studioPair(337, 311, true);
+    const fineDetail = [53, 129] as const;
+    native.data.set([184, 184, 184, 255], (fineDetail[1] * native.width + fineDetail[0]) * 4);
+    const atlas: PartAtlas = {
+      workingSize: working, nativeSize: native, isReliable: () => true,
+      listPicks: () => [], listParts: () => ['whole-photo', 'keep'],
+      getMask: (ref, grid, roi) => {
+        const size = grid === 'working' ? working : native;
+        const box = roi ?? { x: 0, y: 0, ...size };
+        const mask = new Uint8Array(box.width * box.height);
+        if ('part' in ref && ref.part === 'whole-photo') return mask.fill(255);
+        const x = Math.floor(size.width * 0.08) - box.x, y = Math.floor(size.height * 0.42) - box.y;
+        if (x >= 0 && x < box.width && y >= 0 && y < box.height) mask[y * box.width + x] = 255;
+        return mask;
+      },
+    };
+    const program: LayerProgram = {
+      programId: 'paper', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [], post: [], reframe: null,
+      intent: [{ id: 'tone', layerId: 'paper', say: 'Match only the studio backdrop.' }],
+      pre: [],
+    };
+    const runSource = vi.fn(() => { throw new Error('Backdrop match must run on the device.'); });
+    const permission = Uint8Array.from({ length: working.width * working.height }, (_, i) =>
+      Number(i % working.width < working.width - 16) * 255);
+    const execute = (params: Record<string, unknown>) => executeLayerProgram({
+      program: { ...program, pre: [{ id: 'paper', kind: 'patch', where: { part: 'whole-photo' }, protect: { part: 'keep' },
+        source: { op: 'match-reference-look', params }, detail: 'none' }] },
+      atlas, cache: createLayerRenderCache(), workingSource: working, target: 'preview', resolveMatte, runSource,
+      readToneReference: () => target, userPermissionMask: { size: working, alpha: permission },
+    });
+    const preview = await execute({ backdropOnly: true });
+    const scalar = await execute({});
+    const retained = buildLayerProgramOperationRaster(preview);
+    const keep = renderLayerProgramPublication(native, retained.programSteps!);
+    expect(runSource).not.toHaveBeenCalled();
+    const probes = [[0.09, 0.14], [0.83, 0.13], [0.17, 0.8], [0.89, 0.86]] as const;
+    const paperError = (image: Raster, truth: Raster) => Math.max(...probes.map(([x, y]) =>
+      error(image, truth, Math.floor(x * image.width), Math.floor(y * image.height))));
+    expect(paperError(preview.raster, studioPair(320, 290, true)))
+      .toBeLessThan(paperError(scalar.raster, studioPair(320, 290, true)) * 0.25);
+    expect(preview.retainedAdjustments).toHaveLength(1);
+    expect(preview.retainedAdjustments[0]?.node.params.studioLightField).toHaveLength(9);
+    expect(preview.retainedPatches).toHaveLength(0);
+    expect(keep.layers.map(layer => layer.kind)).toEqual(['adjust']);
+    expect(pixel(keep.after, ...fineDetail)).toEqual(pixel(native, ...fineDetail));
+    expect(pixel(keep.after, fineDetail[0] - 2, fineDetail[1])).not.toEqual(pixel(native, fineDetail[0] - 2, fineDetail[1]));
+    for (const [before, after] of [[working, preview.raster], [native, keep.after]] as const) {
+      const truth = studioPair(before.width, before.height, true);
+      expect(paperError(after, truth)).toBeLessThan(1);
+      const protectedX = Math.floor(before.width * 0.08), protectedY = Math.floor(before.height * 0.42);
+      expect(pixel(after, protectedX, protectedY)).toEqual(pixel(before, protectedX, protectedY));
+      let protectedWrites = 0, maxSeam = 0;
+      for (let y = 0; y < before.height; y++) for (let x = 0; x < before.width; x++) {
+        const u = (x + 0.5) / before.width, v = (y + 0.5) / before.height;
+        const i = (y * before.width + x) * 4;
+        const protectedPixel = (x / before.width >= (working.width - 16) / working.width)
+          || u >= 0.31 && u < 0.69 && v >= 0.25 && v < 0.67
+          || u >= 0.29 && u < 0.31 && v >= 0.38 && v < 0.386;
+        for (let c = 0; c < 4; c++) {
+          protectedWrites += Number((protectedPixel || c === 3) && after.data[i + c] !== before.data[i + c]);
+        }
+        if (x > 0 && u < 0.9 && v < 0.2) maxSeam = Math.max(maxSeam, Math.abs(after.data[i]! - after.data[i - 4]!));
+      }
+      expect(protectedWrites).toBe(0);
+      expect(maxSeam).toBeLessThanOrEqual(2);
+      expect(error(after, truth, Math.floor(before.width * 0.5), Math.floor(before.height * 0.75))).toBeLessThan(1);
+    }
+  });
+
+  it('refuses clipped, textured and spatially ambiguous paper fits on known clean tiles', () => {
+    const width = 256, height = 256;
+    const paper = (codeAt: (x: number, y: number) => number): Raster => {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const code = codeAt(x, y);
+        data.set([code, code, code, 255], (y * width + x) * 4);
+      }
+      return { width, height, data };
+    };
+    const clean = new Uint8Array(width * height).fill(255);
+    const flat = fitStudioIllumination(paper(() => 220), clean);
+    const ramp = paper((x, y) => Math.round(208 + 15 * x / width + 7 * y / height));
+    const fit = fitStudioIllumination(ramp, clean);
+    expect(flat).not.toBeNull();
+    expect(fit).not.toBeNull();
+    expect(verifiedStudioIlluminationGain(fit!, flat!, (_c, code) => code)).toHaveLength(9);
+    expect(verifiedStudioIlluminationGain(flat!, flat!, (_c, code) => code)).toBeNull();
+    expect(fitStudioIllumination(paper(x => x < width / 8 ? 255 : 221), clean)).toBeNull();
+    expect(fitStudioIllumination(paper((x, y) => 221 + ((x + y) % 9 < 4 ? -6 : 6)), clean)).toBeNull();
+    expect(fitStudioIllumination(ramp, clean.map((value, i) => i % width < width / 3 ? value : 0))).toBeNull();
+  });
+
   it('renders the planner source as two editable curves, protects a same-colour neighbour and retains native scope', async () => {
     const native = photo([205, 209, 214], [36, 57, 91], [161, 171, 178], 603, 599);
     const nativeProtected = [81, 83] as const;
@@ -134,6 +248,9 @@ describe('reference look match', () => {
     expect(tones).toHaveLength(1);
     expect(tones[0]?.mask[20 * 300 + 20]).toBe(255);
     expect(tones[0]?.mask[297 * 300 + 145]).toBe(0);
+    const backdropOnly = planReferenceLookMatch(cropped, clipped, true);
+    expect(backdropOnly[0]?.node).toEqual(tones[0]?.node);
+    expect(backdropOnly[0]?.mask[297 * 300 + 145]).toBe(0);
   });
 
   it('extends a backdrop adjustment into a connected neutral studio shadow while excluding the product', () => {
@@ -168,5 +285,8 @@ describe('reference look match', () => {
     expect(tones).toHaveLength(1);
     expect(tones[0]?.mask[275 * width + 125]).toBe(tones[0]?.mask[275 * width + 71]);
     expect(tones[0]?.mask[275 * width + 125]).toBe(255);
+    const backdropOnly = planReferenceLookMatch(glass, reference, true);
+    expect(backdropOnly[0]?.node.type).toBe('curves');
+    expect(backdropOnly[0]?.mask[275 * width + 125]).toBe(0);
   });
 });

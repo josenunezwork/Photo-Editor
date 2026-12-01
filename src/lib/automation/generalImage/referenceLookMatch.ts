@@ -1,15 +1,16 @@
-import { defaultCurveMap } from '@/engine/ops/registry';
+import { buildCurveLut } from '@/engine/ops/curveMath';
+import { defaultCurveMap, isCurveMap } from '@/engine/ops/registry';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { labelComponents } from '@/lib/marketplace/morphology';
-import { chooseMarketplaceCutout, estimateStudioSweepField, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { chooseMarketplaceCutout, estimateStudioSweepField, fitStudioIllumination, studioGlassContour, studioSweepCutout, verifiedStudioIlluminationGain, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { luma, meanOne, measureToneBackdrop, type ToneAnchor, type ToneRgb } from '@/lib/marketplace/toneAnchorEvidence';
 import { extractToneAnchors, planAnchorToneMatch, type ToneAnchorEvidence } from '@/lib/marketplace/toneAnchors';
 import { buildToneChannelLuts, planBackdropToneCorrection } from '@/lib/marketplace/toneMatch';
 import type { CurveControlPoint } from '@/model/AdjustmentNode';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
-import type { AdjustmentNodeValue, Raster } from './layerProgramTypes';
+import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { separateFramingCastShadow } from './localFrameSubject';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { inwardFeatherWeights } from './pixelLock';
@@ -26,6 +27,7 @@ interface ReferenceLookMeasurement {
   readonly backdropWrite: Uint8Array | null;
   readonly backdropRgb: ToneRgb | null;
   readonly backdropWhiteBalance: boolean;
+  readonly opaqueStudioSweep: StudioSweepField | null;
   readonly transmitsBackdrop: boolean;
 }
 
@@ -34,6 +36,7 @@ export interface ReferenceLookAdjustment {
   readonly node: AdjustmentNodeValue;
   readonly mask: Uint8Array;
   readonly size: Pick<Raster, 'width' | 'height'>;
+  readonly restrictMask?: (mask: Uint8Array, roi: PixelRect, target: Raster) => void;
 }
 
 function anchorRgb(anchor: ToneAnchor): ToneRgb {
@@ -85,7 +88,8 @@ export function measureReferenceLook(source: Raster): ReferenceLookMeasurement |
   const backdropWrite = write && Uint8Array.from(inwardFeatherWeights(write, grid.width, grid.height),
     coverage => Math.round(coverage * 255));
   return { grid, evidence, subject: subjectOrEmpty, backdrop, backdropWrite, backdropRgb,
-    backdropWhiteBalance: Boolean(paper?.anchor), transmitsBackdrop: Boolean(glass) };
+    backdropWhiteBalance: Boolean(paper?.anchor), transmitsBackdrop: Boolean(glass),
+    opaqueStudioSweep: studio && !glass && paper?.anchor ? studio.sweep : null };
 }
 
 function curves(map: (channel: 0 | 1 | 2, code: number) => number, anchor: ToneRgb): AdjustmentNodeValue {
@@ -156,10 +160,59 @@ function backdropTone(source: ReferenceLookMeasurement, reference: ReferenceLook
   return { name: COPY.referenceBackdropTone, node: curves(toCode, from), mask: backdrop, size: source.grid };
 }
 
-export function planReferenceLookMatch(source: Raster, reference: Raster): readonly ReferenceLookAdjustment[] {
+function restrictToMeasuredPaper(grid: Raster, mask: Uint8Array, roi: PixelRect, target: Raster): void {
+  const { width, height, data } = target;
+  if (grid.width === width && grid.height === height && grid.data === data) return;
+  const sampleX = Uint32Array.from({ length: roi.width }, (_, x) => Math.floor((roi.x + x + 0.5) * grid.width / width));
+  for (let y = 0; y < roi.height; y++) {
+    const sampleY = Math.floor((roi.y + y + 0.5) * grid.height / height);
+    for (let x = 0; x < roi.width; x++) {
+      const i = y * roi.width + x;
+      if (!mask[i]) continue;
+      const a = ((roi.y + y) * width + roi.x + x) * 4, b = (sampleY * grid.width + sampleX[x]!) * 4;
+      // Native detail that was absent in the working grid cannot inherit paper permission.
+      if (data[a + 3] !== 255 || Math.max(Math.abs(data[a]! - grid.data[b]!),
+        Math.abs(data[a + 1]! - grid.data[b + 1]!), Math.abs(data[a + 2]! - grid.data[b + 2]!)) > 7) mask[i] = 0;
+    }
+  }
+}
+
+function studioFieldTone(
+  source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement, scalar: ReferenceLookAdjustment | null,
+): ReferenceLookAdjustment | null {
+  if (!source.opaqueStudioSweep || !reference.opaqueStudioSweep || !source.backdrop
+    || !source.backdropWrite || !reference.backdrop) return null;
+  const write = excludeDetachedMarks(source, source.backdropWrite.slice());
+  const clean = source.backdrop.map((value, i) => write[i] === 255 ? value : 0);
+  const from = fitStudioIllumination(source.grid, clean, source.opaqueStudioSweep);
+  const to = fitStudioIllumination(reference.grid, excludeDetachedMarks(reference, reference.backdrop.slice()), reference.opaqueStudioSweep);
+  if (!from || !to) return null;
+  const scalarCurves = scalar?.node.params.curves;
+  const lut = isCurveMap(scalarCurves) ? buildCurveLut(scalarCurves) : null;
+  const gains = verifiedStudioIlluminationGain(from, to, (c, code) => lut ? lut[code * 4 + c + 1]! * 255 : code);
+  if (!gains) return null;
+  return {
+    name: COPY.referenceBackdropTone,
+    node: { type: 'exposure', params: { studioLightField: gains, exposure: 0, blackLevel: 0 } },
+    mask: write, size: source.grid,
+    restrictMask: (mask, roi, target) => restrictToMeasuredPaper(source.grid, mask, roi, target),
+  };
+}
+
+export function planReferenceLookMatch(
+  source: Raster, reference: Raster, backdropOnly = false,
+): readonly ReferenceLookAdjustment[] {
   const from = measureReferenceLook(source), to = measureReferenceLook(reference);
   if (!from || !to) return [];
   const backdrop = backdropTone(from, to);
+  if (backdropOnly) {
+    const field = studioFieldTone(from, to, backdrop);
+    if (field) return [field];
+    return backdrop ? [{
+      ...backdrop, mask: excludeDetachedMarks(from, backdrop.mask.slice()),
+      restrictMask: (mask, roi, target) => restrictToMeasuredPaper(from.grid, mask, roi, target),
+    }] : [];
+  }
   if (from.transmitsBackdrop) {
     // The paper visible through clear glass must get the same curve as the paper
     // beside it. A second treatment would draw the matte into the glass.

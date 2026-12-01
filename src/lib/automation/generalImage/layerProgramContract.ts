@@ -562,6 +562,7 @@ const LAYER_PROGRAM_OPTIONAL_OP_PARAMS: Partial<Record<OperationKind, Readonly<R
     edgeSoftness: { type: 'number', minimum: 0, maximum: 2 },
   },
   'masked-tone': GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['masked-tone'],
+  'match-reference-look': { backdropOnly: { type: 'boolean' } },
 };
 
 function validOperationParamValue(rule: OperationParamRule, val: unknown): boolean {
@@ -1921,7 +1922,10 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
       required: ['op', 'params'],
       properties: {
         op: { type: 'string', enum: [op] },
-        params: {
+        params: op === 'match-reference-look' ? { anyOf: [
+          { type: 'object', additionalProperties: false, required: [], properties: {} },
+          { type: 'object', additionalProperties: false, required: ['backdropOnly'], properties: { backdropOnly: { type: 'boolean' } } },
+        ] } : {
           type: 'object',
           additionalProperties: false,
           required: Object.keys(paramDefs),

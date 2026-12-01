@@ -213,7 +213,7 @@ export const GENERAL_IMAGE_LAYER_OPERATIONS = {
     measurements: ['tone-direction', 'alpha-preserved'],
     executor: 'device',
     available: (scene: GeneralImageOperationScene & { readonly toneReference?: true }) => scene.toneReference === true,
-    description: 'Match the single attached studio photo’s exposure, white balance and backdrop brightness using neutral anchors. Use a pre patch on whole-photo with params={} and detail="none", with reframe=null.',
+    description: 'Match the single attached studio photo’s exposure, white balance and backdrop brightness using neutral anchors. Use a pre patch on whole-photo with detail="none" and reframe=null. Use params={"backdropOnly":true} for an explicit backdrop-only request, otherwise params={}.',
   },
 } as const satisfies Record<string, OperationDefinition>;
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];

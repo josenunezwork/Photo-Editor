@@ -1,5 +1,28 @@
 import { colorManagementGLSL } from '@/engine/shaders/common';
 
+export const studioLightFieldFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uGlOrigin;
+uniform vec2 uDocSize;
+uniform vec4 uBounds;
+uniform vec3 uCentre;
+uniform vec3 uHorizontal;
+uniform vec3 uVertical;
+uniform float uBlack;
+uniform float uExposureGain;
+out vec4 outColor;
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec2 uv = (uGlOrigin + gl_FragCoord.xy) / uDocSize;
+  uv.y = 1.0 - uv.y;
+  vec2 axes = clamp((uv - uBounds.xy) / uBounds.zw, 0.0, 1.0) * 2.0 - 1.0;
+  vec3 gain = exp2(uCentre + axes.x * uHorizontal + axes.y * uVertical);
+  outColor = vec4(clamp((src.rgb - uBlack) * uExposureGain * gain, 0.0, 1.0), src.a);
+}`;
+
 export const pointFragmentShader = [
   '#version 300 es',
   'precision highp float;',

@@ -46,6 +46,12 @@ describe('provider-neutral admitted model contract', () => {
       { id: 'tone', kind: 'patch', where: { part: 'whole-photo' }, source: { op: 'match-reference-look', params: {} }, detail: 'none' },
     ], reframe: null, post: [], intent: [{ id: 'i', layerId: 'tone', say: 'Match the studio lighting.' }], summary: 'Match the lighting.' };
     expect(validateGeneralImageModelProposal({ proposal: reply }, attached)).toMatchObject({ kind: 'layer-program-plan' });
+    const backdropOnly = (value: unknown) => ({ ...reply, pre: [{ ...reply.pre[0],
+      source: { op: 'match-reference-look', params: { backdropOnly: value } } }] });
+    expect(validateGeneralImageModelProposal({ proposal: backdropOnly(true) }, attached)).toMatchObject({
+      pre: [{ source: { op: 'match-reference-look', params: { backdropOnly: true } } }],
+    });
+    expect(validateGeneralImageModelProposal({ proposal: backdropOnly('true') }, attached)).toBeNull();
   });
 
   it('admits branch confidence only with paired native crops and a clean individual verdict', async () => {
