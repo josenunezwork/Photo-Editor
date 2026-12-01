@@ -5,7 +5,7 @@ import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as REC
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 
-export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request';
+export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request' | 'pair-again' | 'new-request';
 
 export const GENERAL_IMAGE_FAILURE_HELP_COPY = Object.freeze({
   actions: Object.freeze({
@@ -26,6 +26,7 @@ export interface GeneralImageFailureHelpOptions {
   readonly canRetry: boolean;
   readonly canRetryExpired: boolean;
   readonly canTryOnDevice: boolean;
+  readonly lostWorkerConnection?: boolean;
 }
 
 export function generalImageSpendingStopped(view: GeneralImageTaskView): boolean {
@@ -71,7 +72,20 @@ export function generalImageFailureHelp(
   if (view.taskId !== null && view.notice?.kind === 'image-provider-refused') {
     return { sentence: view.notice.text, action: 'change-request', actionLabel: GENERAL_IMAGE_COPY.newTask };
   }
-  if (view.taskId === null || view.notice !== null) return null;
+  if (view.taskId === null) return null;
+  if (view.notice) {
+    const needsPairing = view.notice.kind === 'retirement-failed'
+      || view.notice.kind === 'worker-changed'
+      || view.notice.kind === 'worker-unavailable';
+    return {
+      sentence: closedSentence(view, options.selected),
+      action: needsPairing ? 'pair-again' : 'new-request',
+      actionLabel: needsPairing ? GENERAL_IMAGE_COPY.pairAgain : GENERAL_IMAGE_COPY.newTask,
+    };
+  }
+  if (options.lostWorkerConnection) {
+    return { sentence: RECOVERY_COPY.guidance.workerDisconnected, action: 'pair-again', actionLabel: GENERAL_IMAGE_COPY.pairAgain };
+  }
   const hasKeepable = options.selected !== null && options.selected.hardChecks === 'passed';
   if (hasKeepable) return null;
 

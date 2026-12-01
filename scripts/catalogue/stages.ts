@@ -93,7 +93,7 @@ export const builtinStages: StageRegistry = {
           '--sam', 'none',
           '--format', 'png',
           '--concurrency', '1',
-        ]), { frameProgram: async input => {
+        ]), { nested: true, frameProgram: async input => {
           const result = await runPresentationFrame({ ...input, mark: context.markBinding });
           context.frameContinuation = result.continuation;
           return result;

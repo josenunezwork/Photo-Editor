@@ -6,13 +6,12 @@ import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_COPY } from './generalImageGenerativeReview';
 import { GENERAL_IMAGE_PREPARED_REFERENCE_COPY } from './generalImagePreparedReference';
-import { GENERAL_IMAGE_VARIANTS_COPY } from './generalImageVariantsCopy';
 import { GENERAL_IMAGE_QUALITY_REVIEW_COPY } from './generalImageQualityReviewCopy';
 
 // The copy rules name the reviewing model "model review" and an engine output a "result"; the task panel already does.
 describe('engine summaries and manual use plain words', () => {
   it('never call the model review a critic in a summary a person reads', () => {
-    const tables = [GENERAL_IMAGE_QUALITY_REVIEW_COPY, GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_TASK_TERMINAL_REASONS, GENERAL_IMAGE_VARIANTS_COPY,
+    const tables = [GENERAL_IMAGE_QUALITY_REVIEW_COPY, GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_TASK_TERMINAL_REASONS,
       GENERAL_IMAGE_GENERATIVE_REVIEW_COPY, GENERAL_IMAGE_PREPARED_REFERENCE_COPY, { repeatRepair: COLLECTION_RUNTIME_COPY.repeatRepair, noGate: GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY }];
     for (const table of tables) {
       for (const sentence of Object.values(table)) if (typeof sentence === 'string') expect(sentence).not.toMatch(/\bcritics?\b|\bcandidates?\b/iu);

@@ -46,7 +46,7 @@ export interface RunRoleProgramFilesResult extends RunRoleProgramCatalogueResult
   readonly failedInputs: readonly { readonly photo: string; readonly reason: string }[];
 }
 
-function resolveRoleProgramInput(programOrMethod: unknown, parameters?: RoleProgramParameters): RoleProgram {
+export function resolveRoleProgramInput(programOrMethod: unknown, parameters?: RoleProgramParameters): RoleProgram {
   const direct = parseRoleProgram(programOrMethod);
   if (direct) return direct;
   return compileMethodV6ToRoleProgram(programOrMethod, { parameters });
