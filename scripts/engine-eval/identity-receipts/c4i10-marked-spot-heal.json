@@ -253,5 +253,71 @@
     "model": 0,
     "provider": 0,
     "spendMicros": 0
+  },
+  "verification": {
+    "finalSource": "2f112e949",
+    "typecheck": "passed on Node 24.20.0",
+    "focused": [
+      "Test Files  9 passed (9)",
+      "Tests  198 passed (198)"
+    ],
+    "focusedAfterManualToolFallback": [
+      "Test Files  4 passed (4)",
+      "Tests  141 passed (141)"
+    ],
+    "catalogue": {
+      "savedLook": "30/30 saved hashes matched in the original run",
+      "roleProgram": "30/30 saved hashes matched in the timeout-only retry",
+      "originalRun": [
+        "Test Files  1 failed (1)",
+        "Tests  2 failed | 2 passed (4)"
+      ],
+      "retry": [
+        "Test Files  1 passed (1)",
+        "Tests  2 passed | 2 skipped (4)"
+      ]
+    },
+    "packing": {
+      "summary": [
+        "Test Files  1 failed | 1 passed (2)",
+        "Tests  1 failed | 10 passed | 10 skipped (21)"
+      ],
+      "remainingCharacters": 1479,
+      "requiredRemainingCharacters": 1500,
+      "reproducedOnBase": true
+    },
+    "recipeCommandCount": {
+      "base": 53,
+      "candidate": 53,
+      "expected": 51
+    },
+    "methodDeadlineIsolation": {
+      "candidate": "2 passed, 1 timed out",
+      "base": "3 passed"
+    },
+    "staticContracts": [
+      {
+        "check": "local helper implementation digest",
+        "base": "4fb25a81fb1b38441898dde3f60de904d06562e5aaccbbbc79abdcb3ec1f1dca",
+        "candidate": "4fb25a81fb1b38441898dde3f60de904d06562e5aaccbbbc79abdcb3ec1f1dca",
+        "expected": "9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1",
+        "sources": 130
+      },
+      {
+        "check": "LayerProgram types-only contract",
+        "base": "export const",
+        "candidate": "export const"
+      }
+    ],
+    "runtimeTests": {
+      "files": 41,
+      "passed": 553,
+      "failed": 0
+    },
+    "workerTests": {
+      "files": 146,
+      "passed": 1874,
+      "failed": 3
+    }
   }
 }
