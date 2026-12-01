@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c82cdc75fbec31df08cfddd2ce783d7b40ff1092",
-  "editorRevision": "c82cdc75fbec31df08cfddd2ce783d7b40ff1092",
+  "qualifiedBase": "fd3f5c30676f04125c15c2deddf5e1c5b38a080b",
+  "editorRevision": "fd3f5c30676f04125c15c2deddf5e1c5b38a080b",
   "files": [
     {
       "path": "index.html",
@@ -5606,8 +5606,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "c91bee1a3bf4175d00de9a412af6aae3308c0e3896fd091d160a46843df306c3",
-      "bytes": 82181
+      "sha256": "006ea0def878553b5eb9cfc1c78f96846717088f4d5f8db7dab22fd59d342444",
+      "bytes": 90969
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
@@ -5978,6 +5978,11 @@
       "path": "src/lib/automation/generalImage/perspectiveStraightenRequest.ts",
       "sha256": "a7e4023ac307ad6569e21118b008f27044f2251601eae65484b9ddb26a0e3406",
       "bytes": 9016
+    },
+    {
+      "path": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
+      "sha256": "9b3a0706ccf3720bf42b32605fb2c4998a3eceb74d043f36d5b17260aad16f87",
+      "bytes": 8410
     },
     {
       "path": "src/lib/automation/generalImage/photoWarmup.ts",
