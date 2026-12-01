@@ -678,7 +678,7 @@ export function Toolbar() {
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
               className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              onClick={resetColors}
+              onClick={() => resetColors()}
               type="button"
             >
               <RotateCcw aria-hidden="true" className="h-3 w-3" />

@@ -11,7 +11,9 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { firstActiveResultIndex, rankPaletteCommands } from '@/lib/command/commandPalette';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import type { ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -25,6 +27,7 @@ const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-a
 const registeredCommands = vi.hoisted(() => ({
   current: [] as PaletteCommand[],
 }));
+const searchCommands = vi.hoisted(() => ({ current: [] as readonly PaletteCommand[] }));
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
@@ -242,12 +245,19 @@ it('offers a standalone photo a primary Projects save and a separate file downlo
   expect(saveCurrentDocument).toHaveBeenCalledOnce();
 });
 vi.mock('@/ui/layout/CommandPalette', () => ({
-  CommandPalette: ({ onOpenChange, onReturnFocus }: { onOpenChange: (open: boolean) => void; onReturnFocus?: () => void }) => (
-    <div>
-      <input aria-label="Command palette search" autoFocus />
-      <button onClick={() => { onReturnFocus?.(); onOpenChange(false); }} type="button">Close command palette</button>
-    </div>
-  ),
+  CommandPalette: ({ commands, onOpenChange, onReturnFocus }: {
+    commands: readonly PaletteCommand[];
+    onOpenChange: (open: boolean) => void;
+    onReturnFocus?: () => void;
+  }) => {
+    searchCommands.current = commands;
+    return (
+      <div>
+        <input aria-label="Command palette search" autoFocus />
+        <button onClick={() => { onReturnFocus?.(); onOpenChange(false); }} type="button">Close command palette</button>
+      </div>
+    );
+  },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
@@ -303,6 +313,7 @@ import { MENU_BAR_COPY } from './menuBarCopy';
 afterEach(() => {
   capturedMenus.clear();
   registeredCommands.current = [];
+  searchCommands.current = [];
   canvasActionsMock.current = null;
   useAgentWorkspaceStore.setState({ open: false });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
@@ -429,7 +440,7 @@ describe('named tone adjustments', () => {
       expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
       expect(state.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        effect: { documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
       });
       act(() => state.undo());
       expect(useEditorStore.getState().document?.layers[0]?.effects).toEqual([]);
@@ -477,6 +488,52 @@ describe('Window panel commands under the Essentials focus dock', () => {
 });
 
 describe('lazy command palette launcher', () => {
+  it.each([false, true])('routes exact Histogram search to the Inspector readout ahead of edits (Ask open: %s)', async (askOpen) => {
+    const previous = useEditorStore.getState();
+    const previousAsk = useAgentWorkspaceStore.getState();
+    const photo = createBlankDocument(64, 48, 'Palette');
+    useEditorStore.getState().setDocument(photo);
+    useEditorStore.setState({
+      activeEssentialPanel: 'layers', experienceMode: 'essentials', hubOpen: false, showPanels: askOpen, zenMode: false,
+    });
+    useAgentWorkspaceStore.setState({ open: askOpen, sharedRowAvailable: askOpen, askDockExpanded: false, editorPanelsVisible: false });
+    const before = useEditorStore.getState();
+    const user = userEvent.setup();
+    const view = render(<MenuBar />);
+
+    try {
+      await user.keyboard('{Meta>}k{/Meta}');
+      await screen.findByRole('textbox', { name: 'Command palette search' });
+      await waitFor(() => expect(searchCommands.current.find(command => command.title === 'Levels')?.keywords).toContain('histogram'));
+
+      const matches = rankPaletteCommands(searchCommands.current, HISTOGRAM_COPY.title);
+      const best = matches[firstActiveResultIndex(matches)]?.command;
+      expect(best).toMatchObject({ title: HISTOGRAM_COPY.title, enabled: true, managesFocusOnClose: true });
+      expect(matches.slice(1).map(match => match.command.title)).toEqual(expect.arrayContaining(['New Levels Adjustment Layer', 'Levels', 'Equalize']));
+      expect(registeredCommands.current.some(command => command.id === best?.id)).toBe(false);
+
+      act(() => { best?.run(); });
+      const after = useEditorStore.getState();
+      expect(after).toMatchObject({
+        activeEssentialPanel: 'properties', showPanels: true,
+        panelDockFocusRequest: { panel: 'properties', target: { kind: 'disclosure', id: 'histogram', documentId: photo.id, layerId: photo.activeLayerId } },
+      });
+      expect(after.document).toBe(before.document);
+      expect(after.history).toBe(before.history);
+      expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: askOpen, askDockExpanded: askOpen });
+
+      act(() => useEditorStore.getState().setDocument(null));
+      const emptyMatches = rankPaletteCommands(searchCommands.current, HISTOGRAM_COPY.title);
+      expect(emptyMatches[firstActiveResultIndex(emptyMatches)]?.command).toMatchObject({
+        title: HISTOGRAM_COPY.title, enabled: false, disabledReason: menuCommandsCopy.openOrCreateDocument,
+      });
+    } finally {
+      view.unmount();
+      useEditorStore.setState(previous);
+      useAgentWorkspaceStore.setState(previousAsk);
+    }
+  });
+
   it('opens synchronously from Cmd/Ctrl+K, focuses the loaded search, and restores the launcher on close', async () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette'), hubOpen: false });
     const user = userEvent.setup();
@@ -490,6 +547,17 @@ describe('lazy command palette launcher', () => {
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     expect(document.activeElement).toBe(screen.getAllByRole('button', { name: new RegExp(`^Open ${ASK_ENTRY_COPY.searchTitle},`) })[1]);
   });
+});
+
+it('offers Preferences in the Start menu and command catalog before a document opens', () => {
+  useEditorStore.setState({ document: null, hubOpen: true });
+  render(<MenuBar />);
+
+  expect(capturedMenu('Edit').map((item) => item.label)).toEqual(['Preferences…']);
+  expect(registeredCommands.current.find((command) => command.id === 'editor.edit.preferences'))
+    .toMatchObject({ title: 'Preferences', group: 'Edit', enabled: true, automation: { requiresInput: true } });
+  expect(registeredCommands.current.find((command) => command.title === 'Paste / Place Image'))
+    .toMatchObject({ enabled: false });
 });
 
 describe('app title button', () => {

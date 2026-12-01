@@ -10,6 +10,11 @@ export const AUTO_ENHANCE_COMMAND_LABELS = [
 export type AutoEnhanceCommandLabel = (typeof AUTO_ENHANCE_COMMAND_LABELS)[number];
 export type AutoEnhanceHistogramRefusalReason = 'unavailable' | 'empty';
 
+export const HISTOGRAM_COPY = {
+  title: 'Histogram',
+  needsLayer: 'Select a layer to inspect its histogram',
+} as const;
+
 export interface HistogramUnavailableCopy {
   message: string;
   summary: string;
