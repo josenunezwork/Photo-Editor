@@ -1196,6 +1196,40 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(driftedPixels).toBe(0);
   });
 
+  it('uses the prepared logo when an approved canvas anchor changes the artwork', async () => {
+    const markSet = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
+      productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+    })));
+    const clean = studioProductWithCornerMark({
+      width: 600, height: 600, productBox: { x: 160, y: 60, w: 280, h: 460 }, withMark: false,
+    });
+    const source = { ...clean, markEvidence: await buildLocalMethodMarkEvidence(clean, markSet) };
+    const art = { width: 159, height: 29, rgba: new Uint8Array(159 * 29 * 4).fill(255) };
+    for (let y = 8; y < 21; y++) {
+      for (let x = 21; x < 138; x++) art.rgba.set([45, 52, 61, 255], (y * art.width + x) * 4);
+    }
+    const mark = await encodeReplacementMarkPng({
+      ...art, placement: 'canvas-anchor', corner: 'bottom-right', size: 0.137, insetX: 0.015, insetY: 0.021,
+    });
+    const base = await whiteMethod();
+    const method = { ...base, artifact: {
+      ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width: 701, height: 697 },
+      logos: { policy: 'replace' as const, mark }, maxEnlargement: 1.25,
+    } };
+    const draft = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+    if (draft.status !== 'review-draft' || !draft.candidate.logo) throw new Error(draft.receipt.failures.join(', '));
+    const { logo, preview } = draft.candidate;
+    const scale = preview.width / draft.candidate.width;
+    const x = Math.round(logo.box.x * scale), y = Math.round(logo.box.y * scale);
+    const width = Math.round(logo.width * scale), height = Math.round(logo.height * scale);
+    const expected = referenceLogoOnWhite(logo, width, height);
+    expect(referenceLogoOnWhite(art, width, height)).not.toEqual(expected);
+    for (let row = 0; row < height; row++) {
+      const start = ((y + row) * preview.width + x) * 4;
+      expect(preview.rgba.subarray(start, start + width * 4)).toEqual(expected.subarray(row * width * 4, (row + 1) * width * 4));
+    }
+  });
+
   it('clears only detached pixels inside the cleared mark box without touching outside or connected product pixels', async () => {
     const w = 320, h = 320;
     const alpha = new Uint8Array(w * h);

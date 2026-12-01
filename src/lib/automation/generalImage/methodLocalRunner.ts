@@ -1543,8 +1543,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           margin, backgroundHex: target.background, pixelDigest })
       : null;
     if (programResult) options?.onProgramRendered?.(programResult.program);
+    // Measured placement prepares the ink and geometry together in the logo layer.
+    const reviewArtwork = placement ? null : decodedReplacementMark;
     const rendered = programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
-      ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap, decodedReplacementMark)
+      ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap, reviewArtwork)
       : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },

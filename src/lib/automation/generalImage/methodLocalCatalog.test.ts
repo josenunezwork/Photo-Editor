@@ -54,10 +54,10 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
     equivalent: '561c17a24ad24308ecdfcce63180a9b0fa9b5ef6ee565eeb26f01667145e36b5',
   }],
-  // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
+  // Deferred Review samples the approved logo directly. The native raster and logo binding keep their qualified bytes.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: '66e80ba3214a0c853b7737dd98e0a50da4fe65d6be8c2ada3574f445678c6c0f',
+    equivalent: 'da0a956619f98f2477c8609dd048cb4aaf081fd6a7d3286bf5e1723dfb09dd67',
   }],
   // Placement is opt-in in the saved Look. The absent field uses the qualified algorithms.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {
