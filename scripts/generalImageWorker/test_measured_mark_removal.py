@@ -7,11 +7,23 @@ from scipy import ndimage
 
 import measuredMarkRemoval as removal
 import unmixOverlayText as overlay_recovery
-from unmixOverlayText import _uot_fit_overlay_at_boundary, recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
+from unmixOverlayText import (
+    _removal_opaque_ink,
+    _uot_fit_overlay_at_boundary,
+    _uot_robust_rgb_span,
+    recover_refused_overlay,
+    refine_overlay_residue,
+    unmix_overlay_text,
+)
 
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
     def setUp(self):
+        # The worker compiles the overlay helper prelude into the solver's globals.
+        prelude = patch.multiple(removal, create=True, _uot_robust_rgb_span=_uot_robust_rgb_span,
+                                 _removal_opaque_ink=_removal_opaque_ink)
+        prelude.start()
+        self.addCleanup(prelude.stop)
         self.source = np.full((184, 220, 4), 255, dtype=np.uint8)
         self.mask = np.zeros(self.source.shape[:2], dtype=bool)
         self.mask[64:120, 48:174] = True
