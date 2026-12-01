@@ -294,7 +294,7 @@ describe('general image canvas host', () => {
     const install = vi.fn(() => true);
     const dispose = vi.fn();
     useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
-    const compositor = { ...compositorWithPixels(native.width, native.height, native.data), caps: { maxTextureSize: 4096 } };
+    const compositor = { ...compositorWithPixels(native.width, native.height, native.data.slice()), caps: { maxTextureSize: 4096 } };
     const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
     const signal = new AbortController().signal;
     const { asset, binding } = (await port.capture(signal, { selection: 'ignore', providerTarget: null }))!;
