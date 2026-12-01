@@ -24,7 +24,7 @@ import {
   type HistoryRecipeMintWitnessV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type SavedPaletteMutationReceipt } from './slices/workspaceSlice';
+import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -1043,8 +1043,8 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   setAppearanceAccent: (accent: string) => void;
   setExperienceMode: (mode: ExperienceMode) => void;
   toggleExperienceMode: () => void;
-  setForegroundColor: (color: string, publishRecent?: boolean) => void;
-  setBackgroundColor: (color: string, publishRecent?: boolean) => void;
+  setForegroundColor: WorkspaceSliceActions['setForegroundColor'];
+  setBackgroundColor: WorkspaceSliceActions['setBackgroundColor'];
   publishRecentColor: (color: string) => void;
   clearRecentColors: () => void;
   addSavedColor: (color: string) => SavedPaletteMutationReceipt;
@@ -1054,7 +1054,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   sortSavedColorsByHue: () => SavedPaletteMutationReceipt;
   undoSavedPaletteChange: () => boolean;
   swapColors: () => void;
-  resetColors: () => void;
+  resetColors: WorkspaceSliceActions['resetColors'];
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
   setCloneSource: (source: CloneSource | null) => void;
   setActiveEssentialPanel: (panel: EssentialPanelDockPanelId) => void;
