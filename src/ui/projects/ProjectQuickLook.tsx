@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
+import { earlierVersionCount } from './projectPhotoCardMeta';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
 export interface ProjectQuickLookProps {
@@ -15,6 +16,14 @@ export interface ProjectQuickLookProps {
 
 const NAV_BUTTON_CLASS =
   'focus-ring inline-flex h-8 w-8 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+
+interface Comparison {
+  photoId: string;
+  requested: boolean;
+  reading?: boolean;
+  image?: ImageData;
+  error?: string;
+}
 
 export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: ProjectQuickLookProps) {
   const [loaded, setLoaded] = useState<{ photoId: string; url: string | null; unavailable: boolean } | null>(null);
@@ -41,6 +50,63 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
     };
   }, [photo]);
 
+  const canCompare = earlierVersionCount(photo) > 0;
+  const [comparison, setComparison] = useState<Comparison>({ photoId: photo.id, requested: false });
+  if (comparison.photoId !== photo.id) {
+    setComparison({ photoId: photo.id, requested: false });
+  }
+  const beforeRequested = canCompare && comparison.requested;
+  const beforeImage = beforeRequested ? comparison.image : undefined;
+  const readingBefore = canCompare && comparison.reading === true;
+  const beforeCanvas = useRef<HTMLCanvasElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const beforeToggle = useRef<HTMLButtonElement | null>(null);
+  const setBeforeToggle = useCallback((node: HTMLButtonElement | null) => {
+    if (!node && beforeToggle.current === document.activeElement) cancelButton.current?.focus();
+    beforeToggle.current = node;
+  }, []);
+  const toggleBefore = useCallback(() => {
+    setComparison(current => {
+      const requested = !current.requested;
+      // Reuse the same read if someone switches back to After while the original is loading.
+      const reading = current.reading || (requested && !current.image);
+      return { ...current, requested, reading, error: undefined };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!readingBefore) return;
+    let active = true;
+    const unavailable = (error: string) => {
+      if (active) setComparison(current => current.photoId === photo.id ? {
+        photoId: photo.id, requested: false, error: current.requested ? error : undefined,
+      } : current);
+    };
+    void import('./version-review-lazy/quickLookBeforePreview')
+      .then(module => active ? module.loadQuickLookBeforePreview(photo) : null)
+      .then(preview => {
+        if (!active || !preview) return;
+        if (preview.status === 'ready') {
+          setComparison(current => current.photoId === photo.id
+            ? { ...current, reading: false, image: preview.image } : current);
+        } else unavailable(preview.status === 'no-access' ? COPY.quickLookBeforeNoAccess : COPY.quickLookBeforeUnavailable);
+      })
+      .catch(() => unavailable(COPY.quickLookBeforeUnavailable));
+    return () => { active = false; };
+  }, [photo, readingBefore]);
+
+  useLayoutEffect(() => {
+    if (!beforeImage) return;
+    try {
+      const display = beforeCanvas.current?.getContext('2d');
+      if (display) {
+        display.putImageData(beforeImage, 0, 0);
+        return;
+      }
+    } catch { /* Leave the current photo visible if the browser cannot paint the fitted preview. */ }
+    setComparison({ photoId: photo.id, requested: false, error: COPY.quickLookBeforeUnavailable });
+  }, [beforeImage, photo.id]);
+
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -53,20 +119,27 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
         event.preventDefault();
         event.stopPropagation();
         onNavigate(event.key);
-      } else if (event.key === ' ') {
+      } else if (event.key === ' ' && event.target !== beforeToggle.current) {
         event.preventDefault();
         event.stopPropagation();
         onClose();
+      } else if (canCompare && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleBefore();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose, onNavigate]);
+  }, [canCompare, onClose, onNavigate, toggleBefore]);
 
   const currentLoaded = loaded?.photoId === photo.id ? loaded : null;
   const stored = useLibraryThumbnailSource(photo.thumbnail);
   const source = currentLoaded?.url ?? stored;
   const unavailable = currentLoaded?.unavailable ?? false;
+  const versionLabel = canCompare && (beforeImage || source) ? (beforeImage ? COPY.quickLookBefore : COPY.quickLookAfter) : null;
+  const status = beforeRequested && readingBefore ? COPY.quickLookBeforeLoading
+    : comparison.error ?? (unavailable && !beforeImage ? COPY.previewUnavailable : null);
 
   return (
     <Dialog
@@ -76,21 +149,42 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
       surfaceWidthClass="w-[min(1120px,calc(100vw-48px))]"
       title={COPY.quickLook}
     >
-      <div className="mt-2 flex h-[min(62dvh,680px)] items-center justify-center rounded border border-border bg-canvas">
-        {source ? <img alt={photo.title} className="h-full w-full object-contain" src={source} /> : null}
+      <div className="relative mt-2 flex h-[min(62dvh,680px)] items-center justify-center rounded border border-border bg-canvas">
+        {beforeImage ? <canvas
+          aria-label={COPY.quickLookBeforeImage(photo.title)}
+          className="h-full w-full object-contain"
+          height={beforeImage.height}
+          ref={beforeCanvas}
+          role="img"
+          width={beforeImage.width}
+        /> : source ? <img alt={photo.title} className="h-full w-full object-contain" src={source} /> : null}
+        <span className={versionLabel ? 'pointer-events-none absolute left-2 top-2 rounded border border-border bg-panel-raised px-2 py-1 text-[12px] font-medium text-primary' : 'sr-only'} role="status">
+          {versionLabel}
+        </span>
       </div>
-      {unavailable ? <p className="mt-2 text-[12px] text-secondary" role="status">{COPY.previewUnavailable}</p> : null}
+      <p className={status ? 'mt-2 text-[12px] text-secondary' : 'sr-only'} role="status">{status}</p>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <button
           autoFocus
           className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
           onClick={onClose}
+          ref={cancelButton}
           type="button"
         >
           {COPY.cancel}
         </button>
-        <span className="hidden text-[11px] text-muted sm:inline">{COPY.quickLookHint}</span>
+        <span className="hidden text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
         <div className="flex items-center gap-2">
+          {canCompare ? <button
+            aria-keyshortcuts="B"
+            aria-pressed={beforeRequested}
+            className="focus-ring inline-flex h-8 items-center whitespace-nowrap rounded border border-border bg-input px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:h-11"
+            onClick={toggleBefore}
+            ref={setBeforeToggle}
+            type="button"
+          >
+            {COPY.quickLookShowBefore}
+          </button> : null}
           <span className="numeric text-[12px] text-secondary" data-quick-look-counter="true">
             {COPY.quickLookPosition(index + 1, count)}
           </span>
