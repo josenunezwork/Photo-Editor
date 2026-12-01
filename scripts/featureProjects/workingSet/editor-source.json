@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "de063aaddf404d76f4c26a296eacb4ce0c6f5a21",
-  "editorRevision": "de063aaddf404d76f4c26a296eacb4ce0c6f5a21",
+  "qualifiedBase": "744950432df6275531c80843f5f07b691bdcda8a",
+  "editorRevision": "744950432df6275531c80843f5f07b691bdcda8a",
   "files": [
     {
       "path": "index.html",
@@ -8001,8 +8001,8 @@
     },
     {
       "path": "src/lib/export/quickPresets.ts",
-      "sha256": "ac42afa43a72986591f032db040729932ed5cb2fd7ddfa38c108cd1152854d42",
-      "bytes": 5968
+      "sha256": "bab91ed6df735eeb5e64fe226df6c61aafe4e649b8004ec431a323f5f48d7d63",
+      "bytes": 6729
     },
     {
       "path": "src/lib/export/resize.ts",
@@ -12836,8 +12836,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "e0626393af00f90eb6bc2187cf951fdd5c2c6fef840a2712c9f7db9384e54763",
-      "bytes": 12272
+      "sha256": "24ed3690424f36eeb75fc268912c9e90b592a286e17609c0ba6c4291bba1bafc",
+      "bytes": 12320
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -12896,8 +12896,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "22a15626a5f86841f43c4570b745e6d1587430f47fcb47461308c68f13d0480b",
-      "bytes": 298353
+      "sha256": "00ffb9e07c9cfd8ac408ea240110a20a800441ae827dc75dd8b1a734b0721941",
+      "bytes": 300451
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -13626,8 +13626,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "123b67eb11223ce0972ed0439b4b85b5f8fb19e1d48caba0e08782cf2e443744",
-      "bytes": 126487
+      "sha256": "724dc84e0e75b1cbf132f9efac6c8e5c4c6d0d8db5581a92a065100bfad942a1",
+      "bytes": 127010
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -14041,8 +14041,8 @@
     },
     {
       "path": "src/ui/dialogs/quickExport.ts",
-      "sha256": "7bd06d0bf9b083ec49d3e78206f119972de718dfaf069acff5f017d8a4bc1364",
-      "bytes": 2393
+      "sha256": "dd71edc1d9265c3210745ac5bdc5e57679f71acff336e08a084e8bc3be245355",
+      "bytes": 2509
     },
     {
       "path": "src/ui/dialogs/quickExportCopy.ts",
@@ -14386,8 +14386,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "a4cdc1ba8d8591ca2716d31925766f20424c24eb8b236f1f616ef509ce3cfd05",
-      "bytes": 241258
+      "sha256": "f11b53dc7e128fde6caef3151ce66ce5eff0bfa86acfa5c60d87b89bc18ed8ee",
+      "bytes": 241468
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
