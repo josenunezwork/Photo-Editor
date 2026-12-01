@@ -12,7 +12,7 @@ import pytest
 from scipy import ndimage as ndi
 
 from damageRepairTruthBank import (
-    DEFAULT_PHOTO_ROOT, EDGE, FAMILIES, cases, development_path, full_frame, manifest, plant, scenes, verify,
+    DEFAULT_PHOTO_ROOT, EDGE, FAMILIES, _ink_shape, cases, development_path, full_frame, manifest, plant, scenes, verify,
 )
 
 
@@ -87,6 +87,20 @@ def test_scope_and_labels_reject_real_pixel_corruptions():
     with pytest.raises(ValueError, match="escaped its RGB write scope"):
         verify(replace(case, draft=alpha))
     print("Ground-truth verifier adversarialRejected=5")
+
+
+def test_vendor_overlay_knocks_out_shadow_inside_opaque_glyph_coverage():
+    case = next(cases(PHOTO_ROOT))
+    coverage = ndi.gaussian_filter(_ink_shape(0).astype(np.float32), .65)
+    shadow = ndi.shift(ndi.gaussian_filter(coverage, 2), (2, 6), order=0)
+    overlap = (coverage == 1) & (shadow > .2) & case.overlay
+    assert overlap.sum() > 0
+    rgb = np.array(case.parameters["inkRgb"], dtype=np.float32)
+    expected = np.rint(case.truth[overlap, :3] * .42 + rgb * .58)
+    uncut = (shadow[overlap] * .38)[:, None]
+    without_knockout = np.rint((case.truth[overlap, :3] * (1 - uncut) + 11 * uncut) * .42 + rgb * .58)
+    assert np.max(np.abs(case.source[overlap, :3] - expected)) <= 1
+    assert np.max(np.abs(case.source[overlap, :3] - without_knockout)) >= 6
 
 
 def test_packed_payload_and_symlink_firewall(monkeypatch):

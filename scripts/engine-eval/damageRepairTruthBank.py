@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import stat
 import zlib
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageCms, ImageDraw, ImageFont, ImageOps
 from scipy import ndimage as ndi
 
 
@@ -47,13 +48,13 @@ PHOTOS = {
         "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
         "stores/eatfishwife.com/bag-balm-x-fishwife-original-skin-moisturizer-tin-1.jpg",
         "stores/www.studioneat.com/adapter-d1-1.jpg",
-        "stores/www.studioneat.com/limited-edition-021-1.jpg",
+        "stores/www.studioneat.com/adapter-d1-3.jpg",
     ),
     ("test", "native"): (
         "stores/eatfishwife.com/fishwife-fish-knife-1.jpg",
         "stores/eatfishwife.com/gift-tin-claire-dufornier-1.jpg",
         "stores/eatfishwife.com/little-sardines-1-pack-1.png",
-        "stores/www.studioneat.com/adapter-d1-3.jpg",
+        "stores/www.studioneat.com/limited-edition-021-1.jpg",
     ),
 }
 # The first four crops sample different parts of the frame. The last two use a second
@@ -153,12 +154,20 @@ class Case:
         }
 
 
+def _to_srgb(image):
+    profile = image.info.get("icc_profile")
+    if profile:
+        return ImageCms.profileToProfile(image, BytesIO(profile), ImageCms.createProfile("sRGB"), outputMode="RGB")
+    return image.convert("RGB")
+
+
 def _photo_crops(root, scale, photo, indices):
     path = development_path(root / photo)
     if path.relative_to(root).as_posix() != photo:
         raise ValueError("A source photo resolved outside its registered development path.")
-    digest = sha256(path.read_bytes()).hexdigest()
-    with Image.open(path) as image:
+    payload = path.read_bytes()
+    digest = sha256(payload).hexdigest()
+    with Image.open(BytesIO(payload)) as image:
         oriented = ImageOps.exif_transpose(image)
         width, height = oriented.size
         pixels = width * height
@@ -169,7 +178,7 @@ def _photo_crops(root, scale, photo, indices):
         for index in indices:
             cx, cy = CENTRES[index]
             left, top = round(cx * width) - EDGE // 2, round(cy * height) - EDGE // 2
-            crop = oriented.crop((left, top, left + EDGE, top + EDGE)).convert("RGB")
+            crop = _to_srgb(oriented.crop((left, top, left + EDGE, top + EDGE)))
             yield index, digest, (width, height), (left, top), np.asarray(crop)
 
 
@@ -297,15 +306,22 @@ def _stamp(text, position):
     return np.asarray(mask, dtype=np.float32) / 255
 
 
+def _relief(base, ink, metal):
+    lip = ndi.shift(ink, (1, 1), order=0) * (1 - ink)
+    highlight = _mix_linear(base, np.array([252, 247, 227], dtype=np.uint8), lip * .52)
+    return _mix_linear(highlight, metal, ink * .84), (ink > 0) | (lip > 0)
+
+
 def _hardware(base, variant):
     label = "U.S. MAIL" if variant % 2 else "1P"
-    primary = _stamp(label, (82, 109))
-    donor = _stamp("2P", (146, 109))
+    primary = _stamp(label, (77, 109))
+    donor = _stamp("2P", (150, 109))
     copied = np.roll(donor, 34, axis=0)
     metal = np.array((18, 19, 22) if np.median(base) > 98 else (226, 222, 210), dtype=np.uint8)
-    truth = _mix_linear(base, metal, np.maximum(primary, donor) * .84)
-    draft = _mix_linear(base, metal, np.maximum(copied, donor) * .84)
-    return truth, draft, {"erasedStamp": primary > 0, "duplicateStamp": copied > 0}, {
+    intact, _ = _relief(base, donor, metal)
+    truth, erased = _relief(intact, primary, metal)
+    draft, duplicated = _relief(intact, copied, metal)
+    return truth, draft, {"erasedStamp": erased, "duplicateStamp": duplicated}, {
         "primary": label, "donor": "2P", "cloneOffset": [0, 34],
     }
 
@@ -313,7 +329,7 @@ def _hardware(base, variant):
 def _grain(base, variant, rng):
     direction = (1.15, .28) if variant % 2 else (.28, 1.15)
     residual = ndi.gaussian_filter(rng.normal(0, 1, X.shape).astype(np.float32), direction)
-    residual *= .027 / residual.std()
+    residual *= .016 / residual.std()
     linear = LINEAR[base]
     # Reflectance noise on the substrate and a narrow, brighter fringe on the damaged draft.
     truth = _srgb(np.clip(linear, .075, .64) + residual[..., None])
@@ -368,9 +384,10 @@ def plant(scene, base, family):
     overlay = ((ink_cover > .02) | (coverage > .025)) & authorized
     # Vendor artwork uses gamma-sRGB Porter-Duff knockout: shadow below the translucent ink.
     ink_alpha = np.where(overlay, ink_cover * (.58 + .04 * (variant % 4)), 0)
-    shadow_alpha = np.where(overlay, coverage * (.38 + (variant % 5) * .035), 0)
-    shaded = _baked_overlay(truth, np.array([11, 11, 11], dtype=np.uint8), shadow_alpha)
-    source = _baked_overlay(shaded, colour, ink_alpha)
+    shadow_alpha = np.where(overlay, coverage * (.38 + (variant % 5) * .035) * (1 - ink_cover), 0)
+    cover = shadow_alpha[..., None]
+    tint = ink_alpha[..., None]
+    source = np.rint((truth * (1 - cover) + 11 * cover) * (1 - tint) + colour * tint).astype(np.uint8)
     changed = np.any(draft != truth, axis=-1)
     components = {name: mask & authorized & changed for name, mask in components.items()}
     defect = np.zeros(X.shape, dtype=bool)
@@ -414,12 +431,15 @@ def full_frame(photo_root, scene, roi_rgba):
     """Materialize one full-size source, draft or truth raster from its pinned ROI."""
     root = development_path(photo_root)
     path = development_path(root / scene.photo)
-    if path.relative_to(root).as_posix() != scene.photo or sha256(path.read_bytes()).hexdigest() != scene.photo_sha256:
+    if path.relative_to(root).as_posix() != scene.photo:
+        raise ValueError("The source resolved outside its registered development path.")
+    payload = path.read_bytes()
+    if sha256(payload).hexdigest() != scene.photo_sha256:
         raise ValueError("The photographed source no longer matches the bank.")
     if roi_rgba.shape != (EDGE, EDGE, 4) or roi_rgba.dtype != np.uint8:
         raise ValueError("Expected an RGBA8 damage-bank ROI.")
-    with Image.open(path) as image:
-        frame = ImageOps.exif_transpose(image).convert("RGBA")
+    with Image.open(BytesIO(payload)) as image:
+        frame = _to_srgb(ImageOps.exif_transpose(image)).convert("RGBA")
     left, top = scene.origin
     if frame.size != scene.photo_size or not (
         0 <= left <= frame.width - EDGE and 0 <= top <= frame.height - EDGE
