@@ -1,6 +1,6 @@
 import math
 import numpy as np
-from scipy import ndimage, optimize, spatial
+from scipy import fft, ndimage, optimize, spatial
 
 UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v7"
 _UOT_MAX_PIXELS = 4194304
@@ -752,19 +752,116 @@ def _uot_shadow_reference(luma, median, clear, near_strokes):
     return reference, sample_near
 
 
+def _uot_fft_shadow_locate(luma, strokes, *, max_shift=18, psr_threshold=5.0):
+    """Locate directional drop-shadow and opposite-sign bevel offsets via 2D FFT cross-correlation.
+
+    Correlates stroke contour gradients against outer-collar luminance deficit gradients so both
+    thin fonts and thick block strokes peak at the exact (dy, dx) displacement regardless of
+    knockout clipping. Returns None when no valid collar exists; otherwise returns gated dark
+    and light peaks (None whenever PSR < psr_threshold), PSR scores, and bevelPair flag.
+    """
+    h, w = luma.shape
+    ink_bool = strokes if strokes.dtype == np.bool_ else (strokes > np.float32(0.2))
+    ink_count = int(ink_bool.sum())
+    if ink_count < 16:
+        return None
+    ink = ink_bool.astype(np.float32)
+    dist = ndimage.distance_transform_edt(~ink_bool).astype(np.float32)
+    valid = (dist >= np.float32(1.5)) & (dist <= np.float32(max_shift + 8))
+    if int(valid.sum()) < 48:
+        return None
+
+    # Normalized-convolution local background excluding strokes tracks each panel's own tone
+    # without crossing onto adjacent doors or studio white backdrops.
+    non_ink = (~ndimage.binary_dilation(ink_bool, iterations=1)).astype(np.float32)
+    bg_den = ndimage.gaussian_filter(non_ink, sigma=np.float32(18.0))
+    bg_num = ndimage.gaussian_filter(luma * non_ink, sigma=np.float32(18.0))
+    local_bg = np.where(bg_den > np.float32(0.05), bg_num / np.maximum(bg_den, np.float32(0.05)), luma)
+    deficit = (local_bg - luma) / np.maximum(local_bg, np.float32(30.0))
+    d_dark = np.where(valid, np.clip(deficit, np.float32(0.0), np.float32(0.75)), np.float32(0.0))
+    d_light = np.where(valid, np.clip(-deficit, np.float32(0.0), np.float32(0.75)), np.float32(0.0))
+    del non_ink, bg_den, bg_num, local_bg, deficit
+
+    side_rad = max_shift + 14
+    fh = fft.next_fast_len(h + 2 * side_rad)
+    fw = fft.next_fast_len(w + 2 * side_rad)
+    ink_s = ndimage.gaussian_filter(ink, sigma=np.float32(1.0))
+    f_ink = np.conj(fft.rfft2(ink, s=(fh, fw)))
+    f_imy = np.conj(fft.rfft2(ndimage.sobel(ink_s, axis=0), s=(fh, fw)))
+    f_imx = np.conj(fft.rfft2(ndimage.sobel(ink_s, axis=1), s=(fh, fw)))
+    ov = fft.irfft2(f_ink * fft.rfft2(valid.astype(np.float32), s=(fh, fw)), s=(fh, fw))
+    del ink_s
+
+    idx = np.arange(-side_rad, side_rad + 1)
+    yy, xx = np.mgrid[-side_rad:side_rad + 1, -side_rad:side_rad + 1]
+    r2 = yy * yy + xx * xx
+    in_search = (np.abs(yy) <= max_shift) & (np.abs(xx) <= max_shift) & (r2 >= 2.25)
+    patch_ov = ov[np.ix_(idx % fh, idx % fw)]
+    search_mask = in_search & (patch_ov >= max(16.0, ink_count * 0.06))
+    if not np.any(search_mask):
+        return None
+
+    fy = fft.fftfreq(fh)[:, None]
+    fx = fft.rfftfreq(fw)[None, :]
+    lp = np.exp(-2.0 * (math.pi ** 2) * (1.2 ** 2) * (fy * fy + fx * fx)).astype(np.float32)
+    grad_valid = (dist >= np.float32(2.0)) & (dist <= np.float32(max_shift + 8))
+    _, nearest_valid = ndimage.distance_transform_edt(~valid, return_indices=True)
+
+    def _peak(field):
+        f_vals = field[valid]
+        if float(f_vals.max()) < 0.03:
+            return None, 0.0
+        # Continue deficit smoothly across the knockout interior so Sobel captures only
+        # the true outer shadow/bevel decay edge instead of the inner knockout step.
+        filled = np.where(valid, field, field[nearest_valid[0], nearest_valid[1]])
+        fs = ndimage.gaussian_filter(filled, sigma=np.float32(1.0))
+        fy_d = np.where(grad_valid, ndimage.sobel(fs, axis=0), np.float32(0.0))
+        fx_d = np.where(grad_valid, ndimage.sobel(fs, axis=1), np.float32(0.0))
+        cps = f_imy * fft.rfft2(fy_d, s=(fh, fw)) + f_imx * fft.rfft2(fx_d, s=(fh, fw))
+        mag = np.abs(cps)
+        reg = np.float32(0.08 * float(mag.max()) + 1e-6)
+        corr = fft.irfft2(cps * lp / (mag + reg), s=(fh, fw))
+        patch = corr[np.ix_(idx % fh, idx % fw)]
+        flat = int(np.argmax(np.where(search_mask, patch, -1e18)))
+        py, px = divmod(flat, 2 * side_rad + 1)
+        dy, dx = py - side_rad, px - side_rad
+        peak = float(patch[py, px])
+        side = ((yy - dy) ** 2 + (xx - dx) ** 2 > 25) & (r2 > 9)
+        sv = patch[side]
+        psr = (peak - float(sv.mean())) / max(float(sv.std()), 1e-6)
+        corr_raw = fft.irfft2(f_ink * fft.rfft2(field, s=(fh, fw)), s=(fh, fw))
+        raw_mean = float(corr_raw[dy % fh, dx % fw] / max(float(patch_ov[py, px]), 1.0))
+        if psr < psr_threshold or raw_mean < 0.035:
+            return None, psr
+        return (dy, dx, raw_mean, psr), psr
+
+    dark, dark_psr = _peak(d_dark)
+    light, light_psr = _peak(d_light)
+    bevel_pair = bool(dark is not None and light is not None and (dark[0] * light[0] + dark[1] * light[1] < 0))
+    return {"dark": dark, "light": light, "darkPsr": dark_psr, "lightPsr": light_psr, "bevelPair": bevel_pair}
+
+
 def _uot_shadow_samples(luma, strokes):
-    # Compare the original's darkening with a displaced, blurred copy of the glyphs.
-    # The fit samples only visible shadow, because the text may knock out its shadow under the ink.
+    # Gate shadow fitting by 2D FFT cross-correlation (PSR >= 5.0) so unshadowed marks never expand.
+    loc = _uot_fft_shadow_locate(luma, strokes, max_shift=18, psr_threshold=5.0)
+    if loc is None or loc["dark"] is None:
+        return None
+    dy0, dx0 = loc["dark"][:2]
     distance = ndimage.distance_transform_edt(~strokes).astype(np.float32)
     median = ndimage.median_filter(luma, size=3)
     local_range = ndimage.maximum_filter(median, size=7) - ndimage.minimum_filter(median, size=7)
-    clear = (distance >= 25) & (local_range <= 8) & (median >= 36)
-    if not np.any(clear):
+    clear = None
+    for min_d, max_r in ((25, 8), (20, 12), (16, 18)):
+        cand = (distance >= min_d) & (local_range <= max_r) & (median >= 36)
+        if int(cand.sum()) >= 48:
+            clear = cand
+            break
+    if clear is None:
         return None
-    reference, sample_near = _uot_shadow_reference(luma, median, clear, (distance > 0) & (distance <= 29))
+    reference, sample_near = _uot_shadow_reference(luma, median, clear, (distance > 0) & (distance <= 30))
     del median, local_range, clear
     deficit = (reference - luma) / np.maximum(reference, np.float32(1.0))
-    sample = sample_near & (distance >= 2.3) & (distance <= 23) & (deficit >= -0.09) & (deficit < 0.65)
+    sample = sample_near & (distance >= 2.3) & (distance <= 24) & (deficit >= -0.09) & (deficit < 0.85)
     sample_y, sample_x = np.nonzero(sample)
     del distance, deficit, sample, sample_near
     if len(sample_y) < 80:
@@ -774,7 +871,7 @@ def _uot_shadow_samples(luma, strokes):
     target = 1 - luma[sample_y, sample_x] / reference[sample_y, sample_x]
     tolerance = np.float32(0.055)
     null_error = float(np.minimum(target ** 2, tolerance ** 2).mean())
-    return sample_y, sample_x, target, tolerance, null_error, reference
+    return sample_y, sample_x, target, tolerance, null_error, reference, (dy0, dx0)
 
 
 def _uot_fit_drop_shadow(luma, strokes, *, directional=False, evidence=None):
@@ -788,49 +885,105 @@ def _uot_fit_drop_shadow(luma, strokes, *, directional=False, evidence=None):
 
 
 def _uot_fit_shadow_geometry(strokes, samples):
-    sample_y, sample_x, target, tolerance, null_error, reference = samples
+    sample_y, sample_x, target, tolerance, null_error, reference = samples[:6]
+    seed_offset = samples[6] if len(samples) > 6 else None
     glyphs = strokes.astype(np.float32)
     h, w = strokes.shape
     best_gain, best_fit = 0.0, None
+    tol_f = float(tolerance)
 
-    def score(sigma, offsets):
+    def _fit_gain(pred, resid):
+        err = float(np.minimum(resid ** 2, tol_f ** 2).mean())
+        g_all = 1.0 - err / null_error
+        if seed_offset is None:
+            return g_all
+        # When 2D FFT already certified PSR >= 5.0, textured/ribbed collars outside the shadow
+        # dilute global gain; score variance explained on the predicted shadow footprint too.
+        act = pred >= np.float32(0.12)
+        if int(act.sum()) >= 32:
+            null_act = float(np.minimum(target[act] ** 2, tol_f ** 2).mean())
+            if null_act > 1e-4:
+                err_act = float(np.minimum(resid[act] ** 2, tol_f ** 2).mean())
+                g_act = 1.0 - err_act / null_act
+                return max(g_all, 0.55 * g_act)
+        return g_all
+
+    def score(sigma, offsets, gammas):
         nonlocal best_gain, best_fit
         blurred = ndimage.gaussian_filter(glyphs, sigma, mode="constant")
         for dy, dx in offsets:
             iy, ix = sample_y - dy, sample_x - dx
             inside = (iy >= 0) & (iy < h) & (ix >= 0) & (ix < w)
-            prediction = np.where(inside, blurred[iy.clip(0, h - 1), ix.clip(0, w - 1)], 0)
-            energy = float(np.dot(prediction, prediction))
-            if energy < 1:
-                continue
-            strength = float(np.clip(np.dot(prediction, target) / energy, 0, 0.8))
-            for _ in range(2):
-                error = target - strength * prediction
-                weight = 1 / np.maximum(np.abs(error) / tolerance, 1)
-                weighted = weight * prediction
-                strength = float(np.clip(np.dot(weighted, target) / np.dot(weighted, prediction), 0, 0.8))
-            if strength < 0.075:
-                continue
-            error = float(np.minimum((target - strength * prediction) ** 2, tolerance ** 2).mean())
-            gain = 1 - error / null_error
-            if gain > best_gain:
-                best_gain, best_fit = gain, (dy, dx, sigma, strength)
+            base = np.where(inside, blurred[iy.clip(0, h - 1), ix.clip(0, w - 1)], np.float32(0.0))
+            for gamma in gammas:
+                prediction = base if gamma == 1.0 else np.power(np.clip(base, 0.0, 1.0), np.float32(gamma))
+                energy = float(np.dot(prediction, prediction))
+                if energy < 1:
+                    continue
+                strength = float(np.clip(np.dot(prediction, target) / energy, 0, 0.85))
+                for _ in range(2):
+                    error = target - strength * prediction
+                    weight = 1 / np.maximum(np.abs(error) / tolerance, 1)
+                    weighted = weight * prediction
+                    denom = float(np.dot(weighted, prediction))
+                    if denom <= 1e-6:
+                        break
+                    strength = float(np.clip(np.dot(weighted, target) / denom, 0, 0.85))
+                if strength < 0.075:
+                    continue
+                gain = _fit_gain(prediction, target - strength * prediction)
+                if gain > best_gain:
+                    best_gain, best_fit = gain, (float(dy), float(dx), float(sigma), strength, float(gamma))
 
-    coarse = [(dy, dx) for dy in range(-12, 13, 2) for dx in range(-12, 13, 2)]
-    for sigma in (0.5, 2, 4, 6, 8):
-        score(sigma, coarse)
+    if seed_offset is not None:
+        dy0, dx0 = seed_offset
+        local = [(y, x) for y in range(max(-20, dy0 - 2), min(21, dy0 + 3))
+                 for x in range(max(-20, dx0 - 2), min(21, dx0 + 3))]
+        for sigma in (1.0, 2.0, 3.2, 4.5, 6.0):
+            score(sigma, local, (0.65, 1.0))
+    else:
+        coarse = [(dy, dx) for dy in range(-12, 13, 2) for dx in range(-12, 13, 2)]
+        for sigma in (0.5, 2, 4, 6, 8):
+            score(sigma, coarse, (1.0,))
+        if best_fit is not None and best_gain >= 0.13:
+            dy_c, dx_c, sig_c, _, _ = best_fit
+            fine = [(y, x) for y in range(int(dy_c) - 1, int(dy_c) + 2) for x in range(int(dx_c) - 1, int(dx_c) + 2)]
+            for width in (max(0.5, sig_c - 1), max(0.5, sig_c - 0.5), sig_c, sig_c + 0.5, sig_c + 1):
+                score(width, fine, (0.65, 1.0))
     if best_fit is None or best_gain < 0.13:
         return None
-    dy, dx, sigma, _ = best_fit
-    fine = [(y, x) for y in range(dy - 1, dy + 2) for x in range(dx - 1, dx + 2)]
-    for width in (max(0, sigma - 1), sigma - 0.5, sigma, sigma + 0.5, sigma + 1):
-        score(width, fine)
-    if best_gain < 0.17:
+
+    # Continuous sub-pixel refinement seeded directly at the FFT/grid peak.
+    dy, dx, sigma, strength, gamma = best_fit
+    blur_sig, blur_arr = None, None
+
+    def _blur(sig):
+        nonlocal blur_sig, blur_arr
+        if sig != blur_sig:
+            blur_arr = ndimage.gaussian_filter(glyphs, sig, mode="constant")
+            blur_sig = sig
+        return blur_arr
+
+    def _resid(params):
+        pdy, pdx, psig, pstr, pgam = params
+        cov = np.clip(ndimage.map_coordinates(_blur(psig), [sample_y - pdy, sample_x - pdx], order=1), 0.0, 1.0)
+        return target - pstr * np.power(cov, pgam)
+
+    lo = (max(-20.0, dy - 3.0), max(-20.0, dx - 3.0), 0.5, 0.05, 0.50)
+    hi = (min(20.0, dy + 3.0), min(20.0, dx + 3.0), 9.0, 0.85, 1.40)
+    x0 = tuple(float(np.clip(v, a + 1e-3, b - 1e-3)) for v, a, b in zip((dy, dx, sigma, strength, gamma), lo, hi))
+    opt = optimize.least_squares(_resid, x0, loss="cauchy", f_scale=tol_f, diff_step=0.02, bounds=(lo, hi), max_nfev=25)
+    ody, odx, osig, ostr, ogam = (float(v) for v in opt.x)
+    opt_cov = np.clip(ndimage.map_coordinates(_blur(osig), [sample_y - ody, sample_x - odx], order=1), 0.0, 1.0)
+    opt_gain = _fit_gain(np.power(opt_cov, np.float32(ogam)), opt.fun)
+    if opt_gain > best_gain:
+        dy, dx, sigma, strength, gamma = ody, odx, osig, ostr, ogam
+        best_gain = opt_gain
+    if best_gain < 0.17 or strength < 0.075:
         return None
-    dy, dx, sigma, strength = best_fit
-    blurred = ndimage.gaussian_filter(glyphs, sigma, mode="constant")
-    alpha = ndimage.shift(blurred, (dy, dx), order=0, mode="constant") * np.float32(strength)
-    return math.hypot(dx, dy), (alpha, reference)
+    shifted = np.clip(ndimage.shift(_blur(sigma), (dy, dx), order=1, prefilter=False), 0.0, 1.0)
+    alpha = np.clip(np.power(shifted, np.float32(gamma)) * np.float32(strength), np.float32(0.0), np.float32(0.85))
+    return math.hypot(dx, dy), (alpha.astype(np.float32), reference)
 
 
 def _uot_shadow_recovery(luma, strokes, fit):
@@ -840,9 +993,10 @@ def _uot_shadow_recovery(luma, strokes, fit):
     # An actual shadow follows the glyph and darkens the same surface by a compatible amount.
     # Reject different materials even when a shifted stroke happens to overlap them.
     tolerance = np.maximum(np.float32(7), predicted * np.float32(0.45))
-    support = ~strokes & (luma > 15) & (predicted >= 1.5) & (observed >= 1.5)
+    support = ~strokes & (luma > 8) & (predicted >= 1.5) & (observed >= 1.5)
     support &= np.abs(predicted - observed) <= tolerance
-    gain = np.where(support, np.minimum(luma * alpha / (1 - alpha), observed), 0)
+    inv_sh = np.maximum(np.float32(1.0) - alpha, np.float32(0.15))
+    gain = np.where(support, np.minimum(luma * alpha / inv_sh, observed), np.float32(0.0))
     # A soft shadow can span more than 26 levels over five pixels. Guard only steep
     # transitions that are present both before and after correction.
     support &= ~(_uot_persistent_edges(luma, 3) & _uot_persistent_edges(luma + gain, 3))
@@ -875,9 +1029,9 @@ def _uot_unmix_shadowed_strokes(rgb, active, stroke_seed, stroke_fringe, est, fi
     coverage[solid[edge]] = 1
     alpha = alpha_core * coverage
     rgb_without_ink = (rgb[edge] - alpha[:, None] * color) / np.maximum(1 - alpha[:, None], np.float32(0.12))
-    # The visible shadow fades beneath the translucent ink. Keep deep stroke recovery on the fitted ink opacity.
-    shade = shadow[edge] * (1 - coverage)
-    recovered = rgb_without_ink / (1 - shade[:, None])
+    # Porter-Duff knockout shadow fades beneath translucent ink; floor at 0.15 prevents blowup.
+    shade = np.minimum(shadow[edge], np.float32(0.85)) * (1 - coverage)
+    recovered = rgb_without_ink / np.maximum(np.float32(1.0) - shade[:, None], np.float32(0.15))
     # Allow original highlights but stop an inaccurate shadow inversion from making new white letter rims.
     cap = np.maximum(reference[edge] + 7, _uot_luma(rgb_without_ink))
     recovered -= np.maximum(_uot_luma(recovered) - cap, 0)[:, None]
@@ -1109,8 +1263,9 @@ def _uot_seam_following_rim_fill(
         exp_max = np.maximum(l0, l1)
         if cov_px is not None:
             l2 = (np.float32(1.0) - cov_px) * cand_luma + cov_px * shade_f
-            exp_min = np.minimum(exp_min, l2)
-            exp_max = np.maximum(exp_max, l2)
+            l3 = (np.float32(1.0) - hi_a) * l2 + hi_a * ink_l
+            exp_min = np.minimum(exp_min, np.minimum(l2, l3))
+            exp_max = np.maximum(exp_max, np.maximum(l2, l3))
         return np.maximum(np.float32(0.0), np.maximum(exp_min - src_luma, src_luma - exp_max))
 
     values = recovered[y, x].copy()
@@ -1216,21 +1371,12 @@ def _uot_flat_luma_reference(luma, known, size):
     return tone, variance, weight
 
 
-def _uot_fit_dark_shadow(luma, glyph, distance):
-    # Fit only exposed shadow on flat surfaces. A rail or a dark plate can contribute an
-    # outlier, but it cannot explain the same displaced outline across the lettering.
-    tone, variance, weight = _uot_flat_luma_reference(luma, distance >= 23, 65)
-    samples = (distance > 2.5) & (distance < 22) & (glyph == 0) & (weight > 0.13) & (variance < 36) & (tone > 95)
-    y, x = np.nonzero(samples)
-    step = max(1, math.ceil(y.size / 4000))
-    y, x = y[::step], x[::step]
-    if y.size < 128:
-        return None
-    background = tone[y, x]
-    deficit = background - luma[y, x]
-    if np.count_nonzero(deficit > 8) < 64:
-        return None
-    del samples, tone, variance, weight
+def _uot_fit_shadow_from_seed(luma, glyph, distance, dy0, dx0):
+    strokes_bin = (distance == 0) if np.any(distance == 0) else (glyph > np.float32(0.35))
+    sh_hit = ndimage.shift(strokes_bin.astype(np.float32), (dy0, dx0), order=0, mode="constant") > np.float32(0.5)
+    # Mildly smooth luma only while fitting the low-frequency shadow parameters so fine
+    # brushed grain or 2 px ribbing does not drown inlier agreement; inversion still reads raw RGB.
+    luma_fit = ndimage.gaussian_filter(luma, sigma=np.float32(1.0))
 
     blur_sigma, blurred = None, None
 
@@ -1241,28 +1387,105 @@ def _uot_fit_dark_shadow(luma, glyph, distance):
             blur_sigma = sigma
         return blurred
 
-    def residual(parameters):
-        dy, dx, sigma, opacity, shade, gamma = parameters
-        coverage = np.clip(ndimage.map_coordinates(blur(sigma), [y - dy, x - dx], order=1), 0.0, 1.0)
-        return deficit - np.power(coverage, gamma) * opacity * (background - shade)
+    def _solve(y, x, background):
+        step = max(1, math.ceil(y.size / 4000))
+        y, x, background = y[::step], x[::step], background[::step]
+        deficit = background - luma_fit[y, x]
+        if np.count_nonzero(deficit > 6) < 48:
+            return None
+        # On a single uniform background tone, shade C_sh and opacity are collinear; fix C_sh = 0
+        # (exact black Multiply lift B = I / max(1 - alpha_sh, 0.15)). Fit C_sh only when surface span >= 25.
+        bg_span = float(np.percentile(background, 95) - np.percentile(background, 5))
+        fit_shade = bg_span >= 25.0
 
-    # The spread exponent gamma allows a Gaussian drop shadow with spread/saturation (gamma < 1)
-    # without pushing opacity to 1.0, which would otherwise blow up 1 / (1 - cover) near letter edges.
-    fit = optimize.least_squares(
-        residual, (1, 1, 4, 0.5, 24, 0.85), loss="cauchy", f_scale=3, diff_step=0.02,
-        bounds=((-15, -15, 0.6, 0.05, 0, 0.35), (15, 15, 10, 0.85, 140, 1.5)), max_nfev=60,
-    )
-    dy, dx, sigma, opacity, shade, gamma = fit.x
-    error = np.abs(fit.fun)
-    expected = deficit - fit.fun
-    supported = expected > 6
-    agrees = supported & (error <= np.maximum(4, expected * 0.22))
-    if (math.hypot(dx, dy) < 1.5 or np.count_nonzero(supported) < 64
-            or np.count_nonzero(agrees) < 0.7 * np.count_nonzero(supported)
-            or np.unique(np.stack((y[agrees] // 24, x[agrees] // 24), axis=1), axis=0).shape[0] < 4):
+        def residual(parameters):
+            if fit_shade:
+                dy, dx, sigma, opacity, shade, gamma = parameters
+            else:
+                dy, dx, sigma, opacity, gamma = parameters
+                shade = 0.0
+            coverage = np.clip(ndimage.map_coordinates(blur(sigma), [y - dy, x - dx], order=1), 0.0, 1.0)
+            return deficit - np.power(coverage, gamma) * opacity * (background - shade)
+
+        lo_dy, hi_dy = max(-20.0, dy0 - 4.0), min(20.0, dy0 + 4.0)
+        lo_dx, hi_dx = max(-20.0, dx0 - 4.0), min(20.0, dx0 + 4.0)
+        if fit_shade:
+            x0 = (float(dy0), float(dx0), 2.5, 0.45, 0.0, 0.85)
+            bounds = ((lo_dy, lo_dx, 0.6, 0.05, 0.0, 0.50), (hi_dy, hi_dx, 9.0, 0.88, 48.0, 1.50))
+        else:
+            x0 = (float(dy0), float(dx0), 2.5, 0.45, 0.85)
+            bounds = ((lo_dy, lo_dx, 0.6, 0.05, 0.50), (hi_dy, hi_dx, 9.0, 0.88, 1.50))
+        x0 = tuple(float(np.clip(v, a + 1e-3, b - 1e-3)) for v, a, b in zip(x0, bounds[0], bounds[1]))
+        fit = optimize.least_squares(
+            residual, x0, loss="cauchy", f_scale=3, diff_step=0.02, bounds=bounds, max_nfev=50,
+        )
+        if fit_shade:
+            dy, dx, sigma, opacity, shade, gamma = fit.x
+        else:
+            dy, dx, sigma, opacity, gamma = fit.x
+            shade = 0.0
+        error = np.abs(fit.fun)
+        expected = deficit - fit.fun
+        supported = expected > 5
+        sup_cnt = int(np.count_nonzero(supported))
+        agrees = supported & (error <= np.maximum(4, expected * 0.25))
+        agr_cnt = int(np.count_nonzero(agrees))
+        tiles = np.unique(np.stack((y[agrees] // 24, x[agrees] // 24), axis=1), axis=0).shape[0] if agr_cnt else 0
+        if math.hypot(dx, dy) < 1.5 or sup_cnt < 48 or tiles < 3 or agr_cnt < 0.50 * sup_cnt:
+            return None
+        if agr_cnt < 0.65 * sup_cnt:
+            null_sup = float(np.minimum(deficit[supported] ** 2, 16.0 ** 2).mean())
+            err_sup = float(np.minimum(error[supported] ** 2, 16.0 ** 2).mean())
+            sh_gain = 1.0 - err_sup / max(null_sup, 1e-4)
+            if agr_cnt < 64 or tiles < 4 or sh_gain < 0.25:
+                return None
+        shifted = np.clip(ndimage.shift(blur(sigma), (dy, dx), order=1, prefilter=False), 0.0, 1.0)
+        cover = np.clip(np.power(shifted, np.float32(gamma)) * np.float32(opacity), np.float32(0.0), np.float32(0.85))
+        return cover.astype(np.float32), np.float32(shade)
+
+    for min_d, max_v, min_w in ((23, 36, 0.13), (18, 48, 0.10)):
+        tone, variance, weight = _uot_flat_luma_reference(luma, distance >= min_d, 65)
+        samples = (distance > 2.0) & (distance <= 24) & (glyph == 0) & (weight > min_w) & (variance < max_v) & (tone > 60)
+        ys, xs = np.nonzero(samples)
+        if (ys.size >= 128 and int(np.count_nonzero(samples & sh_hit)) >= 96
+                and int(np.count_nonzero((tone[ys, xs] - luma[ys, xs]) > 6)) >= 48):
+            res = _solve(ys, xs, tone[ys, xs])
+            if res is not None:
+                return res
+
+    median = ndimage.median_filter(luma, size=3)
+    local_range = ndimage.maximum_filter(median, size=7) - ndimage.minimum_filter(median, size=7)
+    clear = None
+    for min_d, max_r in ((22, 10), (16, 16), (14, 24)):
+        cand_clear = (distance >= min_d) & (local_range <= max_r) & (median >= 36)
+        if int(cand_clear.sum()) >= 48:
+            clear = cand_clear
+            break
+    if clear is None:
         return None
-    shifted = np.clip(ndimage.shift(blur(sigma), (dy, dx), order=1, prefilter=False), 0.0, 1.0)
-    return (np.power(shifted, np.float32(gamma)) * np.float32(opacity)).astype(np.float32), np.float32(shade)
+    ref, near_ref = _uot_shadow_reference(luma, median, clear, (distance > 0) & (distance <= 28))
+    rel_def = (ref - luma) / np.maximum(ref, np.float32(1.0))
+    base_samples = (near_ref & (distance > 2.0) & (distance <= 24)
+                    & (glyph == 0) & (ref > 48) & (rel_def > -0.15) & (rel_def < 0.85))
+    struct_edge = _uot_persistent_edges(luma, across=3, along=15, contrast=24)
+    samples = base_samples & ~struct_edge
+    if int(samples.sum()) < 256:
+        samples = base_samples
+    ys, xs = np.nonzero(samples)
+    if ys.size < 96:
+        return None
+    return _solve(ys, xs, ref[ys, xs])
+
+
+def _uot_fit_dark_shadow(luma, glyph, distance):
+    # Gate by 2D FFT cross-correlation (PSR >= 5.0) on crisp stroke support (not dilated chroma bleed)
+    # and seed directly at the detected peak so 5-18 px directional shadows are captured cleanly.
+    strokes_bin = (distance == 0) if np.any(distance == 0) else (glyph > np.float32(0.35))
+    loc = _uot_fft_shadow_locate(luma, strokes_bin, max_shift=18, psr_threshold=5.0)
+    if loc is None or loc["dark"] is None:
+        return None
+    dy0, dx0 = loc["dark"][:2]
+    return _uot_fit_shadow_from_seed(luma, glyph, distance, dy0, dx0)
 
 
 def _uot_visible_source_edges(source, y, x):
@@ -1505,21 +1728,57 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white, plate_mas
     glyph[(glyph < 0.035) | ~near] = 0
     glyph[ndimage.binary_erosion(seed, iterations=3)] = 1
     shadow = _uot_fit_dark_shadow(luma, glyph, distance)
+    light_bevel = None
+    if shadow is not None:
+        fft_loc = _uot_fft_shadow_locate(luma, fringe, max_shift=18, psr_threshold=5.0)
+        if fft_loc is not None and fft_loc["bevelPair"]:
+            ldy, ldx = fft_loc["light"][:2]
+            light_bevel = _uot_fit_shadow_from_seed(np.float32(255.0) - luma, glyph, distance, ldy, ldx)
     del distance, projection, chroma, nearest, ny, nx
     if shadow is None:
         return None
 
     cover, shade = shadow
-    # The fitted tint describes the solid glyph. Limit the extrapolation of the shadow
-    # under its uncertain antialiased edge so inversion cannot amplify JPEG noise indefinitely.
-    cover = np.minimum(cover, 0.65) * (1 - glyph)
+    # Exact gamma-sRGB Porter-Duff knockout unmixing:
+    #   I = (1 - alpha_ink) * ((1 - alpha_sh) * B + alpha_sh * C_sh) + alpha_ink * C_ink
+    # Invert ink first, then lift shadow multiplicatively with denominator floor 0.15 so
+    # antialiased rims never over-amplify under additive (1 - tint - cover) denominators
+    # and coloured substrates retain full saturation.
+    cover = np.minimum(cover, np.float32(0.85)) * (np.float32(1.0) - glyph)
     tint = opacity * glyph
-    dark_hardware = (glyph == 0) & (luma < 48)
-    transmitted = luma - tint * ink_luma - cover * shade
-    direct = transmitted / np.maximum(1 - tint - cover, 0.2)
-    recovered = rgb + (direct - luma)[..., None]
+    inv_ink = np.maximum(np.float32(1.0) - tint, np.float32(0.12))
+    inv_sh = np.maximum(np.float32(1.0) - cover, np.float32(0.15))
+    luma_no_ink = (luma - tint * ink_luma) / inv_ink
+    direct = (luma_no_ink - cover * shade) / inv_sh
+    dark_hardware = (glyph == 0) & (luma < 48) & (direct < 55)
+    recovered = (rgb - (cover * shade)[..., None]) / inv_sh[..., None]
     recovered[yy, xx] = direct[yy, xx, None] + reference
-    del yy, xx, reference
+    bevel_support = np.zeros_like(fringe)
+    if light_bevel is not None:
+        l_cover, l_shade_inv = light_bevel
+        l_cover = np.minimum(l_cover, np.float32(0.85)) * (np.float32(1.0) - glyph)
+        l_shade = np.float32(255.0) - l_shade_inv
+        inv_lt = np.maximum(np.float32(1.0) - l_cover, np.float32(0.15))
+        direct = (direct - l_cover * l_shade) / inv_lt
+        recovered = (recovered - (l_cover * l_shade)[..., None]) / inv_lt[..., None]
+        recovered[yy, xx] = direct[yy, xx, None] + reference
+        bevel_support = l_cover > np.float32(0.01)
+    # Cap bright rim overshoot from chroma-lag or knockout misalignment against nearest
+    # unshadowed exterior luminance, sparing genuine highlights, rivets, and white plates.
+    clean_ext = ~near & (cover < np.float32(0.03))
+    if np.any(clean_ext):
+        _, c_idx = ndimage.distance_transform_edt(~clean_ext, return_indices=True)
+        clean_luma = luma[c_idx[0], c_idx[1]]
+        rim_cap_mask = near & ~ndimage.binary_erosion(seed, iterations=2)
+        if plate_mask is not None:
+            rim_cap_mask &= ~plate_mask
+        if np.any(rim_cap_mask):
+            cap = np.maximum(clean_luma[rim_cap_mask] + np.float32(8.0), luma[rim_cap_mask])
+            excess = np.maximum(direct[rim_cap_mask] - cap, np.float32(0.0))
+            direct[rim_cap_mask] -= excess
+            recovered[rim_cap_mask] -= excess[:, None]
+        del c_idx, clean_luma, rim_cap_mask
+    del clean_ext, yy, xx, reference, inv_ink, inv_sh, luma_no_ink
     core = ndimage.binary_erosion(seed, iterations=4)
     core_luma = (luma - opacity * ink_luma) / (1 - opacity)
     for channel in range(3):
@@ -1554,7 +1813,7 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white, plate_mas
     _uot_repair_shadow_rim_extremes(recovered, rgb, rim_uncertain | (cover > 0.045), direct, dark_spill)
 
     # Spare untinted dark ink and cavities at writeback.
-    supported = (near | (cover > 0.01)) & ~dark_hardware
+    supported = (near | (cover > 0.01) | bevel_support) & ~dark_hardware
     _uot_level_shadow_residual(recovered, supported, plate_mask=plate_mask)
 
     white = np.zeros_like(supported)
