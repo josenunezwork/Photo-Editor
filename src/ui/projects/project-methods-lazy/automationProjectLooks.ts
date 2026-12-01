@@ -16,7 +16,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjectManagementCopy';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { projectMethodImportBusy } from '@/ui/projects/projectMethodsRequest';
-import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
+import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 import { projectMethodRowsFromItems, projectMethodRunSubmission } from './projectMethodFlow';
 import { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -62,8 +62,9 @@ async function readLookResults(project: LibraryProject, jobs: readonly Automatio
     byLook.set(job.plan.recipeId, results);
     for (const row of rows) {
       if (!ids.has(row.documentRefId)) continue;
-      const unfinished = row.state === 'pending' || row.state === 'running';
-      if (!exactJob && (row.staleLook || stale && unfinished || !live && unfinished)) continue;
+      const unfinished = projectMethodReviewItemUnfinished(row.state);
+      if (unfinished && !live && !stale && job.status !== 'succeeded') continue;
+      if (!exactJob && (row.staleLook || unfinished && (!live || stale))) continue;
       const state = row.state === 'kept' ? 'kept' : row.state === 'changed' ? 'ready'
         : live && unfinished ? 'preparing' : 'needs-check';
       if (stateRank[state] <= stateRank[results.get(row.documentRefId)?.state ?? 'no-look-yet']) continue;

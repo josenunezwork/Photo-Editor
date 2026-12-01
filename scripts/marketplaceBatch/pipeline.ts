@@ -17,6 +17,7 @@ import {
 
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { isRecord } from '@/lib/guards';
 import { retainProductSource } from '@/lib/marketplace/productSeparation';
 import { UsageError, type BatchArgs } from './args';
 import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbnail, type SheetCell, type SheetRaster, type SheetVerdict } from './contactSheet';
@@ -48,6 +49,10 @@ export interface BatchDependencies {
   readonly samPorts?: SegmenterPorts;
   readonly frameProgram?: typeof runPresentationFrame<MarketplaceFrameEvidence>;
   readonly nested?: true;
+  readonly separationCheckpoint?: {
+    read(tonedSourceSha256: string): Promise<unknown>;
+    write(tonedSourceSha256: string, value: MarketplaceSeparationCheckpoint): Promise<void>;
+  };
 }
 
 export interface BatchResult {
@@ -447,6 +452,36 @@ function failedWork(stem: string, path: string, digest: string | null, error: st
   return { image: { stem, source: { path, sha256: digest ?? '', width: 0, height: 0, orientation: 1 }, segmentation: null, outputs: [], error, timingsMs: {} }, outputs: [] };
 }
 
+interface MarketplaceSeparationCheckpoint {
+  readonly source: { readonly width: number; readonly height: number; readonly orientation: number };
+  readonly rgba: Uint8Array;
+  readonly alpha: Float32Array;
+  readonly foreground: Uint8Array;
+  readonly bbox: NonNullable<ReturnType<typeof alphaExtent>>;
+  readonly segmentation: BatchSegmentation;
+  readonly subject: SourceSubjectEvidence;
+}
+
+const MAX_CHECKPOINT_PIXELS = 16_000_000;
+
+function isSeparationCheckpoint(value: unknown): value is MarketplaceSeparationCheckpoint {
+  if (!isRecord(value) || !isRecord(value.source) || !isRecord(value.segmentation)
+    || !isRecord(value.subject) || !isRecord(value.subject.segmentation) || !isRecord(value.bbox)) return false;
+  const { source: { width, height, orientation }, bbox } = value;
+  if (typeof width !== 'number' || !Number.isInteger(width) || width < 1
+    || typeof height !== 'number' || !Number.isInteger(height) || height < 1
+    || typeof orientation !== 'number' || !Number.isInteger(orientation) || orientation < 1 || orientation > 8) return false;
+  const pixels = width * height;
+  return pixels <= MAX_CHECKPOINT_PIXELS
+    && value.rgba instanceof Uint8Array && value.rgba.length === pixels * 4
+    && value.alpha instanceof Float32Array && value.alpha.length === pixels
+    && value.foreground instanceof Uint8Array && value.foreground.length === pixels * 4
+    && (value.segmentation.route === 'plain-background' || value.segmentation.route === 'source-retained')
+    && (value.segmentation.status === 'ok' || value.segmentation.status === 'uncertain')
+    && value.subject.segmentation.status === value.segmentation.status
+    && ['x', 'y', 'width', 'height'].every(key => typeof bbox[key] === 'number' && Number.isFinite(bbox[key]));
+}
+
 async function processImage(input: ProcessInput): Promise<ImageWork> {
   const { args, file, stem } = input;
   const timings: Record<string, number> = {};
@@ -455,18 +490,52 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   const bytes = input.bytes;
   if (!bytes) return failedWork(stem, path, null, 'source-unreadable: source bytes could not be read; digest unavailable');
   const digest = sha256Hex(bytes);
-  const decoded = await time('decode', () => decodeSourceSrgb(bytes, input.getBrowserDecoder));
-  const sourceRecord = (width: number, height: number, orientation: number) => ({ path, sha256: digest, width, height, orientation });
-  if (!decoded.ok) return { image: { stem, source: sourceRecord(0, 0, 1), segmentation: null, outputs: [], error: decoded.reason, timingsMs: timings }, outputs: [] };
-  const source = decoded.source;
-  const fail = (error: unknown, segmentation: BatchSegmentation | null): ImageWork => {
-    return { image: { stem, source: sourceRecord(source.width, source.height, source.orientation), segmentation, outputs: [], error: error instanceof Error ? error.message : String(error), timingsMs: timings }, outputs: [] };
+  const checkpoint = input.deps.nested && args.sam === 'none' && !args.maskDir && !input.deps.samPorts
+    ? input.deps.separationCheckpoint : undefined;
+  const cached = checkpoint && await time('separationCacheRead', () => checkpoint.read(digest));
+  let usedBrowserDecoder = false;
+  const browserDecoder = input.getBrowserDecoder;
+  const getBrowserDecoder = browserDecoder && (() => {
+    usedBrowserDecoder = true;
+    return browserDecoder();
+  });
+  const prepared = isSeparationCheckpoint(cached)
+    ? { retained: cached, decoded: null }
+    : { retained: null, decoded: await time('decode', () => decodeSourceSrgb(bytes, getBrowserDecoder)) };
+  if (prepared.decoded?.ok === false) return {
+    image: { stem, source: { path, sha256: digest, width: 0, height: 0, orientation: 1 }, segmentation: null,
+      outputs: [], error: prepared.decoded.reason, timingsMs: timings }, outputs: [],
   };
-  // Alpha inputs are flattened over white so the cutout stage estimates a clean background; opaque pixels are unchanged.
-  const rgba = source.alphaInput ? flattenOverWhite(source.rgba) : source.rgba;
-  const raster = { width: source.width, height: source.height, rgba };
+  const { width, height, orientation } = prepared.retained ? prepared.retained.source : prepared.decoded.source;
+  const sourceSize = { width, height, orientation };
+  const sourceRecord = () => ({ path, sha256: digest, ...sourceSize });
   let segmentation: BatchSegmentation | null = null;
+  const mattePath = join('masks', digest + '.matte.png');
+  const foregroundPath = join('masks', digest + '.foreground.png');
+  const publishMatte = (alpha: Float32Array) => input.publish(
+    mattePath, encodeMaskPng(Uint8Array.from(alpha, value => Math.round(value * 255)), sourceSize.width, sourceSize.height),
+  );
+  const publishForeground = (foreground: Uint8Array) => input.publish(
+    foregroundPath, encodeRgba8Png({ width: sourceSize.width, height: sourceSize.height, data: foreground }),
+  );
+  const render = async ({ rgba, foreground, alpha, bbox, subject }: MarketplaceSeparationCheckpoint): Promise<ImageWork> => {
+    const outputs: OutputWork[] = [];
+    for (const profile of input.profiles) outputs.push(await renderProfile({
+      ...input, profile, sourceSha256: digest, sourceRgba: rgba, sourceSize, foreground, alpha, bbox, subject, timings,
+    }));
+    return { image: { stem, source: sourceRecord(), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs };
+  };
   try {
+    if (prepared.retained) {
+      segmentation = prepared.retained.segmentation;
+      await publishMatte(prepared.retained.alpha);
+      await publishForeground(prepared.retained.foreground);
+      return await render(prepared.retained);
+    }
+    const source = prepared.decoded.source;
+    // Alpha inputs use a white backdrop for cutout estimation. Opaque pixels are unchanged.
+    const rgba = source.alphaInput ? flattenOverWhite(source.rgba) : source.rgba;
+    const raster = { width: source.width, height: source.height, rgba };
     const pixels = source.width * source.height;
     const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.prompts, ports: input.samPorts, samLock: input.samLock, subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy };
     let coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir }));
@@ -494,15 +563,13 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     segmentation = { route: coarse.route === 'mask-cache' && coarse.cachedRoute ? A_ROUTE[coarse.cachedRoute] : A_ROUTE[coarse.route], method: coarse.route, status, reason, notes: coarse.notes, ...(coarse.candidate === undefined ? {} : { candidate: coarse.candidate }), ...(coarse.samScore === undefined ? {} : { samScore: coarse.samScore }), ...(cut.measurements && typeof cut.measurements === 'object' ? { cutout: cut.measurements as Record<string, unknown> } : {}) };
     if (!cut.ok) throw new Error('cutout failed: ' + String(cut.error));
     const alpha = float32(cut.alphaF32Base64, pixels, 'alphaF32Base64');
-    const mattePath = join('masks', digest + '.matte.png');
-    await input.publish(mattePath, encodeMaskPng(Uint8Array.from(alpha, value => Math.round(value * 255)), source.width, source.height));
+    await publishMatte(alpha);
     segmentation = { ...segmentation, mattePath, ...(coarse.local ? { evidence: { ...coarse.local.evidence } } : {}) };
     const foregroundRgb = fromB64(cut.foregroundRgbBase64, 'foregroundRgbBase64');
     if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
     const foreground = new Uint8Array(pixels * 4);
     for (let i = 0; i < pixels; i++) { foreground[i * 4] = foregroundRgb[i * 3]!; foreground[i * 4 + 1] = foregroundRgb[i * 3 + 1]!; foreground[i * 4 + 2] = foregroundRgb[i * 3 + 2]!; foreground[i * 4 + 3] = 255; }
-    const foregroundPath = join('masks', digest + '.foreground.png');
-    await input.publish(foregroundPath, encodeRgba8Png({ width: source.width, height: source.height, data: foreground }));
+    await publishForeground(foreground);
     segmentation = { ...segmentation, foregroundPath };
     // Lane A plans the layout from the sub-pixel 0.5 crossing (alphaExtent), not the integer bbox.
     const bbox = alphaExtent(alpha, source);
@@ -511,11 +578,13 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     // Source-grid subject evidence for the checker; an alpha input's frame is not a photograph's edge.
     const subject = measureSourceSubject(alpha, source, 1, { status, reason }, rgba);
     const subjectBase: SourceSubjectEvidence = { ...subject, ...(coarse.route === 'alpha-input' ? { borderContact: null } : {}), ...(coarse.local ? { separation: coarse.local.evidence } : {}) };
-    const outputs: OutputWork[] = [];
-    for (const profile of input.profiles) outputs.push(await renderProfile({ ...input, profile, sourceSha256: digest, sourceRgba: rgba, sourceSize: source, foreground, alpha, bbox, subject: subjectBase, timings }));
-    return { image: { stem, source: sourceRecord(source.width, source.height, source.orientation), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs };
+    const separated = { source: sourceSize, rgba, foreground, alpha, bbox, subject: subjectBase, segmentation };
+    if (checkpoint && !usedBrowserDecoder && cut.id === 'local' && pixels <= MAX_CHECKPOINT_PIXELS) {
+      await time('separationCacheWrite', () => checkpoint.write(digest, separated));
+    }
+    return await render(separated);
   } catch (error) {
-    return fail(error, segmentation);
+    return { image: { stem, source: sourceRecord(), segmentation, outputs: [], error: error instanceof Error ? error.message : String(error), timingsMs: timings }, outputs: [] };
   }
 }
 

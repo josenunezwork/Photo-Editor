@@ -1,4 +1,5 @@
 import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
+import type { AutomationJobRecord } from './types';
 import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type {
@@ -19,6 +20,10 @@ import type { Size } from '@/lib/marketplace/types';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
 export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
+
+export function projectMethodRunIsLive(job: Pick<AutomationJobRecord, 'status' | 'lease'>): boolean {
+  return job.status === 'running' || job.status === 'queued' || !!job.lease;
+}
 
 export const PROJECT_METHOD_APPLY_CHUNK_SIZE = 256;
 // Interactive Apply can cover the Library's full project capacity. Only witnesses and heads live in the plan.
