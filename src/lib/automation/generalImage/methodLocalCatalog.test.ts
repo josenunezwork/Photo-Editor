@@ -120,6 +120,11 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: 'fb367664ce7d0ecee2e2c9bde4afc736917eb07481294fd30f82eebd0cc71938',
     equivalent: '502f09d2a59edb125286eb07b6d754b11d9f1beed28f9cd08d87e22e88817545',
   }],
+  ['src/lib/marketplace/qualification.ts', {
+    // Approved bounds are supplied by the linked catalogue exporter. Saved Looks use the qualified centre check.
+    qualified: 'fe1100a1c1192c06fd0a3679be30ebcf03d5f741a482d2f574b0a74df3f00279',
+    equivalent: '25f493fdcc6cfb4423a885d6d8bc79c8ed6a30001c8a3abf8e5483c216672f3b',
+  }],
 ]);
 
 const additionalPinnedSources = [
