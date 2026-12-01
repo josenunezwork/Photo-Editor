@@ -203,5 +203,94 @@
     "testFilesPassed": 1,
     "testsPassed": 6
   },
-  "paidCalls": 0
+  "paidCalls": 0,
+  "largePhotoCpuRender": {
+    "id": "S31",
+    "path": "open/product/woman-reaches-for-a-cosmetic-product-in-a-display.jpg",
+    "source": [
+      4032,
+      6048
+    ],
+    "working": [
+      1365,
+      2047
+    ],
+    "preview": [
+      1364,
+      2047
+    ],
+    "output": [
+      3633,
+      5450
+    ],
+    "verticalLines": 3,
+    "horizontalLines": 3,
+    "beforeDegrees": 4.055931291784562,
+    "afterDegrees": 0.17710737857733794,
+    "measureMs": 302,
+    "previewMs": 9367,
+    "nativeMs": 74786,
+    "missingPixels": 0,
+    "sourceJpegSha256": "b912470df1588520c7103a42a9c54a8d25c88fb405869aaba78de16986a70119"
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "externalRequests": 0,
+    "errors": [],
+    "receipts": [
+      {
+        "id": "S30",
+        "copy": "Straightened verticals and cropped to 1707 \u00d7 1046 px using the original photo.",
+        "before": [
+          1742,
+          1067
+        ],
+        "kept": [
+          1707,
+          1046
+        ],
+        "readyMs": 5517,
+        "keepMs": 4082,
+        "historyAddedOnPreview": 0,
+        "historyAddedOnKeep": 1,
+        "exactUndo": true,
+        "originalSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57",
+        "restoredSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57"
+      },
+      {
+        "id": "S31",
+        "copy": "Straightened verticals and cropped to 3634 \u00d7 5451 px using the original photo.",
+        "before": [
+          4032,
+          6048
+        ],
+        "kept": [
+          3634,
+          5451
+        ],
+        "readyMs": 2409,
+        "keepMs": 6638,
+        "historyAddedOnPreview": 0,
+        "historyAddedOnKeep": 1,
+        "exactUndo": true,
+        "originalSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d",
+        "restoredSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d"
+      },
+      {
+        "id": "S29",
+        "refusal": true,
+        "before": [
+          3120,
+          4160
+        ],
+        "historyAdded": 0,
+        "originalSha256": "fd039355ae577eba7b0f7dc515bee4336bdf559c54bf5a1292f3ee7efce21d0a",
+        "refusedMs": 3827
+      }
+    ],
+    "implementationCommit": "bd0e7a5f6a9ed7bafa02021a2e6ff59f43431210"
+  }
 }
