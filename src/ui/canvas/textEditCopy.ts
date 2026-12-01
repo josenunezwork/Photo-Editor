@@ -29,6 +29,7 @@ export const textPlacementCopy = {
   boxY: 'Box Y',
   canvasPosition: 'Canvas position',
   finishCurrentEdit: 'Finish the current edit before opening another text edit.',
+  finishCanvasDraft: 'Commit or cancel the text edit on the canvas before changing text in the Inspector.',
 } as const;
 
 /**

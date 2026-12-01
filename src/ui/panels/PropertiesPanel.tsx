@@ -2135,7 +2135,20 @@ function TextEditorSection({
   const contentTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const contentId = useId();
   const formatCancelRef = useRef<HTMLButtonElement>(null);
-  const textContentIsSettled = () => !contentComposingRef.current && !contentBlurPendingRef.current
+  // Inspector edits would replace the exact document that the canvas draft must commit against.
+  const canvasDraftIsOpen = () => {
+    const documentId = useEditorStore.getState().document?.id;
+    return !!documentId && actions?.hasInlineTextDraft?.(documentId) === true;
+  };
+  const admitInspectorTextEdit = () => {
+    if (!canvasDraftIsOpen()) return true;
+    actions?.showToast(textPlacementCopy.finishCanvasDraft, 'info');
+    return false;
+  };
+  const runInspectorTextEdit = (edit: () => void) => {
+    if (admitInspectorTextEdit()) edit();
+  };
+  const textContentIsSettled = () => !canvasDraftIsOpen() && !contentComposingRef.current && !contentBlurPendingRef.current
     && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0;
   const selectedTextFormatting = useSelectedTextFormatting({
     active, documentId: currentDocument?.id ?? null, layerId: layer.id, textarea: contentTextAreaRef,
@@ -2196,7 +2209,7 @@ function TextEditorSection({
   useEffect(() => { contentDraftRef.current = contentDraft; }, [contentDraft]);
   const text = layer.text;
 
-  const update = (partial: Partial<NonNullable<Layer['text']>>) => setTextContent(layer.id, partial);
+  const update = (partial: Partial<NonNullable<Layer['text']>>) => runInspectorTextEdit(() => setTextContent(layer.id, partial));
   const commitContentDraft = () => {
     if (contentCancelledRef.current) {
       contentCancelledRef.current = false;
@@ -2208,6 +2221,12 @@ function TextEditorSection({
 
     const draft = contentDraftRef.current;
     if (!draft) return;
+    if (draft.session.current.spliceCount > 0 && !admitInspectorTextEdit()) {
+      const retained = { ...draft, retainAfterRefusal: true };
+      contentDraftRef.current = retained;
+      setContentDraft(retained);
+      return;
+    }
     const status = commitTextSplices(layer.id, {
       baseContent: draft.baseContent,
       baseRevision: draft.baseRevision,
@@ -2256,7 +2275,7 @@ function TextEditorSection({
     onMutation: (mutation: TextInputMutation) => {
       const current = contentDraftRef.current;
       if (!current) {
-        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: '' };
+        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: text?.content ?? '' };
       }
       const applied = applyTextDraftMutation(current.session, mutation);
       if (!applied.ok) {
@@ -2285,7 +2304,9 @@ function TextEditorSection({
         contentTextAreaRef.current?.setSelectionRange(selection.start, selection.end, selection.direction);
       });
     },
-    onRejected: (rejection: TextInputRejected) => actions?.showToast(textInputRefusalMessage(rejection.reason), 'error'),
+    onRejected: (rejection: TextInputRejected) => {
+      if (admitInspectorTextEdit()) actions?.showToast(textInputRefusalMessage(rejection.reason), 'error');
+    },
     value: contentDraft?.session.current.currentText.content ?? text?.content ?? '',
   });
 
@@ -2348,7 +2369,7 @@ function TextEditorSection({
         }}
         onChange={() => undefined}
         onFocus={(event) => {
-          if (!currentDocument || !text || layer.locked) return;
+          if (!currentDocument || !text || layer.locked || !admitInspectorTextEdit()) return;
           const retained = contentDraftRef.current;
           if (retained && retained.layerId === layer.id && retained.document.id === currentDocument.id && (retained.document === currentDocument || retained.retainAfterRefusal)) return;
           const node = event.currentTarget;
@@ -2408,16 +2429,16 @@ function TextEditorSection({
       </Dialog> : null}
       <div className="space-y-1.5" data-inspector-text-quick-actions="true">
         <div aria-label="Place text" className="flex gap-1" role="group">
-          <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => centerTextLayer(layer.id)} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
+          <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => runInspectorTextEdit(() => centerTextLayer(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
             <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => fitTextLayerToBounds(layer.id)} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
+          <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => runInspectorTextEdit(() => fitTextLayerToBounds(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
             <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => fitTextLayerToWidth(layer.id)} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
+          <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => runInspectorTextEdit(() => fitTextLayerToWidth(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
             <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton label="Text to selection" onClick={() => textLayerToSelection(layer.id)} side="bottom" tooltip="Text to selection">
+          <TooltipIconButton label="Text to selection" onClick={() => runInspectorTextEdit(() => textLayerToSelection(layer.id))} side="bottom" tooltip="Text to selection">
             <SquareDashed aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
         </div>
@@ -2428,7 +2449,7 @@ function TextEditorSection({
             disabled={locked}
             icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
             label="Rasterize text layer"
-            onClick={() => rasterizeTextLayer(layer.id)}
+            onClick={() => runInspectorTextEdit(() => rasterizeTextLayer(layer.id))}
             tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
           />
         </div>
@@ -2731,7 +2752,7 @@ function TextEditorSection({
                 className="focus-ring h-6 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 key={preset.id}
                 label={presetMeta.ariaLabel}
-                onClick={() => applyTextStylePreset(preset.id)}
+                onClick={() => runInspectorTextEdit(() => applyTextStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
               >
                 {preset.label}
@@ -2750,7 +2771,7 @@ function TextEditorSection({
               <TooltipButton
                 className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
                 label={presetMeta.ariaLabel}
-                onClick={() => applyTextStylePreset(preset.id)}
+                onClick={() => runInspectorTextEdit(() => applyTextStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
               >
                 {preset.label}

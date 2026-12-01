@@ -8,12 +8,13 @@
  * both halves, plus where the instructions that used to sit in paragraphs now live.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useLayoutEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from './PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
@@ -59,12 +60,19 @@ const DESTRUCTIVE_ACTION = 'Rasterize text layer';
 
 let restoreCanvas: (() => void) | null = null;
 
-function renderInspectorWithTextLayer(): void {
+function CanvasActionsFixture({ actions }: { actions: CanvasActions }) {
+  const { setActions } = useCanvasActionsRegistry();
+  useLayoutEffect(() => { setActions(actions); }, [actions, setActions]);
+  return null;
+}
+
+function renderInspectorWithTextLayer(actions?: CanvasActions): void {
   useEditorStore.getState().newDocument(120, 60, 'transparent');
   useEditorStore.getState().addTextLayer({ content: 'Headline' });
 
   render(
     <CanvasActionsProvider>
+      {actions && <CanvasActionsFixture actions={actions} />}
       <TooltipProvider>
         <PropertiesPanel />
       </TooltipProvider>
@@ -109,6 +117,66 @@ afterEach(() => {
 });
 
 describe('Inspector text quick actions', () => {
+  it('keeps a canvas draft committable when Inspector text controls are used', () => {
+    let draftDocumentId: string | undefined;
+    const hasInlineTextDraft = vi.fn((documentId: string) => documentId === draftDocumentId);
+    const showToast = vi.fn();
+    renderInspectorWithTextLayer({ hasInlineTextDraft, showToast } as unknown as CanvasActions);
+    const before = useEditorStore.getState();
+    const document = before.document!;
+    const layerId = before.activeLayerId!;
+    draftDocumentId = document.id;
+
+    const right = screen.getByRole('radio', { name: 'Align text right' });
+    for (const control of [right, quickAction('Center text in canvas'), quickAction('Text to selection'), quickAction(DESTRUCTIVE_ACTION)]) {
+      fireEvent.click(control);
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+    }
+    expect(hasInlineTextDraft.mock.calls).toEqual(Array.from({ length: 4 }, () => [document.id]));
+    expect(showToast.mock.calls).toEqual(Array.from({ length: 4 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
+
+    act(() => {
+      expect(before.commitTextSplices(layerId, {
+        documentId: document.id,
+        expectedDocument: document,
+        baseRevision: document.revision,
+        baseContent: 'Headline',
+        finalContent: ' — local revision',
+        splices: [{ start: 0, end: 'Headline'.length, insert: ' — local revision' }],
+      })).toBe('committed');
+      draftDocumentId = undefined;
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+    act(() => before.undo());
+    expect(useEditorStore.getState().document).toBe(document);
+
+    fireEvent.click(right);
+    expect(useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)?.text?.align).toBe('right');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+  });
+
+  it('keeps Inspector content readable without opening a competing text draft', () => {
+    const hasInlineTextDraft = vi.fn(() => true);
+    const showToast = vi.fn();
+    renderInspectorWithTextLayer({ hasInlineTextDraft, showToast } as CanvasActions);
+    const before = useEditorStore.getState();
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: textPlacementCopy.layerContent });
+
+    act(() => input.focus());
+    expect(globalThis.document.activeElement).toBe(input);
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: '!', inputType: 'insertText' }));
+    input.value = 'Headline!';
+    fireEvent.input(input, { bubbles: true, inputType: 'insertText' });
+    expect(input.value).toBe('Headline');
+    act(() => input.blur());
+
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(showToast.mock.calls).toEqual(Array.from({ length: 2 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
+  });
+
   it('places the text box coordinates and layer placement under different labels', () => {
     renderInspectorWithTextLayer();
     const state = useEditorStore.getState();
