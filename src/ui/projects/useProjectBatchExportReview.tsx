@@ -53,8 +53,8 @@ function Review({ request, projectName, onSettle }: ReviewProps) {
 
 function LiveProjectReview({ project, request, ...props }: ReviewProps & { project: LibraryProject }) {
   const { states, status } = useProjectPhotoLookSnapshot(project);
-  const scopeOptions = useMemo(() => refreshedScopeOptions(request.scopeOptions, states), [request.scopeOptions, states]);
-  const lookStates = status === 'ready' || states.size ? states : request.lookStates;
+  const lookStates = status === 'loading' && states.size === 0 ? request.lookStates : states;
+  const scopeOptions = useMemo(() => refreshedScopeOptions(request.scopeOptions, lookStates), [request.scopeOptions, lookStates]);
   return <Review {...props} request={{ ...request, scopeOptions, lookStates, lookStatus: status }} />;
 }
 

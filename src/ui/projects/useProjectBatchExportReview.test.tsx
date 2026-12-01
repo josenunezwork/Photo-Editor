@@ -15,6 +15,13 @@ import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 
 const initialJobs = useAutomationJobsStore.getState();
 
+vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({
+  installedLocalMethodCatalog: async () => null,
+}));
+vi.mock('@/lib/automation/generalImage/methodProtocol', () => ({
+  parseStoredGeneralImageMethodVersion: () => null,
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -22,10 +29,13 @@ afterEach(() => {
   useLibraryStore.setState({ projects: [] });
 });
 
-it('recovers an initially empty kept scope when the project ledger arrives while review is open', async () => {
-  const documents: LibraryProject['documents'] = ['kept', 'ready'].map(id => ({
+it.each([false, true])('uses the live ledger for kept-only export (captured a Keep: %s)', async (capturedKept) => {
+  const documents: LibraryProject['documents'] = ['kept', 'ready', 'manual'].map(id => ({
     id, title: id + '.png', addedAt: 1, width: 5760, height: 3840, layerCount: 1, thumbnail: null,
     source: { kind: 'snapshot', tileDocumentId: id, fidelity: 'editable' },
+    ...(id === 'manual' ? {
+      versions: [{ id: 'manual-original', tileDocumentId: 'original', savedAt: 2, estimatedBytes: 10, revisionAtSave: 1 }],
+    } : {}),
   }));
   const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 100, updatedAt: 100, documents };
   useLibraryStore.setState({ projects: [project] });
@@ -43,6 +53,7 @@ it('recovers an initially empty kept scope when the project ledger arrives while
   const items = [
     { ordinal: 0, documentRefId: 'kept', status: 'succeeded', methodKeep: { state: 'kept', publication: { headTileDocumentId: 'kept' } } },
     { ordinal: 1, documentRefId: 'ready', status: 'succeeded', methodResult: { resultId: 'result-1' } },
+    { ordinal: 2, documentRefId: 'manual', status: 'cancelled' },
   ] as unknown as AutomationJobItem[];
   useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
   let resolveLedger: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
@@ -54,8 +65,11 @@ it('recovers an initially empty kept scope when the project ledger arrives while
     const { review, dialog } = useProjectBatchExportReview(project.id, project.name);
     return <>
       <button type="button" onClick={() => void review({
-        documents, scope: scopes.all, lookStates: new Map(),
-        scopeOptions: [{ id: 'all', documents }, { id: 'edited-kept', documents: [] }],
+        documents, scope: scopes.all, lookStates: new Map(capturedKept ? [['kept', 'kept']] : []),
+        scopeOptions: [
+          { id: 'all', documents },
+          { id: 'edited-kept', documents: documents.filter(photo => photo.id === 'manual' || (capturedKept && photo.id === 'kept')) },
+        ],
       }).then(onConfirm)}>{COPY.projectTitle}</button>
       {dialog}
     </>;
@@ -66,16 +80,24 @@ it('recovers an initially empty kept scope when the project ledger arrives while
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: COPY.projectTitle }));
   const scope = await screen.findByRole('combobox', { name: COPY.scopeLabel });
-  expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 0));
+  const capturedCount = capturedKept ? 2 : 1;
+  expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], capturedCount));
   expect(screen.getByText(COPY.lookStatus.loading)).toBeTruthy();
-  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(0) });
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(capturedCount) });
   expect(confirm.disabled).toBe(true);
   await user.click(confirm);
   expect(onConfirm).not.toHaveBeenCalled();
   await waitFor(() => expect(listItems).toHaveBeenCalledExactlyOnceWith(job.id));
   await act(async () => resolveLedger({ items, corruptCount: 0 }));
-  expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 1));
+  expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 2));
+  await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(1) }));
   expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
+  if (capturedKept) {
+    act(() => useAutomationJobsStore.setState({ jobs: [] }));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(0) }).disabled).toBe(true);
+    expect(onConfirm).not.toHaveBeenCalled();
+    return;
+  }
   await user.click(screen.getByRole('button', { name: COPY.confirm(1) }));
   expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ documents: [documents[0]] }));
 });
