@@ -26,7 +26,6 @@ function rectangle(area: PixelRect) {
 }
 
 const product = rectangle(productBox);
-const independentInterior = rectangle({ x: 92, y: 32, width: 200, height: 212 });
 const approved = rectangle({ x: 55, y: 165, width: 280, height: 120 });
 const native: Raster = { ...nativeSize, data: new Uint8Array(nativeSize.width * nativeSize.height * 4).fill(255) };
 for (let i = 0; i < product.length; i += 1) {
@@ -73,7 +72,7 @@ describe('native composite product protection', () => {
     expect(partial).toHaveBeenCalledTimes(2);
     expect(partial.mock.calls.every(([frame]) => hasCompositeProductPreview(frame.pixels))).toBe(true);
     const operation = buildLayerProgramOperationRaster(execution);
-    expect(operation.productInterior?.alpha).toEqual(independentInterior);
+    expect(operation.productInterior?.alpha).toEqual(product);
     const pixels = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data)!;
     bindCompositeProductPreview(pixels, operation.productInterior!);
     const viewport = rect(nativeSize);
@@ -89,7 +88,7 @@ describe('native composite product protection', () => {
     const outside = (250 * native.width + 48) * 4;
     expect(native.data[productBase]).toBe(native.data[floor]);
     for (const data of [preview, kept.after.data]) {
-      assertCompositeProductBytes(native.data, data, independentInterior);
+      assertCompositeProductBytes(native.data, data, product);
       expect(data[floor]).not.toBe(native.data[floor]);
       expect(data[outside]).toBe(native.data[outside]);
     }
@@ -163,6 +162,58 @@ describe('native composite product protection', () => {
     }
   });
 
+  it.each([1, 2, 2.01, 4])('preserves every handle and floor-coloured base pixel through Keep at %sx', async scale => {
+    const preview = { width: 150, height: 150 };
+    const size = { width: Math.floor(preview.width * scale), height: Math.round(preview.height * scale) + (scale === 2.01 ? 1 : 0) };
+    const truth = new Uint8Array(size.width * size.height);
+    const original = { ...size, data: new Uint8Array(truth.length * 4).fill(255) };
+    const workingAlpha = new Uint8Array(preview.width * preview.height);
+    const workingRaster = { ...preview, data: new Uint8Array(workingAlpha.length * 4).fill(255) };
+    const handle = (x: number, y: number) => x >= 122 && x < 136 && y >= 55 && y < 57;
+    const cabinet = (x: number, y: number) => x >= 20 && x < 122 && y >= 15 && y < 117;
+    for (const [raster, subject] of [[original, truth], [workingRaster, workingAlpha]] as const) {
+      for (let y = 0; y < raster.height; y++) {
+        for (let x = 0; x < raster.width; x++) {
+          const wx = Math.floor((x + 0.5) * preview.width / raster.width);
+          const wy = Math.floor((y + 0.5) * preview.height / raster.height);
+          const i = y * raster.width + x;
+          subject[i] = handle(wx, wy) || cabinet(wx, wy) ? 255 : 0;
+          const v = handle(wx, wy) ? 45 + x % 31 : cabinet(wx, wy) && wy < 115 ? 90 : wy >= 115 ? 204 : 244;
+          raster.data.fill(v, i * 4, i * 4 + 3);
+        }
+      }
+    }
+    const sceneAtlas: PartAtlas = {
+      ...atlas, nativeSize: size, workingSize: preview,
+      getMask(ref, grid, roi) {
+        if (!('part' in ref)) return null;
+        const dimensions = grid === 'working' ? preview : size;
+        const matte = grid === 'working' ? workingAlpha : truth;
+        if (ref.part === 'whole-photo') return new Uint8Array((roi ?? dimensions).width * (roi ?? dimensions).height).fill(255);
+        return ref.part === 'product' ? projectWriteScope(matte, dimensions, dimensions, roi ?? rect(dimensions)) : null;
+      },
+    };
+    const solver = vi.fn<RunSourceFn>((_source, crop) => ({
+      ...crop, data: Uint8Array.from(crop.data, (value, i) => {
+        const at = Math.floor(i / 4);
+        const x = crop.roi.x + at % crop.width;
+        const y = crop.roi.y + Math.floor(at / crop.width);
+        return i % 4 === 3 || workingAlpha[y * preview.width + x] ? value : value - 40;
+      }),
+    }));
+    const execution = await executeLayerProgram({
+      program: { ...program, pre: [program.pre[0]!] }, atlas: sceneAtlas, cache: createLayerRenderCache(), target: 'preview',
+      workingSource: workingRaster, resolveMatte: adaptResolveMatteForRunner(), runSource: solver,
+    });
+    expect(solver).toHaveBeenCalledOnce();
+    assertCompositeProductBytes(workingRaster.data, execution.raster.data, workingAlpha);
+    const operation = buildLayerProgramOperationRaster(execution);
+    expect(operation.productInterior?.alpha.some((value, i) => value !== truth[i])).toBe(false);
+    const kept = renderLayerProgramPublication(original, operation.programSteps!, undefined, operation.productInterior).after;
+    assertCompositeProductBytes(original.data, kept.data, truth);
+    expect(kept.data[(size.height - 2) * size.width * 4]).toBeLessThan(original.data[(size.height - 2) * size.width * 4]!);
+  });
+
   it('uses actual selection crop dimensions when the atlas describes the full document', async () => {
     const scopedAtlas: PartAtlas = { ...atlas, nativeSize: { width: 1000, height: 902 } };
     const execution = await executeLayerProgram({
@@ -173,7 +224,7 @@ describe('native composite product protection', () => {
     const operation = buildLayerProgramOperationRaster(execution);
     expect(operation.productInterior?.size).toEqual(nativeSize);
     const result = renderLayerProgramPublication(native, operation.programSteps!, approved, operation.productInterior).after;
-    assertCompositeProductBytes(native.data, result.data, independentInterior);
+    assertCompositeProductBytes(native.data, result.data, rectangle({ x: 92, y: 32, width: 200, height: 212 }));
   });
 
   it('lets a product exposure edit proceed when the request preserves its cast shadow', async () => {
@@ -222,7 +273,7 @@ describe('native composite product protection', () => {
       const result = await run(goal);
       expect(control.traces[0]?.changedPixels).toBeGreaterThan(0);
       expect(result.traces[0]?.changedPixels).toBe(control.traces[0]?.changedPixels);
-      expect(result.raster.data).toEqual(control.raster.data);
+      expect(result.raster.data.some((value, i) => value !== control.raster.data[i])).toBe(false);
       expect(result.productInterior).toBeUndefined();
     }
   });
@@ -237,12 +288,12 @@ describe('native composite product protection', () => {
     const corrupted = operation.programSteps!.map(step => step.kind === 'masked-patch'
       ? { ...step, patch: { ...step.patch, nativeWriteLimit: undefined } } : step);
     const unprotected = renderLayerProgramPublication(native, corrupted).after;
-    expect(() => assertCompositeProductBytes(native.data, unprotected.data, independentInterior))
+    expect(() => assertCompositeProductBytes(native.data, unprotected.data, product))
       .toThrow('Composite changed protected product pixels.');
     const published = renderLayerProgramPublication(native, corrupted, undefined, operation.productInterior);
     const batch = renderRetainedOperationRaster(native, { ...operation, programSteps: corrupted });
-    assertCompositeProductBytes(native.data, published.after.data, independentInterior);
-    assertCompositeProductBytes(native.data, batch.data, independentInterior);
+    assertCompositeProductBytes(native.data, published.after.data, product);
+    assertCompositeProductBytes(native.data, batch.data, product);
     expect(published.layers.some(layer => layer.kind === 'raster')).toBe(true);
   });
 });

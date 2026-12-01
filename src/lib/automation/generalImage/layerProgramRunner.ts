@@ -903,7 +903,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const productInterior = protectedProduct?.interior;
   const sourceRoi = { x: 0, y: 0, width: source.width, height: source.height };
   const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
-    ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source, true).map(value => value ? 0 : 255));
+    ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
   const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
@@ -1007,8 +1007,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const scopedWriteLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
-      const edgePass = isGroundCompositeLayer(layer);
-      const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current, edgePass);
+      const groundComposite = isGroundCompositeLayer(layer);
+      const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current);
       const writeLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
         : productLimit ?? scopedWriteLimit;
       const effectiveMatte = (generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
@@ -1027,7 +1027,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           ?? new Uint8Array(roi.width * roi.height);
       });
       const nativeWriteLimit = protectedProduct ? (roi: PixelRect, output: Size) => {
-        const allowed = protectedProduct.writeLimit(roi, output, edgePass);
+        const allowed = protectedProduct.writeLimit(roi, output);
         return scopedNativeWriteLimit ? limitWriteAlpha(scopedNativeWriteLimit(roi, output), allowed) : allowed;
       } : scopedNativeWriteLimit;
       const patchWriteLimit = measuredCollar && nativeWriteLimit
@@ -1121,7 +1121,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
             raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
-            ...(edgePass && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
+            ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {

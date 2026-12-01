@@ -1,4 +1,3 @@
-import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { collectMatteRefs, projectWriteScope } from './matteExpr';
 import type { Layer, PartAtlas, PartRef, PixelRect } from './layerProgramTypes';
@@ -13,7 +12,7 @@ interface ProductMask {
 interface CompositeProductProtection {
   readonly interior: ProductMask;
   readonly subjectRef: PartRef | null;
-  readonly writeLimit: (roi: PixelRect, size: Size, edgePass: boolean) => Uint8Array;
+  readonly writeLimit: (roi: PixelRect, size: Size) => Uint8Array;
 }
 
 export function isGroundCompositeLayer(layer: Layer): boolean {
@@ -80,33 +79,13 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer, nati
     : grounded;
   const hasMatte = matte?.length === width * height && matte.some(Boolean);
   const product = hasMatte ? matte : boxedProduct(grounding, size);
-  if (!product) return null;
-  const bounds = alphaBoundingBox(product, size, 1);
-  if (!bounds) return null;
-
-  // Edge cleanup can reach at most 1% of the product's shorter side, capped at two native
-  // pixels. A rectangle gives no edge evidence, so its whole extent stays protected.
-  const radius = hasMatte && !cropGrid ? Math.min(2, Math.floor(Math.min(bounds.width, bounds.height) / 100)) : 0;
+  if (!product?.some(Boolean)) return null;
   const exterior = product.map(value => value ? 0 : 255);
-  const interior = new Uint8Array(product.length);
-  for (let y = bounds.y; y < bounds.y + bounds.height; y += 1) {
-    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
-      const i = y * width + x;
-      if (!product[i]) continue;
-      let covered = true;
-      for (let dy = Math.max(-radius, -y); dy <= Math.min(radius, height - 1 - y) && covered; dy += 1) {
-        for (let dx = Math.max(-radius, -x); dx <= Math.min(radius, width - 1 - x); dx += 1) {
-          if (!product[i + dy * width + dx]) { covered = false; break; }
-        }
-      }
-      if (covered) interior[i] = 255;
-    }
-  }
-  const outsideInterior = radius ? interior.map(value => 255 - value) : exterior;
+  const interior = exterior.map(value => 255 - value);
   return {
     interior: { size, alpha: interior },
     subjectRef: hasMatte ? subjectRef : null,
-    writeLimit: (roi, target, edgePass) => projectWriteScope(edgePass ? outsideInterior : exterior, size, target, roi),
+    writeLimit: (roi, target) => projectWriteScope(exterior, size, target, roi),
   };
 }
 

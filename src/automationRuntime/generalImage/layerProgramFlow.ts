@@ -1355,13 +1355,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 if (matteMatchesBase) {
                   const effectiveMatte = clampResolvedMatteToUserMask(rawMatte, { width: runningBase.width, height: runningBase.height }, sectionPermissionMask);
                   const limits = new Map<boolean, Uint8Array>();
-                  const edgeLimit = product?.writeLimit(effectiveMatte.roi, runningBase, true);
-                  const exteriorLimit = product?.writeLimit(effectiveMatte.roi, runningBase, false);
+                  const productLimit = product?.writeLimit(effectiveMatte.roi, runningBase);
                   const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
                     const markTarget = localRemovalTarget(activeProgram, { ...layer, source }, sectionAtlas, input.goal);
                     const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask, markTarget);
-                    const productLimit = 'op' in source && source.op === 'ground-composite' ? edgeLimit : exteriorLimit;
                     if (!scope) return productLimit;
                     let limit = markTarget ? undefined : limits.get(softEdges);
                     if (!limit) {
