@@ -10,7 +10,7 @@ import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
 import { LayerMaskReviewDialogHost } from './LayerMaskReviewDialogHost';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from './layerMaskReviewStore';
 
-function setupDocument(options?: { withEffect?: boolean; clipToBelow?: boolean }) {
+function setupDocument(options?: { withEffect?: boolean; clipToBelow?: boolean; locked?: boolean }) {
   const base = createRasterLayer({ id: 'base', name: 'Base', width: 64, height: 64 });
   const target = {
     ...createRasterLayer({
@@ -18,6 +18,7 @@ function setupDocument(options?: { withEffect?: boolean; clipToBelow?: boolean }
       name: 'Subject',
       hasMask: true,
       maskEnabled: true,
+      locked: options?.locked,
       clipToBelow: options?.clipToBelow ?? false,
       width: 64,
       height: 64,
@@ -88,6 +89,32 @@ describe('layerMaskReviewStore simple vs consequence paths', () => {
     const layerUndone = useEditorStore.getState().document?.layers.find((l) => l.id === target.id);
     expect(layerUndone?.hasMask).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each([false, true])('refuses locked Apply requests with effects=%s before dispatch or review', (withEffect) => {
+    const { target, bridge } = setupDocument({ withEffect, locked: true });
+    const showToast = vi.fn();
+
+    requestLayerMaskReview('apply', target.id, undefined, showToast);
+
+    expect(useLayerMaskReviewStore.getState().review).toBeNull();
+    expect(bridge.applyMask).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('marks a retired Apply review unavailable when the layer becomes locked', async () => {
+    const { target, bridge } = setupDocument({ withEffect: true });
+    render(<LayerMaskReviewDialogHost />);
+    act(() => requestLayerMaskReview('apply', target.id));
+    await screen.findByRole('button', { name: COPY.apply });
+
+    act(() => useEditorStore.getState().setLayerLocked(target.id, true));
+    fireEvent.click(screen.getByRole('button', { name: COPY.reviewCurrent }));
+
+    expect(screen.getByText(COPY.unavailable)).toBeTruthy();
+    expect(bridge.applyMask).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack.map(command => command.label)).toEqual(['Lock layer']);
   });
 
   it('deletes a simple layer mask immediately with one History entry and an Undo notice', () => {

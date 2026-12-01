@@ -1,4 +1,5 @@
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { LAYER_MASK_APPLY_LOCKED_REASON } from '@/lib/layer/layerMaskActions';
 import { describe, expect, it } from 'vitest';
 
 import { paletteDisabledReason, type PaletteDisabledReasonContext } from './paletteDisabledReason';
@@ -147,7 +148,7 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Layer', 'Crop Layer to Canvas', LIVE)).toBe('Unavailable in the current document state');
   });
 
-  it('orders the mask ladder: layer, then selection, then add-vs-use, then type', () => {
+  it('orders the mask ladder: layer, then selection, then add-vs-use, then type and lock', () => {
     expect(paletteDisabledReason('Layer', 'Add Layer Mask', EMPTY)).toBe('Select a layer first');
     expect(paletteDisabledReason('Layer', 'Add Mask from Selection', LIVE)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
     expect(paletteDisabledReason('Layer', 'Add Layer Mask', { ...LIVE, activeLayer: raster({ hasMask: true }) }))
@@ -155,6 +156,8 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Layer', 'Delete Layer Mask', LIVE)).toBe('Add a layer mask first');
     expect(paletteDisabledReason('Layer', 'Apply Layer Mask', { ...LIVE, activeLayer: group({ hasMask: true }) }))
       .toBe('Select a raster layer with a mask first');
+    expect(paletteDisabledReason('Layer', 'Apply Layer Mask', { ...LIVE, activeLayer: raster({ hasMask: true, locked: true }) }))
+      .toBe(LAYER_MASK_APPLY_LOCKED_REASON);
     expect(paletteDisabledReason('Layer', 'Apply Layer Mask', { ...LIVE, activeLayer: raster({ hasMask: true }) }))
       .toBe('Unavailable in the current document state');
   });

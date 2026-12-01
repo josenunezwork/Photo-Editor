@@ -1,4 +1,5 @@
 import { maskCompositeGeometry, maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
+import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -7561,10 +7562,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
     },
     applyLayerMask: (layerId) => {
-      const before = get().document;
-      const layer = findLayerById(before?.layers, layerId) ?? null;
+      const { document, documentReplacementEpoch, resourceBridge } = get();
+      const layer = findLayerById(document?.layers, layerId);
 
-      if (!before || !layer?.hasMask || layer.type !== 'raster' || !get().resourceBridge) {
+      if (!layer || layerMaskApplyDisabledReason(layer) || !resourceBridge) {
         return;
       }
 
@@ -7574,8 +7575,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       runDocumentCommand(
         'Apply layer mask',
-        (document) =>
-          updateLayer(document, layerId, (current) => ({ ...current, hasMask: false, maskEnabled: true })),
+        (currentDocument) => {
+          // Settling a pending stroke can publish a new document before Apply builds its command.
+          if (get().documentReplacementEpoch !== documentReplacementEpoch
+            || layerMaskApplyDisabledReason(findLayerById(currentDocument.layers, layerId))) {
+            return currentDocument;
+          }
+          return updateLayer(currentDocument, layerId, (current) => ({ ...current, hasMask: false, maskEnabled: true }));
+        },
         () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');

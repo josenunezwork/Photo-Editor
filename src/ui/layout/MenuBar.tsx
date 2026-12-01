@@ -62,7 +62,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
-import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { layerMaskApplyDisabledReason, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -908,7 +908,7 @@ export function MenuBar() {
   const hasMatchColorReference = hasOtherPhotoTab || Boolean(document?.layers.some(
     layer => layer.type === 'raster' && layer.id !== activeLayer?.id,
   ));
-  const canApplyMask = activeLayer !== null && activeLayer.hasMask && activeLayer.type === 'raster';
+  const canApplyMask = !layerMaskApplyDisabledReason(activeLayer);
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
@@ -1171,7 +1171,7 @@ export function MenuBar() {
     const currentDocument = useEditorStore.getState().document;
     const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
-    if (!layer?.hasMask || layer.type !== 'raster') {
+    if (!layer || layerMaskApplyDisabledReason(layer)) {
       return;
     }
 
