@@ -96,7 +96,8 @@ export interface SteeringIntervalV1 {
 
 export function readComparativeSteeringV1(wording: string): ComparativeSteeringV1 | null {
   const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text)
-    .replace(/^(?:make it |(?:a (?:bit|little|touch|tad)|slightly) )/u, '');
+    .replace(/^make it /u, '')
+    .replace(/^(?:a (?:bit|little|touch|tad)|slightly) /u, '');
   if (text === 'warmer' || text === 'cooler') return { axis: 'warmth', direction: text === 'warmer' ? 1 : -1 };
   if (text === 'darker' || text === 'lighter' || text === 'brighter') return { axis: 'lightness', direction: text === 'darker' ? -1 : 1 };
   if (text === 'softer shadow' || text === 'sharper shadow') return { axis: 'shadow-softness', direction: text === 'softer shadow' ? 1 : -1 };

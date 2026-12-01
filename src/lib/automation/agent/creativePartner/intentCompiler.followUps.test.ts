@@ -468,3 +468,27 @@ describe('follow-up phrasing families in intentCompiler', () => {
     expect(coordinator.client.getView().currentDraft!.graph.operations.map(o => o.kind)).toEqual(['temperature']);
   });
 });
+
+it('moves only the selected scalar for intensity, lightness and shadow softness', () => {
+  const warmth = after('Make it warmer');
+  const half = interpret(request('less intense', warmth.graph, warmth.result.brief, 2, { ...warmth.conversation, steeringTrail: [] }));
+  expect(temperature(half.graph)).toBeGreaterThan(0);
+  expect(temperature(half.graph)).toBeLessThan(temperature(warmth.graph));
+
+  const exposure = after('Make it brighter');
+  const darker = interpret(request('darker', exposure.graph, exposure.result.brief, 2, { ...exposure.conversation, steeringTrail: [] }));
+  expect(creativeAssignmentFieldChangesV1(exposure.graph, darker.graph)).toEqual([
+    expect.objectContaining({ kind: 'exposure', field: 'exposureMilliEv', to: expect.any(Number) }),
+  ]);
+  const lightness = creativeAssignmentFieldChangesV1(exposure.graph, darker.graph)[0]!;
+  expect(lightness.to).toBeLessThan(lightness.from);
+
+  const shadow = after('ground the locker with a shadow');
+  const softened = interpret(request('softer shadow', shadow.graph, shadow.result.brief, 2, { ...shadow.conversation, steeringTrail: [] }));
+  expect(softened.graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1601 })]);
+  const step = { text: 'softer shadow', before: shadow.graph, after: softened.graph };
+  const reversed = interpret(request('too far, back off slightly', softened.graph, softened.brief, 3, {
+    ...shadow.conversation, lastStep: { before: step.before, after: step.after }, steeringTrail: [step],
+  }));
+  expect(reversed.graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1301 })]);
+});
