@@ -20,7 +20,7 @@ import {
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import type { GeneralImageImageUsage, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageUsage, GeneralImageOutboundDisclosure, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
 import { parseImageEscalationDisclosure, type ImageEscalationDisclosure, type ImageEscalationOutcome } from './imageEscalationReceipt';
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
@@ -33,6 +33,7 @@ export interface ImageSpendSettlement {
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
+  readonly disclosure?: GeneralImageOutboundDisclosure;
   readonly escalationOutcome?: ImageEscalationOutcome;
 }
 
@@ -966,6 +967,7 @@ function buildLedger(
                 ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
                 ...(settlement.usage ? { usage: settlement.usage } : {}),
                 ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+                ...(settlement.disclosure ? { disclosure: settlement.disclosure } : {}),
                 ...(settlement.upstreamFailure ? { upstreamFailure: settlement.upstreamFailure } : {}),
                 recordedAt: Date.now(),
               }));
@@ -985,6 +987,7 @@ function buildLedger(
               ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
               ...(settlement.usage ? { usage: settlement.usage } : {}),
               ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+              ...(settlement.disclosure ? { disclosure: settlement.disclosure } : {}),
               ...(settlement.upstreamFailure ? { upstreamFailure: settlement.upstreamFailure } : {}),
               recordedAt: Date.now(),
             });
@@ -1026,6 +1029,7 @@ function buildLedger(
             ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
             ...(settlement.usage ? { usage: settlement.usage } : {}),
             ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+            ...(settlement.disclosure ? { disclosure: settlement.disclosure } : {}),
             ...(settlement.upstreamFailure ? { upstreamFailure: settlement.upstreamFailure } : {}),
             ...(overageMicros > 0 ? { overageMicros } : {}),
             settledAt: Date.now(),

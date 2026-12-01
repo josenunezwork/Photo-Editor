@@ -1,0 +1,3385 @@
+{
+  "schema": "request-reliability-planted-replay-v1",
+  "baselineCode": "40bf5141d",
+  "baselineTransport": "Fresh JSON container per experiment with peak-memory instrumentation",
+  "candidateTransport": "Length-prefixed RGBA frames and one container per layer-source request",
+  "sandboxImage": "gimpshop/general-image-worker:cx-g2reliable-local",
+  "plannedCases": 80,
+  "runnerByShard": {
+    "first": {
+      "source": "a35d22f83",
+      "candidateFrameTimeoutMs": 30000
+    },
+    "fresh": {
+      "source": "55d4158e3",
+      "candidateFrameTimeoutMs": 30000
+    },
+    "last": {
+      "source": "a35d22f83",
+      "candidateFrameTimeoutMs": 30000
+    },
+    "lastFresh": {
+      "source": "0bfda22b1",
+      "candidateFrameTimeoutMs": 90000
+    }
+  },
+  "pairsWithAllMeasuredSandboxesSuccessful": 60,
+  "identityMismatchesOnAllSuccessfulSandboxes": [],
+  "pairsWithSandboxExecutionInBothArms": 80,
+  "rowsAfterCleanupUncertaintyInSharedRunnersExcluded": true,
+  "pairedCases": 80,
+  "identityMismatches": [
+    "wide-16",
+    "tight-shadow-stack-37",
+    "tight-shadow-stack-38",
+    "diagonal-multi-surface-46",
+    "native-52",
+    "v2-shadow-2-mark-stroke",
+    "v2-native-1"
+  ],
+  "aggregate": {
+    "mainTransport": {
+      "delivered": 80,
+      "exceptions": 0,
+      "dockerProcesses": 2544,
+      "sandboxRuns": 508,
+      "sandboxRefusalsOrFailures": 32,
+      "maxPeakMemoryBytes": 523358208,
+      "medianPeakMemoryBytes": 231768064,
+      "wallMs": 5713427,
+      "medianWallMs": 61942.0
+    },
+    "binaryTransport": {
+      "delivered": 79,
+      "exceptions": 0,
+      "dockerProcesses": 2457,
+      "sandboxRuns": 491,
+      "sandboxRefusalsOrFailures": 26,
+      "maxPeakMemoryBytes": 499302400,
+      "medianPeakMemoryBytes": 234211328.0,
+      "wallMs": 5548128,
+      "medianWallMs": 61341.5
+    }
+  },
+  "cases": [
+    {
+      "case": "shadow-01",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 27667,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207474688,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "da14df062f02f83f6a2db11589c7af15bac0f42027b0e3bf4fec8554df12da75",
+        "keepDigest": "da14df062f02f83f6a2db11589c7af15bac0f42027b0e3bf4fec8554df12da75"
+      },
+      "binaryTransport": {
+        "wallMs": 31531,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 199692288,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "da14df062f02f83f6a2db11589c7af15bac0f42027b0e3bf4fec8554df12da75",
+        "keepDigest": "da14df062f02f83f6a2db11589c7af15bac0f42027b0e3bf4fec8554df12da75"
+      }
+    },
+    {
+      "case": "shadow-02",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 32370,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207749120,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "334e72af8737c663cef8c5d22022f81d58a8b59b69420c3ea6ba874a93ae8f18",
+        "keepDigest": "334e72af8737c663cef8c5d22022f81d58a8b59b69420c3ea6ba874a93ae8f18"
+      },
+      "binaryTransport": {
+        "wallMs": 29638,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 199655424,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "334e72af8737c663cef8c5d22022f81d58a8b59b69420c3ea6ba874a93ae8f18",
+        "keepDigest": "334e72af8737c663cef8c5d22022f81d58a8b59b69420c3ea6ba874a93ae8f18"
+      }
+    },
+    {
+      "case": "shadow-03",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 62838,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207818752,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "2be1291dc3cc705e52d74a2981a0908203fa5424066210eaa91047a088cfb194",
+        "keepDigest": "2be1291dc3cc705e52d74a2981a0908203fa5424066210eaa91047a088cfb194"
+      },
+      "binaryTransport": {
+        "wallMs": 38738,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 223707136,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "2be1291dc3cc705e52d74a2981a0908203fa5424066210eaa91047a088cfb194",
+        "keepDigest": "2be1291dc3cc705e52d74a2981a0908203fa5424066210eaa91047a088cfb194"
+      }
+    },
+    {
+      "case": "shadow-04",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 30792,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 209547264,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "68ce0dad4abad4e8e41f123e1a3ffaf9099a5e614e3cd80c8001e445599ddae1",
+        "keepDigest": "68ce0dad4abad4e8e41f123e1a3ffaf9099a5e614e3cd80c8001e445599ddae1"
+      },
+      "binaryTransport": {
+        "wallMs": 31503,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 213004288,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "68ce0dad4abad4e8e41f123e1a3ffaf9099a5e614e3cd80c8001e445599ddae1",
+        "keepDigest": "68ce0dad4abad4e8e41f123e1a3ffaf9099a5e614e3cd80c8001e445599ddae1"
+      }
+    },
+    {
+      "case": "shadow-05",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 53834,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207507456,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3d258abd79d1fbcacd66a22b5d26214c28b1d36682d4f692179051832743e174",
+        "keepDigest": "3d258abd79d1fbcacd66a22b5d26214c28b1d36682d4f692179051832743e174"
+      },
+      "binaryTransport": {
+        "wallMs": 60139,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 222699520,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3d258abd79d1fbcacd66a22b5d26214c28b1d36682d4f692179051832743e174",
+        "keepDigest": "3d258abd79d1fbcacd66a22b5d26214c28b1d36682d4f692179051832743e174"
+      }
+    },
+    {
+      "case": "shadow-06",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 44196,
+        "dockerProcesses": 20,
+        "sandboxRuns": 4,
+        "peakMemoryBytes": 203354112,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c6f7a3f4addbf18057213e7f6e4aa716e259243776a50b228de594c3cad76689",
+        "keepDigest": "c6f7a3f4addbf18057213e7f6e4aa716e259243776a50b228de594c3cad76689"
+      },
+      "binaryTransport": {
+        "wallMs": 41944,
+        "dockerProcesses": 20,
+        "sandboxRuns": 4,
+        "peakMemoryBytes": 209772544,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c6f7a3f4addbf18057213e7f6e4aa716e259243776a50b228de594c3cad76689",
+        "keepDigest": "c6f7a3f4addbf18057213e7f6e4aa716e259243776a50b228de594c3cad76689"
+      }
+    },
+    {
+      "case": "shadow-07",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 44849,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 215085056,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "14288d6fb6bb83ac345c5595cf7d13d8e58eb4f525c36ddede1ff197c2a153ba",
+        "keepDigest": "14288d6fb6bb83ac345c5595cf7d13d8e58eb4f525c36ddede1ff197c2a153ba"
+      },
+      "binaryTransport": {
+        "wallMs": 39850,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 199696384,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "14288d6fb6bb83ac345c5595cf7d13d8e58eb4f525c36ddede1ff197c2a153ba",
+        "keepDigest": "14288d6fb6bb83ac345c5595cf7d13d8e58eb4f525c36ddede1ff197c2a153ba"
+      }
+    },
+    {
+      "case": "shadow-08",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 39086,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207364096,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "cd7d41ac7f3ac6595148639f856d6f8843dd82ad7c7a911cf4d5add17b6aadbd",
+        "keepDigest": "cd7d41ac7f3ac6595148639f856d6f8843dd82ad7c7a911cf4d5add17b6aadbd"
+      },
+      "binaryTransport": {
+        "wallMs": 43743,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 199278592,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "cd7d41ac7f3ac6595148639f856d6f8843dd82ad7c7a911cf4d5add17b6aadbd",
+        "keepDigest": "cd7d41ac7f3ac6595148639f856d6f8843dd82ad7c7a911cf4d5add17b6aadbd"
+      }
+    },
+    {
+      "case": "uniform-09",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 53900,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 209793024,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f72ca9d9cb2aabf20451698ff0cfeb17da3bf304bc9f6fecb22e21a1d6792a1d",
+        "keepDigest": "f72ca9d9cb2aabf20451698ff0cfeb17da3bf304bc9f6fecb22e21a1d6792a1d"
+      },
+      "binaryTransport": {
+        "wallMs": 38920,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 199618560,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f72ca9d9cb2aabf20451698ff0cfeb17da3bf304bc9f6fecb22e21a1d6792a1d",
+        "keepDigest": "f72ca9d9cb2aabf20451698ff0cfeb17da3bf304bc9f6fecb22e21a1d6792a1d"
+      }
+    },
+    {
+      "case": "uniform-10",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 32453,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207261696,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "00f085624b3ce64e7107ae7d6bd34e1cb2fd0da96fb3235958873e6e3b6ad05a",
+        "keepDigest": "00f085624b3ce64e7107ae7d6bd34e1cb2fd0da96fb3235958873e6e3b6ad05a"
+      },
+      "binaryTransport": {
+        "wallMs": 36031,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 201363456,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "00f085624b3ce64e7107ae7d6bd34e1cb2fd0da96fb3235958873e6e3b6ad05a",
+        "keepDigest": "00f085624b3ce64e7107ae7d6bd34e1cb2fd0da96fb3235958873e6e3b6ad05a"
+      }
+    },
+    {
+      "case": "uniform-11",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 32802,
+        "dockerProcesses": 20,
+        "sandboxRuns": 4,
+        "peakMemoryBytes": 209350656,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4291561f3666ab3ff401f37cec6d31c51d345a444cfa728d834e4778b2aa871f",
+        "keepDigest": "4291561f3666ab3ff401f37cec6d31c51d345a444cfa728d834e4778b2aa871f"
+      },
+      "binaryTransport": {
+        "wallMs": 40104,
+        "dockerProcesses": 20,
+        "sandboxRuns": 4,
+        "peakMemoryBytes": 201003008,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4291561f3666ab3ff401f37cec6d31c51d345a444cfa728d834e4778b2aa871f",
+        "keepDigest": "4291561f3666ab3ff401f37cec6d31c51d345a444cfa728d834e4778b2aa871f"
+      }
+    },
+    {
+      "case": "uniform-12",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 44207,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207712256,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "995ed0621340e7fe83956620bcdbf25357db94a2b181bff7669d7d2d21e20a9b",
+        "keepDigest": "995ed0621340e7fe83956620bcdbf25357db94a2b181bff7669d7d2d21e20a9b"
+      },
+      "binaryTransport": {
+        "wallMs": 56172,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 202108928,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "995ed0621340e7fe83956620bcdbf25357db94a2b181bff7669d7d2d21e20a9b",
+        "keepDigest": "995ed0621340e7fe83956620bcdbf25357db94a2b181bff7669d7d2d21e20a9b"
+      }
+    },
+    {
+      "case": "uniform-13",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 54065,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 209928192,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6daa51699eb3b1d11cbdb5cc761ac64a29d81015cd2427c5683b2329b9fc4c84",
+        "keepDigest": "6daa51699eb3b1d11cbdb5cc761ac64a29d81015cd2427c5683b2329b9fc4c84"
+      },
+      "binaryTransport": {
+        "wallMs": 44884,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 201375744,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6daa51699eb3b1d11cbdb5cc761ac64a29d81015cd2427c5683b2329b9fc4c84",
+        "keepDigest": "6daa51699eb3b1d11cbdb5cc761ac64a29d81015cd2427c5683b2329b9fc4c84"
+      }
+    },
+    {
+      "case": "uniform-14",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 38718,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 208199680,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7467baf3558f7fb4ae2083f6c7aa81880de0156a25c94ae72c2b9a62ef553619",
+        "keepDigest": "7467baf3558f7fb4ae2083f6c7aa81880de0156a25c94ae72c2b9a62ef553619"
+      },
+      "binaryTransport": {
+        "wallMs": 40320,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 199270400,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7467baf3558f7fb4ae2083f6c7aa81880de0156a25c94ae72c2b9a62ef553619",
+        "keepDigest": "7467baf3558f7fb4ae2083f6c7aa81880de0156a25c94ae72c2b9a62ef553619"
+      }
+    },
+    {
+      "case": "wide-15",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 136682,
+        "dockerProcesses": 50,
+        "sandboxRuns": 10,
+        "peakMemoryBytes": 221872128,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4def1e8f76fea94e1f8bdc36bb0f8457af91a5ad5d1bfb7853778a31edf56e99",
+        "keepDigest": "4def1e8f76fea94e1f8bdc36bb0f8457af91a5ad5d1bfb7853778a31edf56e99"
+      },
+      "binaryTransport": {
+        "wallMs": 112334,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 217751552,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4def1e8f76fea94e1f8bdc36bb0f8457af91a5ad5d1bfb7853778a31edf56e99",
+        "keepDigest": "4def1e8f76fea94e1f8bdc36bb0f8457af91a5ad5d1bfb7853778a31edf56e99"
+      }
+    },
+    {
+      "case": "wide-16",
+      "shard": "first",
+      "identityMatches": false,
+      "mainTransport": {
+        "wallMs": 113172,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 217776128,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4ca35eed57b8628759f28902a68882ab5c1cc8614f1a8310ba1825f36faacc9e",
+        "keepDigest": "4ca35eed57b8628759f28902a68882ab5c1cc8614f1a8310ba1825f36faacc9e"
+      },
+      "binaryTransport": {
+        "wallMs": 104854,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 212615168,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7ee98b6e02fce8232d1c6d767666309adfafbce214a3eabab1065fede9960614",
+        "keepDigest": "7ee98b6e02fce8232d1c6d767666309adfafbce214a3eabab1065fede9960614"
+      }
+    },
+    {
+      "case": "wide-17",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 114514,
+        "dockerProcesses": 50,
+        "sandboxRuns": 10,
+        "peakMemoryBytes": 249212928,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f3833476709ecd1c849484a9fea8b88a2b5d21ee06decbc4f00c1e997a466cc1",
+        "keepDigest": "f3833476709ecd1c849484a9fea8b88a2b5d21ee06decbc4f00c1e997a466cc1"
+      },
+      "binaryTransport": {
+        "wallMs": 103853,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 241274880,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f3833476709ecd1c849484a9fea8b88a2b5d21ee06decbc4f00c1e997a466cc1",
+        "keepDigest": "f3833476709ecd1c849484a9fea8b88a2b5d21ee06decbc4f00c1e997a466cc1"
+      }
+    },
+    {
+      "case": "wide-18",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 129053,
+        "dockerProcesses": 50,
+        "sandboxRuns": 10,
+        "peakMemoryBytes": 226545664,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "fe1cbf528ba36a0ee8475d0dceab7be3cc1e13ca46358e9401d52ab2de06af37",
+        "keepDigest": "fe1cbf528ba36a0ee8475d0dceab7be3cc1e13ca46358e9401d52ab2de06af37"
+      },
+      "binaryTransport": {
+        "wallMs": 122572,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 220790784,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "fe1cbf528ba36a0ee8475d0dceab7be3cc1e13ca46358e9401d52ab2de06af37",
+        "keepDigest": "fe1cbf528ba36a0ee8475d0dceab7be3cc1e13ca46358e9401d52ab2de06af37"
+      }
+    },
+    {
+      "case": "wide-19",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 103218,
+        "dockerProcesses": 50,
+        "sandboxRuns": 10,
+        "peakMemoryBytes": 240603136,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "5ae05a03bccb6b96b88448fed1d47649dc84eda118bcdda7796502b88cc4384a",
+        "keepDigest": "5ae05a03bccb6b96b88448fed1d47649dc84eda118bcdda7796502b88cc4384a"
+      },
+      "binaryTransport": {
+        "wallMs": 95595,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 267538432,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "5ae05a03bccb6b96b88448fed1d47649dc84eda118bcdda7796502b88cc4384a",
+        "keepDigest": "5ae05a03bccb6b96b88448fed1d47649dc84eda118bcdda7796502b88cc4384a"
+      }
+    },
+    {
+      "case": "wide-20",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 105602,
+        "dockerProcesses": 50,
+        "sandboxRuns": 10,
+        "peakMemoryBytes": 236232704,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "166cb1dcdbc46b2fab8691ac3d7974439b0c042fc76e72b98e0b75a1715c3ec5",
+        "keepDigest": "166cb1dcdbc46b2fab8691ac3d7974439b0c042fc76e72b98e0b75a1715c3ec5"
+      },
+      "binaryTransport": {
+        "wallMs": 88529,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 234270720,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "166cb1dcdbc46b2fab8691ac3d7974439b0c042fc76e72b98e0b75a1715c3ec5",
+        "keepDigest": "166cb1dcdbc46b2fab8691ac3d7974439b0c042fc76e72b98e0b75a1715c3ec5"
+      }
+    },
+    {
+      "case": "badge-21",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 45288,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 257945600,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c6ad6ededa5564b897e3f992a277329f0a327ebf7366b10862c5192fea7f0c9c",
+        "keepDigest": "c6ad6ededa5564b897e3f992a277329f0a327ebf7366b10862c5192fea7f0c9c"
+      },
+      "binaryTransport": {
+        "wallMs": 40512,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 254181376,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c6ad6ededa5564b897e3f992a277329f0a327ebf7366b10862c5192fea7f0c9c",
+        "keepDigest": "c6ad6ededa5564b897e3f992a277329f0a327ebf7366b10862c5192fea7f0c9c"
+      }
+    },
+    {
+      "case": "badge-22",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 41662,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 274436096,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "384cb75ffced4c264570c79cde36f15953fceb84f28c6474287d54981c347f50",
+        "keepDigest": "384cb75ffced4c264570c79cde36f15953fceb84f28c6474287d54981c347f50"
+      },
+      "binaryTransport": {
+        "wallMs": 55596,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 261767168,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "384cb75ffced4c264570c79cde36f15953fceb84f28c6474287d54981c347f50",
+        "keepDigest": "384cb75ffced4c264570c79cde36f15953fceb84f28c6474287d54981c347f50"
+      }
+    },
+    {
+      "case": "badge-23",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 43703,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 282169344,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "cf9496e8f1439daf84e3c8ab8133d76277387d2c0fd157ddb3edae900f8eba65",
+        "keepDigest": "cf9496e8f1439daf84e3c8ab8133d76277387d2c0fd157ddb3edae900f8eba65"
+      },
+      "binaryTransport": {
+        "wallMs": 57980,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 272191488,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "cf9496e8f1439daf84e3c8ab8133d76277387d2c0fd157ddb3edae900f8eba65",
+        "keepDigest": "cf9496e8f1439daf84e3c8ab8133d76277387d2c0fd157ddb3edae900f8eba65"
+      }
+    },
+    {
+      "case": "badge-24",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 51752,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 209813504,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "84d84aed9cc1cc438e9f0c4b698da70f02205d68a405865f094b4f40b14e4b80",
+        "keepDigest": "84d84aed9cc1cc438e9f0c4b698da70f02205d68a405865f094b4f40b14e4b80"
+      },
+      "binaryTransport": {
+        "wallMs": 47184,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 201666560,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "84d84aed9cc1cc438e9f0c4b698da70f02205d68a405865f094b4f40b14e4b80",
+        "keepDigest": "84d84aed9cc1cc438e9f0c4b698da70f02205d68a405865f094b4f40b14e4b80"
+      }
+    },
+    {
+      "case": "badge-25",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 50482,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 209723392,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "e32220bc840fd37e9c949f083279c2fd0b8e78ed97433b2b0a7fb7700e8a1ad4",
+        "keepDigest": "e32220bc840fd37e9c949f083279c2fd0b8e78ed97433b2b0a7fb7700e8a1ad4"
+      },
+      "binaryTransport": {
+        "wallMs": 44721,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 203874304,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "e32220bc840fd37e9c949f083279c2fd0b8e78ed97433b2b0a7fb7700e8a1ad4",
+        "keepDigest": "e32220bc840fd37e9c949f083279c2fd0b8e78ed97433b2b0a7fb7700e8a1ad4"
+      }
+    },
+    {
+      "case": "badge-26",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 54083,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 211734528,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6891115357854e3547d884b4306c6ccb4029894b2461efb840ff6a6949a9976a",
+        "keepDigest": "6891115357854e3547d884b4306c6ccb4029894b2461efb840ff6a6949a9976a"
+      },
+      "binaryTransport": {
+        "wallMs": 49392,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 201871360,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6891115357854e3547d884b4306c6ccb4029894b2461efb840ff6a6949a9976a",
+        "keepDigest": "6891115357854e3547d884b4306c6ccb4029894b2461efb840ff6a6949a9976a"
+      }
+    },
+    {
+      "case": "periodic-27",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 57264,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 210046976,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "a8480919ac77582a9979e74edc49e019522b719c86bd153aa35e68b8561df335",
+        "keepDigest": "a8480919ac77582a9979e74edc49e019522b719c86bd153aa35e68b8561df335"
+      },
+      "binaryTransport": {
+        "wallMs": 49444,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 205824000,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "a8480919ac77582a9979e74edc49e019522b719c86bd153aa35e68b8561df335",
+        "keepDigest": "a8480919ac77582a9979e74edc49e019522b719c86bd153aa35e68b8561df335"
+      }
+    },
+    {
+      "case": "periodic-28",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 86072,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 218329088,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "0c0ddd3377911745ecff8f332a65ed0321ed014e32ab59eb0aa30f52e734fdea",
+        "keepDigest": "0c0ddd3377911745ecff8f332a65ed0321ed014e32ab59eb0aa30f52e734fdea"
+      },
+      "binaryTransport": {
+        "wallMs": 89994,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 208609280,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "0c0ddd3377911745ecff8f332a65ed0321ed014e32ab59eb0aa30f52e734fdea",
+        "keepDigest": "0c0ddd3377911745ecff8f332a65ed0321ed014e32ab59eb0aa30f52e734fdea"
+      }
+    },
+    {
+      "case": "periodic-29",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 79226,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 218570752,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7218f9c979fbb2fbe524621f6f11bb53fd14c29c0fea014e35d316cde3ac39b4",
+        "keepDigest": "7218f9c979fbb2fbe524621f6f11bb53fd14c29c0fea014e35d316cde3ac39b4"
+      },
+      "binaryTransport": {
+        "wallMs": 82653,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 202244096,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7218f9c979fbb2fbe524621f6f11bb53fd14c29c0fea014e35d316cde3ac39b4",
+        "keepDigest": "7218f9c979fbb2fbe524621f6f11bb53fd14c29c0fea014e35d316cde3ac39b4"
+      }
+    },
+    {
+      "case": "periodic-30",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 72179,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 214556672,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "9a5f8285f16629a495b4ca02a8a7a7f617d760ec1737e3c83134f5aae4221a45",
+        "keepDigest": "9a5f8285f16629a495b4ca02a8a7a7f617d760ec1737e3c83134f5aae4221a45"
+      },
+      "binaryTransport": {
+        "wallMs": 89461,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 201666560,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "9a5f8285f16629a495b4ca02a8a7a7f617d760ec1737e3c83134f5aae4221a45",
+        "keepDigest": "9a5f8285f16629a495b4ca02a8a7a7f617d760ec1737e3c83134f5aae4221a45"
+      }
+    },
+    {
+      "case": "periodic-31",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 47953,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 212492288,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "933f2e5aed23577005a8997e0cc4ff9c439e7cd8e51076eaf6bf485a49506706",
+        "keepDigest": "933f2e5aed23577005a8997e0cc4ff9c439e7cd8e51076eaf6bf485a49506706"
+      },
+      "binaryTransport": {
+        "wallMs": 43325,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 203186176,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "933f2e5aed23577005a8997e0cc4ff9c439e7cd8e51076eaf6bf485a49506706",
+        "keepDigest": "933f2e5aed23577005a8997e0cc4ff9c439e7cd8e51076eaf6bf485a49506706"
+      }
+    },
+    {
+      "case": "periodic-32",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 32082,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 89497600,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7b4e7a1a5b9baeddcb5688868139bc127e9691cf738ef198297ee0fd50d1e5d9",
+        "keepDigest": "7b4e7a1a5b9baeddcb5688868139bc127e9691cf738ef198297ee0fd50d1e5d9"
+      },
+      "binaryTransport": {
+        "wallMs": 33598,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 97370112,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7b4e7a1a5b9baeddcb5688868139bc127e9691cf738ef198297ee0fd50d1e5d9",
+        "keepDigest": "7b4e7a1a5b9baeddcb5688868139bc127e9691cf738ef198297ee0fd50d1e5d9"
+      }
+    },
+    {
+      "case": "tight-shadow-stack-33",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 38190,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 215171072,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f29f4d6df6b71fdb569c45e3a09ec87c8cf11449c607c4849fa9429360e0053e",
+        "keepDigest": "f29f4d6df6b71fdb569c45e3a09ec87c8cf11449c607c4849fa9429360e0053e"
+      },
+      "binaryTransport": {
+        "wallMs": 38357,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 209592320,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f29f4d6df6b71fdb569c45e3a09ec87c8cf11449c607c4849fa9429360e0053e",
+        "keepDigest": "f29f4d6df6b71fdb569c45e3a09ec87c8cf11449c607c4849fa9429360e0053e"
+      }
+    },
+    {
+      "case": "tight-shadow-stack-34",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 55107,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 219070464,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "62158d5b24be469e3c90a0ae9fc2ca1bfad12a8a3474a58f8649e39ff0e28691",
+        "keepDigest": "62158d5b24be469e3c90a0ae9fc2ca1bfad12a8a3474a58f8649e39ff0e28691"
+      },
+      "binaryTransport": {
+        "wallMs": 57392,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 223567872,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "62158d5b24be469e3c90a0ae9fc2ca1bfad12a8a3474a58f8649e39ff0e28691",
+        "keepDigest": "62158d5b24be469e3c90a0ae9fc2ca1bfad12a8a3474a58f8649e39ff0e28691"
+      }
+    },
+    {
+      "case": "tight-shadow-stack-35",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 42190,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 229912576,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "cc9d98f5be2ffd445d9b374ee62b33a39bd4bd8822de034e6f0748843aeab0df",
+        "keepDigest": "cc9d98f5be2ffd445d9b374ee62b33a39bd4bd8822de034e6f0748843aeab0df"
+      },
+      "binaryTransport": {
+        "wallMs": 50042,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 232726528,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "cc9d98f5be2ffd445d9b374ee62b33a39bd4bd8822de034e6f0748843aeab0df",
+        "keepDigest": "cc9d98f5be2ffd445d9b374ee62b33a39bd4bd8822de034e6f0748843aeab0df"
+      }
+    },
+    {
+      "case": "tight-shadow-stack-36",
+      "shard": "first",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 82852,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 232112128,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "e41033245158a071faaa8610823534e92a00d4199ae4fe18e2270a24d68e17cf",
+        "keepDigest": "e41033245158a071faaa8610823534e92a00d4199ae4fe18e2270a24d68e17cf"
+      },
+      "binaryTransport": {
+        "wallMs": 69706,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 279896064,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "e41033245158a071faaa8610823534e92a00d4199ae4fe18e2270a24d68e17cf",
+        "keepDigest": "e41033245158a071faaa8610823534e92a00d4199ae4fe18e2270a24d68e17cf"
+      }
+    },
+    {
+      "case": "tight-shadow-stack-37",
+      "shard": "first",
+      "identityMatches": false,
+      "mainTransport": {
+        "wallMs": 103347,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 231768064,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "96fa5c4a7933a8dd509940a0c6eb70a9888738c791bd4525ba2d32acbfba7d90",
+        "keepDigest": "96fa5c4a7933a8dd509940a0c6eb70a9888738c791bd4525ba2d32acbfba7d90"
+      },
+      "binaryTransport": {
+        "wallMs": 100343,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 207982592,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3457855ecf20f8e52382823bfd6781649ff1d3a1924bc7cfa5fedc15823ceafd",
+        "keepDigest": "3457855ecf20f8e52382823bfd6781649ff1d3a1924bc7cfa5fedc15823ceafd"
+      }
+    },
+    {
+      "case": "tight-shadow-stack-38",
+      "shard": "first",
+      "identityMatches": false,
+      "mainTransport": {
+        "wallMs": 191074,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 94318592,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "deadline",
+          "deadline",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "49d776def52d59b5cc8dab39e9cf5aa7a80d24058796d545668809c5039feb28",
+        "keepDigest": "49d776def52d59b5cc8dab39e9cf5aa7a80d24058796d545668809c5039feb28"
+      },
+      "binaryTransport": {
+        "wallMs": 87815,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 234151936,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f958475cb46f751c3686c5e2322550db2ea7eb338603906f59b552421ce72991",
+        "keepDigest": "f958475cb46f751c3686c5e2322550db2ea7eb338603906f59b552421ce72991"
+      }
+    },
+    {
+      "case": "emboss-bevel-39",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 30508,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 217137152,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "04d4b0e85c588bd4244308cece65ffe4e31894997ff8cb6de78bab71cc7e4e6b",
+        "keepDigest": "04d4b0e85c588bd4244308cece65ffe4e31894997ff8cb6de78bab71cc7e4e6b"
+      },
+      "binaryTransport": {
+        "wallMs": 30483,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 199397376,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "04d4b0e85c588bd4244308cece65ffe4e31894997ff8cb6de78bab71cc7e4e6b",
+        "keepDigest": "04d4b0e85c588bd4244308cece65ffe4e31894997ff8cb6de78bab71cc7e4e6b"
+      }
+    },
+    {
+      "case": "emboss-bevel-40",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 39345,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 206979072,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6f70f537460dd5371e29d399083e48440e092c14d550ac8a047d0b357fe5de2d",
+        "keepDigest": "6f70f537460dd5371e29d399083e48440e092c14d550ac8a047d0b357fe5de2d"
+      },
+      "binaryTransport": {
+        "wallMs": 27740,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 204673024,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6f70f537460dd5371e29d399083e48440e092c14d550ac8a047d0b357fe5de2d",
+        "keepDigest": "6f70f537460dd5371e29d399083e48440e092c14d550ac8a047d0b357fe5de2d"
+      }
+    },
+    {
+      "case": "emboss-bevel-41",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 56631,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 209387520,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "a48d1b745d41e453be3f4205c2b0026d17958871788a6c71c8f95f001b048176",
+        "keepDigest": "a48d1b745d41e453be3f4205c2b0026d17958871788a6c71c8f95f001b048176"
+      },
+      "binaryTransport": {
+        "wallMs": 52310,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 200368128,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "a48d1b745d41e453be3f4205c2b0026d17958871788a6c71c8f95f001b048176",
+        "keepDigest": "a48d1b745d41e453be3f4205c2b0026d17958871788a6c71c8f95f001b048176"
+      }
+    },
+    {
+      "case": "emboss-bevel-42",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 27330,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 210173952,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "938b5bd8f021b94c6250755b6ac72aadb4aad43b6353fe37ac15c82d8d75985a",
+        "keepDigest": "938b5bd8f021b94c6250755b6ac72aadb4aad43b6353fe37ac15c82d8d75985a"
+      },
+      "binaryTransport": {
+        "wallMs": 36224,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 212045824,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "938b5bd8f021b94c6250755b6ac72aadb4aad43b6353fe37ac15c82d8d75985a",
+        "keepDigest": "938b5bd8f021b94c6250755b6ac72aadb4aad43b6353fe37ac15c82d8d75985a"
+      }
+    },
+    {
+      "case": "emboss-bevel-43",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 30101,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 211255296,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3b6877304da21d096a596a5f0fc0f8913b716fe65cc934af7bc4f35249a803b5",
+        "keepDigest": "3b6877304da21d096a596a5f0fc0f8913b716fe65cc934af7bc4f35249a803b5"
+      },
+      "binaryTransport": {
+        "wallMs": 26541,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 201220096,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3b6877304da21d096a596a5f0fc0f8913b716fe65cc934af7bc4f35249a803b5",
+        "keepDigest": "3b6877304da21d096a596a5f0fc0f8913b716fe65cc934af7bc4f35249a803b5"
+      }
+    },
+    {
+      "case": "emboss-bevel-44",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 27735,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 214007808,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "52a969b6ac19eab59b6b3e35474fafd264c14a45353bad9197f65fff3ac2cfb2",
+        "keepDigest": "52a969b6ac19eab59b6b3e35474fafd264c14a45353bad9197f65fff3ac2cfb2"
+      },
+      "binaryTransport": {
+        "wallMs": 29599,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 228311040,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "52a969b6ac19eab59b6b3e35474fafd264c14a45353bad9197f65fff3ac2cfb2",
+        "keepDigest": "52a969b6ac19eab59b6b3e35474fafd264c14a45353bad9197f65fff3ac2cfb2"
+      }
+    },
+    {
+      "case": "diagonal-multi-surface-45",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 108698,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 266207232,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "18f6655f641105efad38e68962f08594c1f61277c377b9fcf60a24334e78910e",
+        "keepDigest": "18f6655f641105efad38e68962f08594c1f61277c377b9fcf60a24334e78910e"
+      },
+      "binaryTransport": {
+        "wallMs": 113954,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 276733952,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "18f6655f641105efad38e68962f08594c1f61277c377b9fcf60a24334e78910e",
+        "keepDigest": "18f6655f641105efad38e68962f08594c1f61277c377b9fcf60a24334e78910e"
+      }
+    },
+    {
+      "case": "diagonal-multi-surface-46",
+      "shard": "fresh",
+      "identityMatches": false,
+      "mainTransport": {
+        "wallMs": 42111,
+        "dockerProcesses": 7,
+        "sandboxRuns": 1,
+        "peakMemoryBytes": null,
+        "sandboxCauses": [
+          "cleanup-uncertain"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "48abeb9a2dec28b498547963eab3336ba9f8930a5ab73eeefc2e8c978eae7b8a",
+        "keepDigest": "48abeb9a2dec28b498547963eab3336ba9f8930a5ab73eeefc2e8c978eae7b8a"
+      },
+      "binaryTransport": {
+        "wallMs": 122641,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 290570240,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "5fb28bd0d24add78eb7375c1528932525c32765acfd583294180f0522b3bd564",
+        "keepDigest": "5fb28bd0d24add78eb7375c1528932525c32765acfd583294180f0522b3bd564"
+      }
+    },
+    {
+      "case": "diagonal-multi-surface-47",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 154261,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 268324864,
+        "sandboxCauses": [
+          "deadline",
+          "deadline",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "68ec37b73bf40ada1e025a983d35b99a930ac2dde112a8c055b350313c2f2951",
+        "keepDigest": "68ec37b73bf40ada1e025a983d35b99a930ac2dde112a8c055b350313c2f2951"
+      },
+      "binaryTransport": {
+        "wallMs": 103748,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 279650304,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "68ec37b73bf40ada1e025a983d35b99a930ac2dde112a8c055b350313c2f2951",
+        "keepDigest": "68ec37b73bf40ada1e025a983d35b99a930ac2dde112a8c055b350313c2f2951"
+      }
+    },
+    {
+      "case": "diagonal-multi-surface-48",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 116182,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 280182784,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210",
+        "keepDigest": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210"
+      },
+      "binaryTransport": {
+        "wallMs": 117854,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 279900160,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210",
+        "keepDigest": "3e1553495aa63c7049dc88c986afb40ef9b2bff341dd2c8350e7cae0e157c210"
+      }
+    },
+    {
+      "case": "native-49",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 55543,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 320008192,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4c3e1133ab34630b77d25044e023aec90f9d50a16c4db552a259e7291b1ce74e",
+        "keepDigest": "906d9c3b1606133b5165a890bda8848b70e4453f1d7d0de687be43ba5a2a1d67"
+      },
+      "binaryTransport": {
+        "wallMs": 53213,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 317456384,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4c3e1133ab34630b77d25044e023aec90f9d50a16c4db552a259e7291b1ce74e",
+        "keepDigest": "906d9c3b1606133b5165a890bda8848b70e4453f1d7d0de687be43ba5a2a1d67"
+      }
+    },
+    {
+      "case": "native-50",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 79574,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 317046784,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "30c089613c4d8cce9346189fc25fac2b08730eb684a169b4825dd1e5b34f77c4",
+        "keepDigest": "c833463f77a0a0beb345e37c32a76376e861da411eb7d75287b4de530c4de666"
+      },
+      "binaryTransport": {
+        "wallMs": 70480,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 302166016,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "30c089613c4d8cce9346189fc25fac2b08730eb684a169b4825dd1e5b34f77c4",
+        "keepDigest": "c833463f77a0a0beb345e37c32a76376e861da411eb7d75287b4de530c4de666"
+      }
+    },
+    {
+      "case": "native-51",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 49222,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 319717376,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "613baddcf1eb8b37744a82f60ef8744eaac0c8f1c3ef80c1002e996a795060fe",
+        "keepDigest": "73ced969cfe76d0978af6cb05f671f7eb02878da430c9b5d4206f47fc26e78a9"
+      },
+      "binaryTransport": {
+        "wallMs": 116435,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 317538304,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "613baddcf1eb8b37744a82f60ef8744eaac0c8f1c3ef80c1002e996a795060fe",
+        "keepDigest": "73ced969cfe76d0978af6cb05f671f7eb02878da430c9b5d4206f47fc26e78a9"
+      }
+    },
+    {
+      "case": "native-52",
+      "shard": "fresh",
+      "identityMatches": false,
+      "mainTransport": {
+        "wallMs": 90936,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 314978304,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "10ddf93f354c97c39e77ad856e17b20849a7e2e352d5507ae6da9a8fc37183f6",
+        "keepDigest": "51039d0a41ff645202383c570d1a25b969f0c63a6d26fa657ff4560f39dcebe1"
+      },
+      "binaryTransport": {
+        "wallMs": 188657,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 301158400,
+        "sandboxCauses": [
+          "deadline",
+          "deadline",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "10ddf93f354c97c39e77ad856e17b20849a7e2e352d5507ae6da9a8fc37183f6",
+        "keepDigest": "10119c9a7224f11e00aba24f778e15bc404b0befb0104f141bce68e0fd795034"
+      }
+    },
+    {
+      "case": "v2-shadow-1-find",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 101310,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 254992384,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef",
+        "keepDigest": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef"
+      },
+      "binaryTransport": {
+        "wallMs": 92665,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 245428224,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef",
+        "keepDigest": "78fed43f4dd5efda720e0fab9fef00a8b673b65714c6de77c3109d6bcb6747ef"
+      }
+    },
+    {
+      "case": "v2-shadow-1-mark-stroke",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 66545,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 267927552,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743",
+        "keepDigest": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743"
+      },
+      "binaryTransport": {
+        "wallMs": 68757,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 246673408,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743",
+        "keepDigest": "c98fe50800a4406e0709fb8dce366ef45ef1fe881e4230a6a635484b19a1f743"
+      }
+    },
+    {
+      "case": "v2-shadow-2-find",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 96525,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 260747264,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d",
+        "keepDigest": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d"
+      },
+      "binaryTransport": {
+        "wallMs": 78836,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 243179520,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d",
+        "keepDigest": "22b7db294082bcd16f9e5e5dd672f769f4c6fb69ae8e31a972e96fed743b728d"
+      }
+    },
+    {
+      "case": "v2-shadow-2-mark-stroke",
+      "shard": "fresh",
+      "identityMatches": false,
+      "mainTransport": {
+        "wallMs": 83435,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 263811072,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "a1c395f88dc29698d5e6f87a06e994a166b59162b3917ceca11966bd1076c62d",
+        "keepDigest": "a1c395f88dc29698d5e6f87a06e994a166b59162b3917ceca11966bd1076c62d"
+      },
+      "binaryTransport": {
+        "wallMs": 76313,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 287768576,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "829a740199aaa084a7404859508bba58ee1d436df2078e6cb8c7129fb6d932c1",
+        "keepDigest": "829a740199aaa084a7404859508bba58ee1d436df2078e6cb8c7129fb6d932c1"
+      }
+    },
+    {
+      "case": "v2-shadow-3-find",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 87322,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 251682816,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6e8ddea1c1bbb2cefb9b43f6f933aa60985a15225ed0c39495469a6b0b2486cf",
+        "keepDigest": "6e8ddea1c1bbb2cefb9b43f6f933aa60985a15225ed0c39495469a6b0b2486cf"
+      },
+      "binaryTransport": {
+        "wallMs": 88646,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 237932544,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6e8ddea1c1bbb2cefb9b43f6f933aa60985a15225ed0c39495469a6b0b2486cf",
+        "keepDigest": "6e8ddea1c1bbb2cefb9b43f6f933aa60985a15225ed0c39495469a6b0b2486cf"
+      }
+    },
+    {
+      "case": "v2-shadow-3-mark-stroke",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 97639,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 263426048,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4",
+        "keepDigest": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4"
+      },
+      "binaryTransport": {
+        "wallMs": 101557,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 247345152,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4",
+        "keepDigest": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4"
+      }
+    },
+    {
+      "case": "v2-diagonal-1-find",
+      "shard": "fresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 90500,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 271278080,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "957823f43e41bae2f676c2e13581361d14f1fafaae1c8889f773810646d81ee6",
+        "keepDigest": "957823f43e41bae2f676c2e13581361d14f1fafaae1c8889f773810646d81ee6"
+      },
+      "binaryTransport": {
+        "wallMs": 94943,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 290181120,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "957823f43e41bae2f676c2e13581361d14f1fafaae1c8889f773810646d81ee6",
+        "keepDigest": "957823f43e41bae2f676c2e13581361d14f1fafaae1c8889f773810646d81ee6"
+      }
+    },
+    {
+      "case": "v2-diagonal-1-mark-stroke",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 119867,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 272453632,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f44e52daa2fe3589474808479f9500fb5e448b546f52ab105a43002765edf8ed",
+        "keepDigest": "f44e52daa2fe3589474808479f9500fb5e448b546f52ab105a43002765edf8ed"
+      },
+      "binaryTransport": {
+        "wallMs": 141982,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 266346496,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "f44e52daa2fe3589474808479f9500fb5e448b546f52ab105a43002765edf8ed",
+        "keepDigest": "f44e52daa2fe3589474808479f9500fb5e448b546f52ab105a43002765edf8ed"
+      }
+    },
+    {
+      "case": "v2-diagonal-2-find",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 102820,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 111255552,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8",
+        "keepDigest": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8"
+      },
+      "binaryTransport": {
+        "wallMs": 64683,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 109015040,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8",
+        "keepDigest": "fec51ea110a7070a9cd1e1e822136681ed64f5dddb3e296f60196a1e2e865bf8"
+      }
+    },
+    {
+      "case": "v2-diagonal-2-mark-stroke",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 66506,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 139370496,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108",
+        "keepDigest": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108"
+      },
+      "binaryTransport": {
+        "wallMs": 71465,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 137355264,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108",
+        "keepDigest": "91a677859f51445a4e83a2999b4d11e4920dfd22b45df1b603455e554a994108"
+      }
+    },
+    {
+      "case": "v2-diagonal-3-find",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 103364,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 285597696,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9",
+        "keepDigest": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9"
+      },
+      "binaryTransport": {
+        "wallMs": 102608,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 302415872,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9",
+        "keepDigest": "b6cccd30c9a4c14b79b4dbf29e7207414e73f93225bd78613b67227936bbf3f9"
+      }
+    },
+    {
+      "case": "v2-diagonal-3-mark-stroke",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 94152,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 272388096,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df",
+        "keepDigest": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df"
+      },
+      "binaryTransport": {
+        "wallMs": 94184,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 263774208,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df",
+        "keepDigest": "0394d504e27232fd240be40fbab2e6e094c15b461d9544eb65806e66ffcaa2df"
+      }
+    },
+    {
+      "case": "v2-native-1",
+      "shard": "last",
+      "identityMatches": false,
+      "mainTransport": {
+        "wallMs": 78610,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 315518976,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "dc17e0760fc3f1d4cc35c508153a29715d1efef4b21b4e23c3d7525f72ab5a96",
+        "keepDigest": "37e0c069ffb97f432307853bdcd9912b4021f2dd83dbb01da41321096aa5af1e"
+      },
+      "binaryTransport": {
+        "wallMs": 114311,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 311496704,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "The local removal sources returned no draft.",
+        "previewDigest": null,
+        "keepDigest": null
+      }
+    },
+    {
+      "case": "v2-native-2",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 68652,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 312434688,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6b6ca60d4b04f38a2bbbfd3b35c927681612c8bd1d920a1a5bca46f7d0231451",
+        "keepDigest": "5e994411bf2a5d7f8d9825c1cc77a660fe9bfde7f672ca4936ba4a26773496d0"
+      },
+      "binaryTransport": {
+        "wallMs": 80870,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 301289472,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "6b6ca60d4b04f38a2bbbfd3b35c927681612c8bd1d920a1a5bca46f7d0231451",
+        "keepDigest": "5e994411bf2a5d7f8d9825c1cc77a660fe9bfde7f672ca4936ba4a26773496d0"
+      }
+    },
+    {
+      "case": "v2-native-3",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 75002,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 313663488,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4bf9b701e1050e4fd1600f723067941c3634f5793e0eab13acb4e46f70811a20",
+        "keepDigest": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788"
+      },
+      "binaryTransport": {
+        "wallMs": 88039,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 374747136,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "4bf9b701e1050e4fd1600f723067941c3634f5793e0eab13acb4e46f70811a20",
+        "keepDigest": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788"
+      }
+    },
+    {
+      "case": "v2-native-4",
+      "shard": "last",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 97178,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 313520128,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "0c1d891016c6977eb3fd987a48d8ed12c9c9f4fa630bd8ba68cde870245b8ae8",
+        "keepDigest": "d394978b4090afcbb2089b428b4132702d07a61b84a3e281978702605da53611"
+      },
+      "binaryTransport": {
+        "wallMs": 98852,
+        "dockerProcesses": 40,
+        "sandboxRuns": 8,
+        "peakMemoryBytes": 297951232,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "0c1d891016c6977eb3fd987a48d8ed12c9c9f4fa630bd8ba68cde870245b8ae8",
+        "keepDigest": "d394978b4090afcbb2089b428b4132702d07a61b84a3e281978702605da53611"
+      }
+    },
+    {
+      "case": "v2-r01-grey-grille-price-tag",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 52382,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 305422336,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499",
+        "keepDigest": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499"
+      },
+      "binaryTransport": {
+        "wallMs": 42083,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 291577856,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499",
+        "keepDigest": "39a77ae3e55de8497d669c09ab38230c841303e0365a986ffe78553588240499"
+      }
+    },
+    {
+      "case": "v2-r02-tan-grille-sticker",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 125143,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 303714304,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "deadline"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6",
+        "keepDigest": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6"
+      },
+      "binaryTransport": {
+        "wallMs": 41396,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 293347328,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6",
+        "keepDigest": "73ed2ac2fb244043a501e12e79f1917449c522d7c8681b9a8493c97d663590a6"
+      }
+    },
+    {
+      "case": "v2-r03-blue-door-joins-stock-label",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 146320,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 523358208,
+        "sandboxCauses": [
+          "deadline",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7",
+        "keepDigest": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7"
+      },
+      "binaryTransport": {
+        "wallMs": 65641,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 499302400,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7",
+        "keepDigest": "c7daf1bb82c572e2c300cce3c410f761a37d02e74ef3c0e46424464688ea54c7"
+      }
+    },
+    {
+      "case": "v2-r04-wood-door-seam-price-tag",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 92339,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 510513152,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501",
+        "keepDigest": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501"
+      },
+      "binaryTransport": {
+        "wallMs": 76266,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 485982208,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501",
+        "keepDigest": "7d74f2da490f51f97f753ea5540f86f69a85dbd6081887df82fb2e91823b9501"
+      }
+    },
+    {
+      "case": "v2-r05-cubby-trim-sale-mark",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 71729,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 353722368,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150",
+        "keepDigest": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150"
+      },
+      "binaryTransport": {
+        "wallMs": 62151,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 336986112,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150",
+        "keepDigest": "1fb49c02e0c2df3976196d58571fe148a4810ee236945f2c4296d96377d94150"
+      }
+    },
+    {
+      "case": "v2-r06-wood-panel-inventory-label",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 61161,
+        "dockerProcesses": 32,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 98963456,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "oom-killed",
+          "oom-killed",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "86c6991afa73eddecd7d4993bd9f5693d56d114d06d9f36a663828480eb490c3",
+        "keepDigest": "86c6991afa73eddecd7d4993bd9f5693d56d114d06d9f36a663828480eb490c3"
+      },
+      "binaryTransport": {
+        "wallMs": 56202,
+        "dockerProcesses": 32,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 85942272,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "oom-killed",
+          "oom-killed",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "86c6991afa73eddecd7d4993bd9f5693d56d114d06d9f36a663828480eb490c3",
+        "keepDigest": "86c6991afa73eddecd7d4993bd9f5693d56d114d06d9f36a663828480eb490c3"
+      }
+    },
+    {
+      "case": "v2-r07-mailbox-vents-sale-mark",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 62723,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 314048512,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+        "keepDigest": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8"
+      },
+      "binaryTransport": {
+        "wallMs": 60532,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 301215744,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8",
+        "keepDigest": "bf11a0298a0053752466c25b86cef520bdcd2e9e133967204bf03995f34d1ef8"
+      }
+    },
+    {
+      "case": "v2-r08-brushed-lock-parts-label",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 52641,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 311816192,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+        "keepDigest": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e"
+      },
+      "binaryTransport": {
+        "wallMs": 53746,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 297586688,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e",
+        "keepDigest": "22febc3085b13955315ebbadca009d1cdb0a5ca80cbbd278b6ef7fae081f711e"
+      }
+    },
+    {
+      "case": "v2-r09-ribbed-metal-price-tag",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 56808,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 303996928,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+        "keepDigest": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47"
+      },
+      "binaryTransport": {
+        "wallMs": 85820,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 298070016,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47",
+        "keepDigest": "af35c6725ed431c216aa03df2eb47edc1d4e7121e8f99af1e4c82414ae4cec47"
+      }
+    },
+    {
+      "case": "v2-r10-white-margin-sticker",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 59841,
+        "dockerProcesses": 25,
+        "sandboxRuns": 5,
+        "peakMemoryBytes": 308129792,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+        "keepDigest": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1"
+      },
+      "binaryTransport": {
+        "wallMs": 38508,
+        "dockerProcesses": 25,
+        "sandboxRuns": 5,
+        "peakMemoryBytes": 294395904,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1",
+        "keepDigest": "b745b80a20c44a8b892d03cb336b216d610c829337a13e83c4dac113708fbbb1"
+      }
+    },
+    {
+      "case": "v2-r11-see-through-shop-caption",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 73258,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 308662272,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+        "keepDigest": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964"
+      },
+      "binaryTransport": {
+        "wallMs": 74803,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 290217984,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964",
+        "keepDigest": "99004c2bd26c572c28da54664e27142e8a43519e8c640c8d4f95c8835b4b0964"
+      }
+    },
+    {
+      "case": "v2-r12-see-through-inventory-caption",
+      "shard": "lastFresh",
+      "identityMatches": true,
+      "mainTransport": {
+        "wallMs": 52954,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 311414784,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+        "keepDigest": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15"
+      },
+      "binaryTransport": {
+        "wallMs": 53621,
+        "dockerProcesses": 30,
+        "sandboxRuns": 6,
+        "peakMemoryBytes": 301113344,
+        "sandboxCauses": [
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "exception": false,
+        "outcome": "delivered",
+        "previewDigest": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15",
+        "keepDigest": "3c633f1313419c6206f375e62fc30de46f22e31cb37432f2252fc3a5fb863b15"
+      }
+    }
+  ]
+}

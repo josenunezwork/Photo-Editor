@@ -1,0 +1,95 @@
+{
+  "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "candidate": "1d67b30b1b9032f5bc5721b8c9816faa83861413",
+  "allowChanged": [],
+  "differences": 0,
+  "savedLookMatch": 30,
+  "roleProgramMatch": 30,
+  "digests": {
+    "saved-look-1": {
+      "0001-01-61362GY-A_f1.jpg-result.png": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+      "0002-02-62362TN-A_f.jpg-result.png": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+      "0003-03-63362BL-A_f1.jpg-result.png": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+      "0004-05-66362GY-A_f.jpg-result.png": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+      "0005-06-66016TN-A_f.jpg-result.png": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+      "0006-07-51365GY-A_f.jpg-result.png": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+      "0007-08-52365TN-A_f1.jpg-result.png": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+      "0008-09-53365BL-A_f1.jpg-result.png": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+      "0009-10-54368TN-A_f.jpg-result.png": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+      "0010-20-S-61362GY-A_f3.jpg-result.png": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932"
+    },
+    "saved-look-2": {
+      "0001-01-61362GY-A_f1.jpg-result.png": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+      "0002-02-62362TN-A_f.jpg-result.png": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+      "0003-03-63362BL-A_f1.jpg-result.png": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+      "0004-05-66362GY-A_f.jpg-result.png": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+      "0005-06-66016TN-A_f.jpg-result.png": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+      "0006-07-51365GY-A_f.jpg-result.png": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+      "0007-08-52365TN-A_f1.jpg-result.png": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+      "0008-09-53365BL-A_f1.jpg-result.png": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+      "0009-10-54368TN-A_f.jpg-result.png": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+      "0010-20-S-61362GY-A_f3.jpg-result.png": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932"
+    },
+    "role-program-1": {
+      "01-61362GY-A_f1-result.png": "700116ef97e8a3c10deffb0144e2225d784fa4d3ef635cd047561f37e5bbbb3b",
+      "02-62362TN-A_f-result.png": "0eef6be6d27dc0000d70493bb790f3ad37c11d2b1bf986bc05518b1ce5ade30f",
+      "03-63362BL-A_f1-result.png": "e210c7cc14fae756d2077c7fbcfa1cbc5d9d2527e32e0ba9236310b680049b71",
+      "05-66362GY-A_f-result.png": "afad2be389f3bd675a342910777777b7fcaddd55b152f5d8586d63eb8fd578d8",
+      "06-66016TN-A_f-result.png": "8a6d7425632125f66c38b78d840c05600ea5bb1fa39adaba5a54dc07ce8e445e",
+      "07-51365GY-A_f-result.png": "d359691105fde806c017d94c0cd145d63c54f4d8bdf59aa32af0146945753297",
+      "08-52365TN-A_f1-result.png": "35167c11ce6bc19156450334469f97a1838d2003bbf49b7f8ec109ac9d1703d3",
+      "09-53365BL-A_f1-result.png": "4e35f56b0b72c4039e3357e3e26d919537141419f9133218c317a26de8ecf29c",
+      "10-54368TN-A_f-result.png": "68dd4cd420692565539b27c758b96cd962e3f640838e0b20fb643851f1426406",
+      "20-S-61362GY-A_f3-result.png": "b140d84132961335af96d569a85014bc92a657f840cd846f2fa9844c16af797b"
+    },
+    "saved-look-3": {
+      "0001-01-61362GY-A_f1.jpg-result.png": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+      "0002-02-62362TN-A_f.jpg-result.png": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+      "0003-03-63362BL-A_f1.jpg-result.png": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+      "0004-05-66362GY-A_f.jpg-result.png": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+      "0005-06-66016TN-A_f.jpg-result.png": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+      "0006-07-51365GY-A_f.jpg-result.png": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+      "0007-08-52365TN-A_f1.jpg-result.png": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+      "0008-09-53365BL-A_f1.jpg-result.png": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+      "0009-10-54368TN-A_f.jpg-result.png": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+      "0010-20-S-61362GY-A_f3.jpg-result.png": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932"
+    },
+    "role-program-2": {
+      "01-61362GY-A_f1-result.png": "700116ef97e8a3c10deffb0144e2225d784fa4d3ef635cd047561f37e5bbbb3b",
+      "02-62362TN-A_f-result.png": "0eef6be6d27dc0000d70493bb790f3ad37c11d2b1bf986bc05518b1ce5ade30f",
+      "03-63362BL-A_f1-result.png": "e210c7cc14fae756d2077c7fbcfa1cbc5d9d2527e32e0ba9236310b680049b71",
+      "05-66362GY-A_f-result.png": "afad2be389f3bd675a342910777777b7fcaddd55b152f5d8586d63eb8fd578d8",
+      "06-66016TN-A_f-result.png": "8a6d7425632125f66c38b78d840c05600ea5bb1fa39adaba5a54dc07ce8e445e",
+      "07-51365GY-A_f-result.png": "d359691105fde806c017d94c0cd145d63c54f4d8bdf59aa32af0146945753297",
+      "08-52365TN-A_f1-result.png": "35167c11ce6bc19156450334469f97a1838d2003bbf49b7f8ec109ac9d1703d3",
+      "09-53365BL-A_f1-result.png": "4e35f56b0b72c4039e3357e3e26d919537141419f9133218c317a26de8ecf29c",
+      "10-54368TN-A_f-result.png": "68dd4cd420692565539b27c758b96cd962e3f640838e0b20fb643851f1426406",
+      "20-S-61362GY-A_f3-result.png": "b140d84132961335af96d569a85014bc92a657f840cd846f2fa9844c16af797b"
+    },
+    "role-program-3": {
+      "01-61362GY-A_f1-result.png": "700116ef97e8a3c10deffb0144e2225d784fa4d3ef635cd047561f37e5bbbb3b",
+      "02-62362TN-A_f-result.png": "0eef6be6d27dc0000d70493bb790f3ad37c11d2b1bf986bc05518b1ce5ade30f",
+      "03-63362BL-A_f1-result.png": "e210c7cc14fae756d2077c7fbcfa1cbc5d9d2527e32e0ba9236310b680049b71",
+      "05-66362GY-A_f-result.png": "afad2be389f3bd675a342910777777b7fcaddd55b152f5d8586d63eb8fd578d8",
+      "06-66016TN-A_f-result.png": "8a6d7425632125f66c38b78d840c05600ea5bb1fa39adaba5a54dc07ce8e445e",
+      "07-51365GY-A_f-result.png": "d359691105fde806c017d94c0cd145d63c54f4d8bdf59aa32af0146945753297",
+      "08-52365TN-A_f1-result.png": "35167c11ce6bc19156450334469f97a1838d2003bbf49b7f8ec109ac9d1703d3",
+      "09-53365BL-A_f1-result.png": "4e35f56b0b72c4039e3357e3e26d919537141419f9133218c317a26de8ecf29c",
+      "10-54368TN-A_f-result.png": "68dd4cd420692565539b27c758b96cd962e3f640838e0b20fb643851f1426406",
+      "20-S-61362GY-A_f3-result.png": "b140d84132961335af96d569a85014bc92a657f840cd846f2fa9844c16af797b"
+    }
+  },
+  "parentProfiler": {
+    "scope": "Windows ending at the second and third saved-look checkpoints. Each contains the preceding ten-photo in-process role-program batch. Saved-look rendering runs in a separate process.",
+    "windows": [
+      {
+        "linearToSrgb": 9638661,
+        "encodeLinear": 23153517
+      },
+      {
+        "linearToSrgb": 9638661,
+        "encodeLinear": 23153517
+      }
+    ]
+  }
+}

@@ -4,10 +4,14 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { copySpotHealRegion } from '@/lib/automation/generalImage/markedSpotHeal';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { createDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { addLayer, createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { makeSpotFixture, SPOT_FIXTURE_POINTS } from '@/test/markedSpotHealFixture';
+import { markAskSpot } from '@/ui/canvas/agent/askSpotPointPort';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskEditorTools } from './AskEditorTools';
 import { ASK_COPY } from './askCopy';
@@ -164,8 +168,11 @@ describe('Ask tool handoff', () => {
 });
 
 
-it('arms a submitted spot request once across command-list rerenders and returns to Ask after the stroke', async () => {
-  store().setDocument(createDocument({ name: 'Photo', width: 100, height: 100 }));
+it('arms a submitted spot request once across command-list rerenders and returns to Ask after Keep', async () => {
+  const point = SPOT_FIXTURE_POINTS[0]!;
+  const { width, height, data } = makeSpotFixture([point]);
+  store().setDocument(addLayer(createDocument({ name: 'Photo', width, height }), createRasterLayer({ name: 'Photo', width, height })));
+  store().setResourceBridge({ installLayerPixelsChecked: () => true, disposeLayer: () => {} } as unknown as LayerResourceBridge);
   store().setActiveTool('move');
   const tool = command({ id: 'tool:heal', title: 'Healing Brush', run: vi.fn(() => store().setActiveTool('heal')) });
   const composerRef = createRef<HTMLTextAreaElement>();
@@ -175,14 +182,26 @@ it('arms a submitted spot request once across command-list rerenders and returns
   expect(tool.run).toHaveBeenCalledOnce();
   rendered.rerender(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} onSpotComplete={onSpotComplete} spotRequestKey="submitted-spot" /></>);
   await act(async () => {
-    const history = store().history;
-    useEditorStore.setState({ history: { ...history, undoStack: [{ label: 'Healing brush', do: () => {}, undo: () => {} }] } });
-    await Promise.resolve();
+    store().updateToolOptions({ brushSize: 10 });
+    markAskSpot(point, {
+      renderer: {
+        isContextLost: () => false,
+        readCompositeRegionPixelsSrgb: (_document, rect) => ({ width: rect.w, height: rect.h, data: copySpotHealRegion(data, width, rect) }),
+      },
+      preview: request => request.kind === 'show' ? { code: 'shown', leaseToken: 'spot' } : { code: 'cleared' },
+      awaitDisplayed: async () => true,
+    });
   });
+  expect(store().history.undoStack).toHaveLength(0);
+  expect(onSpotComplete).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keep }));
+  expect(store().history.undoStack).toHaveLength(1);
   expect(store().activeTool).toBe('move');
   expect(onSpotComplete).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Ask' }));
   expect(tool.run).toHaveBeenCalledOnce();
+  rendered.unmount();
+  store().setResourceBridge(null);
 });
 
 

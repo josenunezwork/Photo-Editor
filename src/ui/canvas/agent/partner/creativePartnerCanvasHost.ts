@@ -34,7 +34,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentSelectedAreaV1, readCreativeAssignmentShopOperationV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentShopOperationV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -1120,10 +1120,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
         const adoptMarked = native?.adoptLocalMarkedRegion;
-        // An explicitly named marquee uses the editor's exact coverage so Ask cannot widen the selection.
-        const selection = activeAskArea?.source === 'selection' && namesCreativeAssignmentSelectedAreaV1(request.text)
+        const wholeFrame = readWholeFrameLook(request.text);
+        const editWords = splitCreativeAssignmentSubmissionV1(wholeFrame.text, true);
+        // This area is the default adjustment scope. Keep the editor's coverage, including
+        // its authored feather, so Ask's display wash cannot widen the adjustment.
+        const selection = activeAskArea?.source === 'selection' && !wholeFrame.includingBackground
+          && !editWords.every(namesCreativeAssignmentWholePhotoV1)
           ? liveDoc?.selection ?? null : null;
         const markedMask = hasMarkedAskArea ? activeAskArea.featheredMask : selection?.data;
+        if (selection && request.scope.kind === 'whole-photo' && !adoptMarked) return refused('needs-target');
         if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
           if (
             markedAreaCache
@@ -1172,11 +1177,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             } finally { inspection.release(); }
           });
         }
-        const wholeFrame = readWholeFrameLook(request.text);
         const adapter = native;
-        // Interpret in the original whole-photo slots so photo-aware recipes and conversational
-        // amounts keep their existing values; only the final stack receives the private mask.
-        // Once an area choice has replaced the protection, a kept protected look is left where it is.
+        // Interpret automatic studio protection in whole-photo slots. A person-marked area
+        // owns its own slots, so steering it leaves any earlier photo-wide adjustments in place.
         const region = markedAreaRegion ? null : automaticProtectionOff && !wholeFrame.includingBackground ? null : lightBackgroundRegion;
         const unmasked = region ? scopeLightBackgroundLook(request, region, false) : request;
         let interpretGraph = unmasked.graph;
@@ -1193,10 +1196,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               regions = [...regions, markedAreaRegion];
             }
           }
-          if (regions.some(item => item.regionId === markedAreaRegion!.regionId)) {
-            interpretGraph = { ...interpretGraph, regions };
-            interpretScope = { kind: 'region', regionId: markedAreaRegion.regionId };
-          }
+          if (!regions.some(item => item.regionId === markedAreaRegion!.regionId)) return refused('capacity');
+          interpretGraph = { ...interpretGraph, regions };
+          interpretScope = { kind: 'region', regionId: markedAreaRegion.regionId };
         }
         const talk = (request as typeof request & { conversation?: CreativeAssignmentConversationV1 | null }).conversation;
         const unmaskGraph = (graph: CreativeAssignmentGraphV1) => region
@@ -1209,7 +1211,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
         } : talk;
         let straightenProposal: CreativeAssignmentStraightenProposalV1 | null = null;
-        const editWords = splitCreativeAssignmentSubmissionV1(wholeFrame.text, true);
         if (request.attempt.origin === 'local' && editWords.some(isStraightenRequestV1)) {
           const live = read();
           if (live) {
@@ -1266,6 +1267,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             photoStatistics: sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null,
             regionPhotoStatistics: regionStatistics,
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
+            requireRegionalAdjustment: selection !== null && markedAreaRegion !== null,
             subjectBounds,
             straightenProposal, stepOffset });
         if (interpreted.code === 'interpreted') {

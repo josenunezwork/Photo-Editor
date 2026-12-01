@@ -1,0 +1,73 @@
+{
+  "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "implementation": "0adc1c049dba589ac8abc2464deff3468a7d3f03",
+  "paidMeasurement": {
+    "status": "blocked",
+    "reason": "Credential session request failed for both approved provider aliases.",
+    "paidCalls": 0,
+    "chargedMicros": 0
+  },
+  "providerStubTests": {
+    "openAIRegistrationAndToneCases": 4,
+    "openAICropOnlyCases": 2,
+    "geminiCropOnlyCases": 2,
+    "paidFlowCases": 7
+  },
+  "verification": {
+    "typecheck": "pass",
+    "typecheckScripts": "pass",
+    "runtimeVitest": { "files": 39, "passed": 548 },
+    "workerVitestSerial": { "files": 149, "passed": 1880 },
+    "catalogue": { "savedLook": 30, "roleProgram": 30, "providerCalls": 0 },
+    "deliberateFailures": {
+      "exteriorPixelLock": 4,
+      "protocolInvalidQuality": 1,
+      "workerPriceBound": 1,
+      "consentAdmission": 1
+    }
+  },
+  "cleanTruthHallucinationCheck": {
+    "v1": { "cases": 52, "falsePositives": ["periodic-29"] },
+    "v2": { "cases": 28, "falsePositives": [] },
+    "recordedCompositedReturns": [
+      { "id": "T3-mailbox-text-02__r1", "isolatedEdgeComponents": 56, "landmarksChecked": 1, "landmarksCorrupted": 1 },
+      { "id": "T3-mailbox-text-02__r2", "isolatedEdgeComponents": 37, "landmarksChecked": 1, "landmarksCorrupted": 1 }
+    ]
+  },
+  "engineGuards": {
+    "packing": { "passed": 11, "assertedMinimumProgramHeadroomCharacters": 1500 },
+    "imageServicesOffIdentity": {
+      "candidate": "9fbffc19430dbdebb5a9ac0ef30f2700d224df85",
+      "implementationDiff": "Only test coverage and the paid neighbour audit changed after this candidate.",
+      "removalCases": 94,
+      "savedLookOutputs": 30,
+      "roleProgramOutputs": 30,
+      "allowChanged": [],
+      "unexpectedDifferences": 0
+    },
+    "paidNeighbours": { "providerReplies": 3, "cells": 9, "failingCells": 0, "unchangedTargets": 0 },
+    "fullNeighbours": { "cells": 438, "failingCells": 29, "baseCells": 429, "baseFailingCells": 29, "existingRowsIdentical": true },
+    "worker": { "cells": 447, "violations": 60, "baseViolations": 60, "allRowsIdentical": true },
+    "census": { "cases": 145, "unexpected": 14, "retainedTargetHits": 3, "unexpectedObservationsMatchBaseAudits": true, "reachesPaidReturn": false }
+  },
+  "nativeKeepWithCleanTruthStub": [
+    { "id": "v2-native-1", "width": 4000, "height": 4000, "outsidePixelsChanged": 0, "markedRgbMae": 28.3884, "tightMaskRgbMae": 16.59, "completedMaskRgbMae": 7.1647 },
+    { "id": "v2-native-2", "width": 4000, "height": 4000, "outsidePixelsChanged": 0, "markedRgbMae": 106.284, "tightMaskRgbMae": 58.18, "completedMaskRgbMae": 14.0613 }
+  ],
+  "visualReview": {
+    "zoom": 1,
+    "images": 2,
+    "browserViewport": { "width": 1440, "height": 900 },
+    "finding": "Mask completion removed visible red outlines. Fine print and texture were softened."
+  },
+  "localArtifactSha256": {
+    ".tmp/p29paid/identity-final.json": "025c39911d5e9caa967fbba05afa5d2b429ebc51b5706a47d08ba385ceace71d",
+    ".tmp/p29paid/paid-neighbours-final.json": "0878e8c3e76e26243cbeffa096d19e919f64df8def1d1143c18b4b4e49a3d397",
+    ".tmp/p29paid/paid-clean-truth-final.json": "623bcfdab6892698c9f4031b724ff7ff97abcf9a4fce9fce4fbfdd19384b11fc",
+    ".tmp/p29paid/worker.json": "883594b59bc56f91c8b91140874913bef3dc4fe23989334a898c4a38053a18e1",
+    ".tmp/p29paid/census.json": "4abb99793bc1b1f4392b4b25bc407c72d91bcbcdbbd8d2fc5b220999e9903a7e",
+    ".tmp/p29paid/v2-native-1-source-keep-truth-completed.png": "e82c6c4249ccaec91496f121248f4356da56e912d8f7d09557fcb8941078655e",
+    ".tmp/p29paid/v2-native-2-source-keep-truth-completed.png": "d57a9c74f590df1a0d37a5c4cdf4db2795ce04e8429361af1109ec7f613e1363",
+    ".tmp/p29paid/native-visual-browser.png": "cb578dbd99524cad7dba8212d7475b6245132b1215bab121b4529c84cbcf3496"
+  }
+}

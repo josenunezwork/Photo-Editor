@@ -1571,6 +1571,8 @@ const liquifySessionMachine = createLayerSessionMachine<
 // ── 4. Interaction contracts ─────────────────────────────────────────────────
 
 export interface CanvasInteractionPorts {
+  readonly askSpotPointActive?: () => boolean;
+  readonly markAskSpot?: (point: LocalPoint) => boolean;
   readonly straightPaintGesture?: StraightPaintGesturePort;
   readonly zoomRegionGesture?: ZoomRegionGesturePort;
   readonly state: CanvasInteractionState;
@@ -1830,6 +1832,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
   circleItRingRef.current = circleItRing;
   const pendingAsyncCommitRef = useRef<PendingAsyncTileCommit | null>(null);
+  const askSpotPressRef = useRef<{ pointerId: number; document: EditorDocument; start: LocalPoint; mark: LocalPoint; dragged: boolean } | null>(null);
   const paintFrameFlushPortRef = useRef<PaintFrameFlushPort>({
     dirtyRef,
     schedulePaintFrameFlush,
@@ -5546,6 +5549,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // that spends it, so an armed state can never survive the press.
       const sourceArmed = useEditorStore.getState().toolOptions.cloneSourceArmed;
 
+      if (activeTool === 'heal' && !event.altKey && !sourceArmed && ports.askSpotPointActive?.()) {
+        if (event.isPrimary && event.button === 0 && !askSpotPressRef.current) {
+          askSpotPressRef.current = { pointerId: event.pointerId, document, start: point, mark: docPoint, dragged: false };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        event.preventDefault();
+        return;
+      }
+
       if (event.altKey || sourceArmed) {
         if (sourceArmed) {
           useEditorStore.getState().updateToolOptions({ cloneSourceArmed: false });
@@ -6084,6 +6096,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     const point = getLocalPoint(event.clientX, event.clientY);
+    const spotPress = askSpotPressRef.current;
+    if (spotPress?.pointerId === event.pointerId && Math.hypot(point.x - spotPress.start.x, point.y - spotPress.start.y) > 6) {
+      spotPress.dragged = true;
+    }
 
     if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
       touchPointersRef.current.set(event.pointerId, point);
@@ -6520,6 +6536,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    const askSpotPress = askSpotPressRef.current?.pointerId === event.pointerId ? askSpotPressRef.current : null;
+    if (askSpotPress) askSpotPressRef.current = null;
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
       zoomRegionGesture?.cancel();
@@ -6558,6 +6576,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
+    }
+
+    if (askSpotPress) {
+      const point = getLocalPoint(event.clientX, event.clientY);
+      if (!cancelledBecauseHidden && !askSpotPress.dragged && event.type === 'pointerup' && activeTool === 'heal'
+        && useEditorStore.getState().document === askSpotPress.document
+        && Math.hypot(point.x - askSpotPress.start.x, point.y - askSpotPress.start.y) <= 6) {
+        ports.markAskSpot?.(askSpotPress.mark);
+      }
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
     }
 
     const guideDrag = guideDragRef.current;

@@ -9,6 +9,28 @@ describe('General Image launcher recipient configuration', () => {
     expect(generalImageLauncherBackendConfiguration([])).toEqual({ plannerProvider: 'openai', imageProvider: 'openai', imageCost: null, model: undefined, maxRepairCallsPerTask: 24, maxConcurrentModelCalls: 4 });
   });
 
+  it('does not dispatch an image edit with default settings even when the planner has a key', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 429 }));
+    const environment = { OPENAI_API_KEY: 'fixture-key' };
+    const signal = new AbortController().signal;
+    const defaults = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration([]), environment, 'worker', fetcher);
+    const optedIn = createGeneralImageLauncherBackend(
+      generalImageLauncherBackendConfiguration(['--image-cost-micros', '500000']), environment, 'worker', fetcher);
+    const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.of(12, 21, 43, 255, 48, 49, 50, 255))!;
+    const request = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'default-off', intentEpoch: 0,
+      source: { id: 'source', role: 'source' as const, name: 'Photo', ...pixels },
+      mask: null, prompt: 'Adjust the color.', maxCostMicros: 500_000,
+    };
+
+    await expect(defaults.imageEdit(request, signal)).rejects.toMatchObject({ kind: 'auth', dispatch: 'notSent' });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    await expect(optedIn.imageEdit(request, signal)).rejects.toMatchObject({ kind: 'rate', dispatch: 'sent' });
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith('https://api.openai.com/v1/images/edits', expect.objectContaining({ method: 'POST' }));
+  });
+
   it('preserves a tighter explicit repair allowance in executable and unavailable backend policies', async () => {
     for(const plannerProvider of ['openai','gemini'] as const){
       const defaults=generalImageLauncherBackendConfiguration(['--planner-provider',plannerProvider]);

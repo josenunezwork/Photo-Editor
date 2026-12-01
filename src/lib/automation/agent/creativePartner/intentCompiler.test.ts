@@ -359,6 +359,10 @@ describe('explicit model intent interpretation', () => {
 });
 
 describe('part-targeted regional phrasings and follow-ups', () => {
+  it.each(['add a vignette to this area', 'make this area cinematic'])('recognises the on-device marked-area route for "%s"', text => {
+    expect(canDraftCreativeAssignmentInRegionV1(text)).toBe(true);
+  });
+
   it.each([
     ['sharpen the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 800, scalePermille: 900, thresholdPermille: 10 }]],
     ['unsharp mask the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 800, scalePermille: 900, thresholdPermille: 10 }]],
