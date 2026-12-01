@@ -83,7 +83,7 @@ describe('Gemini focus window edits', () => {
       sent.push(String(init.body));
       return output(reply);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: 250_000, fetcher });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const scoped = { ...base, prompt, source: asset('source', source), mask: asset('mask', mask),
       imageService, cropOnly: true as const, maxCostMicros: 250_000 };
