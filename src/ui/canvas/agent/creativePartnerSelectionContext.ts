@@ -4,11 +4,9 @@ import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 
 /**
- * MAGIC1 T. An ordinary editor selection is context, not part of the photo (CP1 §2: "only available
- * context until copied/reviewed into the assignment"; ADR 0082: "Ordinary editor selection is
- * neither mutated nor silently cleared"). Ask's source admission, compiler and Keep were written for
- * a document without one, and refused any selection outright. This module lets them run on the
- * photo while the person's selection rides along untouched:
+ * Ask binds a partial editor selection as a private region for on-device adjustments. The
+ * selection itself stays live on the document (ADR 0082), so the compiler keeps its two roles
+ * separate:
  *
  * - shape and topology are judged on the document without its selection;
  * - the compiler compiles that selection-free document and the selection object the person made is
@@ -19,10 +17,8 @@ import type { Selection } from '@/model/Selection';
  *   cheap. The embedded profile travels as lossless base64 because expanding each byte to a JSON
  *   property makes repeat currentness checks stall on camera profiles.
  *
- * Rendering is the editor's own: the compositor clips layer effects to the live selection (unless a
- * layer says `adjustmentSelection: 'ignore'`), exactly as it does for the Inspector's adjustments.
- * The exhaustive proof renders the compiled document with that same selection, so the frame it
- * proves is the frame shown and the frame kept.
+ * Ask's owned adjustments carry their own scope and ignore the live selection at render time.
+ * This prevents applying the feather twice and keeps the saved edit stable if the selection moves.
  */
 
 const selectionTokens = new WeakMap<object, number>();
