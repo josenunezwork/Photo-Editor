@@ -122,6 +122,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       return { status: 'invalid' };
     }
     const candidate = retained?.candidate ?? ports.view().candidates.find(entry => entry.id === candidateId);
+    if (candidate?.localVariant && candidate.reviewRevision !== ports.view().intentRevision) return { status: 'invalid' };
     const acceptedByModel = !retained && candidate?.review === 'accepted' && candidate.reviewRevision === ports.view().intentRevision && !ports.hasPendingDirection();
     const acceptedByHuman = review === 'human' && !ports.hasPendingDirection() && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
     if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) {

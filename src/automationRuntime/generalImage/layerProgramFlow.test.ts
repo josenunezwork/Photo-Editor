@@ -1928,8 +1928,10 @@ describe('runLayerProgramFlow', () => {
       };
     });
 
-    const fullPhotoRunSource: RunSourceFn = (src, crop, alpha, ring) =>
-      runSourceWithContext(src, crop, alpha, ring, { fullPhoto: source });
+    const fullPhotoRunSource = vi.fn<RunSourceFn>((src, crop, alpha, ring) =>
+      runSourceWithContext(src, crop, alpha, ring, { fullPhoto: source }));
+    const variants = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onLocalVariants']>>();
+    let renderedAtArrival = 0;
 
     const outcome = await runLayerProgramFlow({
       programId: 'prog-compete-flow',
@@ -1947,6 +1949,8 @@ describe('runLayerProgramFlow', () => {
       runSource: fullPhotoRunSource,
       groundQuery: okGroundQuery,
       rankLayerCandidates: rankSpy,
+      onDraftArrived: () => { renderedAtArrival = fullPhotoRunSource.mock.calls.length; },
+      onLocalVariants: variants,
       review: async () => ({ state: 'clean', doubts: [] }),
       propose: async () => ({
         kind: 'layer-program-plan',
@@ -1969,6 +1973,29 @@ describe('runLayerProgramFlow', () => {
     expect(winningLayer.kind === 'patch' && winningLayer.source).toEqual({ inpaint: 'donor' });
     expect(outcome.execution.cacheHits).toBeGreaterThanOrEqual(1);
     expect(computeRasterMeanAbsError(outcome.execution.raster, truth)).toBeLessThan(1.5);
+
+    expect(variants).toHaveBeenCalledOnce();
+    const [winner, options] = variants.mock.calls[0]!;
+    expect(winner).toBe(outcome.execution);
+    expect(options.map(option => option.option)).toEqual(['baseline']);
+    expect(fullPhotoRunSource).toHaveBeenCalledTimes(renderedAtArrival);
+    const alternative = options[0]!.execution;
+    expect(alternative.cacheMisses).toBe(0);
+    expect(alternative.outputDigest).not.toBe(winner.outputDigest);
+
+    const outsideChanges = (before: Raster, after: Raster, allowed: Uint8Array) => {
+      let changed = 0;
+      for (let pixel = 0; pixel < allowed.length; pixel++) {
+        if (!allowed[pixel] && before.data.subarray(pixel * 4, pixel * 4 + 4).some((value, channel) => value !== after.data[pixel * 4 + channel])) changed++;
+      }
+      return changed;
+    };
+    expect(outsideChanges(source, alternative.raster, markMask)).toBe(0);
+    const native = makeSolidRaster(w * 2 + 1, h * 2 + 1, 180, 180, 180);
+    const nativeMask = makeBoxMask(native.width, native.height, 74, 58, 111, 95);
+    const replay = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(alternative).programSteps!, nativeMask).after;
+    expect(outsideChanges(native, replay, nativeMask)).toBe(0);
+    expect(replay.data).not.toEqual(native.data);
 
     // Consent guard: when sharePreviews=false, rankLayerCandidates is NEVER called, yet $0 measured competition still picks donor!
     const privateRankSpy = vi.fn(async () => null);
