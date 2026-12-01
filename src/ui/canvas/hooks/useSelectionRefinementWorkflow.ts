@@ -38,6 +38,7 @@ export interface SelectionRefinementView {
   source: Selection | null;
   preview: Selection | null;
   previewBusy: boolean;
+  applied: boolean;
   mode: RefinementViewMode;
   name: string;
   width: number | null;
@@ -157,7 +158,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     visit.focusPending = false;
     visit.stopOpening();
     visit.stop();
-    publish(visit, { ...visit.view, ready: false, preview: null, previewBusy: false, message });
+    publish(visit, { ...visit.view, ready: false, preview: null, previewBusy: false, applied: false, message });
   }, [publish]);
   const close = useCallback((token: object, restore = true) => {
     const visit = visitRef.current;
@@ -231,7 +232,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const state = useEditorStore.getState(), claim = committedPresentation(canvas) ? capture(state) : null;
     const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
     const visit: Visit = {
-      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { feather: 12, grow: 8, shrink: 8, border: 6, smooth: 3, edge: 8 }, preview: null, previewBusy: true, mode: 'overlay',
+      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { feather: 12, grow: 8, shrink: 8, border: 6, smooth: 3, edge: 8 }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
         ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
       outcomeSequence: 0, claim, canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
         && trigger !== globalThis.document.documentElement ? new WeakRef(trigger) : null,
@@ -279,14 +280,14 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
   const change = useCallback((token: object, kind: RefinementKind, radius?: number) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.dispatch) return;
-    publish(visit, { ...visit.view, kind, decision: {}, preview: null, previewBusy: true, ...(radius === undefined ? {} : {
+    publish(visit, { ...visit.view, kind, decision: {}, preview: null, previewBusy: true, applied: false, ...(radius === undefined ? {} : {
       radii: { ...visit.view.radii, [kind]: Math.min(1024, Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0))) },
     }) });
   }, [publish]);
   const setArea = useCallback((token: object, area: SelectionBounds | null) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || !visit.view.ready || visit.view.kind !== 'edge' || visit.dispatch) return;
-    publish(visit, { ...visit.view, area, decision: {}, preview: null, previewBusy: true });
+    publish(visit, { ...visit.view, area, decision: {}, preview: null, previewBusy: true, applied: false });
   }, [publish]);
   const review = useCallback((token: object) => {
     const visit = visitRef.current, state = useEditorStore.getState();
@@ -296,13 +297,13 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     visit.claim = canvas && visible(canvas) && committedPresentation(canvas) ? capture(state) : null;
     visit.departed = false;
     watch(visit);
-    publish(visit, { ...visit.view, area: null, decision: {}, preview: null, previewBusy: true, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
+    publish(visit, { ...visit.view, area: null, decision: {}, preview: null, previewBusy: true, applied: false, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
   }, [publish, watch]);
 
   const apply = useCallback((token: object, decision: object) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || visit.dispatch) return;
-    if (visit.view.previewBusy || !visit.view.preview) return;
+    if (visit.view.applied || visit.view.previewBusy || !visit.view.preview) return;
     const preview = visit.view.preview;
     const kind = visit.view.kind, radius = visit.view.radii[kind], sequence = ++visit.outcomeSequence;
     visit.drain();
@@ -351,9 +352,12 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const command = after.history.undoStack.at(-1);
     const confirmed = dispatched && corresponds && !!after.document && selectionSuccessor(source, after.document)
       && historyMatches(after.history) && !!command && commandPublishedForDocument(after.document) === command;
+    const committed = confirmed ? facts(after) : null;
     visit.claim = confirmed ? capture(after) : null;
     watch(visit);
-    publish(visit, { ...visit.view, decision: {}, preview: null, previewBusy: true, ...(confirmed ? facts(after) : {}), ready: !!visit.claim,
+    // Keep displaying the committed mask until the person stages another adjustment.
+    publish(visit, { ...visit.view, ...committed, decision: {}, preview: committed?.source ?? null,
+      previewBusy: !confirmed, applied: confirmed, ready: !!visit.claim,
       message: refinementApplyOutcomeText(sequence, kind, radius, confirmed ? (threw ? 'publishedWithError' : 'published')
         : !dispatched ? 'retired' : exact(claim, after) ? 'unchanged' : 'uncertain') });
   }, [publish, retire, watch]);
@@ -380,6 +384,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
   const preview = useCallback((token: object, decision: object, mask: Selection | null, draft = false) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready) return;
+    if (visit.view.applied && mask) return;
     visit.drain();
     if (!visit.claim || !exact(visit.claim, useEditorStore.getState())) { retire(visit); return; }
     publish(visit, { ...visit.view, preview: mask, previewBusy: draft, message: mask ? visit.view.message : COPY.previewFailed });
@@ -403,13 +408,16 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || !visit.view.source) return;
     const { source, kind, radii } = visit.view;
     if (kind === 'edge') return;
+    // The compact dialog has no live preview, so its Apply also stages the adjustment.
+    if (visit.view.applied) change(token, kind);
+    const stagedDecision = visit.view.decision;
     try {
       const { refinementMask } = await import('@/lib/selection/refinementMask');
       const mask = refinementMask(source, kind, radii[kind]);
-      preview(token, decision, mask);
-      apply(token, decision);
-    } catch { preview(token, decision, null); }
-  }, [preview, apply]);
+      preview(token, stagedDecision, mask);
+      apply(token, stagedDecision);
+    } catch { preview(token, stagedDecision, null); }
+  }, [apply, change, preview]);
   return { view, open, close, focus, change, setArea, review, apply, applyCompact, save, preview, mode, refineEdge };
 }
 

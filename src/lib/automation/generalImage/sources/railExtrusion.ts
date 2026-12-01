@@ -6,15 +6,15 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { Size } from '@/lib/marketplace/types';
 import { SourceUnavailableError } from './types';
 
-const MAX_CROP_AREA = 256 * 256;
-const MAX_SPAN = 144;
+export const MAX_RAIL_CROP_AREA = 256 * 256;
+export const MAX_RAIL_SPAN = 144;
 const MAX_SHIFT = 3;
 const FLANK_ROWS = 7;
 const WITNESS_PAD = 12;
 const WORKING_SCALE: Size = { width: 1, height: 1 };
 const MAX_AXIS_GRADIENT_RATIO = 0.35;
 
-interface RailGeometry {
+export interface RailGeometry {
   readonly tx: number;
   readonly ty: number;
   readonly left: number;
@@ -84,7 +84,7 @@ function rectifiedGeometry(
     minV = Math.min(minV, v);
     maxV = Math.max(maxV, v);
   }
-  if (maxU - minU < 5 || maxU - minU > MAX_SPAN || maxV - minV < 5 || maxV - minV > MAX_SPAN) return null;
+  if (maxU - minU < 5 || maxU - minU > MAX_RAIL_SPAN || maxV - minV < 5 || maxV - minV > MAX_RAIL_SPAN) return null;
   return {
     tx, ty, left: minU - 5, right: maxU + 5,
     first: Math.floor(minV) - MAX_SHIFT - 1, last: Math.ceil(maxV) + MAX_SHIFT + 1,
@@ -251,7 +251,7 @@ export function fitRailExtrusion(
   crop: RgbCrop, excluded: Uint8Array, requireAnisotropy = true, scale: Size = WORKING_SCALE,
 ): RailExtrusion | null {
   const area = crop.width * crop.height;
-  if (area > MAX_CROP_AREA * scale.width * scale.height || excluded.length !== area) return null;
+  if (area > MAX_RAIL_CROP_AREA * scale.width * scale.height || excluded.length !== area) return null;
   const tangent = surroundTangent(crop, excluded, scale);
   if (!tangent) return null;
   // Fit lengths and flank offsets in working pixels, but read the flank colours from the native raster.
@@ -275,7 +275,7 @@ export function fillNativeRailExtrusion(
   const x = Math.max(0, markX - padX), y = Math.max(0, markY - padY);
   const width = Math.min(raster.width, markX + bounds.width + padX) - x;
   const height = Math.min(raster.height, markY + bounds.height + padY) - y;
-  if (!bounds.width || width * height > MAX_CROP_AREA * scale.width * scale.height) {
+  if (!bounds.width || width * height > MAX_RAIL_CROP_AREA * scale.width * scale.height) {
     throw new SourceUnavailableError('fill:extrude-rail', COPY.railCrossSectionUnavailable);
   }
   // The native matte ROI has ring padding. The witness needs the same wider read context as the preview.
@@ -292,6 +292,13 @@ export function fillNativeRailExtrusion(
   // Rebase the fit to the writable crop. The expanded context supplies samples only.
   const offsetX = crop.roi.x - x, offsetY = crop.roi.y - y;
   return renderRailExtrusion(crop, alpha, rail, x => (x + offsetX) / scale.width, y => (y + offsetY) / scale.height);
+}
+
+/** Confirm a proposed crossing using only the two clean flanks of its local window. */
+export function fitRailCrossing(crop: RgbCrop, excluded: Uint8Array, geometry: RailGeometry): RailExtrusion | null {
+  if (crop.width * crop.height > MAX_RAIL_CROP_AREA || excluded.length !== crop.width * crop.height
+    || geometry.right - geometry.left > MAX_RAIL_SPAN + 10 || geometry.last - geometry.first > MAX_RAIL_SPAN) return null;
+  return fitProfiles(crop, excluded, geometry, workingGrid, true);
 }
 
 export function renderRailExtrusion(

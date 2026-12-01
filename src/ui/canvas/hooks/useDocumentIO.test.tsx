@@ -1443,13 +1443,19 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useEditorStore.getState().document).toBe(document);
   });
 
-  it.each([true, false])('copies an inactive no-handle tab only after a successful switch=%s', async (canSwitch) => {
+  it.each([
+    { copy: 'downloaded', canSwitch: true, newerVisit: false },
+    { copy: 'failed', canSwitch: true, newerVisit: false },
+    { copy: 'downloaded', canSwitch: true, newerVisit: true },
+    { copy: 'blocked', canSwitch: false, newerVisit: false },
+  ])('settles an inactive close after a $copy copy attempt (newer visit=$newerVisit)', async ({ copy, canSwitch, newerVisit }) => {
     const target = createBlankDocument(8, 8, 'Target');
     useEditorStore.getState().setDocument(target, { dirty: true });
     const targetTab = sessionTab('target', useEditorStore.getState().captureDocumentSession());
     const source = createBlankDocument(8, 8, 'Source');
     useEditorStore.getState().setDocument(source);
-    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession()), targetTab], 'source');
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), targetTab], 'source');
     const captured: { current: CloseDocumentRequest | null } = { current: null };
     const ports = lifecyclePorts(source, vi.fn(), (request) => { captured.current = request; });
     ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn(), invalidate: vi.fn() } as never;
@@ -1457,23 +1463,33 @@ describe('useDocumentLifecycle close ordering', () => {
     const closing = result.current.closeDocumentTab('target');
     expect(captured.current!.canSaveCopy).toBe(true);
     const encodeCount = vi.mocked(createGimpshopArchive).mock.calls.length;
-    if (canSwitch) vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    if (copy === 'downloaded') vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    if (copy === 'failed') vi.mocked(createGimpshopArchive).mockRejectedValueOnce(new Error('Archive refused.'));
     ports.tabOperationBusyRef.current = !canSwitch;
     captured.current!.resolve('save-copy');
     if (canSwitch) {
-      await waitFor(() => expect(captured.current?.feedback).toBe(CLOSE_DOCUMENT_DIALOG_COPY.copyRequested));
+      const feedback = copy === 'downloaded' ? CLOSE_DOCUMENT_DIALOG_COPY.copyRequested : IO_COPY.save;
+      await waitFor(() => expect(captured.current?.feedback).toBe(feedback));
+      expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount + 1);
       expect(vi.mocked(createGimpshopArchive)).toHaveBeenLastCalledWith(expect.objectContaining({ document: target }));
       expect(useEditorStore.getState().document).toBe(target);
       expect(useEditorStore.getState().dirty).toBe(true);
-      expect(useDocumentTabsStore.getState().tabs[0]!.session!.document).toBe(source);
+      if (newerVisit) {
+        await result.current.switchDocumentTab('source');
+        await result.current.switchDocumentTab('target');
+      }
       captured.current!.resolve('cancel');
+    } else {
+      await closing;
+      expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount);
     }
     await closing;
-    if (!canSwitch) {
-      expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount);
-      expect(useEditorStore.getState().document).toBe(source);
-    }
-    expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
+    const tabs = useDocumentTabsStore.getState();
+    expect(tabs.activeTabId).toBe(newerVisit ? 'target' : 'source');
+    expect(useEditorStore.getState().document).toBe(newerVisit ? target : source);
+    expect(useEditorStore.getState().history).toBe(newerVisit ? targetTab.session!.history : sourceSession.history);
+    expect(tabs.tabs.map((tab) => tab.id)).toEqual(['source', 'target']);
+    expect(tabs.tabs[1]).toMatchObject({ dirty: true, session: { document: target, history: targetTab.session!.history } });
   });
 
   it('refuses a copy if the document changed after the close choice', async () => {

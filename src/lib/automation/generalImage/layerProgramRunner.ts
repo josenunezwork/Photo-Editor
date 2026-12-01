@@ -1282,6 +1282,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           const workingCrop = sliceRgbCrop(current, effectiveMatte.roi);
           const alpha = (cached.patchAlpha ?? effectiveMatte.alpha).slice();
           const patchWriteLimit = scopedNativeLimit(alpha);
+          if (cached.nativeReplay?.kind === 'smooth-surface' && !patchWriteLimit) {
+            throw new LayerSourceRefusedError(layer.id, 'fill:match-ring', 'The smooth surface has no native write scope.');
+          }
           const targetCoverage = measureTargets(cached.raster);
           retainedPatches.push(Object.freeze({
             section,

@@ -389,6 +389,7 @@ export type StandardLayerEdgeReplay =
   | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>
   | Readonly<{ kind: 'seam'; continuation: NonNullable<RgbCrop['seamContinuation']> }>
   | Readonly<{ kind: 'rail'; extrusion: NonNullable<RgbCrop['railExtrusion']>; excluded: Uint8Array }>
+  | Readonly<{ kind: 'smooth-surface'; witness: import('./sources/fillSource').SmoothSurfaceWitness }>
   | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{

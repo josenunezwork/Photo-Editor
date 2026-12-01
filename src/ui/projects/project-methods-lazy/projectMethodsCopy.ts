@@ -523,7 +523,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   previewUnavailable: 'The result preview couldn’t be loaded.',
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
-  stalePhoto: 'This photo changed. Run the look again.',
+  stalePhoto: 'This photo changed after the look read it.',
   editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
   peerBusy: 'Being changed in another tab…',
   redoneCanKeep: 'This result is redone in the editor but not saved. Keep it here to save it, or undo it in the editor.',
@@ -955,7 +955,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   },
   'source-changed': {
     title: 'Photo changed during the run',
-    fix: 'Try again so the look reads the latest version of the photo.',
+    fix: 'Apply the look again to prepare a draft from the current saved photo.',
   },
   'not-processed': {
     title: 'Not reached before the run stopped',

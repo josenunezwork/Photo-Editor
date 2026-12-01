@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
-import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { PixelRect, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fitRailExtrusion, renderRailExtrusion } from './railExtrusion';
 import { continueSeam } from './seamContinuation';
 import { SourceUnavailableError, type SourcePlugin } from './types';
@@ -212,6 +212,193 @@ export function fillAgreedSurround(crop: RgbCrop, alpha: Uint8Array, limit?: Uin
       writes[i] = write;
     }
   });
+  return writes.some(Boolean) ? { crop: { ...crop, data }, alpha: writes } : null;
+}
+
+type Plane = NonNullable<ReturnType<typeof fitLinearPlane>>;
+type SurfacePlanes = readonly [Plane, Plane, Plane];
+
+export interface SmoothSurfaceWitness {
+  readonly horizontal: SurfacePlanes;
+  readonly vertical: SurfacePlanes;
+  readonly strips: readonly PixelRect[];
+  readonly low: Rgb;
+  readonly high: Rgb;
+}
+
+export type SmoothSurfaceEvidence = 'fit' | 'withheld-horizontal' | 'withheld-vertical' | 'supported';
+
+const SURFACE_TRAIN_WIDTH = 3;
+const SURFACE_RESERVE_WIDTH = 2;
+const SURFACE_MAX_ERROR = 3;
+const SURFACE_MEAN_ERROR = 1.25;
+
+function markBounds(alpha: Uint8Array, width: number, height: number): PixelRect | null {
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    const x = i % width, y = Math.floor(i / width);
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return right >= left ? { x: left, y: top, width: right - left + 1, height: bottom - top + 1 } : null;
+}
+
+function surroundStrips(bounds: PixelRect, gap: number, thickness: number) {
+  const { x, y, width, height } = bounds;
+  return {
+    horizontal: [
+      { x: x - gap - thickness, y, width: thickness, height },
+      { x: x + width + gap, y, width: thickness, height },
+    ],
+    vertical: [
+      { x, y: y - gap - thickness, width, height: thickness },
+      { x, y: y + height + gap, width, height: thickness },
+    ],
+  };
+}
+
+function predict(plane: Plane, x: number, y: number) {
+  return plane[0] + plane[1] * x + plane[2] * y;
+}
+
+function fitStripPlanes(crop: RgbCrop, strips: readonly PixelRect[]): SurfacePlanes | null {
+  const xs: number[] = [], ys: number[] = [];
+  const values: [number[], number[], number[]] = [[], [], []];
+  for (const strip of strips) {
+    for (let y = strip.y; y < strip.y + strip.height; y++) {
+      for (let x = strip.x; x < strip.x + strip.width; x++) {
+        xs.push(x);
+        ys.push(y);
+        const offset = (y * crop.width + x) * 4;
+        for (let c = 0; c < 3; c++) values[c]!.push(crop.data[offset + c]!);
+      }
+    }
+  }
+  const r = fitLinearPlane(xs, ys, values[0]);
+  const g = fitLinearPlane(xs, ys, values[1]);
+  const b = fitLinearPlane(xs, ys, values[2]);
+  return r && g && b ? [r, g, b] : null;
+}
+
+function predictsStrips(crop: RgbCrop, strips: readonly PixelRect[], planes: SurfacePlanes) {
+  return strips.every(strip => {
+    let error = 0;
+    for (let y = strip.y; y < strip.y + strip.height; y++) {
+      for (let x = strip.x; x < strip.x + strip.width; x++) {
+        const offset = (y * crop.width + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const residual = Math.abs(crop.data[offset + c]! - predict(planes[c]!, x, y));
+          if (residual > SURFACE_MAX_ERROR) return false;
+          error += residual;
+        }
+      }
+    }
+    return error <= SURFACE_MEAN_ERROR * 3 * strip.width * strip.height;
+  });
+}
+
+/** Cross-check two independent fits on clean strips between the fits and the mark. */
+export function fitSmoothSurface(
+  crop: RgbCrop, excluded: Uint8Array, evidence?: (stage: SmoothSurfaceEvidence) => void,
+): SmoothSurfaceWitness | null {
+  evidence?.('fit');
+  if (excluded.length !== crop.width * crop.height) return null;
+  const bounds = markBounds(excluded, crop.width, crop.height);
+  if (!bounds || bounds.width < 4 || bounds.height < 4) return null;
+  const train = surroundStrips(bounds, SURFACE_RESERVE_WIDTH, SURFACE_TRAIN_WIDTH);
+  const reserve = surroundStrips(bounds, 0, SURFACE_RESERVE_WIDTH);
+  const withheld = [...reserve.horizontal, ...reserve.vertical];
+  const strips = [...train.horizontal, ...train.vertical, ...withheld];
+  const low: [number, number, number] = [255, 255, 255];
+  const high: [number, number, number] = [0, 0, 0];
+  for (const strip of strips) {
+    if (strip.x < 0 || strip.y < 0 || strip.x + strip.width > crop.width || strip.y + strip.height > crop.height) return null;
+    for (let y = strip.y; y < strip.y + strip.height; y++) {
+      for (let x = strip.x; x < strip.x + strip.width; x++) {
+        const i = y * crop.width + x;
+        if (excluded[i] || crop.data[i * 4 + 3] !== 255) return null;
+        for (let c = 0; c < 3; c++) {
+          const v = crop.data[i * 4 + c]!;
+          low[c] = Math.min(low[c]!, v);
+          high[c] = Math.max(high[c]!, v);
+        }
+      }
+    }
+  }
+  const horizontal = fitStripPlanes(crop, train.horizontal);
+  const vertical = fitStripPlanes(crop, train.vertical);
+  if (!horizontal || !vertical) return null;
+  evidence?.('withheld-horizontal');
+  const horizontalAgrees = predictsStrips(crop, [...withheld, ...train.vertical], horizontal);
+  evidence?.('withheld-vertical');
+  const verticalAgrees = predictsStrips(crop, [...withheld, ...train.horizontal], vertical);
+  if (!horizontalAgrees || !verticalAgrees) return null;
+  // An affine difference reaches its extrema at the corners. Agreement there bounds the hidden interior.
+  for (const x of [bounds.x, bounds.x + bounds.width - 1]) {
+    for (const y of [bounds.y, bounds.y + bounds.height - 1]) {
+      if (horizontal.some((plane, c) => Math.abs(predict(plane, x, y) - predict(vertical[c]!, x, y)) > 1)) return null;
+    }
+  }
+  if (horizontal.every(plane => Math.abs(plane[1] * bounds.width) + Math.abs(plane[2] * bounds.height) <= SURFACE_MAX_ERROR)) return null;
+  evidence?.('supported');
+  return { horizontal, vertical, strips, low, high };
+}
+
+/** Confirm the same source footprint on the native grid, including structure lost by downsampling. */
+export function confirmsSmoothSurface(
+  crop: RgbCrop, witness: SmoothSurfaceWitness, mapX: (x: number) => number, mapY: (y: number) => number,
+) {
+  const scaleX = mapX(1) - mapX(0), scaleY = mapY(1) - mapY(0);
+  if (scaleX <= 0 || scaleY <= 0 || scaleX > 1 || scaleY > 1) return false;
+  return witness.strips.every(strip => {
+    const left = Math.max(0, Math.ceil((strip.x - 0.5 - mapX(0)) / scaleX));
+    const top = Math.max(0, Math.ceil((strip.y - 0.5 - mapY(0)) / scaleY));
+    const right = Math.min(crop.width, Math.ceil((strip.x + strip.width - 0.5 - mapX(0)) / scaleX));
+    const bottom = Math.min(crop.height, Math.ceil((strip.y + strip.height - 0.5 - mapY(0)) / scaleY));
+    if (right <= left || bottom <= top) return false;
+    let error = 0;
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        const offset = (y * crop.width + x) * 4;
+        if (crop.data[offset + 3] !== 255) return false;
+        for (let c = 0; c < 3; c++) {
+          const v = crop.data[offset + c]!;
+          const residual = Math.max(
+            Math.abs(v - predict(witness.horizontal[c]!, mapX(x), mapY(y))),
+            Math.abs(v - predict(witness.vertical[c]!, mapX(x), mapY(y))),
+          );
+          if (residual > SURFACE_MAX_ERROR) return false;
+          error += residual;
+        }
+      }
+    }
+    return error <= SURFACE_MEAN_ERROR * 3 * (right - left) * (bottom - top);
+  });
+}
+
+export function renderSmoothSurface(
+  crop: RgbCrop, alpha: Uint8Array, limit: Uint8Array, witness: SmoothSurfaceWitness,
+  mapX = (x: number) => x, mapY = (y: number) => y,
+) {
+  if (alpha.length !== crop.width * crop.height || limit.length !== alpha.length) return null;
+  const writes = new Uint8Array(alpha.length);
+  const data = crop.data.slice();
+  for (let i = 0; i < alpha.length; i++) {
+    const offset = i * 4;
+    if (alpha[i] !== 255 || limit[i] !== 255 || crop.data[offset + 3] !== 255) continue;
+    const x = mapX(i % crop.width), y = mapY(Math.floor(i / crop.width));
+    let error = 0;
+    for (let c = 0; c < 3; c++) {
+      const value = (predict(witness.horizontal[c]!, x, y) + predict(witness.vertical[c]!, x, y)) / 2;
+      const bounded = Math.round(Math.max(witness.low[c]!, Math.min(witness.high[c]!, value)));
+      data[offset + c] = bounded;
+      error = Math.max(error, Math.abs(crop.data[offset + c]! - bounded));
+    }
+    if (error > SURFACE_MAX_ERROR) writes[i] = 255;
+  }
   return writes.some(Boolean) ? { crop: { ...crop, data }, alpha: writes } : null;
 }
 
