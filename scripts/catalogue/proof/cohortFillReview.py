@@ -86,10 +86,10 @@ def review(batch, out, fixed_path, catalogue_path):
             right = rgba(child(folder, "cohort.png"))
         else:
             left = right = source
-        if np.count_nonzero(np.any(left != right, axis=-1)) != (engine.get("edgeContinuation") or {}).get(
-            "native", {}
-        ).get("changed", 0):
-            raise ValueError(f"Paired draft changes do not match the edge continuation receipt for {case}")
+        rail = engine.get("railExtrusion")
+        changed = rail["nativeChanged"] if rail else (engine.get("edgeContinuation") or {}).get("native", {}).get("changed", 0)
+        if np.count_nonzero(np.any(left != right, axis=-1)) != changed:
+            raise ValueError(f"Paired draft changes do not match the structural fill receipt for {case}")
         boxes = fixed_boxes.get(case)
         if not boxes:
             boxes = crop_boxes(models[row["cohort"]].glyph, Placement(**row["registration"]), source.shape)

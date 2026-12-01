@@ -16,9 +16,11 @@ const { values } = parseArgs({ options: {
   bank: { type: 'string' }, image: { type: 'string' }, out: { type: 'string' },
   neighbours: { type: 'boolean' }, saved: { type: 'boolean' }, only: { type: 'string' }, artwork: { type: 'string' },
   'continue-edges': { type: 'boolean' },
+  'rail-extrusion': { type: 'boolean' },
   'timeout-seconds': { type: 'string', default: '300' },
 } });
 if (!values.bank || !values.image || !values.out) throw new Error('Supply a development bank, local image and new output directory.');
+if (values['continue-edges'] && values['rail-extrusion']) throw new Error('Measure one structural fill at a time.');
 const timeoutSeconds = Number(values['timeout-seconds']);
 if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600) {
   throw new Error('The measurement timeout must be a whole number of seconds (1–3600).');
@@ -82,8 +84,9 @@ async function replayRow(row: typeof manifest[number]) {
         }
       },
     };
-    return runCatalogueRemoval(item, directory, worker, ground, support, AbortSignal.timeout(timeoutSeconds * 1000),
-      values['continue-edges'] === true && arm === 'cohort');
+    return runCatalogueRemoval(item, directory, worker, ground, support, AbortSignal.timeout(timeoutSeconds * 1000), {
+      continueEdges: values['continue-edges'] === true && arm === 'cohort', railExtrusion: values['rail-extrusion'],
+    });
   }
   if (values.neighbours) {
     if (!fitted) throw new Error('Red-print case abstained before substitution.');

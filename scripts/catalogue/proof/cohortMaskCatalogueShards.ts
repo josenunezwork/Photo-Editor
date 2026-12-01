@@ -9,20 +9,25 @@ import {
 } from '../cohortMaskIO';
 
 type Results = Awaited<ReturnType<typeof replayCatalogueMaskRows>>['results'];
-type Binding = { planSha256: string; imageId: string; compareEdges?: boolean; reviewSha256?: string };
+type Binding = { planSha256: string; imageId: string; compareEdges?: boolean; compareRail?: boolean; reviewSha256?: string };
 type Shard = Binding & { maxPackedCharacters: number; retained?: number; results: Results };
 
 const { values } = parseArgs({ options: {
   input: { type: 'string' }, batch: { type: 'string' }, image: { type: 'string' }, arm: { type: 'string' },
   shard: { type: 'string' }, shards: { type: 'string' }, finish: { type: 'boolean' }, resume: { type: 'boolean' },
   'compare-edges': { type: 'boolean' }, 'fixed-review': { type: 'string' }, 'validate-only': { type: 'boolean' },
+  'compare-rail': { type: 'boolean' },
 } });
 const arm = values.arm;
 const count = Number(values.shards);
 const index = Number(values.shard);
+const compareEdges = values['compare-edges'] === true;
+const compareRail = values['compare-rail'] === true;
+const compare = compareRail ? 'rail' : compareEdges ? 'edges' : undefined;
 if (!values.batch || !values.image || !values.input || (arm !== 'main' && arm !== 'cohort')
     || !Number.isSafeInteger(count) || count < 1 || (values.finish && (values.shard !== undefined || values.resume))
-    || (values['validate-only'] && !values.finish) || (values['compare-edges'] && arm !== 'cohort')
+    || (values['validate-only'] && !values.finish) || (compare && arm !== 'cohort') || (compareEdges && compareRail)
+    || (compareRail && values.finish && !values['validate-only'])
     || (!values.finish && (!Number.isSafeInteger(index) || index < 0 || index >= count))) {
   throw new Error('Supply development input and batch, local image, main or cohort arm, and shard index/count or --finish. Use --resume for a started shard.');
 }
@@ -32,12 +37,12 @@ const imageId = await resolveLocalRemovalWorker(values.image);
 const planBytes = await readFile(await developmentPath(join(out, 'mask-plan.json')));
 const planSha256 = createHash('sha256').update(planBytes).digest('hex');
 const { rows } = JSON.parse(planBytes.toString('utf8')) as { rows: (CatalogueMaskCase & { sha: string })[] };
-const compareEdges = values['compare-edges'] === true;
 const reviewBytes = values['fixed-review'] && await readFile(await developmentPath(values['fixed-review']));
 const reviewSha256 = reviewBytes ? createHash('sha256').update(reviewBytes).digest('hex') : undefined;
-const binding = { planSha256, imageId, compareEdges, reviewSha256 } satisfies Binding;
+const binding = { planSha256, imageId, compareEdges, compareRail, reviewSha256 } satisfies Binding;
 const matches = (saved: Binding) => saved.planSha256 === planSha256 && saved.imageId === imageId
-  && (saved.compareEdges ?? false) === compareEdges && saved.reviewSha256 === reviewSha256;
+  && (saved.compareEdges ?? false) === compareEdges && (saved.compareRail ?? false) === compareRail
+  && saved.reviewSha256 === reviewSha256;
 
 async function read<T>(name: string): Promise<T> {
   return JSON.parse(await readFile(await developmentPath(join(out, name)), 'utf8')) as T;
@@ -59,7 +64,7 @@ async function exists(name: string) {
     });
 }
 
-const baseline = arm === 'cohort' && !compareEdges
+const baseline = arm === 'cohort' && !compare
   ? await read<Record<string, { accepted: boolean }>>('main-validation.json') : {};
 const selected = rows.filter(row => row.case && (arm === 'main' || (row.cohort && !row.reason && !baseline[row.case.id]?.accepted)));
 const ids = selected.map(row => row.case!.id);
@@ -96,12 +101,12 @@ if (!values.finish) {
       const receipt = join('cases', id, `${arm}-result.json`);
       if (await exists(receipt)) {
         const result = await read<Results[string]>(receipt);
-        if (Boolean(result.route) !== await exists(artifact) || (compareEdges && Boolean(result.route) !== await exists(reference))) {
+        if (Boolean(result.route) !== await exists(artifact) || (compare && Boolean(result.route) !== await exists(reference))) {
           throw new Error(`Incomplete draft receipt for ${id}.`);
         }
         retained[id] = result;
       } else {
-        for (const partial of compareEdges ? [artifact, reference] : [artifact]) {
+        for (const partial of compare ? [artifact, reference] : [artifact]) {
           if (!(await exists(partial))) continue;
           const interrupted = await developmentPath(join(out, partial.replace(/\.png$/, `-interrupted-${Date.now()}.png`)), true);
           await rename(await developmentPath(join(out, partial)), interrupted);
@@ -112,7 +117,7 @@ if (!values.finish) {
     await write(start, binding);
   }
   const pending = partRows.filter(row => !retained[row.case!.id]);
-  const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, pending, compareEdges);
+  const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, pending, { compare });
   await write(shardFile(arm, index), {
     ...binding, maxPackedCharacters, retained: Object.keys(retained).length, results: { ...retained, ...results },
   } satisfies Shard);
@@ -136,8 +141,12 @@ if (!values.finish) {
   await write(`${arm}-engine.json`, results);
   const args = ['--input', input, '--out', out];
   await cohortMaskPython(['validate', ...args, '--arm', arm]);
-  if (compareEdges) {
-    await write('cohort-before-engine.json', results);
+  if (compare) {
+    const controls = compareRail ? Object.fromEntries(Object.entries(results).map(([id, stats]) => [id, {
+      ...stats, hardChecks: stats.railExtrusion?.controlPassed ?? stats.hardChecks,
+      route: stats.railExtrusion ? stats.railExtrusion.controlRoute : stats.route,
+    }])) : results;
+    await write('cohort-before-engine.json', controls);
     await cohortMaskPython(['validate', ...args, '--arm', 'cohort-before']);
   }
   if (values['validate-only']) {

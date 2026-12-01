@@ -53,3 +53,11 @@ it('requires the explicit text catalogue opt-in for a cohort mask worker', async
   await expect(execute(process.execPath, [...args, '--remove-shared-overlay', '--text-census', 'dev-census.json',
     '--text-artwork', 'example-text', '--report', 'some-report.json'], { env })).rejects.toThrow('Cohort mask removal requires');
 });
+
+it('only admits rail extrusion with an explicitly enabled cohort mask worker', async () => {
+  const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', 'development-input',
+    '--out', 'new-output', '--remove-shared-overlay', '--rail-extrusion'];
+  await expect(execute(process.execPath, args, { env })).rejects.toThrow('--rail-extrusion requires --cohort-mask-engine');
+  await expect(execute(process.execPath, [...args, '--cohort-mask-engine', 'local-removal'], { env }))
+    .rejects.toThrow('Cohort mask removal requires');
+});

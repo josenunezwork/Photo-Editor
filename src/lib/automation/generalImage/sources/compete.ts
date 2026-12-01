@@ -144,6 +144,13 @@ export interface LayerCompetitionResult {
   readonly rankDecision: CandidateRankDecision | null;
 }
 
+export interface RailCompetitionAttempt {
+  readonly control: RenderedLayerCandidate | undefined;
+  readonly outcome: 'unwitnessed' | 'no-permitted-change' | 'existing-continuity' | 'hard-checks' | 'selected';
+  readonly cropPixels: number;
+  readonly milliseconds: number;
+}
+
 /** True strictly for on-device Sources (never paid generative image-service Sources). */
 export function isOnDeviceSource(source: Source): boolean {
   return !('generative' in source);
@@ -412,6 +419,7 @@ export interface RunLayerCompetitionInput {
   readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
   readonly structuralExclusion?: Uint8Array;
+  readonly railExtrusion?: { readonly onAttempt?: (attempt: RailCompetitionAttempt) => void };
   readonly sandboxConcurrency?: number;
   readonly sharePreviews: boolean;
   readonly rankCandidates?: CandidateRankerFn;
@@ -490,12 +498,18 @@ async function competeStructuralFill(
   const source = { fill } as const;
   const sourceKind = describeSourceKind(source);
   if (!matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
+  const started = performance.now();
+  const report = (outcome: RailCompetitionAttempt['outcome']) => {
+    if (fill === 'extrude-rail') input.railExtrusion?.onAttempt?.({
+      control: winner, outcome, cropPixels: crop.width * crop.height, milliseconds: performance.now() - started,
+    });
+  };
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
       input.structuralExclusion);
   } catch (error) {
-    if (error instanceof SourceUnavailableError) return;
+    if (error instanceof SourceUnavailableError) return report('unwitnessed');
     throw error;
   }
   const { nativeReplay } = composited;
@@ -504,18 +518,21 @@ async function competeStructuralFill(
   // Protected pixels can be useful context. Their colour never enters the retained write footprint.
   const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
   const raster = limit ? constrainMatteWrites(baseRaster, composited.raster, matte.roi, alpha) : composited.raster;
-  if (nativeReplay.kind === 'rail' && !missesWitnessedRail(baseRaster, raster, matte.roi, alpha, nativeReplay.extrusion)) return;
+  if (nativeReplay.kind === 'rail' && !missesWitnessedRail(baseRaster, raster, matte.roi, alpha, nativeReplay.extrusion)) {
+    return report('no-permitted-change');
+  }
   if (winner?.score.passedHardChecks) {
     const missed = nativeReplay.kind === 'rail'
       ? missesWitnessedRail(winner.raster, raster, matte.roi, alpha, nativeReplay.extrusion)
       : missesWitnessedSeam(winner.raster, raster, matte.roi, alpha, nativeReplay.continuation);
-    if (!missed) return;
+    if (!missed) return report('existing-continuity');
   }
   const score = scoreLayerCandidate({
     kind: 'removal', before: baseRaster, after: raster, matte,
     personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
   });
-  if (!score.passedHardChecks) return;
+  if (!score.passedHardChecks) return report('hard-checks');
+  report('selected');
   return Object.freeze({
     proposal: Object.freeze({
       id: `${layer.id}:${fill}`,
@@ -673,7 +690,7 @@ export async function runLayerCompetition(
   // and does not add previews to the reviewer request or compete with an already continuous edge.
   if (kind === 'removal') {
     const seam = await competeStructuralFill(input, rgbCrop, winner, 'continue-seam');
-    const rail = await competeStructuralFill(input, rgbCrop, seam ?? winner, 'extrude-rail');
+    const rail = input.railExtrusion && await competeStructuralFill(input, rgbCrop, seam ?? winner, 'extrude-rail');
     const continuation = rail ?? seam;
     if (input.signal?.aborted) return null;
     if (continuation) {

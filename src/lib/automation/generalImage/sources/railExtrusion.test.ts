@@ -59,11 +59,29 @@ const localSource: RunSourceFn = (source, ...args) => {
   return runSource(source, ...args);
 };
 
+it('does not fit a rail in the default removal competition', async () => {
+  const { marked, matte } = fixture(0);
+  const fit = vi.spyOn(railExtrusion, 'fitRailExtrusion');
+  try {
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals, sharePreviews: false,
+    });
+    expect(fit).not.toHaveBeenCalled();
+    expect(result?.winner.proposal.sourceKind).toBe('fill:match-ring');
+  } finally {
+    fit.mockRestore();
+  }
+});
+
 it.each([0, 0.41, Math.PI / 2])('continues a multi-band moulding at angle %s in removal competition', async angle => {
   const { marked, matte, truth } = fixture(angle);
+  const onAttempt = vi.fn();
   const result = await runLayerCompetition({
     layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals, sharePreviews: false,
+    railExtrusion: { onAttempt },
   });
+  expect(onAttempt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'selected',
+    control: expect.objectContaining({ proposal: expect.objectContaining({ sourceKind: 'fill:match-ring' }) }) }));
   expect(result?.winner.proposal.sourceKind).toBe('fill:extrude-rail');
   expect(result?.winner.nativeReplay?.kind).toBe('rail');
   expect(truthError(result!.winner.raster, truth, matte.alpha)).toBeLessThan(4);
@@ -92,6 +110,7 @@ it('rejects a perpendicular corner with a bilateral profile that would otherwise
   expect(railExtrusion.fitRailExtrusion(crop, matte.alpha)).toBeNull();
   const result = await runLayerCompetition({
     layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals, sharePreviews: false,
+    railExtrusion: {},
   });
   expect(result?.winner.proposal.sourceKind).toBe('fill:match-ring');
 });
@@ -107,6 +126,7 @@ it('preserves a passing draft that already continues the moulding', async () => 
   try {
     const result = await runLayerCompetition({
       layer, intent: 'Remove the label.', baseRaster: marked, matte, proposals, sharePreviews: false,
+      railExtrusion: {},
       runSource: (source, ...args) => 'op' in source ? { ...truth, roi: matte.roi } : localSource(source, ...args),
     });
     expect(fit).toHaveReturnedWith(expect.objectContaining({ shift: expect.any(Number) }));
@@ -117,7 +137,7 @@ it('preserves a passing draft that already continues the moulding', async () => 
   }
 });
 
-it('keeps protected and partially permitted neighbours unchanged through Ask and native publication', async () => {
+it('keeps protected and partially permitted neighbours unchanged through explicit rail fill and native publication', async () => {
   const working = fixture(0.13);
   const native = fixture(0.13, 457, 411);
   const masks = ({ marked, truth, matte }: ReturnType<typeof fixture>) => {
@@ -156,7 +176,7 @@ it('keeps protected and partially permitted neighbours unchanged through Ask and
   };
   const program: LayerProgram = {
     programId: 'rail', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [],
-    pre: [{ ...layer, protect: { part: 'handle' } }], post: [], reframe: null, attempts: [],
+    pre: [{ ...layer, protect: { part: 'handle' }, source: { fill: 'extrude-rail' } }], post: [], reframe: null, attempts: [],
     intent: [{ id: 'remove-label', layerId: layer.id, say: 'Remove the label.' }],
   };
   const draft = vi.fn();

@@ -29,6 +29,7 @@ async function main() {
   let onError: 'report-and-continue' | 'fail' | undefined;
   let wholeSet = false;
   let removeSharedOverlay = false;
+  let railExtrusion = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
@@ -40,6 +41,7 @@ async function main() {
     }
     if (key === '--resume' && !resume) { resume = true; continue; }
     if (key === '--remove-shared-overlay' && !removeSharedOverlay) { removeSharedOverlay = true; continue; }
+    if (key === '--rail-extrusion' && !railExtrusion) { railExtrusion = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
     if (key.startsWith('--tone-anchors=')) {
       const mode = key.slice('--tone-anchors='.length);
@@ -57,13 +59,14 @@ async function main() {
   if (!out) throw new Error('--out required');
   const textCensus = options.get('--text-census'), textArtwork = options.get('--text-artwork');
   const cohortMaskEngine = options.get('--cohort-mask-engine');
+  if (railExtrusion && !cohortMaskEngine) throw new Error('--rail-extrusion requires --cohort-mask-engine');
   if (cohortMaskEngine) {
     const input = options.get('--input');
     if (!removeSharedOverlay || !input || !textCensus || !textArtwork || options.size !== 5 || wholeSet || toneAnchors) {
       throw new Error('Cohort mask removal requires --remove-shared-overlay, --input, --out, --text-census, --text-artwork and a local worker image.');
     }
     const { removeCatalogueCohortMask } = await import('./cohortMaskIO');
-    process.stdout.write(await removeCatalogueCohortMask(input, out, textCensus, textArtwork, cohortMaskEngine));
+    process.stdout.write(await removeCatalogueCohortMask(input, out, textCensus, textArtwork, cohortMaskEngine, railExtrusion));
     return;
   }
   if (textCensus || textArtwork) {
