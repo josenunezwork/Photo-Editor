@@ -1437,6 +1437,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           const resolveNativeMatte = (output: Size): ResolvedMatte | null => {
             const nativeFrame = nativeFrameFor(output);
             const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
+            if (nativeAtlas.nativeSize.width !== output.width || nativeAtlas.nativeSize.height !== output.height) return null;
             const nativeUser = nativeFrame
               ? reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, output) : input.userPermissionMask;
             const resolved = resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi');

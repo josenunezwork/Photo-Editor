@@ -227,14 +227,17 @@ export function applyRetainedMaskedPatch(
     const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
     return renderPhysicalRecolor(current, crop, alpha, replay.settings).raster;
   }
-  if (replay?.kind === 'surface-asset' || replay?.kind === 'match-ring' || replay?.kind === 'device-donor') {
+  const resolvedNative = (replay?.kind === 'surface-asset' || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')
+    ? replay.resolveNativeMatte?.(current) ?? null
+    : null;
+  if (replay?.kind === 'surface-asset'
+    || ((replay?.kind === 'match-ring' || replay?.kind === 'device-donor') && resolvedNative)) {
     if (permission && permission.length !== current.width * current.height) return current;
-    const resolved = replay.resolveNativeMatte?.(current);
-    if (replay.resolveNativeMatte && !resolved) return current;
-    const roi = resolved ? resolved.roi : nativeRoi;
+    if (replay.kind === 'surface-asset' && replay.resolveNativeMatte && !resolvedNative) return current;
+    const roi = resolvedNative ? resolvedNative.roi : nativeRoi;
     if (roi.width === 0 || roi.height === 0) return current;
-    const alpha = (resolved
-      ? resolved.alpha
+    const alpha = (resolvedNative
+      ? resolvedNative.alpha
       : step.mask ? project(step.mask) : new Uint8Array(roi.width * roi.height).fill(255)).slice();
     const stepLimit = step.nativeWriteLimit?.(roi, current);
     const fillReplay = replay.kind === 'match-ring' || replay.kind === 'device-donor';
@@ -275,7 +278,7 @@ export function applyRetainedMaskedPatch(
       }).raster;
       return constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha);
     }
-    const band = resolved ? resolved.band : step.band ? project(step.band) : new Uint8Array(roi.width * roi.height);
+    const band = resolvedNative!.band;
     let effectiveLimit = stepLimit ? stepLimit.slice() : undefined;
     if (permission) {
       effectiveLimit ??= new Uint8Array(roi.width * roi.height).fill(255);
@@ -295,7 +298,7 @@ export function applyRetainedMaskedPatch(
     }
     let composited: RgbaImage;
     try {
-      composited = renderNativeMatchRing(crop, { roi, alpha: fillAlpha, band, edge: resolved?.edge }, current, step.detail, replay.kind);
+      composited = renderNativeMatchRing(crop, { roi, alpha: fillAlpha, band, edge: resolvedNative!.edge }, current, step.detail, replay.kind);
     } catch (error) {
       if (error instanceof SourceUnavailableError) return current;
       throw error;
