@@ -189,3 +189,25 @@ same native validator in a separate output directory. All 12 were refused
 because their draft changed pixels outside the fitted footprint. This
 is a partial catalogue result. The production output directory had not
 entered validation at this point.
+
+### Ordinary-draft visual snapshot
+
+I compared the whole-image overviews and six unscaled crops for the first
+ten available cases from the fixed review list. This snapshot covers the
+ordinary draft against the original. The paired cohort review is pending.
+Each artwork had one better and four worse ordinary drafts in this subset.
+
+| Catalogue case suffix | Artwork | Ordinary vs input | Visible cause or detail |
+| --- | --- | --- | --- |
+| 0083 | Diagonal | Worse | A white-to-gray fill erased most of the cabinet, labels and slots. A pale diagonal remained. |
+| 0046 | Diagonal | Worse | A rectangular patch erased locks and door numbers and stretched vertical trim into repeated stripes. |
+| 0135 | Diagonal | Better | Mark largely removed with door seams, labels and hardware visible. Faint residue remains. |
+| 0155 | Diagonal | Worse | White fill erased almost the entire tan cabinet middle, including plates and dark openings. |
+| 0005 | Diagonal | Worse | A pale slab replaced the dark unit's middle, with gray letter ghosts and missing caption detail. |
+| 0106 | Stacked | Worse | A horizontal patch cut through the cabinet and copied the wrong plate and door trim into the edited area. |
+| 0086 | Stacked | Worse | White fragments and copied plate and trim details broke the numbered doors. |
+| 0089 | Stacked | Worse | Raised letter outlines remained, with mismatched trim and pale blotches across the doors. |
+| 0012 | Stacked | Better | Mark substantially reduced on a plain rear panel. Small seams and faint glyph outlines remain. |
+| 0027 | Stacked | Worse | Bright blocks and broken seams removed plate and hardware detail across the central doors. |
+
+The snapshot sheets are under `.tmp/p32measure/catalogue-main-review/`.
