@@ -36,6 +36,16 @@ describe('askKeyAction', () => {
     expect(askKeyAction(event('k', document.getElementById('c')), surface)).toBe('keep');
   });
 
+  it('leaves the Ask composer with Escape even when it contains unsent words', () => {
+    document.body.innerHTML = '<section id="s"><textarea data-ask-composer="true">make it warmer</textarea></section>';
+    const surface = document.getElementById('s');
+    const composer = surface!.querySelector('textarea');
+    expect(askKeyAction(event('Escape', composer), surface)).toBe('leave-field');
+    expect(askKeyAction(event('Escape', composer, { keyCode: 229 }), surface)).toBeNull();
+    expect(askKeyAction(event('Escape', composer, { ctrlKey: true }), surface)).toBeNull();
+    expect(askKeyAction(event('k', composer), surface)).toBeNull();
+  });
+
   it('leaves chords and input-method composition alone', () => {
     document.body.innerHTML = '<section id="s"><button id="b">Chip</button></section>';
     const surface = document.getElementById('s'), button = document.getElementById('b');

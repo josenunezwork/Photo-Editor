@@ -17,12 +17,14 @@ import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverage
 import {
   generalImageFrameMarginPixels,
   generalImageFramePreviewSize,
+  generalImagePerspectivePreviewSize,
   isProportionalEnlargement,
   layerPhotoReframeSize,
   layerPhotoReframeUsesWorkingGrid,
   planGeneralImageExpansion,
   sameFrameSize,
 } from './framing';
+import { planSelectiveCrop } from './selectiveCrop';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 import { backgroundReviewTarget, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
@@ -231,6 +233,15 @@ export function deriveReframeChecks(
       kind: 'intent-met',
       deterministic: false,
       description: 'The straightened frame keeps verticals level without awkward cropping.',
+    });
+  } else if (reframe.kind === 'crop' || reframe.kind === 'perspective') {
+    push({
+      primitive: 'composition',
+      kind: 'intent-met',
+      deterministic: false,
+      description: reframe.kind === 'crop'
+        ? 'The crop keeps the requested subject or detail intact with appropriate margins.'
+        : 'Vertical lines stand straight and the crop preserves the room composition.',
     });
   } else {
     push({
@@ -817,6 +828,7 @@ export interface ProgramMeasuredVerificationInput {
   /** Native requested output size when `after` is a working preview of a reframed program. */
   readonly requestedOutputSize?: Readonly<{ width: number; height: number }> | null;
   readonly nativeSourceSize?: { readonly width: number; readonly height: number };
+  readonly cropMarks?: readonly NormRect[];
   /** Optional binary person mask on the same grid as `before`/`preReframe` for fail-closed person protection. */
   readonly personMask?: Uint8Array | null;
   readonly postPersonMask?: Uint8Array | null;
@@ -845,6 +857,12 @@ export interface ProgramMeasuredVerificationResult {
     layerEffects: Readonly<Record<string, LayerEffectMeasurement>>;
     backgroundChecks: readonly BackgroundReviewKind[];
   }>;
+}
+
+function expectedCropSize(source: Pick<Raster, 'width' | 'height'>, spec: Extract<ReframeSpec, { kind: 'crop' }>,
+  marks: readonly NormRect[] | undefined) {
+  const geometry = planSelectiveCrop(source, spec, marks);
+  return 'transform' in geometry ? geometry.transform.output : null;
 }
 
 function expectedUpscaleSize(
@@ -1072,20 +1090,24 @@ export function evaluateProgramMeasuredChecks(
   if (program.reframe) {
     const reframe = program.reframe;
     const expansion = reframe.kind === 'frame' ? reframe.expand : undefined;
+    const perspective = reframe.kind === 'perspective';
     const nativeSource = input.nativeSourceSize ?? before;
     const expected = expansion ? {
       width: nativeSource.width + expansion.left + expansion.right,
       height: nativeSource.height + expansion.top + expansion.bottom,
     } : reframe.kind === 'upscale' ? expectedUpscaleSize(nativeSource, reframe, input.requestedOutputSize)
-      : layerPhotoReframeSize(reframe, nativeSource);
+      : reframe.kind === 'crop' ? expectedCropSize(nativeSource, reframe, input.cropMarks)
+        : perspective ? input.requestedOutputSize : layerPhotoReframeSize(reframe, nativeSource);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
 
     if (expected) {
       const expectedPreview = expansion ? planGeneralImageExpansion(before, nativeSource, expansion)?.output
-        : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
-      const workingGrid = !expansion && reframe.kind !== 'upscale' && layerPhotoReframeUsesWorkingGrid(reframe, before);
+        : perspective ? generalImagePerspectivePreviewSize(before, expected)
+          : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
+      const workingGrid = !expansion && reframe.kind !== 'upscale' && reframe.kind !== 'crop' && !perspective
+        && layerPhotoReframeUsesWorkingGrid(reframe, before);
       const previewMatches = (expectedPreview && sameFrameSize(after, expectedPreview))
         || sameFrameSize(after, expected) || (workingGrid && sameFrameSize(after, before));
       const matchesRequestedSize = actualWidth === expected.width && actualHeight === expected.height && previewMatches;

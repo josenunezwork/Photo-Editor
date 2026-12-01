@@ -60,6 +60,7 @@ export type ReviewLayerKind =
   | 'patch-asset'
   | 'patch-generative'
   | 'reframe-frame'
+  | 'reframe-crop'
   | 'reframe-straighten'
   | 'reframe-upscale'
   | 'unknown';
@@ -72,6 +73,7 @@ export const REVIEW_LAYER_KINDS: readonly ReviewLayerKind[] = Object.freeze([
   'patch-asset',
   'patch-generative',
   'reframe-frame',
+  'reframe-crop',
   'reframe-straighten',
   'reframe-upscale',
   'unknown',
@@ -112,7 +114,8 @@ export function layerKindOf(layer: Layer): ReviewLayerKind {
 /** Classifies a `ReframeSpec` into its D4 calibration layer kind. */
 export function reframeKindOf(reframe: ReframeSpec): ReviewLayerKind {
   if (reframe.kind === 'frame') return 'reframe-frame';
-  if (reframe.kind === 'straighten') return 'reframe-straighten';
+  if (reframe.kind === 'crop') return 'reframe-crop';
+  if (reframe.kind === 'straighten' || reframe.kind === 'perspective') return 'reframe-straighten';
   return 'reframe-upscale';
 }
 

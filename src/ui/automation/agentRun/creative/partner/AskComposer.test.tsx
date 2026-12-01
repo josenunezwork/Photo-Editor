@@ -134,7 +134,7 @@ describe('AskComposer input and composition', () => {
     } finally { now.mockRestore(); }
   });
 
-  it('recalls only from an empty box, returns with Down, and clears before Escape bubbles', () => {
+  it('recalls only from an empty box and preserves edited and recalled words on Escape', () => {
     const bubble = vi.fn();
     const submit = vi.fn();
     function Harness() {
@@ -164,10 +164,15 @@ describe('AskComposer input and composition', () => {
     fireEvent.keyDown(field, { key: 'ArrowDown' });
     expect(field.value).toBe('warmer');
     fireEvent.keyDown(field, { key: 'Escape' });
-    expect(field.value).toBe('');
-    expect(bubble).not.toHaveBeenCalled();
-    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field.value).toBe('warmer');
     expect(bubble).toHaveBeenCalledOnce();
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field.value).toBe('warmer');
+    expect(bubble).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(field.value).toBe('');
     expect(submit).toHaveBeenCalledOnce();
   });
 
@@ -238,9 +243,12 @@ describe('AskComposer input and composition', () => {
   it('keeps ordinary editing and shortcut keys inside the dock', () => {
     const bubble = vi.fn();
     render(<div onKeyDown={bubble}><AskComposer {...props()} /></div>);
+    const field = screen.getByRole('textbox');
     for (const key of ['b', 'z', 'Enter', 'ArrowDown']) {
-      fireEvent.keyDown(screen.getByRole('textbox'), { key });
+      fireEvent.keyDown(field, { key });
     }
+    fireEvent.keyDown(field, { key: 'Escape', metaKey: true });
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
     expect(bubble).not.toHaveBeenCalled();
   });
 

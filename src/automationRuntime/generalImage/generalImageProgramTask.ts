@@ -44,7 +44,9 @@ import type {
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
+import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { decodeSceneSamMasks } from '@/lib/automation/generalImage/sceneSamProtocol';
@@ -59,8 +61,9 @@ import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/op
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { type GeneralImageFramedServiceInput, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
-import { unwarpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
+import { unwarpRetainedFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import { renderRetainedOperationFrame } from '@/lib/automation/generalImage/operationPlanRunner';
+import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
@@ -656,6 +659,10 @@ export function createGeneralImageProgramTask<RequestToken>(
           },
         };
       }
+      if (captured.assets.length === 1 && !captured.areaEdit && !captured.canonicalRegionKey && !captured.canonicalRegion
+        && !userMask && !captured.selectedMethods?.length && readPerspectiveStraightenRequest(captured.goal) === 'crop') {
+        scene = Object.freeze({ ...scene, perspective: true });
+      }
       const memoryTier = Boolean(worker.runLayerSource && status.layerSources?.length) || hasWorkerSam ? 'paired-worker' : 'browser-only';
       const personProtectionResolvable =
         hasWorkerSam || atlas.isReliable({ part: 'person' }) || Boolean(options.layerProgramHooks?.groundQuery);
@@ -807,18 +814,6 @@ export function createGeneralImageProgramTask<RequestToken>(
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
     activeSession.pendingForcedRepairDoubt = null;
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
-    const groundQueryFn: PartQueryResolver =
-      options.layerProgramHooks?.groundQuery
-      ?? (activeSession.sceneModel
-        ? createSceneModelQueryResolver(activeSession.sceneModel)
-        : entry =>
-            Object.freeze({
-              kind: 'missing' as const,
-              id: entry.id,
-              query: entry.query,
-              noun: entry.query.kind === 'find' ? entry.query.noun : entry.id,
-              reason: 'Scene model unavailable for query grounding.',
-            }));
     // ── 2. Source dispatch ────────────────────────────────────────────
     const canUseImageService = () => status.imageService !== null && ports.imageServiceCapacity(true);
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
@@ -883,7 +878,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         throw new SourceUnavailableError('source:generative', 'The layer has no permitted pixels.');
       }
       const effectiveAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
-      const originalAlpha = frame ? unwarpGeneralImageFrameMask(stageAlpha, frame.transform) : stageAlpha;
+      const originalAlpha = frame ? unwarpRetainedFrameMask(stageAlpha, frame) : stageAlpha;
       const wholePhotoRequested = effectiveAreaOrigin !== 'person' && (
         generativeRegionRequiresGrant(originalAlpha)
         || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
@@ -1331,6 +1326,38 @@ export function createGeneralImageProgramTask<RequestToken>(
       ? { alpha: canonical.alpha8, size: canonical } : null);
 
     if (!current()) return;
+
+    const readOperationCrop = canvas.readOperationCrop?.bind(canvas);
+    const binding = captured.binding;
+    const scopedCapture = !!(userMask || captured.areaEdit || canonical || captured.canonicalRegionKey);
+    const markGrid = writePermissionMask?.size ?? nativeSize;
+    const nativeMarkRead: NativeMarkRead | undefined = binding && readOperationCrop && (!scopedCapture || writePermissionMask)
+      ? {
+          size: markGrid,
+          read: async (roi, readSignal) => {
+            if (!current() || readSignal.aborted) return null;
+            const rgba = await readOperationCrop(binding, roi, readSignal);
+            return current() && !readSignal.aborted ? rgba : null;
+          },
+          ...(writePermissionMask ? { permission: writePermissionMask.alpha } : {}),
+          ...(writePermissionMask && captured.areaOrigin === 'person' && userPermissionMask ? {
+            selectionBounds: () => {
+              const { alpha, size } = userPermissionMask;
+              const box = maskBoundingBox(alpha, size.width, size.height, 128);
+              return box ? pixelBoxToNormalizedBox(box, size) : null;
+            },
+          } : {}),
+        } : undefined;
+    const groundQueryFn: PartQueryResolver = options.layerProgramHooks?.groundQuery
+      ?? (activeSession.sceneModel
+        ? createSceneModelQueryResolver(activeSession.sceneModel, nativeMarkRead)
+        : entry => Object.freeze({
+            kind: 'missing' as const,
+            id: entry.id,
+            query: entry.query,
+            noun: entry.query.kind === 'find' ? entry.query.noun : entry.id,
+            reason: 'Scene model unavailable for query grounding.',
+          }));
 
     let latestCandidate: GeneralImageCandidate | null = null;
     let checkedProgram: LayerProgram | null = null;

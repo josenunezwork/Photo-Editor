@@ -2118,6 +2118,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const repairSourceHint = generativeOffered
       ? ' The deterministic draft has been reviewed. Replace the failing patch with a generative Source when the defect needs synthesized pixels (for example scene lighting, contact shadows or missing texture). Retain the grounded write area and protection for any photographed content the person wants kept. Use detail="none" when source texture would reintroduce what the person asked to remove.'
       : ' Choose a refined matte/query, a different on-device source, or a small touch-up layer with over set to the target layer id.';
+    const reframeKinds = lp.scene.perspective && !lp.scene.hasUserMask ? 'frame, crop, straighten, perspective, or upscale' : 'frame, crop, straighten, or upscale';
     const instructions = lp.mode === 'review' && lp.review
       ? lp.review.candidateLabels
         ? `${lp.review.instructions}\nReturn a layer-program-rank proposal with that decision.`
@@ -2130,7 +2131,10 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
             : `Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence.${compactLayerProgramPrompt ? ' Copy targetLayerId from repair.targetLayerId.' : ''} Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. First decide whether an available, untried operation or genuinely distinct matte or query can fix the finding. Use triedRungs, refusedRungs and repair.failedSources to avoid repeating failed approaches. For an extension-only layer keep where={part:"frame-extension"} in every replacement and leave the frame intact.${repairSourceHint}${localRemovalHint}${generativeOffered ? compositeRepairHint : ''} Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true and keeping reason and summary under 400 characters each.`
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.' + sourceHint + localRemovalHint
-            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour.${sourceHint}${selectionHint}${localRemovalHint}${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
+            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (${reframeKinds}), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour.${sourceHint}${selectionHint}${localRemovalHint}${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
+    const cropHint = lp.mode === 'plan' || lp.mode === 'diff'
+      ? ' For a tight product or detail crop, use reframe.kind=crop with a box enclosing the entire requested subject (0..10000 on the source). Margin is a fraction of the subject dimensions per side. Set width and height to requested pixels, native=true for an aspect-only pair, or both to 0 for an unconstrained native crop. Use padding=refuse unless the person allows padding. Then use auto for a plain backdrop or the requested RGB.'
+      : '';
     const metadata = lp.mode === 'review'
       ? {
           mode: lp.mode,
@@ -2155,7 +2159,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           ...(lp.steer ? { steer: lp.steer } : {}),
         };
     return {
-      instructions,
+      instructions: instructions + cropHint,
       metadata: JSON.stringify(metadata),
       previews: request.shareEvidence
         ? request.previews.map(({ assetId, role, width, height, crop, dataUrl: url }) => ({
