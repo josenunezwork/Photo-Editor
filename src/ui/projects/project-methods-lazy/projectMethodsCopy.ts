@@ -436,13 +436,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerOriginalsCopied: (count: number) => `Copied ${countNoun(count, 'file name')}.`,
   largerOriginalsCopyFailed: 'Couldn’t copy to the clipboard. Use Save as .csv instead.',
   largerOriginalsSavedCsv: (fileName: string) => `Saved ${fileName}.`,
-  keepOwnSize: (count: number) => count === 1 ? 'Keep at Its Own Size (1)' : `Keep at Their Own Size (${count})`,
-  keepingOwnSize: (done: number, total: number) => `Preparing at their own size… ${done} of ${total}`,
-  keepOwnSizeSummary: (promoted: number, total: number) => promoted === total
-    ? `Prepared ${countNoun(promoted, 'photo')} at their own size. Nothing changes until you keep them.`
-    : promoted > 0
-      ? `Prepared ${promoted} of ${countNoun(total, 'photo')} at their own size. Nothing changes until you keep them.`
-      : 'None of these photos could be kept at their own size.',
+  keepOwnSize: (count: number) => count === 1 ? 'Prepare a Draft at Its Own Size (1)' : `Prepare Drafts at Their Own Size (${count})`,
+  keepingOwnSize: (done: number, total: number) => `Preparing drafts without enlarging… ${done} of ${total}`,
+  keepOwnSizeSummary: (promoted: number, total: number) => promoted > 0
+    ? `Prepared drafts for ${promoted === total ? countNoun(promoted, 'photo') : `${promoted} of ${countNoun(total, 'photo')}`} without enlarging. Nothing changes until you choose Keep.`
+    : 'Couldn’t prepare any drafts without enlarging.',
   trySmallerResults: (count: number) => count === 1 ? 'Try a Smaller Result (1)' : `Try Smaller Results (${count})`,
   trySmallerResultsHelp: 'Try drafts at smaller sizes with this look’s proportions and enlargement limit.',
   preparingSmallerResults: (done: number, total: number) => `Preparing smaller drafts… ${done} of ${total}`,
