@@ -1,0 +1,168 @@
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
+import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { outsideWrites, removalMaskAtlas } from '../engine-eval/removalMaskAtlas';
+import {
+  groundCase, rehearseCase, replayRehearsalCandidate, type RehearsalCase, type RemovalGroundingMode,
+} from '../engine-eval/rehearseStructuredRemoval';
+import { continueCatalogueEdges } from './catalogueEdgeContinuation';
+import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
+import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+
+export interface CohortSupport {
+  readonly mask: Uint8Array;
+  readonly protectedPixels?: Uint8Array;
+  readonly ink?: CohortInk;
+}
+
+type ContinuationMetrics = Omit<ReturnType<typeof continueCatalogueEdges>, 'raster'>;
+type RailMetrics = ReturnType<typeof extrudeCatalogueCrossings>['metrics'] & {
+  controlRoute?: string;
+  controlPassed: boolean;
+};
+
+interface CatalogueRemovalOptions {
+  readonly continueEdges?: boolean;
+  readonly railExtrusion?: boolean;
+  readonly ghostSuppression?: boolean;
+}
+
+type GhostMetrics = ReturnType<typeof suppressCatalogueInkGhosts>['stats'];
+
+export async function groundCatalogueRemoval(item: RehearsalCase, directory: string, path: string,
+  mode: RemovalGroundingMode = { kind: 'classical' }) {
+  return groundCase(item, directory, mode, path);
+}
+
+export async function runCatalogueRemoval(
+  item: RehearsalCase, directory: string, worker: GeneralImageWorkerPort,
+  ground: Awaited<ReturnType<typeof groundCatalogueRemoval>>, support?: CohortSupport, signal?: AbortSignal,
+  options: CatalogueRemovalOptions = {},
+) {
+  const { native, working } = ground;
+  let result: Raster | undefined;
+  let reference: Raster | undefined;
+  let railExtrusion: RailMetrics | undefined;
+  let ghostSuppression: { preview: GhostMetrics; native: GhostMetrics } | undefined;
+  let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
+  let substitutions = 0;
+  let previewOutsideWrites = 0, nativeOutsideWrites = 0;
+  let previewAudits = 0, nativeAudits = 0, nativeReplays = 0;
+  const workerCalls: string[] = [];
+  let excludedDonorRequests = 0, donorPhaseRefusals = 0;
+  const removalMethods: Record<number, number> = {};
+  const measuredWorker: GeneralImageWorkerPort = {
+    ...worker,
+    async runLayerSource(request, signal) {
+      signal.throwIfAborted();
+      workerCalls.push(request.kind);
+      if (request.kind === 'donor' && request.donorExclusion8Base64) excludedDonorRequests++;
+      const outcome = await worker.runLayerSource!(request, signal);
+      if (request.kind === 'donor' && outcome.kind === 'refused' && outcome.reason === GENERAL_IMAGE_DONOR_PHASE_REFUSAL) {
+        donorPhaseRefusals++;
+      }
+      if (request.kind === 'remove-mark' && outcome.kind === 'pixels') {
+        const method = outcome.measurements.removalMethod;
+        if (method !== undefined) removalMethods[method] = (removalMethods[method] ?? 0) + 1;
+      }
+      signal.throwIfAborted();
+      return outcome;
+    },
+  };
+  const atlases = support && removalMaskAtlas(ground.scene.toPartAtlas(), 'planted-mark', native, working,
+    support.mask, support.protectedPixels);
+  const started = performance.now();
+  let hardChecks = false;
+  let route: string | undefined;
+  let candidates = 0;
+  const attempts = await rehearseCase(item, directory, measuredWorker, { kind: 'classical' }, undefined, {
+    ground, signal,
+    ...(atlases ? { substitute: () => { substitutions++; return atlases.atlas; } } : {}),
+    competition(competition, matte, scope) {
+      const { winner } = competition;
+      candidates = competition.candidates.length;
+      hardChecks = winner.score.passedHardChecks;
+      route = winner.proposal.sourceKind;
+      const fullSize = sameGrid(native, working);
+      const replay = (candidate: RenderedLayerCandidate) => {
+        if (fullSize) return candidate.raster;
+        nativeReplays++;
+        return replayRehearsalCandidate(candidate, matte, working, native, scope).result;
+      };
+      result = replay(winner);
+      if (atlases) {
+        let previewResult = winner.raster;
+        for (const candidate of competition.candidates) {
+          const full = candidate === winner ? result : replay(candidate);
+          previewOutsideWrites += outsideWrites(working, candidate.raster, atlases.work);
+          nativeOutsideWrites += outsideWrites(native, full, atlases.limit);
+          previewAudits++;
+          nativeAudits++;
+        }
+        if (options.railExtrusion) {
+          const repair = extrudeCatalogueCrossings({ working, draft: winner.raster, matte, permission: atlases.work,
+            protectedPixels: atlases.workProtected, ...(fullSize ? {} : { native: {
+              source: native, draft: result, permission: atlases.limit, protectedPixels: support?.protectedPixels,
+            } }) });
+          if (outsideWrites(winner.raster, repair.preview, atlases.work) || outsideWrites(result, repair.result, atlases.limit)) {
+            throw new Error('Rail crossings wrote outside the supplied mask.');
+          }
+          reference = result;
+          previewResult = repair.preview;
+          result = repair.result;
+          railExtrusion = { ...repair.metrics, controlRoute: route, controlPassed: hardChecks };
+        }
+        if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
+        if (options.continueEdges && hardChecks && route === 'op:remove-mark') {
+          const edgeStart = performance.now();
+          reference = result;
+          const { raster: preview, ...previewMetrics } = continueCatalogueEdges(
+            working, winner.raster, atlases.work, atlases.workProtected,
+          );
+          const { raster: repaired, ...nativeMetrics } = fullSize
+            ? { raster: preview, ...previewMetrics }
+            : continueCatalogueEdges(native, result, atlases.limit, support?.protectedPixels);
+          if (outsideWrites(winner.raster, preview, atlases.work) || outsideWrites(result, repaired, atlases.limit)) {
+            throw new Error('Edge continuation wrote outside the supplied mask.');
+          }
+          edgeContinuation = { preview: previewMetrics, native: nativeMetrics, seconds: (performance.now() - edgeStart) / 1000 };
+          previewResult = preview;
+          result = repaired;
+        }
+        if (options.ghostSuppression && options.railExtrusion && support?.ink) {
+          const preview = suppressCatalogueInkGhosts(working, previewResult, atlases.work, support.ink, atlases.workProtected);
+          const nativeGhost = fullSize && previewResult === result ? preview
+            : suppressCatalogueInkGhosts(native, result, atlases.limit, support.ink, support.protectedPixels);
+          if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, nativeGhost.raster, atlases.limit)) {
+            throw new Error('Ink suppression wrote outside the supplied mask.');
+          }
+          ghostSuppression = { preview: preview.stats, native: nativeGhost.stats };
+          result = nativeGhost.raster;
+        }
+      }
+    },
+  }).catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      return { routed: { reason: 'The local removal competition exceeded its time limit.' } };
+    }
+    throw error;
+  });
+  const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
+    route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
+    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, ghostSuppression,
+    refusal: attempts.routed?.reason };
+  return { result, reference, stats };
+}
+
+function sameGrid(a: Raster, b: Raster) {
+  return a.width === b.width && a.height === b.height;
+}
+
+export function unpackCohortSupport(raster: Raster): CohortSupport {
+  const pixels = raster.width * raster.height;
+  return {
+    mask: Uint8Array.from({ length: pixels }, (_, i) => raster.data[4 * i] || raster.data[4 * i + 1] ? 255 : 0),
+    protectedPixels: Uint8Array.from({ length: pixels }, (_, i) => raster.data[4 * i + 3] === 255 ? 0 : 255),
+  };
+}

@@ -17,7 +17,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModel, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
 import { proposeLayerCandidates, runLayerCompetition, type LayerCompetitionResult, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
-import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { erode } from '@/lib/marketplace/morphology';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
@@ -63,11 +63,19 @@ for line in input_stream:
     print(json.dumps(result), flush=True)
 `;
 
+interface OfflineObservation {
+  readonly driver?: string;
+  request(request: GeneralImageExperimentRequest, packedCharacters: number): Readonly<Record<string, unknown>> | undefined;
+  reply(reply: GeneralImageExperimentOutcome): GeneralImageExperimentOutcome;
+}
+
 export function identityWorkerReplyKey(image: string, packedRequest: string) {
   return createHash('sha256').update(image).update('\0').update(packedRequest).digest('hex');
 }
 
-export function startOfflineRunner(image: string, dockerContext: string, memory = '512m', replyCache?: string) {
+export function startOfflineRunner(image: string, dockerContext: string, memory = '512m', options?: string | OfflineObservation) {
+  const replyCache = typeof options === 'string' ? options : undefined;
+  const observation = typeof options === 'object' ? options : undefined;
   const process = spawn('docker', [
     '--context', dockerContext, 'run', '--pull', 'never', '--rm', '-i', '--network', 'none',
     '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -75,7 +83,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
     '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1',
     '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1',
     '--tmpfs', '/tmp:rw,noexec,nosuid,size=67108864', '--workdir', '/opt/gimpshop',
-    '--entrypoint', 'python', image, '-u', '-c', DRIVER,
+    '--entrypoint', 'python', image, '-u', '-c', observation?.driver ?? DRIVER,
   ], { stdio: ['pipe', 'pipe', 'inherit'] });
   const completed = once(process, 'close');
   // An early container death can reject before the caller reaches close().
@@ -102,7 +110,9 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) throw new Error('Worker program exceeds the character limit.');
       assertHealthy();
-      const packedRequest = JSON.stringify({ ...request, program: prepared.program });
+      const packedRequest = JSON.stringify({
+        ...request, ...observation?.request(request, prepared.program.length), program: prepared.program,
+      });
       const saved = replyCache && join(replyCache, identityWorkerReplyKey(image, packedRequest));
       if (saved) {
         const hit = await readFile(saved, 'utf8').catch((error: NodeJS.ErrnoException) => {
@@ -123,7 +133,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       if (reply.done) throw new Error('The offline sandbox exited during an experiment.');
       const outcome = JSON.parse(reply.value) as GeneralImageExperimentOutcome;
       if (saved && outcome.kind !== 'refused') await writeFile(saved, reply.value, { flag: 'wx' });
-      return outcome;
+      return observation ? observation.reply(outcome) : outcome;
     },
   };
   return {
@@ -273,7 +283,7 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
   return { width, height, data: downsampleWholePhotoRgba(native.data, native.width, native.height, width, height) };
 }
 
-type MaskMode =
+export type RemovalGroundingMode =
   | { readonly kind: 'classical' }
   | { readonly kind: 'simulation' }
   | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner; readonly measure?: true };
@@ -286,8 +296,8 @@ type SegmentTools = SceneModelTools & {
   }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
 };
 
-export async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png'),
-  limitRetainedGrid = false) {
+export async function groundCase(item: RehearsalCase, path: string, mode: RemovalGroundingMode,
+  sourcePath = join(path, 'marked.png'), limitRetainedGrid = false) {
   const physicsV2 = item.id.startsWith('v2-');
   const native = await readImageRgba(physicsV2 ? await developmentPath(sourcePath) : sourcePath);
   if (physicsV2 && mode.kind === 'fixture') {
@@ -343,7 +353,7 @@ export async function groundCase(item: RehearsalCase, path: string, mode: MaskMo
   return { native, working, pixels, scene, near, grounded, queries, probe };
 }
 
-async function captureMasks(item: RehearsalCase, path: string, mode: MaskMode) {
+async function captureMasks(item: RehearsalCase, path: string, mode: RemovalGroundingMode) {
   const { working, queries, probe, grounded } = await groundCase(item, path, mode);
   const [ink, footprint] = await Promise.all([
     readImageRgba(join(path, 'ink.png')), readImageRgba(join(path, 'footprint.png')),
@@ -414,6 +424,14 @@ interface IdentityCapture {
   result?: RemovalIdentity;
 }
 
+export interface RehearsalObservation {
+  readonly ground?: Awaited<ReturnType<typeof groundCase>>;
+  readonly signal?: AbortSignal;
+  readonly substitute?: (atlas: PartAtlas) => PartAtlas;
+  readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
+    scope: MatteWriteScope | undefined) => void;
+}
+
 export interface RehearsalCompetitionFrame {
   readonly native: Raster;
   readonly working: Raster;
@@ -430,12 +448,29 @@ export function landingUsesRemovalWorker(size: Pick<PixelRect, 'width' | 'height
   return nativeKeep || size.width * size.height <= LANDING_WORKER_MATTE_PIXELS;
 }
 
-export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode,
-  identity?: IdentityCapture, competitionTimeoutMs = 300_000, landing?: { readonly nativeKeep: boolean }) {
+export function resolveRehearsalRemoval(atlas: PartAtlas, near: Awaited<ReturnType<typeof groundCase>>['near'],
+  detail: Extract<Layer, { kind: 'patch' }>['detail'], inpaintQualified: boolean,
+) {
+  const layer: Extract<Layer, { kind: 'patch' }> = {
+    id: 'remove-planted-mark', kind: 'patch', where: { part: 'planted-mark' },
+    source: { op: 'remove-mark', params: { ...near, inpaintQualified, ventGuard: false } }, detail,
+  };
+  const intent = 'Remove the mark.';
+  const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
+  const legacyScope = scopeTools?.removalScope(resolved, layer, atlas, intent);
+  const matte = scopeTools?.applyRemovalScope(resolved, 'working', legacyScope) ?? resolved;
+  return { layer, intent, matte, scope: matte.writeScope ?? legacyScope };
+}
+
+export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: RemovalGroundingMode,
+  identity?: IdentityCapture, options: number | RehearsalObservation = 300_000, landing?: { readonly nativeKeep: boolean }) {
+  const observation = typeof options === 'object' ? options : undefined;
+  const competitionTimeoutMs = typeof options === 'number' ? options : 300_000;
   const start = performance.now();
   const physicsV2 = item.id.startsWith('v2-');
   if (physicsV2) await developmentPath(path);
-  const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode, identity?.sourcePath, !!landing);
+  const { native, working, pixels, scene, near, grounded } = observation?.ground
+    ?? await groundCase(item, path, mode, identity?.sourcePath, !!landing);
   if (landing?.nativeKeep && (native.width * native.height !== 16_000_000 || native === working)) {
     throw new Error(`Landing case ${item.id} requires a 16 MP source and a separate working grid.`);
   }
@@ -446,26 +481,17 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     await identity?.onCompetition?.({ native, working, keepGrid, competition: null, draft: () => keepGrid });
     return { routed: { delivered: false, wallSeconds: (performance.now() - start) / 1000, reason } };
   };
-  if (grounded.status !== 'resolved') return failed(`${grounded.status}: ${grounded.reason}`);
-  const atlas = scene.toPartAtlas();
-  const layer: Extract<Layer, { kind: 'patch' }> = {
-    id: 'remove-planted-mark',
-    kind: 'patch',
-    where: { part: 'planted-mark' },
-    source: { op: 'remove-mark', params: { ...near, inpaintQualified: !landing, ventGuard: false } },
-    detail: item.group === 'native' && (!landing || landing.nativeKeep) ? 'preserve-hf' : 'none',
-  };
-  const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
-  const intent = 'Remove the mark.';
-  const legacyScope = scopeTools?.removalScope(resolved, layer, atlas, intent);
-  const matte = scopeTools?.applyRemovalScope(resolved, 'working', legacyScope) ?? resolved;
-  const scope = matte.writeScope ?? legacyScope;
+  if (grounded.status !== 'resolved' && !observation?.substitute) return failed(`${grounded.status}: ${grounded.reason}`);
+  const measuredAtlas = scene.toPartAtlas();
+  const atlas = observation?.substitute?.(measuredAtlas) ?? measuredAtlas;
+  const { layer, intent, matte, scope } = resolveRehearsalRemoval(atlas, near,
+    item.group === 'native' && (!landing || landing.nativeKeep) ? 'preserve-hf' : 'none', !landing);
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
   const landingWorker = landing && landingUsesRemovalWorker(matte.roi, landing.nativeKeep);
   if (identity?.result) {
     identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, keepGrid));
-  } else if (!physicsV2) {
+  } else if (!physicsV2 && !observation) {
     await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
   }
   let workerRemovalMethod: number | undefined;
@@ -496,7 +522,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     sceneModel: scene,
     taskId: item.id,
     // The shared local sandbox can take longer on large, fragmented mattes under load.
-    signal: AbortSignal.timeout(competitionTimeoutMs),
+    signal: observation?.signal ?? AbortSignal.timeout(competitionTimeoutMs),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);
@@ -507,12 +533,14 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   const competition = await runLayerCompetition({
     ...(trace ? { sandboxConcurrency: trace.concurrency } : {}),
     layer, intent, baseRaster: working, matte, runSource,
+    signal: observation?.signal,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
     proposals: landing ? proposals.filter(proposal => proposal.id === `${layer.id}:baseline` || proposal.sourceKind === 'fill:match-ring') : proposals,
     sharePreviews: false,
   });
   if (!competition) return failed('The local removal sources returned no draft.');
+  observation?.competition?.(competition, matte, scope);
   if (identity?.result) {
     const winner = competition.winner;
     const replay = keepGrid === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
@@ -546,6 +574,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     });
     return {};
   }
+  if (observation) return {};
   const wallSeconds = (performance.now() - start) / 1000;
   const attempts: Record<string, Attempt> = {};
   for (const candidate of competition.candidates) {
@@ -605,7 +634,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   return attempts;
 }
 
-async function measurePhysicsGrounding(item: RehearsalCase, path: string, mode: MaskMode) {
+async function measurePhysicsGrounding(item: RehearsalCase, path: string, mode: RemovalGroundingMode) {
   const { grounded, working, scene } = await groundCase(item, path, mode);
   const [ink, footprint] = await Promise.all(['ink', 'footprint'].map(async name => {
     const source = await developmentPath(join(path, `${name}.png`));
@@ -622,7 +651,7 @@ async function measurePhysicsGrounding(item: RehearsalCase, path: string, mode: 
     measures: measureSamMask(alpha, ink!, footprint!) };
 }
 
-export function rehearsalMaskMode(item: RehearsalCase, directory: string): MaskMode {
+export function rehearsalMaskMode(item: RehearsalCase, directory: string): RemovalGroundingMode {
   return item.id.startsWith('v2-') && item.grounding === 'mark-stroke'
     ? { kind: 'classical' } : { kind: 'fixture', directory };
 }

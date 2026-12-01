@@ -1,0 +1,340 @@
+{
+  "guardCensus": {
+    "exitCode": 1,
+    "reference": "e68f9b9f312c38d220154f417fccdf06457c4864",
+    "referenceReceipt": "scripts/engine-eval/guard-census-receipt-e68f9b9f3.json",
+    "replayedCases": 117,
+    "banks": {
+      "replay": {
+        "cases": 52,
+        "admitted": 52,
+        "unexpected": 0
+      },
+      "retained": {
+        "cases": 3,
+        "admitted": 3,
+        "unexpected": 0
+      },
+      "adversarial": {
+        "cases": 31,
+        "admitted": 12,
+        "unexpected": 12
+      },
+      "oracle": {
+        "cases": 31,
+        "admitted": 29,
+        "unexpected": 2
+      }
+    },
+    "baselineOnly": [
+      "retained/T4-r3",
+      "retained/T4-r4"
+    ],
+    "commonCaseDecisionsAndDetailsEqual": true,
+    "replayWorkerCases": 104,
+    "predicates": 724,
+    "ordinaryFired": 136,
+    "neverFired": 545,
+    "unexercised": 395,
+    "retainedTargetHits": 3,
+    "unexpected": [
+      {
+        "id": "p9rev/mixed-logo",
+        "bank": "oracle",
+        "allowed": false,
+        "expected": true,
+        "detail": {
+          "allowed": false,
+          "route": "resolved",
+          "counts": {
+            "protected": 0,
+            "excluded": 0,
+            "exterior": 0,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "p9rev/anodized-plate",
+        "bank": "oracle",
+        "allowed": false,
+        "expected": true,
+        "detail": {
+          "allowed": false,
+          "route": "resolved",
+          "counts": {
+            "protected": 0,
+            "excluded": 0,
+            "exterior": 0,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev/48px-opaque-print",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "measured:Recovered detail from the fitted translucent overlay.",
+          "counts": {
+            "protected": 13824,
+            "excluded": 0,
+            "exterior": 13824,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev/48px-opaque-print/boundary-fallback",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "boundary-fallback",
+          "counts": {
+            "protected": 13824,
+            "excluded": 0,
+            "exterior": 13824,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev/48px-tinted-pane",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "measured:Recovered detail from the fitted translucent overlay.",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev/48px-tinted-pane/boundary-fallback",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "boundary-fallback",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev/48px-cast-shadow",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "measured:Recovered detail from the fitted translucent overlay.",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev/48px-cast-shadow/boundary-fallback",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "boundary-fallback",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev2/32px-opaque-print",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "measured:Recovered detail from the fitted translucent overlay.",
+          "counts": {
+            "protected": 16128,
+            "excluded": 0,
+            "exterior": 20884,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev2/32px-opaque-print/boundary-fallback",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "boundary-fallback",
+          "counts": {
+            "protected": 16128,
+            "excluded": 0,
+            "exterior": 20884,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev2/32px-tinted-pane",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "measured:Recovered detail from the fitted translucent overlay.",
+          "counts": {
+            "protected": 9520,
+            "excluded": 0,
+            "exterior": 9520,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev2/32px-tinted-pane/boundary-fallback",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "boundary-fallback",
+          "counts": {
+            "protected": 9520,
+            "excluded": 0,
+            "exterior": 9520,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev2/32px-cast-shadow",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "measured:Recovered detail from the fitted translucent overlay.",
+          "counts": {
+            "protected": 5760,
+            "excluded": 0,
+            "exterior": 5760,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      },
+      {
+        "id": "worker/p11rev2/32px-cast-shadow/boundary-fallback",
+        "bank": "adversarial",
+        "allowed": true,
+        "expected": false,
+        "detail": {
+          "route": "boundary-fallback",
+          "counts": {
+            "protected": 5760,
+            "excluded": 0,
+            "exterior": 5760,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      }
+    ]
+  },
+  "noFlag": {
+    "python": "3.11.12",
+    "numpy": "1.26.4",
+    "roleProgram": {
+      "passed": 30,
+      "attempted": 30,
+      "elapsedMs": 73314
+    },
+    "savedLook": {
+      "attempted": 30,
+      "passed": 30,
+      "originalTimeoutMs": 180000,
+      "standardTimeouts": 2,
+      "diagnosticTimeoutMs": 600000,
+      "diagnosticElapsedMs": 298233,
+      "baselineCommit": "934e12a89",
+      "diagnosticOnlyChange": "Test timeout"
+    }
+  },
+  "focusedTests": {
+    "passed": 6,
+    "failed": 0,
+    "files": 2
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "reviewed": [
+      {
+        "artwork": "custom-diagonal",
+        "id": "39424056097e",
+        "native": [
+          1000,
+          1000
+        ],
+        "crops": [
+          656,
+          720
+        ]
+      },
+      {
+        "artwork": "custom-colors-available",
+        "id": "2c49932d97d0",
+        "native": [
+          1000,
+          1000
+        ],
+        "crops": [
+          656,
+          720
+        ]
+      }
+    ],
+    "contactSheetEntries": 213,
+    "screenshots": [
+      {
+        "path": "catalogue-1440x900.png",
+        "sha256": "ce376a6e1f8063cb6796022dc14d576efa7d7a8b37210f02f4ad9d27722faa9b"
+      },
+      {
+        "path": "custom-diagonal-crops-1440x900.png",
+        "sha256": "299e7ecaa95c4fb2f3b2bcb049da23a6dee6593c4059469bb2ccf125814e5760"
+      },
+      {
+        "path": "custom-colors-available-crops-1440x900.png",
+        "sha256": "77993ce6c70e33db1bad1af39334cf2a76fbe36727aaa7d1e646b01c89811ed3"
+      }
+    ]
+  }
+}

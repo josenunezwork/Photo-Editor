@@ -1,0 +1,185 @@
+{
+  "fixtureManifestSha256": "4192d39961404d4ea2af613c9aea95978e89b29f82b5a0e8d82f0b306b30889e",
+  "engineBase": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "implementation": "eda42f62c",
+  "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+  "maxPackedCharacters": 30830,
+  "maxAllowedCharacters": 32768,
+  "providerRequests": 0,
+  "masks": [
+    {
+      "case": {
+        "id": "v2-red-print-1",
+        "group": "cohort-text",
+        "seedBox": [
+          57,
+          61,
+          237,
+          191
+        ],
+        "grounding": "mark-stroke",
+        "erodedSam": false
+      },
+      "mask": {
+        "enteredRegistration": true,
+        "registrationConfidence": 0.9990465044975281,
+        "enteredOpticsFit": true,
+        "enteredSupport": true,
+        "registration": {
+          "x": 15.129494627960899,
+          "y": 13.76196228936545,
+          "scale": 1.0000390221740267
+        },
+        "spreadSigmaPx": {
+          "luma": 0.0,
+          "chroma": 0.0
+        },
+        "registeredPixels": 19141,
+        "supportPixels": 19156,
+        "protectedPixels": 4,
+        "reason": null,
+        "maskSeconds": 0.2041845839994494
+      },
+      "protectedPixels": 4
+    },
+    {
+      "case": {
+        "id": "v2-red-print-2",
+        "group": "native",
+        "seedBox": [
+          607,
+          676,
+          3145,
+          2509
+        ],
+        "grounding": "mark-stroke",
+        "erodedSam": false
+      },
+      "mask": {
+        "enteredRegistration": true,
+        "registrationConfidence": 0.9998109936714172,
+        "enteredOpticsFit": true,
+        "enteredSupport": true,
+        "registration": {
+          "x": 14.850098311781963,
+          "y": 14.530299534607725,
+          "scale": 14.101161156719561
+        },
+        "spreadSigmaPx": {
+          "luma": 0.0,
+          "chroma": 0.0
+        },
+        "registeredPixels": 3806328,
+        "supportPixels": 3810312,
+        "protectedPixels": 4,
+        "reason": null,
+        "maskSeconds": 3.647282332996838
+      },
+      "protectedPixels": 4
+    },
+    {
+      "case": {
+        "id": "v2-red-print-3",
+        "group": "cohort-text",
+        "seedBox": [
+          66,
+          71,
+          284,
+          228
+        ],
+        "grounding": "mark-stroke",
+        "erodedSam": false
+      },
+      "mask": {
+        "enteredRegistration": true,
+        "registrationConfidence": 0.9991494417190552,
+        "enteredOpticsFit": true,
+        "enteredSupport": true,
+        "registration": {
+          "x": 15.089056470163747,
+          "y": 13.790949226536865,
+          "scale": 1.210040842860442
+        },
+        "spreadSigmaPx": {
+          "luma": 0.0,
+          "chroma": 0.0
+        },
+        "registeredPixels": 28096,
+        "supportPixels": 28115,
+        "protectedPixels": 8,
+        "reason": null,
+        "maskSeconds": 0.2731371670088265
+      },
+      "protectedPixels": 8
+    }
+  ],
+  "audits": [
+    {
+      "id": "v2-red-print-1",
+      "protected": 4,
+      "changed": 19156,
+      "wallSeconds": 14.220151624999998,
+      "substitutions": 1,
+      "candidates": 4,
+      "workerCalls": [
+        "remove-mark",
+        "remove-mark",
+        "donor",
+        "donor",
+        "lama",
+        "lama"
+      ],
+      "hardChecks": true,
+      "route": "inpaint:lama",
+      "previewAudits": 4,
+      "nativeAudits": 4,
+      "nativeReplays": 0,
+      "previewOutsideWrites": 0,
+      "nativeOutsideWrites": 0
+    },
+    {
+      "id": "v2-red-print-2",
+      "protected": 4,
+      "changed": 3798866,
+      "wallSeconds": 66.47646854199999,
+      "substitutions": 1,
+      "candidates": 2,
+      "workerCalls": [
+        "remove-mark",
+        "remove-mark",
+        "donor",
+        "lama"
+      ],
+      "hardChecks": true,
+      "route": "inpaint:lama",
+      "previewAudits": 2,
+      "nativeAudits": 2,
+      "nativeReplays": 2,
+      "previewOutsideWrites": 0,
+      "nativeOutsideWrites": 0
+    },
+    {
+      "id": "v2-red-print-3",
+      "protected": 8,
+      "changed": 28076,
+      "wallSeconds": 27.462525291,
+      "substitutions": 1,
+      "candidates": 4,
+      "workerCalls": [
+        "remove-mark",
+        "remove-mark",
+        "donor",
+        "donor",
+        "lama",
+        "lama"
+      ],
+      "hardChecks": true,
+      "route": "op:remove-mark",
+      "previewAudits": 4,
+      "nativeAudits": 4,
+      "nativeReplays": 0,
+      "previewOutsideWrites": 0,
+      "nativeOutsideWrites": 0
+    }
+  ]
+}
