@@ -178,7 +178,8 @@ it('reports the original bulk selection and reveals the photo that failed its fu
   await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
   fireEvent.click(bulk);
   const checks = await screen.findByRole('region', { name: COPY.checksSection(2) });
-  expect(footer.getByRole('status').textContent).toBe(COPY.bulkKeepSummary(2, 1, 1, 1));
+  const summary = await footer.findByText(COPY.bulkKeepSummary(2, 1, 1, 1));
+  expect(summary).toHaveAttribute('role', 'status');
   const card = within(checks).getByRole('heading', { name: 'Photo c' }).closest('li')!;
   const group = card.closest('details')!;
   group.open = false;
@@ -644,7 +645,7 @@ it('names the section after the kept photos once every result has been kept', as
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
   const kept = await screen.findByRole('region', { name: COPY.keptSection(2) });
   expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
-  expect(footer.getByText(COPY.keptCount(2, 2))).toBeTruthy();
+  await footer.findByText(COPY.bulkKeepSummary(2, 2, 0, 0));
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
   expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
 });

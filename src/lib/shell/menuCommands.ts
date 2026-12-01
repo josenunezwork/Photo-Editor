@@ -25,8 +25,10 @@ export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', '
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace'];
 export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents'];
 
-export function isHubFileMenuCommandTitle(title: string): boolean {
-  return HUB_FILE_MENU_COMMAND_TITLES.includes(title);
+export function isHubMenuCommandTitle(group: string, title: string): boolean {
+  return group === 'Help'
+    || (group === 'File' && HUB_FILE_MENU_COMMAND_TITLES.includes(title))
+    || (group === 'Edit' && title === 'Preferences');
 }
 
 export interface HubPaletteCommandAvailabilityInput {
@@ -42,19 +44,16 @@ export interface HubPaletteCommandAvailability {
 }
 
 /**
- * Keep the palette aligned with the Project Hub's visible surface. While the
- * Hub covers the editor, only its visible File/Help actions, the visible
- * workspace switch, Project Hub route, and open-document finder remain live; every
- * editor mutation, tool, preset, or hidden panel action is retained for
- * discoverability but cannot target an obscured document.
+ * Share the menu's Hub allowlist and keep the workspace switch and navigation
+ * commands available in search. Editor commands stay discoverable while the Hub
+ * covers the editor, without targeting an obscured document.
  */
 export function hubPaletteCommandAvailability(
   command: HubPaletteCommandAvailabilityInput,
   hubOpen: boolean,
   hasDocument = true,
 ): HubPaletteCommandAvailability {
-  const isHubSafe = command.group === 'Help'
-    || (command.group === 'File' && isHubFileMenuCommandTitle(command.title))
+  const isHubSafe = isHubMenuCommandTitle(command.group, command.title)
     || (command.group === 'View' && HUB_VIEW_MENU_COMMAND_TITLES.includes(command.title))
     || (command.group === 'Window' && HUB_WINDOW_MENU_COMMAND_TITLES.includes(command.title));
 
