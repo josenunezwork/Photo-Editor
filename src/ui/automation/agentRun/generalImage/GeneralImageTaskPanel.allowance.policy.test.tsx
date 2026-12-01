@@ -11,7 +11,6 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
-import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import { ENGINE_IMAGE_RECEIPT_STORAGE_KEY, recordImageServiceReceipts } from './generalImageEstimate';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
@@ -111,7 +110,6 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   generalImageSessionSetup.clear();
-  setGeneralImageCandidateCount(1);
 });
 
 describe('image-service allowance and hold policy', () => {
@@ -230,26 +228,15 @@ describe('image-service allowance and hold policy', () => {
     expect(screen.queryByText(SEND_COPY.rememberedAllowanceTooLow('$1.00', '$1.50'))).toBeNull();
   });
 
-  it('places the Options 1/3 selector inside the scrollable panel body so it stays separate from the sticky footer and cost disclosure', async () => {
-    await setupConnectedGeminiPanel();
-    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
-    const body = document.querySelector('[data-general-image-body="true"]')!;
-    const actionBar = document.querySelector('[data-general-image-action-bar="true"]')!;
-    const options = document.querySelector('[data-general-image-candidate-options="true"]')!;
-    const costInput = screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost });
-    const costDisclosure = document.getElementById(costInput.getAttribute('aria-describedby')!)!;
-
-    expect(body.contains(options)).toBe(true);
-    expect(body.contains(costDisclosure)).toBe(true);
-    expect(actionBar.contains(options)).toBe(false);
-    // Cost disclosure precedes Options in document flow within the scrollable body.
-    expect(Boolean(costDisclosure.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-
-    // Selecting 3 options updates the pressed state and reveals the 3-image cost line inside Options without moving into the footer.
-    const threeButton = screen.getByRole('group', { name: CANDIDATE_COPY.optionsLabel }).querySelector('button:nth-of-type(2)')!;
-    fireEvent.click(threeButton);
-    expect(threeButton.getAttribute('aria-pressed')).toBe('true');
-    expect(options.textContent).toContain(CANDIDATE_COPY.cost(1_500_000));
-    expect(body.contains(options)).toBe(true);
+  it('keeps the single-image disclosure when a previous version remembered three options', async () => {
+    localStorage.setItem('gimpshop.engine.candidateCount', '3');
+    try {
+      await setupConnectedGeminiPanel();
+      fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+      expect(screen.queryByRole('group', { name: CANDIDATE_COPY.optionsLabel })).toBeNull();
+      expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held');
+    } finally {
+      localStorage.removeItem('gimpshop.engine.candidateCount');
+    }
   });
 });

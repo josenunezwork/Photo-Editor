@@ -631,6 +631,7 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
     || (layerProgram.mode === 'review' && !layerProgram.review?.groundingQuestions ? v.role !== 'critic' : v.role !== 'planner')
     || v.operationScene !== undefined
     || v.planRequired === true || v.collectionBinding !== undefined)) return null;
+  if (layerProgram?.scene.toneReference && assets.filter(asset => asset?.role === 'reference').length !== 1) return null;
   if (layerProgram?.review?.groundingQuestions && (
     v.shareEvidence !== true || !previews.some(item => item?.assetId === GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID
       && item.role === 'source' && item.crop === undefined)
@@ -884,8 +885,11 @@ function parseFramedServiceInput(value: unknown): GeneralImageFramedServiceInput
 }
 
 export function parseGeneralImageServiceRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageServiceRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['reference', 'approvedReference', 'approvedReferences', 'approvedReferenceDigests', 'maskOrigin', 'targetRegionId', 'targetRects', 'editScope', 'imageService', 'method', 'collectionBinding', 'workingInput', 'repairInput', 'framedInput'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['reference', 'approvedReference', 'approvedReferences', 'approvedReferenceDigests', 'maskOrigin', 'targetRegionId', 'targetRects', 'editScope', 'imageService', 'method', 'collectionBinding', 'workingInput', 'repairInput', 'framedInput', 'quality', 'cropOnly'] });
   if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch) || !text(v.prompt) || !count(v.maxCostMicros, 100_000_000) || v.maxCostMicros === 0) return null;
+  if ((v.quality !== undefined && (v.mask === null || v.quality !== 'low' && v.quality !== 'high'))
+    || (v.cropOnly !== undefined && (v.cropOnly !== true || v.mask === null || v.reference !== undefined
+      || v.approvedReference !== undefined || v.approvedReferences !== undefined || v.approvedReferenceDigests !== undefined))) return null;
   const maskOrigin = v.maskOrigin === undefined ? undefined : parseGeneralImageAreaOrigin(v.maskOrigin);
   if (v.maskOrigin !== undefined && !maskOrigin) return null;
   const editScope = v.editScope === undefined ? undefined : parseGeneralImageEditScope(v.editScope);
@@ -936,16 +940,16 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   if (collectionBinding?.referenceSetDigest !== undefined) return null;
   if (collectionBinding && (source.id !== 'source' || source.name !== 'Source' || mask !== null)) return null;
   if (method && (method.definition.artifact.kind !== 'image-service' || renderGeneralImageMethodPrompt(method.definition, method.invocation) !== v.prompt || (method.invocation.targetRegionId ?? null) !== (v.targetRegionId ?? null))) return null;
-  return { version: VERSION, ...(framedInput ? { framedInput } : {}), ...(reference ? { reference } : {}), ...(approvedReference ? { approvedReference } : {}), ...(approvedReferences ? { approvedReferences } : {}), ...(approvedReferenceDigests ? { approvedReferenceDigests } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, ...(maskOrigin ? { maskOrigin } : {}), maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}), ...(editScope ? { editScope } : {}) };
+  return { version: VERSION, ...(framedInput ? { framedInput } : {}), ...(reference ? { reference } : {}), ...(approvedReference ? { approvedReference } : {}), ...(approvedReferences ? { approvedReferences } : {}), ...(approvedReferenceDigests ? { approvedReferenceDigests } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, ...(maskOrigin ? { maskOrigin } : {}), maxCostMicros: v.maxCostMicros, ...(v.quality !== undefined ? { quality: v.quality } : {}), ...(v.cropOnly === true ? { cropOnly: true as const } : {}), ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}), ...(editScope ? { editScope } : {}) };
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
-  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'pricingBasis', 'localCritic', 'pixelLock'] });
+  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'pricingBasis', 'localCritic', 'pixelLock', 'disclosure'] });
   if (!v) return null;
   const localCritic = v.localCritic === undefined ? null : parseGeneralImageLocalCriticReport(v.localCritic);
   if (v.localCritic !== undefined && !localCritic) return null;
   const pixelLock = v.pixelLock === undefined ? null : parseGeneralImagePixelLockSummary(v.pixelLock);
   if (v.pixelLock !== undefined && !pixelLock) return null;
-  const receipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(v.usage === undefined ? {} : { usage: v.usage }), ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros }), ...(v.usageStatus === undefined ? {} : { usageStatus: v.usageStatus }), ...(v.pricingBasis === undefined ? {} : { pricingBasis: v.pricingBasis }) });
+  const receipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(v.usage === undefined ? {} : { usage: v.usage }), ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros }), ...(v.usageStatus === undefined ? {} : { usageStatus: v.usageStatus }), ...(v.pricingBasis === undefined ? {} : { pricingBasis: v.pricingBasis }), ...(v.disclosure === undefined ? {} : { disclosure: v.disclosure }) });
   if (!receipt) return null;
   const result = parseGeneralImageExperimentResult({ pixels: v.pixels, summary: v.summary, measurements: v.measurements });
   if (pixelLock && result && (pixelLock.width !== result.pixels.width || pixelLock.height !== result.pixels.height)) return null;

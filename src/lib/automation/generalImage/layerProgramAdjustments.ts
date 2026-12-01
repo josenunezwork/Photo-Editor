@@ -1,4 +1,5 @@
 import { hasOp } from '@/engine/ops/registry';
+import { buildCurveLut } from '@/engine/ops/curveMath';
 import { hexToRgba, hsvToRgb, rgbToHsv } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { CurveControlPoint, CurveMap, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
@@ -68,6 +69,13 @@ function evaluateCurvePoints(points: readonly CurveControlPoint[], x: number): n
     }
   }
   return clamp01(last.y);
+}
+
+function sampleEditorCurve(table: Float32Array, channel: number, value: number): number {
+  const position = clamp01(value) * 255;
+  const index = Math.floor(Math.min(position, 254));
+  const first = table[index * 4 + channel]!;
+  return first + (table[(index + 1) * 4 + channel]! - first) * (position - index);
 }
 
 function evaluateLevelsChannel(ch: LevelsChannelState | undefined, v: number): number {
@@ -182,6 +190,7 @@ export function applyAdjustmentNodeToRaster(
   alpha: Uint8Array | null,
   node: AdjustmentNodeValue,
   catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA,
+  curveSampling?: 'editor',
 ): Raster {
   if (!hasOp(node.type)) {
     throw new Error(`Unsupported adjustment node type: ${String(node.type)}`);
@@ -299,6 +308,17 @@ export function applyAdjustmentNodeToRaster(
   const curvesParam = node.params.curves as CurveMap | undefined;
   const levelsParam = node.params.levels as LevelsMap | undefined;
   const trcSpace = strParam(node, 'space', 'perceptual');
+  const editorCurve = node.type === 'curves' && curvesParam && curveSampling === 'editor'
+    ? buildCurveLut(curvesParam) : null;
+  const curveTables = node.type === 'curves' && curvesParam
+    ? (['red', 'green', 'blue'] as const).map((channel, index) => Float64Array.from(SRGB8_TO_LINEAR, lin => {
+        const input = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
+        // The editor applies each channel curve first and the master curve second.
+        const output = editorCurve
+          ? sampleEditorCurve(editorCurve, 0, sampleEditorCurve(editorCurve, index + 1, input))
+          : evaluateCurvePoints(curvesParam[channel], evaluateCurvePoints(curvesParam.value, input));
+        return trcSpace === 'linear' ? clamp01(output) : srgb01ToLinear(output);
+      })) : null;
 
   for (let ry = 0; ry < roi.height; ry += 1) {
     const matteRow = ry * roi.width;
@@ -439,16 +459,10 @@ export function applyAdjustmentNodeToRaster(
           break;
         }
         case 'curves': {
-          if (curvesParam) {
-            const mapOne = (lin: number, ch: 'red' | 'green' | 'blue'): number => {
-              const v0 = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
-              const v1 = evaluateCurvePoints(curvesParam.value, v0);
-              const v2 = evaluateCurvePoints(curvesParam[ch], v1);
-              return trcSpace === 'linear' ? clamp01(v2) : srgb01ToLinear(v2);
-            };
-            tR = mapOne(oR, 'red');
-            tG = mapOne(oG, 'green');
-            tB = mapOne(oB, 'blue');
+          if (curveTables) {
+            tR = curveTables[0]![source.data[dst]!]!;
+            tG = curveTables[1]![source.data[dst + 1]!]!;
+            tB = curveTables[2]![source.data[dst + 2]!]!;
           }
           break;
         }

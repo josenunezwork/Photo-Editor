@@ -35,6 +35,7 @@ export interface GeneralImageTaskControllerOptions {
       context?: GeneralImageDeliveryGateContext,
     ) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
   }>;
+  readonly includeLocalVariants?: boolean;
   readonly upscale?: GeneralImageUpscaler;
   readonly programMemory?: ProgramMemoryStore;
   readonly programMemoryForProject?: (projectId: string | null) => ProgramMemoryStore | undefined;

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
-import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -47,7 +46,6 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   generalImageSessionSetup.clear();
-  setGeneralImageCandidateCount(1);
   if (!URL.createObjectURL) {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:mock') });
   }
@@ -60,7 +58,6 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
-  setGeneralImageCandidateCount(1);
 });
 
 const UI_DIR = join(process.cwd(), 'src/ui/automation/agentRun/generalImage');
@@ -346,7 +343,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       .toContain(formatGeneralImageMoney(1_952_877, 'left'));
   });
 
-  it('renders Let It See with its real candidate count (1 image vs 3 images) and question-answer disclosure in GeneralImageTaskPanel', async () => {
+  it('discloses one image for Let It See and the current turn limit for Answer in GeneralImageTaskPanel', async () => {
     const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
     const sourceAsset: GeneralImageAsset = { id: 'src-1', name: 'photo.png', role: 'source', ...sourcePixels };
     const captureFixture: GeneralImageCapture = {
@@ -370,7 +367,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       },
     };
     for (const count of [1, 3] as const) {
-      setGeneralImageCandidateCount(count);
       let view: GeneralImageTaskView = {
         ...makeQuestionView(),
         taskId: null,
@@ -437,14 +433,13 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       });
       await waitFor(() => expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')).toBeTruthy());
       expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')?.textContent)
-        .toBe(generalImagePaidHoldSummary(count, 1_500_000));
+        .toBe(generalImagePaidHoldSummary(1, 1_500_000));
       expect(container.querySelector('[data-general-image-paid-hold="question-answer"]')?.textContent)
         .toBe(generalImagePaidHoldSummary(count, 1_500_000));
       expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
         .toBe(generalImagePaidHoldSummary(count, 1_500_000));
       cleanup();
     }
-    setGeneralImageCandidateCount(1);
   });
 
   it('derives whole-photo confirmation (3 images / $4.50 after Three Options) and Answer from describePendingPaidAction', async () => {
@@ -504,7 +499,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         executionRevision: 'gemini-image-jpeg-v4',
       },
     };
-    setGeneralImageCandidateCount(3);
     let view: GeneralImageTaskView = {
       ...makeQuestionView(),
       taskId: null,
@@ -668,7 +662,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
 
-    setGeneralImageCandidateCount(1);
     try {
       const { container } = render(
         <GeneralImageTaskPanel
@@ -704,7 +697,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       expect(dispatchedHeldMicros).toBe(1_500_000);
     } finally {
       controller.dispose();
-      setGeneralImageCandidateCount(1);
     }
   });
 });

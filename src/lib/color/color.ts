@@ -1,3 +1,4 @@
+import { linearToSrgb, srgbLuma709, srgbToLinear } from '@/lib/marketplace/color';
 import { clamp01 } from '@/lib/mathUtils';
 
 export { clamp01 };
@@ -10,13 +11,11 @@ export interface RgbaColor {
 }
 
 export function srgbToLinearChannel(value: number): number {
-  const c = clamp01(value);
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  return srgbToLinear(clamp01(value));
 }
 
 export function linearToSrgbChannel(value: number): number {
-  const c = clamp01(value);
-  return c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+  return linearToSrgb(clamp01(value));
 }
 
 export function hexToRgba(hex: string): RgbaColor {
@@ -73,7 +72,7 @@ export function byteRgbaToHex(data: Uint8Array | Uint8ClampedArray, offset: numb
 }
 
 export function lumaSrgb(color: RgbaColor): number {
-  return clamp01(color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722);
+  return clamp01(srgbLuma709(color.r, color.g, color.b));
 }
 
 export interface HsvColor {
