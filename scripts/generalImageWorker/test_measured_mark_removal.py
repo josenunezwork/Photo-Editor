@@ -12,6 +12,12 @@ from unmixOverlayText import _uot_fit_overlay_at_boundary, recover_refused_overl
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
     def setUp(self):
+        # The packed worker runs the overlay prelude and the removal entrypoint in one namespace.
+        helpers = patch.multiple(removal, create=True,
+                                 _uot_robust_rgb_span=overlay_recovery._uot_robust_rgb_span,
+                                 _removal_opaque_ink=overlay_recovery._removal_opaque_ink)
+        helpers.start()
+        self.addCleanup(helpers.stop)
         self.source = np.full((184, 220, 4), 255, dtype=np.uint8)
         self.mask = np.zeros(self.source.shape[:2], dtype=bool)
         self.mask[64:120, 48:174] = True
