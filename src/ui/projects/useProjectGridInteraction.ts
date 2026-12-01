@@ -17,6 +17,7 @@ interface GridPorts {
   selected: ReadonlySet<string>;
   selectedPhotos: () => readonly LibraryDocumentRef[];
   pane: RefObject<HTMLDivElement>;
+  selectionBarVisible: boolean;
   busy: boolean;
   select: (id: string) => void;
   selectRange: (id: string, shown: readonly LibraryDocumentRef[]) => void;
@@ -32,6 +33,20 @@ interface GridViewport { width: number; top: number; height: number }
 interface Reveal { id: string; focus: boolean; block: ScrollLogicalPosition; attempts: number; minReset?: number }
 
 const EMPTY_RANGE: ProjectGridRange = { startRow: 0, endRow: 0 };
+const STICKY_HEADER = '[data-project-sticky-top]';
+const FLOATING_SELECTION = '[data-project-selection-floating]';
+
+function readPaneViewport(pane: HTMLElement) {
+  const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+  const paneBottom = paneTop + pane.clientHeight;
+  const sticky = pane.querySelector(STICKY_HEADER)?.getBoundingClientRect();
+  const floating = pane.querySelector(FLOATING_SELECTION)?.getBoundingClientRect();
+  return {
+    paneTop,
+    insetTop: sticky ? Math.max(0, Math.round(sticky.bottom - paneTop)) : 0,
+    insetBottom: floating?.height && floating.bottom > paneTop ? Math.max(0, Math.round(paneBottom - floating.top)) : 0,
+  };
+}
 
 function photoTarget(grid: HTMLElement | null, id: string): HTMLButtonElement | null {
   if (!grid) return null;
@@ -132,14 +147,15 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const pane = ports.pane.current;
     const grid = gridRef.current;
     if (!pane || !grid || grid.clientWidth <= 0 || pane.clientHeight <= 0) return null;
-    const paneRect = pane.getBoundingClientRect();
-    const sticky = pane.querySelector<HTMLElement>('[data-project-selection-sticky="true"]');
-    const insetTop = sticky ? Math.max(0, Math.round(sticky.getBoundingClientRect().bottom - paneRect.top - pane.clientTop)) : 0;
-    const gridTop = grid.getBoundingClientRect().top - paneRect.top - pane.clientTop + pane.scrollTop;
-    return { width: grid.clientWidth, top: Math.round(pane.scrollTop + insetTop - gridTop), height: Math.max(1, pane.clientHeight - insetTop) };
+    const { paneTop, insetTop, insetBottom } = readPaneViewport(pane);
+    return {
+      width: grid.clientWidth,
+      top: Math.round(paneTop + insetTop - grid.getBoundingClientRect().top),
+      height: Math.max(1, pane.clientHeight - insetTop - insetBottom),
+    };
   };
   /**
-   * Re-renders only when the measured width or the rows that should be mounted change, not on every scroll event.
+   * Re-renders only when the measured size or the rows that should be mounted change, not on every scroll event.
    * The decision is taken here rather than in a state updater, so an unchanged window never calls the detail view.
    */
   const syncViewport = (): boolean => {
@@ -192,12 +208,14 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const currentLayout = latest.current.layout;
     if (!pane || !grid || !currentLayout) return false;
     const row = Math.floor(index / currentLayout.columns);
-    const gridTop = grid.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop + pane.scrollTop;
+    const { paneTop, insetTop, insetBottom } = readPaneViewport(pane);
+    const gridTop = grid.getBoundingClientRect().top - paneTop + pane.scrollTop;
     const rowTop = gridTop + currentLayout.offsets[row];
     const rowBottom = gridTop + currentLayout.offsets[row + 1];
-    if (block === 'center') pane.scrollTop = (rowTop + rowBottom - pane.clientHeight) / 2;
-    else if (rowTop < pane.scrollTop || block === 'start') pane.scrollTop = rowTop;
-    else pane.scrollTop = rowBottom - pane.clientHeight;
+    const visibleBottom = pane.clientHeight - insetBottom;
+    if (block === 'center') pane.scrollTop = (rowTop + rowBottom - insetTop - visibleBottom) / 2;
+    else if (rowTop < pane.scrollTop + insetTop || block === 'start') pane.scrollTop = rowTop - insetTop;
+    else pane.scrollTop = rowBottom - visibleBottom;
     return syncViewport();
   };
 
@@ -213,6 +231,33 @@ export function useProjectGridInteraction(ports: GridPorts) {
       if (pane) writeProjectGridView(ports.projectId, { scrollTop: pendingRestore.current ?? (pane.scrollTop || scrollTop.current) });
     };
   }, [ports.projectId, ports.pane]);
+  useLayoutEffect(() => {
+    const pane = ports.pane.current;
+    if (!pane) return undefined;
+    const sticky = pane.querySelector(STICKY_HEADER);
+    const floating = pane.querySelector(FLOATING_SELECTION);
+    const syncScrollPadding = () => {
+      const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+      const headerInset = sticky ? Math.max(0, sticky.getBoundingClientRect().bottom - paneTop) : 0;
+      // The sticky bottom offset starts inside the pane's padding. Reserve both gaps for photo reveals.
+      const floatingInset = floating ? floating.getBoundingClientRect().height
+        + (Number.parseFloat(getComputedStyle(floating).bottom) || 0)
+        + (Number.parseFloat(getComputedStyle(pane).paddingBottom) || 0) : 0;
+      pane.style.setProperty('--project-sticky-h', `${Math.ceil(headerInset)}px`);
+      pane.style.setProperty('--project-floating-inset', `${Math.ceil(floatingInset)}px`);
+    };
+    syncScrollPadding();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      syncScrollPadding();
+      syncViewport();
+    });
+    observer.observe(pane);
+    if (sticky) observer.observe(sticky);
+    if (floating) observer.observe(floating);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- measurements read current elements and window state through refs.
+  }, [ports.pane, ports.projectId, ports.selectionBarVisible]);
   // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow
   // layout moves above the grid, and finish a reveal whose photo is now mounted. State is set only when a measured
   // value changes, so the every-commit run settles.
@@ -259,15 +304,6 @@ export function useProjectGridInteraction(ports: GridPorts) {
       }
     }
   });
-  // The pane's content box narrows when its scrollbar appears, so observing the pane also catches grid width changes.
-  useEffect(() => {
-    const pane = ports.pane.current;
-    if (!pane || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(() => syncViewport());
-    observer.observe(pane);
-    return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- syncViewport reads only refs and functional state updates, so the first render's copy stays correct for the pane's lifetime.
-  }, [ports.pane]);
   useEffect(() => {
     if (scope.projectId !== ports.projectId) return;
     writeProjectGridView(ports.projectId, {
@@ -283,7 +319,9 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (extendRange) ports.selectRange(photo.id, ports.shown);
     else ports.select(photo.id);
     setFocusedPhoto(photo.id, index);
-    reveal(index, true, 'nearest');
+    // The first keyboard selection mounts the bar. Reveal once its scroll padding is in place.
+    if (ports.selectionBarVisible) reveal(index, true, 'nearest');
+    else pendingReveal.current = { id: photo.id, focus: true, block: 'nearest', attempts: 0 };
   };
   const quickLookIndex = quickLookId ? indexById.get(quickLookId) ?? -1 : -1;
   const quickLook = quickLookIndex >= 0 ? ports.shown[quickLookIndex] ?? null : null;

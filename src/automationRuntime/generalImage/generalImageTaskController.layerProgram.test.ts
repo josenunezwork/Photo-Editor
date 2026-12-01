@@ -1,7 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
-import type { Doubt, PartAtlas, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Doubt, PartAtlas, ReframeSpec, RunSourceFn, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import * as framingRaster from '@/lib/automation/generalImage/framingRaster';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
 import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -11,7 +12,7 @@ import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/pro
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources';
 import { renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
@@ -345,6 +346,149 @@ describe('generalImageTaskController LayerProgram integration', () => {
     const kept = renderLayerProgramPublication(raster, receipt.frameKeep!.operationRaster!.programSteps!).after.data;
     expect(kept).toEqual(decodeGeneralImagePixels(option!.pixels));
   });
+
+  it.each(['fixed frame', 'automatic padding', 'delivery veto', 'stale ticket'] as const)(
+    'opens only deliverable removal alternatives after %s', async scenario => {
+      const size = { width: 96, height: 80 };
+      const mark = makeBoxMask(size.width, size.height, 36, 28, 56, 48);
+      const protectedNeighbour = makeBoxMask(size.width, size.height, 56, 28, 57, 48);
+      const data = new Uint8Array(mark.length * 4);
+      for (let i = 0; i < mark.length; i += 1) {
+        const grey = Math.floor(i / size.width) % 10 < 4 ? 195 : 85;
+        data.set(mark[i] || protectedNeighbour[i] ? [225, 24, 30, 255] : [grey, grey, grey, 255], i * 4);
+      }
+      const raster = { ...size, data };
+      const originalPixels = data.slice();
+      const scene: LayerProgramWireScene = {
+        native: size, working: size, backdrop: 'plain',
+        subject: scenario === 'automatic padding' ? { x: 0, y: 0, ...size } : null,
+        tilt: null, corners: [], logoReference: false, upscale: false,
+        inpaintDonorAvailable: true, parts: [
+          { pick: 1, id: 'mark', kind: 'mark', label: 'Red mark',
+            box: { left: 3750, top: 3500, right: 5833, bottom: 6000 }, reliable: true },
+          { pick: 2, id: 'neighbour', kind: 'hardware', label: 'Red hardware',
+            box: { left: 5833, top: 3500, right: 5938, bottom: 6000 }, reliable: true },
+        ],
+      };
+      const atlas: PartAtlas = { workingSize: size, nativeSize: size, getMask: ref => 'pick' in ref && ref.pick === 2
+        || 'part' in ref && ref.part === 'neighbour' ? protectedNeighbour : mark,
+        isReliable: () => true, listPicks: () => [1, 2], listParts: () => ['mark', 'neighbour'] };
+      const fixedFrame: ReframeSpec = { kind: 'frame', width: 0, height: 0, square: false, margin: null,
+        marginPixels: null, padding: [242, 242, 242], expand: { left: 4, top: 0, right: 5, bottom: 0 } };
+      const reframe: ReframeSpec = scenario === 'automatic padding'
+        ? { kind: 'frame', width: 105, height: 80, square: false, margin: null, marginPixels: 0, padding: 'auto' }
+        : fixedFrame;
+      const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, {
+        kind: 'layer-program-plan', queries: [],
+        intent: [{ id: 'edit-intent', layerId: 'patch', say: 'Remove the red mark.' }],
+        pre: [{ id: 'patch', kind: 'patch', where: { pick: 1 }, protect: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe, post: [], summary: 'Remove the red mark and frame the photo.',
+      }));
+      const { port, installedRasters } = createLargeDocumentHost(size.width, size.height, data);
+      const capture = (await port.capture(new AbortController().signal))!;
+      const publish = vi.fn(port.publish);
+      const runSource = vi.fn<RunSourceFn>(
+        (src, crop, matte, band) => runSourceWithContext(src, crop, matte, band, { fullPhoto: raster }));
+      const renderFrame = vi.spyOn(framingRaster, 'renderGeneralImageFrameExtension');
+      const worker = {
+        status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ ...candidateFixtureStatus, imageService: null })),
+        propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
+      };
+      const gatePass = { pass: true, failures: [], measured: [] };
+      let releaseGate!: (result: GeneralImageDeliveryGateResult) => void;
+      const pendingGate = new Promise<GeneralImageDeliveryGateResult>(resolve => { releaseGate = resolve; });
+      const gate = vi.fn((candidate: GeneralImageCandidate) =>
+        candidate.localVariant ? pendingGate : gatePass);
+      const controller = createGeneralImageTaskController(worker, { ...port, publish }, {
+        includeLocalVariants: true, deliveryPolicy: { gate, gateVetoesAccept: true },
+        layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }), runSource },
+      });
+      onTestFinished(() => {
+        controller.dispose();
+        renderFrame.mockRestore();
+        useEditorStore.getState().setDocument(null);
+      });
+      await controller.start({
+        goal: 'Remove the red mark and frame the photo.', requireInitialPlan: true, assets: [capture.asset],
+        binding: capture.binding, sourceKey: capture.sourceKey,
+        sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      const first = controller.getSnapshot();
+      const winner = first.candidates.find(candidate => candidate.id === first.selectedCandidateId);
+      expect(winner?.pixels, first.summary).toMatchObject({ width: 105, height: 80 });
+      expect(first.candidates.filter(candidate => candidate.localVariant)).toHaveLength(0);
+      expect(publish).not.toHaveBeenCalled();
+      const sourceCalls = runSource.mock.calls.length;
+      if (scenario === 'automatic padding') {
+        expect(sourceCalls).toBeGreaterThan(1);
+        expect(first.localAlternatives).toBeUndefined();
+        return;
+      }
+      expect(renderFrame).toHaveBeenCalledTimes(1);
+      expect(first.localAlternatives).toEqual({ winnerId: winner!.id, loading: false });
+      const open = controller.openLocalAlternatives!(winner!.id);
+      try {
+        await vi.waitFor(() => expect(gate.mock.calls.filter(([candidate]) => candidate.localVariant)).toHaveLength(1));
+        expect(controller.getSnapshot().selectedCandidateId).toBe(winner!.id);
+        expect(controller.getSnapshot().localAlternatives?.loading).toBe(true);
+        await controller.openLocalAlternatives!(winner!.id);
+        expect(renderFrame).toHaveBeenCalledTimes(2);
+        expect(runSource).toHaveBeenCalledTimes(sourceCalls);
+        expect(propose).toHaveBeenCalledOnce();
+        expect(worker.status).toHaveBeenCalledOnce();
+        expect(worker.experiment).not.toHaveBeenCalled();
+        expect(worker.imageEdit).not.toHaveBeenCalled();
+        if (scenario === 'stale ticket') controller.stop();
+      } finally {
+        releaseGate(scenario === 'delivery veto' ? { pass: false, failures: ['product-identity'], measured: [] } : gatePass);
+        await open;
+      }
+      const opened = controller.getSnapshot();
+      const alternative = opened.candidates.find(candidate => candidate.localVariant);
+      expect(opened.localAlternatives).toBeUndefined();
+      expect(opened.candidates.find(candidate => candidate.id === winner!.id)?.pixels).toBe(winner!.pixels);
+      expect(opened.selectedCandidateId).toBe(winner!.id);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      if (scenario !== 'fixed frame') {
+        expect(alternative).toBeUndefined();
+        controller.selectCandidate(`${winner!.id}-match-ring`);
+        expect(controller.getSnapshot().selectedCandidateId).toBe(winner!.id);
+        expect(publish).not.toHaveBeenCalled();
+        return;
+      }
+      expect(alternative?.frame).toEqual(winner!.frame);
+      expect(alternative?.pixels.rgbaBase64).not.toBe(winner!.pixels.rgbaBase64);
+      const assertOutsideMark = (out: Uint8Array) => {
+        let changed = 0;
+        for (let y = 0; y < size.height; y += 1) {
+          for (let x = 0; x < 105; x += 1) {
+            const sourceIndex = y * size.width + x - 4;
+            if (x >= 4 && x < 100 && mark[sourceIndex]) continue;
+            const expected = x < 4 || x >= 100 ? [242, 242, 242, 255] : data.subarray(sourceIndex * 4, sourceIndex * 4 + 4);
+            if (!expected.every((value, channel) => value === out[(y * 105 + x) * 4 + channel])) changed += 1;
+          }
+        }
+        expect(changed).toBe(0);
+      };
+      assertOutsideMark(decodeGeneralImagePixels(winner!.pixels)!);
+      assertOutsideMark(decodeGeneralImagePixels(alternative!.pixels)!);
+      controller.selectCandidate(alternative!.id);
+      const kept = await controller.keep('human');
+      expect(kept.status === 'published' ? kept.status : kept).toBe('published');
+      expect(publish).toHaveBeenCalledOnce();
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      expect(useEditorStore.getState().document?.width).toBe(105);
+      const published = [...installedRasters.values()].find(image => image.width === 105);
+      expect(published).toBeDefined();
+      assertOutsideMark(published!.data);
+      expect(published!.data).toEqual(decodeGeneralImagePixels(alternative!.pixels));
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().document).toMatchObject({ ...size, layers: [{ id: 'base' }] });
+      expect([...installedRasters.values()].some(image => image.width === 105)).toBe(false);
+      expect(data).toEqual(originalPixels);
+    },
+  );
 
   it.each(['stop', 'cannot-meet'] as const)('retains the reviewed draft after %s', async ending => {
     const source = makeSourceAsset(64, 64);

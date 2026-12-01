@@ -38,6 +38,7 @@ import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryRev
 import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform/sessionRecovery';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
+import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -554,20 +555,21 @@ export function ProjectHub(props: ProjectHubProps) {
     }
   }, [hubAdaptiveLandingPending, hydrated, projectCount, setHubSection]);
 
-  // Esc: detail open → back to the grid; else a live document exists → return to
-  // the editor; else no-op (a fresh boot with no document stays on the hub).
+  // Escape dismisses project controls before navigating up from the current Hub view.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') {
         return;
       }
-      // Yield to anything that already consumed this Esc — a Radix dialog layered
-      // above the hub (e.g. Delete Project) calls preventDefault to close itself;
-      // without this guard the same keystroke would also pop detail→grid (IMP10).
+      // Radix dialogs above the Hub can consume Escape even when they require an explicit Cancel.
       if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target) || document.querySelector('[data-ask-set-review]')) {
         return;
       }
       if (useLibraryStore.getState().hubProjectId !== null) {
+        if (peelProjectDetailEscape()) {
+          event.preventDefault();
+          return;
+        }
         event.preventDefault();
         useAgentWorkspaceStore.getState().retireHubProjectAsk();
         selectHubProject(null);

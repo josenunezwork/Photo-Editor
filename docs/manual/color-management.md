@@ -26,7 +26,7 @@ not there:
 | **Color** panel | Focus Dock tab, labelled **Color** | Dock panel titled **Color**, in the **Stack, history & color** group |
 | Foreground/background swatches | Toolbar | Toolbar |
 | **Scopes** panel | Not shown | Dock panel titled **Scopes**, in the **Inspector & precision** group |
-| **Histogram** | Inspector disclosure titled **Histogram** | Same |
+| **Histogram** | **Inspector ▸ Histogram**, or **Search Commands** → **Histogram** | Same |
 | Colour pipeline chip | Not shown | Status bar (wide windows only) |
 
 **The Color panel in Essentials** shows the colour field and hue slider, the
@@ -523,7 +523,8 @@ implemented — **Select ▸ Save Selection** already covers stored selections.
 
 ## The histogram
 
-The Inspector has a disclosure titled **Histogram**, whose summary line shows the
+Choose **Inspector ▸ Histogram**, or type **Histogram** in **Search Commands** and
+press Enter to open and focus the readout. Its summary line shows the
 sample count (for example `31,104 samples`) or **Tone readout** when there is
 nothing to sample. The same graph is drawn inside the **Levels** and **Curves**
 effect widgets, behind the controls.

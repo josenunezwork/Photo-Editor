@@ -1,0 +1,78 @@
+{
+  "item": "plan-codex-6 item 4",
+  "base": "ff38c6b6229a958f3be63faa7f44fb71206a93f1",
+  "testedRevision": "cbbd93975d2023919ba246457bf612457fbe4fcb",
+  "landingIdentity": {
+    "cases": 94,
+    "unexpectedDifferences": 0,
+    "allowList": [],
+    "nativeKeepCase": "v2-native-3",
+    "wallSeconds": 199.82,
+    "sha256": "b0e43af2389996fb566f119b8941880dc32a6200bf86e957aaf800e778b04dd2"
+  },
+  "vitest": {
+    "focused": [
+      "Test Files  4 passed (4)",
+      "Tests  85 passed (85)"
+    ],
+    "folders": [
+      "Test Files  385 passed | 1 skipped (386)",
+      "Tests  4457 passed | 6 skipped | 1 todo (4464)"
+    ],
+    "policyFolders": {
+      "src/automationRuntime/generalImage": {
+        "passedFiles": 41,
+        "passedTests": 606
+      },
+      "scripts/generalImageWorker": {
+        "passedFiles": 151,
+        "passedTests": 1939
+      }
+    },
+    "packing": [
+      "Test Files  2 passed (2)",
+      "Tests  11 passed | 12 skipped (23)"
+    ],
+    "earlierCatalogueParityTimeout": {
+      "combinedRunLimitMs": 180000,
+      "candidateIsolatedPassedMs": 125570,
+      "baseIsolatedPassedMs": 124388,
+      "finalCombinedRun": "passed"
+    }
+  },
+  "typecheck": "passed",
+  "groundingReach": {
+    "seededV1Resolved": 52,
+    "seededV1FallbackCalls": 0,
+    "censusCases": 24,
+    "neutralFallbackCalls": 10,
+    "neutralOverlayResolved": 0,
+    "ordinaryLogoResolved": 14,
+    "colourQualifiedResolved": 8,
+    "neutralFallbackTotalMs": 0.192,
+    "sha256": "9c4ca8c56d0c6eaad49d15e3bf12e11acec2c2c6a4ca30f6aec4253389a09b0c"
+  },
+  "nativePhoto": {
+    "file": "eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+    "overlap": 13888,
+    "missed": 0,
+    "extra": 0,
+    "outsideRgb": 0,
+    "changedAlpha": 0,
+    "meanRgbError": 0.02299347158218126,
+    "width": 4000,
+    "height": 4000,
+    "measuredNativeReads": 1,
+    "source": "named development photo with planted ink"
+  },
+  "browser": {
+    "requestedViewport": [
+      1440,
+      900
+    ],
+    "negativeControl": "A Studio Neat development photo without a Tier-0 product and backdrop witness stayed unresolved in Chromium.",
+    "positiveReplay": "blocked while the shared browser slots waited for the prescribed port 6321"
+  },
+  "providerCalls": 0,
+  "plannerEvidence": "Authored neutral LayerProgram and saved development rasters. The original live neutral Ask planner reply was unavailable."
+}

@@ -11,6 +11,7 @@ export const PROJECT_CARD_COPY = {
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
   ready: (count: number) => `${count} ready to keep`,
+  cardReady: (count: number) => `${count} ready`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {
@@ -26,6 +27,7 @@ export const PROJECT_CARD_COPY = {
     `${countNoun(count, 'photo')} waiting to try ${name ? `“${name}”` : 'a saved look'}`,
   tryPhotoScope: (count: number) => `${countNoun(count, 'photo')} to try`,
   reviewWaiting: 'Review',
+  reviewWaitingFor: (status: string) => `Review · ${status}`,
   viewWaiting: 'View',
   applyToPhotos: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   dismissNewPhotos: 'Dismiss new photos reminder',

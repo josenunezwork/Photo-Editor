@@ -18,8 +18,14 @@ export function ProjectDocumentSelectionInspector({ id, documents, selected, sho
   const projection = useMemo(() => projectDocumentSelectionPage(documents, selected, shown, sort, requestedPage),
     [documents, selected, shown, sort, requestedPage]);
   useLayoutEffect(() => { setPage(projection.page); }, [projection.page]);
-  useEffect(() => { sectionRef.current?.scrollIntoView({ block: 'nearest' }); }, []);
-  return <section aria-label={COPY.title} className="mt-2 space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary" id={id} ref={sectionRef}>
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    // The floating trigger follows the grid in tab order, so forward Tab needs to start inside the inspector.
+    if (section.ownerDocument.activeElement === triggerRef.current) section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'nearest' });
+  }, [triggerRef]);
+  return <section aria-label={COPY.title} className="mt-2 space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary" id={id} ref={sectionRef} tabIndex={-1}>
     <p>{COPY.description}</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <button aria-disabled={projection.page === 0} className={BUTTON} onClick={() => {
