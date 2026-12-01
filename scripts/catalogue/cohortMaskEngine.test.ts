@@ -35,7 +35,7 @@ it('compares the rail with the same cohort-mask winner without a second worker p
   };
   await mkdir('.tmp', { recursive: true });
   const directory = await mkdtemp(join('.tmp', 'catalogue-rail-test-'));
-  const fit = vi.spyOn(rails, 'fitRailExtrusion');
+  const fit = vi.spyOn(rails, 'fitRailCrossing');
   try {
     const path = join(directory, 'source.png');
     await writePngRgba(path, source);
@@ -44,10 +44,11 @@ it('compares the rail with the same cohort-mask winner without a second worker p
     const control = await runCatalogueRemoval(item, directory, worker, ground, support);
     expect(fit).not.toHaveBeenCalled();
     const treatment = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, { railExtrusion: true });
-    expect(fit).toHaveBeenCalledOnce();
-    expect(treatment.stats).toMatchObject({ substitutions: 1, route: 'fill:extrude-rail',
+    expect(fit.mock.calls.length).toBeGreaterThan(0);
+    expect(treatment.stats).toMatchObject({ substitutions: 1, route: control.stats.route,
       previewOutsideWrites: 0, nativeOutsideWrites: 0, workerCalls: control.stats.workerCalls,
-      railExtrusion: { outcome: 'selected', controlPassed: true, controlRoute: control.stats.route } });
+      railExtrusion: { fitCalls: fit.mock.calls.length, controlPassed: true, controlRoute: control.stats.route } });
+    expect(treatment.stats.railExtrusion?.crossingsExtruded).toBeGreaterThan(0);
     expect(treatment.stats.railExtrusion?.nativeChanged).toBeGreaterThan(0);
     expect(treatment.reference?.data).toEqual(control.result?.data);
     const limit = mask.map((value, i) => protectedPixels[i] ? 0 : value);

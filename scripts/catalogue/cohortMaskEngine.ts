@@ -1,11 +1,12 @@
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
-import type { RailCompetitionAttempt, RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
+import type { RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { outsideWrites, removalMaskAtlas } from '../engine-eval/removalMaskAtlas';
 import {
   groundCase, rehearseCase, replayRehearsalCandidate, type RehearsalCase, type RemovalGroundingMode,
 } from '../engine-eval/rehearseStructuredRemoval';
 import { continueCatalogueEdges } from './catalogueEdgeContinuation';
+import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 
 export interface CohortSupport {
@@ -14,10 +15,9 @@ export interface CohortSupport {
 }
 
 type ContinuationMetrics = Omit<ReturnType<typeof continueCatalogueEdges>, 'raster'>;
-type RailMetrics = Omit<RailCompetitionAttempt, 'control'> & {
+type RailMetrics = ReturnType<typeof extrudeCatalogueCrossings>['metrics'] & {
   controlRoute?: string;
   controlPassed: boolean;
-  nativeChanged: number;
 };
 
 interface CatalogueRemovalOptions {
@@ -38,7 +38,6 @@ export async function runCatalogueRemoval(
   const { native, working } = ground;
   let result: Raster | undefined;
   let reference: Raster | undefined;
-  let railAttempt: RailCompetitionAttempt | undefined;
   let railExtrusion: RailMetrics | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
   let substitutions = 0;
@@ -74,12 +73,6 @@ export async function runCatalogueRemoval(
   const attempts = await rehearseCase(item, directory, measuredWorker, { kind: 'classical' }, undefined, {
     ground, signal,
     ...(atlases ? { substitute: () => { substitutions++; return atlases.atlas; } } : {}),
-    ...(atlases && options.railExtrusion ? { railExtrusion: { onAttempt(attempt: RailCompetitionAttempt) {
-      railAttempt = attempt;
-      const { control, ...fit } = attempt;
-      railExtrusion = { ...fit, nativeChanged: 0, controlRoute: control?.proposal.sourceKind,
-        controlPassed: control?.score.passedHardChecks ?? false };
-    } } } : {}),
     competition(competition, matte, scope) {
       const { winner } = competition;
       candidates = competition.candidates.length;
@@ -100,22 +93,17 @@ export async function runCatalogueRemoval(
           previewAudits++;
           nativeAudits++;
         }
-        if (railAttempt && railExtrusion) {
-          const { control, outcome } = railAttempt;
-          if (outcome === 'selected') {
-            reference = control ? replay(control) : undefined;
-            if (control && reference && (outsideWrites(working, control.raster, atlases.work)
-                || outsideWrites(native, reference, atlases.limit))) {
-              throw new Error('Rail control wrote outside the supplied mask.');
-            }
-            railExtrusion.nativeChanged = changedPixels(reference ?? native, result);
-          } else {
-            reference = result;
+        if (options.railExtrusion) {
+          const repair = extrudeCatalogueCrossings({ working, draft: winner.raster, matte, permission: atlases.work,
+            protectedPixels: atlases.workProtected, ...(fullSize ? {} : { native: {
+              source: native, draft: result, permission: atlases.limit, protectedPixels: support?.protectedPixels,
+            } }) });
+          if (outsideWrites(winner.raster, repair.preview, atlases.work) || outsideWrites(result, repair.result, atlases.limit)) {
+            throw new Error('Rail crossings wrote outside the supplied mask.');
           }
-          // An independent alpha audit includes pixels inside the admitted footprint.
-          for (let i = 3; i < native.data.length; i += 4) {
-            if (result.data[i] !== native.data[i]) throw new Error('Rail comparison changed source alpha.');
-          }
+          reference = result;
+          result = repair.result;
+          railExtrusion = { ...repair.metrics, controlRoute: route, controlPassed: hardChecks };
         }
         if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
         if (options.continueEdges && hardChecks && route === 'op:remove-mark') {
@@ -145,15 +133,6 @@ export async function runCatalogueRemoval(
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
     excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, refusal: attempts.routed?.reason };
   return { result, reference, stats };
-}
-
-function changedPixels(before: Raster, after: Raster): number {
-  let changed = 0;
-  for (let i = 0; i < before.data.length; i += 4) {
-    if (before.data[i] !== after.data[i] || before.data[i + 1] !== after.data[i + 1]
-        || before.data[i + 2] !== after.data[i + 2] || before.data[i + 3] !== after.data[i + 3]) changed++;
-  }
-  return changed;
 }
 
 function sameGrid(a: Raster, b: Raster) {
