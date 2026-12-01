@@ -36,7 +36,7 @@ import {
   type GeneralImageMethodNumberBinding,
 } from './methodRecipeTypes';
 import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
-import { generalImageFramePreviewSize, isProportionalEnlargement } from './framing';
+import { explicitGeneralImageFramePixelMargin, generalImageFramePreviewSize, isProportionalEnlargement } from './framing';
 import {
   ROLE_NAMES,
   ROLE_PROGRAM_LIMITS,
@@ -1423,12 +1423,13 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       if (!subject) return null;
       const shortEdge = Math.min(program.reframe.width, program.reframe.height);
       const explicitMarginPixels = parseFrameMarginPixelsFromText(goal);
-      const sourceMargin = program.reframe.marginPixels ?? (program.reframe.margin === null || shortEdge === 0
+      const programPixelMargin = explicitGeneralImageFramePixelMargin(program.reframe);
+      const sourceMargin = programPixelMargin ?? (program.reframe.margin === null || shortEdge === 0
         ? null : Math.round(program.reframe.margin * shortEdge));
       if (explicitMarginPixels !== null && explicitMarginPixels !== sourceMargin) return null;
-      const relativeMargin = program.reframe.marginPixels !== null && shortEdge > 0
-        ? program.reframe.marginPixels / shortEdge : program.reframe.margin;
-      if (program.reframe.marginPixels !== null && explicitMarginPixels === null && shortEdge === 0) return null;
+      const relativeMargin = programPixelMargin !== null && shortEdge > 0
+        ? programPixelMargin / shortEdge : program.reframe.margin;
+      if (programPixelMargin !== null && explicitMarginPixels === null && shortEdge === 0) return null;
       reframe = {
         kind: 'frame',
         width: explicitOutputSize?.width ?? 0,

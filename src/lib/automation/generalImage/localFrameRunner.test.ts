@@ -111,6 +111,10 @@ it('scales up to 4x native pixels when an explicit margin is requested and caps 
   // Product height is 90 px; 10% margin on 300x300 asks for 240 px height (scale ~2.667 <= 4).
   const scaled = executeLocalPhotoFrame(readLocalFrameRequest('Make it 300 × 300 on white with 10% margins.')!, photo, photo, facts)!;
   expect(scaled.frame.transform.scale).toBeCloseTo(240 / 90, 4);
+  const literal = executeLocalPhotoFrame({
+    ...readLocalFrameRequest('Make it 300 × 300 on white with 10% margins.')!, marginPixels: 0,
+  }, photo, photo, facts, { literalPixelMargins: true })!;
+  expect(literal.frame.transform).toEqual(scaled.frame.transform);
   expect(scaled.measured).toContain('subject-fill');
   const margins = measureGeneralImageFramingMargins(photo.alpha, scaled.frame.transform);
   expect(Math.abs(margins.topMargin! - 30)).toBeLessThanOrEqual(2);

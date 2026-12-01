@@ -2,6 +2,7 @@ import { downsampleWholePhotoRgba } from './wholePhotoScale';
 import { adaptResolveMatteForRunner, measureLayerProgramExecution } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize } from './framing';
 import { parseLayerProgram } from './layerProgramContract';
 import {
   applyLayerReframe,
@@ -257,18 +258,32 @@ const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
 };
 
 describe('LayerProgram runner, cache, and slider steering', () => {
+  it('keeps 10% margins at native size and on a reduced preview', () => {
+    const requested = { width: 3000, height: 3000 };
+    const preview = generalImageFramePreviewSize(requested)!;
+    const margins = { margin: 0.1, marginPixels: 0 };
+    expect(preview.width).toBeLessThan(requested.width);
+    expect(generalImageFrameMarginPixels(margins, preview, requested)).toBeCloseTo(preview.width / 10);
+    expect(generalImageFrameMarginPixels(margins, requested)).toBe(300);
+    expect(generalImageFrameMarginPixels(margins, { width: 2000, height: 2000 })).toBe(200);
+  });
+
   it.each([
     { width: 400, height: 200, margin: 0.1, marginPixels: null, expected: 20 },
+    { width: 400, height: 200, margin: 0.1, marginPixels: 0, expected: 20 },
+    { width: 400, height: 200, margin: null, marginPixels: 0, expected: 0 },
     { width: 400, height: 200, margin: null, marginPixels: 20, expected: 20 },
     { width: 400, height: 200, margin: 0.1, marginPixels: 12, expected: 12 },
     { width: 200, height: 400, margin: 0.1, marginPixels: null, expected: 20 },
   ])('fits a $expected px minimum gutter on a $width × $height frame', ({ width, height, margin, marginPixels, expected }) => {
     const source = makePhoto(width > height ? width : Math.floor(width / 3), height > width ? height : Math.floor(height / 3));
     const spec = { kind: 'frame', width, height, square: false, margin, marginPixels, padding: [255, 255, 255] } as const;
-    const { raster } = applyLayerReframe(source, spec, null, 'preview');
-    const { observedMargins } = measureFrameMarginsCheck(raster, spec);
-    expect(observedMargins).not.toBeNull();
-    expect(Math.min(...Object.values(observedMargins!))).toBe(expected);
+    for (const target of ['preview', 'native-keep'] as const) {
+      const { raster } = applyLayerReframe(source, spec, null, target);
+      const { observedMargins } = measureFrameMarginsCheck(raster, spec);
+      expect(observedMargins).not.toBeNull();
+      expect(Math.min(...Object.values(observedMargins!))).toBe(expected);
+    }
   });
 
   it.each([
