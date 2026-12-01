@@ -17,6 +17,7 @@ import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImag
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { deltaE2000Srgb8, srgbLuma709 } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
@@ -309,7 +310,7 @@ function encodedSpill(source: RgbaImage, image: RgbaImage, protect: Uint8Array) 
 function score(
   source: RgbaImage, image: RgbaImage, truth: RgbaImage,
   masks: { allowed: Uint8Array; inside: Uint8Array; protect: Uint8Array | null; halo: Uint8Array | null;
-    shadow: Uint8Array | null; grain: Uint8Array | null },
+    shadow: Uint8Array | null; grain: Uint8Array | null; oldOnly?: Uint8Array },
   checkEncoded = true,
 ) {
   if (image.data.length !== truth.data.length || image.width !== truth.width || image.height !== truth.height) {
@@ -325,6 +326,7 @@ function score(
   let insideError = 0, inputError = 0, insideCount = 0, haloError = 0, haloCount = 0, shadowError = 0, shadowCount = 0;
   let outsideMax = 0, protectedMax = 0, alphaMax = 0, observedBand = 0, expectedBand = 0;
   let outsideChangedPixels = 0, protectedChangedPixels = 0;
+  let blankPanelChangedPixels = 0, oldOnlyError = 0, oldOnlyCount = 0;
   const luma = (data: Uint8Array, i: number) => srgbLuma709(data[4 * i]!, data[4 * i + 1]!, data[4 * i + 2]!);
   for (let i = 0; i < allowed.length; i++) {
     const p = 4 * i;
@@ -348,6 +350,12 @@ function score(
       inputError += Math.abs(base[p]! - tr) + Math.abs(base[p + 1]! - tg) + Math.abs(base[p + 2]! - tb);
       insideCount++;
       deltaE.push(abs ? deltaE2000Srgb8(tr, tg, tb, r, g, b) : 0);
+    } else if (allowed[i] && (sourceMax > 0 || alpha > 0)) {
+      blankPanelChangedPixels++;
+    }
+    if (masks.oldOnly?.[i]) {
+      oldOnlyError += abs;
+      oldOnlyCount++;
     }
     if (halo?.[i]) {
       haloError += dr * dr + dg * dg + db * db;
@@ -381,19 +389,22 @@ function score(
     grainRatioError: expectedBand > 0 ? Math.abs(Math.sqrt(observedBand / expectedBand) - 1) : null,
     encodedBlockProductSpillPx: protect && checkEncoded ? encodedSpill(source, image, protect) : null,
     outsideAuthorizedMaxDelta: outsideMax, protectedMaxDelta: protect ? protectedMax : null, alphaMaxDelta: alphaMax,
-    outsideChangedPixels, protectedChangedPixels,
+    outsideChangedPixels, protectedChangedPixels, blankPanelChangedPixels,
+    oldOnlyRgbMae: oldOnlyCount ? oldOnlyError / (3 * oldOnlyCount) : null,
   };
 }
 
-async function replayPerspective(item: Item, packet: Packet, size: Size, assetSize: Size) {
+async function replayPerspective(item: Item, packet: Packet, size: Size, assetSize: Size, inspectPrefix?: string) {
   const source = packet.raster('source');
   const truth = packet.raster('truth');
   const asset = packet.raster('asset', assetSize);
   const inputSha256 = digest(source.data);
   const allowed = packet.mask('authorized');
   const old = packet.optionalMask('oldMark');
+  const subject = packet.mask('subject');
+  const oldOnly = old?.map((value, i) => subject[i] ? 0 : value);
   const nativeMasks = { allowed, inside: packet.mask('inside'), protect: packet.mask('protected'),
-    grain: packet.mask('grain'), halo: null, shadow: null };
+    grain: packet.mask('grain'), halo: null, shadow: null, oldOnly };
   const workingSize = { width: 213, height: 171 };
   const resize = (image: RgbaImage) => resampleRgbaCatmullRom(image, workingSize.width, workingSize.height);
   const downMask = (mask: Uint8Array) => Uint8Array.from({ length: workingSize.width * workingSize.height }, (_, i) => {
@@ -403,7 +414,8 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
   });
   const working = resize(source);
   const workingMasks = { allowed: downMask(allowed), inside: downMask(nativeMasks.inside),
-    protect: downMask(nativeMasks.protect), grain: downMask(nativeMasks.grain), halo: null, shadow: null };
+    protect: downMask(nativeMasks.protect), grain: downMask(nativeMasks.grain), halo: null, shadow: null,
+    oldOnly: oldOnly && downMask(oldOnly) };
   const nativeParts: Record<string, Uint8Array> = { panel: allowed };
   const workingParts: Record<string, Uint8Array> = { panel: workingMasks.allowed };
   if (old) {
@@ -475,6 +487,12 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
     const publication = await renderNativeLayerProgramPublication(source, retained.programSteps!, signal, allowed);
     const cold = await execute('native-keep');
     if (!observations.preview || !observations.coldNative) throw new Error(`Asset route did not execute for ${item.id}.`);
+    if (inspectPrefix) {
+      for (const [stage, raster] of Object.entries({ source, truth, preview: draft.raster, kept: publication.after, cold: cold.raster })) {
+        const file = await developmentPath(`${inspectPrefix}-${stage}.png`, true);
+        await writeFile(file, encodeRgba8Png(raster), { flag: 'wx' });
+      }
+    }
     return {
       status: 'rendered' as const, inputSha256, observations,
       preview: score(working, draft.raster, resize(truth), workingMasks, false),
@@ -492,8 +510,8 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
   }
 }
 
-async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route) {
-  if (route === perspective) return replayPerspective(item, packet, size, assetSize);
+async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route, inspectPrefix?: string) {
+  if (route === perspective) return replayPerspective(item, packet, size, assetSize, inspectPrefix);
   const source = packet.raster(route === 'studio-shadow' ? 'studio' : 'source', size);
   const inputSha256 = digest(source.data);
   const truth = packet.raster('truth', size);
@@ -634,8 +652,10 @@ function summary(rows: readonly Row[]) {
 }
 
 async function main() {
-  const [bankArg, receiptArg, ...extra] = process.argv.slice(2);
-  if (!bankArg || !receiptArg || extra.length) throw new Error('Supply the insertion bank directory and receipt path.');
+  const [bankArg, receiptArg, inspectFlag, inspectId, ...extra] = process.argv.slice(2);
+  if (!bankArg || !receiptArg || extra.length || (inspectFlag !== undefined && (inspectFlag !== '--inspect' || !inspectId))) {
+    throw new Error('Supply the insertion bank directory and receipt path, optionally followed by --inspect <perspective case ID>.');
+  }
   const bank = await developmentPath(bankArg);
   const receipt = await developmentPath(receiptArg, true);
   if (dirname(receipt) === bank && /^(?:manifest\.json|.+\.bin)$/u.test(receipt.split(sep).at(-1)!)) {
@@ -645,6 +665,9 @@ async function main() {
   if (manifestPath !== join(bank, 'manifest.json')) throw new Error('Manifest escaped the insertion bank.');
   const manifestBytes = await readFile(manifestPath);
   const manifest = readManifest(manifestBytes);
+  if (inspectId && !manifest.cases.some(item => item.id === inspectId && item.family === perspective)) {
+    throw new Error('The inspection case must be a registered perspective input.');
+  }
   const repo = resolve(import.meta.dirname, '../..');
   const git = async (args: string[]) => (await exec('git', args, { cwd: repo })).stdout.trim();
   const head = await git(['rev-parse', 'HEAD']);
@@ -668,7 +691,8 @@ async function main() {
       : item.family === 'layer-paste-harmonize' ? [primary, 'masked-tone'] : [primary];
     const { id, family, split, regime, sourceSha256 } = item;
     for (const route of caseRoutes) {
-      const result = await replay(item, packet, size, assetSize, route);
+      const result = await replay(item, packet, size, assetSize, route,
+        inspectId === item.id ? `${receipt}-${item.id}` : undefined);
       if (digest(packet.raster(route === 'studio-shadow' ? 'studio' : 'source').data) !== result.inputSha256
         || digest(bytes) !== item.sha256) throw new Error(`Replay mutated the saved input for ${id}.`);
       rows.push({ id, family, split, regime, sourceSha256, route, edit: item.parameters.edit, ...result });

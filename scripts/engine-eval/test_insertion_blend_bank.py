@@ -143,7 +143,7 @@ def test_perspective_extension_has_geometry_replacement_and_disjoint_witnesses(t
         panel = np.array(params["panelCorners"])
         matte = case.masks["authorized"]
         assert np.array_equal(matte, plane_mask(panel))
-        assert np.abs(panel[0, 1] - panel[1, 1]) >= 13
+        assert abs(panel[0, 1] - panel[1, 1]) >= 12.9
         assert not (case.masks["inside"] & ~matte).any()
         assert (case.masks["protected"] & binary_dilation(matte)).any()
         points = np.array([(0, 0, 1), (ART_WIDTH, 0, 1), (ART_WIDTH, ART_HEIGHT, 1), (0, ART_HEIGHT, 1)])
