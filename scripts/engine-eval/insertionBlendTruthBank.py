@@ -20,6 +20,7 @@ DEVELOPMENT_COLLECTIONS = frozenset(
                            "stores/eatfishwife.com", "stores/www.studioneat.com")
 )
 FAMILIES = ("surface-graphic-add", "mark-replace", "cutout-composite-blend", "layer-paste-harmonize")
+PERSPECTIVE = "perspective-insertion"
 FORBIDDEN = re.compile(r"holdout|heldout|held[-_]out|engine-baselines", re.I)
 WIDTH, HEIGHT = 320, 256
 ART_WIDTH, ART_HEIGHT = 96, 48
@@ -154,15 +155,18 @@ def artwork(rng, old=False):
     return np.asarray(art.resize((ART_WIDTH, ART_HEIGHT), Image.Resampling.LANCZOS))
 
 
-def projective_warp(asset, corners, *, baked=False):
-    # Map the observed pixel centres back to the source artwork. Warp coverage
-    # and premultiplied samples separately to keep transparent RGB out of ink.
+def solve_projection(width, height, corners):
     rows, rhs = [], []
-    for (u, v), (x, y) in zip(((0, 0), (ART_WIDTH, 0), (ART_WIDTH, ART_HEIGHT), (0, ART_HEIGHT)), corners):
+    for (u, v), (x, y) in zip(((0, 0), (width, 0), (width, height), (0, height)), corners):
         rows += [[u, v, 1, 0, 0, 0, -u * x, -v * x],
                  [0, 0, 0, u, v, 1, -u * y, -v * y]]
         rhs += [x, y]
-    homography = np.append(np.linalg.solve(rows, rhs), 1).reshape(3, 3)
+    return np.append(np.linalg.solve(rows, rhs), 1).reshape(3, 3)
+
+
+def projective_warp(asset, corners, *, baked=False):
+    # Warp coverage and premultiplied samples separately to keep transparent RGB out of ink.
+    homography = solve_projection(ART_WIDTH, ART_HEIGHT, corners)
     inv = np.linalg.inv(homography)
     denom = inv[2, 0] * (X + .5) + inv[2, 1] * (Y + .5) + inv[2, 2]
     u = (inv[0, 0] * (X + .5) + inv[0, 1] * (Y + .5) + inv[0, 2]) / denom - .5
@@ -224,6 +228,73 @@ def graphic_case(clean, family, rng):
         "assetFitBox": fit_box,
     }
     return source, rgba(truth_rgb), asset, masks, metadata, {}
+
+
+def plane_mask(corners):
+    mask = np.ones((HEIGHT, WIDTH), dtype=bool)
+    for (x0, y0), (x1, y1) in zip(corners, np.roll(corners, -1, axis=0)):
+        mask &= (x1 - x0) * (Y + .5 - y0) >= (y1 - y0) * (X + .5 - x0)
+    return mask
+
+
+def plane_artwork_corners(panel):
+    # Size the artwork in the authored plane, keeping two pixels of clearance on
+    # the shorter opposing edges. The oracle projects this using the planted quad.
+    edges = np.linalg.norm(panel - np.roll(panel, -1, axis=0), axis=1)
+    width, height = (edges[:2] + edges[2:]) / 2
+    scale = min(width * (1 - 4 / min(edges[0], edges[2])) / ART_WIDTH,
+                height * (1 - 4 / min(edges[1], edges[3])) / ART_HEIGHT)
+    u, v = (1 - ART_WIDTH * scale / width) / 2, (1 - ART_HEIGHT * scale / height) / 2
+    rect = np.array([(u, v, 1), (1 - u, v, 1), (1 - u, 1 - v, 1), (u, 1 - v, 1)])
+    projected = rect @ solve_projection(1, 1, panel).T
+    return projected[:, :2] / projected[:, 2:]
+
+
+def perspective_case(clean, edit, variant, rng):
+    # Plant different camera angles over the registered, unresized photographic
+    # substrate. Mask rasterization and RGB truth know the authored corners.
+    panels = (
+        ((55, 73), (262, 53), (241, 179), (70, 190)),
+        ((63, 54), (259, 84), (245, 190), (76, 169)),
+        ((57, 76), (245, 63), (263, 180), (75, 190)),
+        ((66, 55), (250, 68), (264, 174), (52, 188)),
+    )
+    panel = np.array(panels[variant], dtype=np.float64) + rng.uniform(-6, 6, 2)
+    allowed = plane_mask(panel)
+    protected = ndimage.binary_dilation(allowed, iterations=2) & ~allowed
+    corners = plane_artwork_corners(panel)
+    asset = artwork(rng).copy()
+    # Leave transparent margins so geometric and sampling coverage can be
+    # judged separately from the boundary of the admitted plane.
+    asset[:2] = asset[-2:] = 0
+    asset[:, :2] = asset[:, -2:] = 0
+    ink, coverage, homography = projective_warp(asset, corners)
+    inside = coverage > 0
+    substrate = LINEAR[clean]
+    observed = substrate @ LUMA
+    density = ndimage.gaussian_filter(allowed.astype(np.float32), 5)
+    light = ndimage.gaussian_filter(observed * allowed, 5) / np.maximum(density, 1e-6)
+    shade = light / max(.01, float(observed[allowed].mean()))
+    grain = (observed - ndimage.gaussian_filter(observed, 1.0)) * .55
+    marked = substrate * (1 - coverage[..., None]) + ink * shade[..., None] + (coverage * grain)[..., None]
+    truth = rgba(np.where(inside[..., None], encode(marked), clean))
+    source = rgba(clean)
+    old_support = None
+    if edit == "mark-replace":
+        old_center = panel.mean(axis=0) + [-31, 7]
+        old_corners = old_center + (corners - corners.mean(axis=0)) * .46
+        old_ink, old_alpha, _ = projective_warp(artwork(rng, old=True), old_corners, baked=True)
+        old_support = old_alpha > 0
+        source[..., :3] = np.rint(clean * (1 - old_alpha[..., None]) + 255 * old_ink).astype(np.uint8)
+        inside |= old_support
+    masks = {"authorized": allowed, "protected": protected, "inside": inside,
+             "grain": coverage > .84, "subject": coverage}
+    if old_support is not None:
+        masks["oldMark"] = old_support
+    return source, truth, asset, masks, {
+        "edit": edit, "panelCorners": panel.tolist(), "corners": corners.tolist(),
+        "homography": homography.tolist(),
+    }, {}
 
 
 def illuminant(kelvin):
@@ -342,7 +413,7 @@ def harmonize_case(clean, variant, rng):
     }
 
 
-MASK_NAMES = ("authorized", "inside", "protected", "subject", "floor", "halo", "shadow", "grain")
+MASK_NAMES = ("authorized", "inside", "protected", "subject", "floor", "halo", "shadow", "grain", "oldMark")
 
 
 @dataclass
@@ -370,7 +441,7 @@ class Case:
         return header, b"".join(value.tobytes() for value in fields.values())
 
 
-def cases(root, paths, photos=PHOTOS):
+def cases(root, paths, photos=PHOTOS, *, perspective=False):
     root = paths.resolve(root)
     seen = set()
     for photo_index, photo in enumerate(photos):
@@ -393,7 +464,21 @@ def cases(root, paths, photos=PHOTOS):
                 raise ValueError(f"Wrong source photo size for {photo.relative}.")
             native_size = list(source.size)
             panel, panel_position = crop_native(source, photo.panel)
-            contact, contact_position = crop_native(source, photo.contact)
+            if not perspective:
+                contact, contact_position = crop_native(source, photo.contact)
+        if perspective:
+            for edit_index, edit in enumerate(FAMILIES[:2]):
+                for variant in range(photo.variants):
+                    seed = 26120200 + photo_index * 1_000 + edit_index * 10 + variant
+                    source_rgba, truth, asset, masks, parameters, plates = perspective_case(
+                        panel, edit, variant, np.random.default_rng(seed))
+                    yield Case({
+                        "id": f"{photo_index:02d}-{PERSPECTIVE}-{edit}-{variant}",
+                        "family": PERSPECTIVE, "seed": seed, "split": photo.split, "regime": photo.regime,
+                        "photo": photo.relative, "sourceSha256": digest, "sourceSize": native_size,
+                        "nativeCropOrigin": panel_position, "parameters": parameters,
+                    }, source_rgba, truth, asset, masks, plates)
+            continue
         for family_index, family in enumerate(FAMILIES):
             for variant in range(photo.variants):
                 seed = 26120100 + photo_index * 1_000 + family_index * 10 + variant
@@ -428,7 +513,7 @@ def score(case, candidate):
     }
 
 
-def build(root, destination):
+def build(root, destination, *, perspective=False):
     started = perf_counter()
     paths = DevelopmentPaths()
     root = paths.resolve(root)
@@ -438,7 +523,7 @@ def build(root, destination):
     # Each build owns a fresh directory so packets cannot overwrite an earlier receipt.
     destination.mkdir(parents=True)
     rows = []
-    for case in cases(root, paths):
+    for case in cases(root, paths, perspective=perspective):
         layout, packet = case.packet()
         name = case.metadata["id"] + ".bin"
         paths.resolve(destination / name).write_bytes(packet)
@@ -456,8 +541,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--photos", type=Path, default=PHOTO_ROOT)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--perspective", action="store_true", help="Generate the perspective insertion extension.")
     args = parser.parse_args()
-    build(args.photos, args.out)
+    build(args.photos, args.out, perspective=args.perspective)
 
 
 if __name__ == "__main__":
