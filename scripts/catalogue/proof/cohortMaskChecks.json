@@ -275,7 +275,14 @@
       "elapsedMs": 73314
     },
     "savedLook": {
-      "initialTestTimeoutMs": 180000
+      "attempted": 30,
+      "passed": 30,
+      "originalTimeoutMs": 180000,
+      "standardTimeouts": 2,
+      "diagnosticTimeoutMs": 600000,
+      "diagnosticElapsedMs": 298233,
+      "baselineCommit": "934e12a89",
+      "diagnosticOnlyChange": "Test timeout"
     }
   },
   "focusedTests": {

@@ -424,7 +424,7 @@ This was a single-reviewer development assessment.
 
 ## Pending checks and reference comparison
 
-The guard census grounded **52/52** replay photos and performed 104 Python
+The guard census grounded **52/52** replay cases and performed 104 Python
 worker evaluations on them. It exited 1 across the full 117-case census
 with 14 unexpected controls. Two positive cases resolved without an edit
 and 12 worker controls reported exterior writes. Every shared case's
@@ -440,10 +440,13 @@ The three saved 02, 04 and 39 replays reached cohort substitution and
 measured removal. The 24 fitted plants reached the same path and audited
 58 candidates at preview and native size.
 
-The no-flag role program matched all 30 frozen digests. The no-flag
-saved-look test reached its 180 s deadline in the combined invocation.
-The two focused test files passed all six tests. The checks used Python
-3.11.12 and NumPy 1.26.4 in isolated mode.
+The no-flag role program matched all 30 frozen digests in 73.31 s. The
+no-flag saved-look test reached its 180 s deadline in the combined run
+and again in isolation. With a 600 s deadline in a temporary copy of
+the baseline test, the same assertions matched all 30 frozen digests in
+298.23 s. That copy changed only the deadline and was removed. The tracked
+test still uses 180 s. The two focused test files passed all six tests.
+The checks used Python 3.11.12 and NumPy 1.26.4 in isolated mode.
 
 Chromium rendered the 213-entry contact sheet at 1,440 × 900. Keyboard
 navigation opened each sampled artwork's 1,000 × 1,000 draft, and a mouse
