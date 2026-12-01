@@ -19,7 +19,7 @@ export interface ExportPresetChoice extends StoredExportPreset {
   id: string;
   origin: 'stored' | 'session';
 }
-export interface ExportQueueItem extends ExportSizeTarget { id: number; included: boolean }
+export interface ExportQueueItem extends ExportSizeTarget { id: number; included: boolean; repeatLongEdge?: number }
 export interface ExportQueueDraft { activeId: number; items: ExportQueueItem[]; nextId: number }
 export interface ExportQueueRow extends ExportQueueItem {
   error: string | null;
@@ -111,8 +111,8 @@ export interface ExportSubmission {
 }
 
 /** IDs belong to the draft; preset application supplies inclusion already validated with its complete delivery record. */
-export function seedExportQueue(sizes: readonly ExportSizeTarget[] = [{ scale: 1, suffix: '' }], nextId = 1, included?: readonly boolean[]): ExportQueueDraft {
-  const items = sizes.map(({ scale, suffix }, index) => ({ scale, suffix, id: nextId + index, included: included?.[index] ?? true }));
+export function seedExportQueue(sizes: readonly Omit<ExportQueueItem, 'id' | 'included'>[] = [{ scale: 1, suffix: '' }], nextId = 1, included?: readonly boolean[]): ExportQueueDraft {
+  const items = sizes.map(({ scale, suffix, repeatLongEdge }, index) => ({ scale, suffix, repeatLongEdge, id: nextId + index, included: included?.[index] ?? true }));
   return { activeId: items[0]?.id ?? nextId, items, nextId: nextId + items.length };
 }
 
@@ -120,7 +120,7 @@ export type ExportQueueAction =
   | { type: 'select'; id: number }
   | { type: 'include'; id: number; included: boolean }
   | { type: 'include-all' }
-  | { type: 'scale'; scale: number }
+  | { type: 'scale'; scale: number; repeatLongEdge?: number }
   | { type: 'suffix'; id: number; suffix: string }
   | { type: 'add'; scale: number }
   | { type: 'remove'; id: number };
@@ -144,7 +144,7 @@ export function editExportQueue(draft: ExportQueueDraft, action: ExportQueueActi
   }
   if (action.type === 'scale') {
     return { ...draft, items: draft.items.map((item) => item.id === draft.activeId
-      ? { ...item, ...withExportSizeScale(item, action.scale, draft.items.length > 1) } : item) };
+      ? { ...item, ...withExportSizeScale(item, action.scale, draft.items.length > 1), repeatLongEdge: action.repeatLongEdge } : item) };
   }
   const index = draft.items.findIndex((item) => item.id === action.id);
   if (index < 0) return draft;
