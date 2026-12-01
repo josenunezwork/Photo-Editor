@@ -1,0 +1,229 @@
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
+import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
+import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
+import { decodeSource } from '../graphicsPack/decode';
+import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { parseArgs } from './args';
+import { batchInput } from './batchJournal';
+import type { CatalogueEditorSession, RenderedSizePayload } from './editorSession';
+import { hash } from './identity';
+import { runPresentationFrame } from './presentationFrameProgram';
+import { renderFramedPresentationMark } from './presentationMarkProgram';
+import { runCatalogue } from './run';
+
+const editor = vi.hoisted(() => ({ renderCandidate: vi.fn<CatalogueEditorSession['renderCandidate']>() }));
+vi.mock('./editorSession', () => ({
+  verifyHeadlessEditorAvailable: async () => undefined,
+  startSupervisedCatalogueEditorSession: async () => ({ startupMs: 0, renderCandidate: editor.renderCandidate, close: async () => undefined }),
+}));
+vi.mock('@/lib/export/pngWriter', { spy: true });
+vi.mock('../graphicsPack/decode', { spy: true });
+vi.mock('../marketplaceBatch/exportImage', { spy: true });
+vi.mock('./presentationMarkProgram', { spy: true });
+
+const fixtures = resolve('scripts/catalogue/fixtures');
+const sizes = [{ name: 'shop', width: 256, height: 256 }, { name: 'wide', width: 320, height: 224 }];
+// Digests of the existing staged PNG handoff on these same framed inputs.
+const stagedDigests = {
+  png: [
+    '51792203f134e1d0a7e5eb4036832543d5b4b2d09be3048cb9cc2d9ea421230e',
+    '6ab9e2e685890794be46a1bad341d847806f29e06c53ab96addd03c6825c3147',
+    '32aed95cb4f1f89df28056f747cfe69140883ddf20395509625952a2d0d396b2',
+    'ffdf1c89977c4682143dbabab4bcf96e3b5dfbede953eb67642dd0d46dd315ba',
+  ],
+  jpeg: [
+    '45e198048fc634f727b8cdc107dbd501113601efcd8445e88a403ec4774aa6ce',
+    '776b1898a2432bc44e0ceace65815065398c8c88752051a259493efa3847a4e3',
+    '9292896685a1ca636538281f4ca802316913beab68a8e03c8a852e8464a8faab',
+    '55b29e5f7a5f8995a3bb7814fefa798d20e4e55870d1a01caf8581d75492e551',
+  ],
+};
+const temporary: string[] = [];
+
+afterEach(async () => {
+  vi.clearAllMocks();
+  await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true })));
+});
+
+async function fixture(format: 'png' | 'jpeg') {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/catalogue-editor-direct-'));
+  temporary.push(root);
+  const assets = join(root, 'assets'), listings = join(root, 'listings.json'), spec = join(root, 'spec.json');
+  const out = join(root, 'out'), logo = join(root, 'shop-mark.png');
+  await mkdir(assets);
+  // Reuse two checked-in development inputs across the replayed editor boundary.
+  const sources = ['SKU-005__01.png', 'SKU-005__02.png'];
+  for (const name of sources) await copyFile(await batchInput(join(fixtures, 'inputs', name)), join(assets, name));
+  await copyFile(await batchInput(join(fixtures, 'shop-mark.png')), logo);
+  await writeFile(listings, JSON.stringify({ listings: [{ id: 'brand', title: 'Brand', images: sources.map(path => ({ path })) }] }));
+  await writeFile(spec, JSON.stringify({
+    ...JSON.parse(await readFile(join(fixtures, 'shop-presentation.json'), 'utf8')),
+    sizes, format, stages: { separation: 'editor', tone: 'none' },
+  }));
+  const options = parseArgs(['--listings', listings, '--assets', assets, '--spec', spec, '--out', out, '--local-only', '--on-error', 'report-and-continue']);
+  return { out, logo, run: (resume = false) => runCatalogue({ ...options, resume }, () => {}) };
+}
+
+const frame: CatalogueEditorSession['renderCandidate'] = async input => {
+  const source = await decodeSource(Buffer.from(input.bytes));
+  const subject = new Uint8Array(source.width * source.height);
+  for (let y = 80; y < 240; y++) subject.fill(255, y * source.width + 80, y * source.width + 200);
+  const renderedSizes: RenderedSizePayload[] = [];
+  for (const size of input.sizes) {
+    const { continuation, evidence } = await runPresentationFrame({
+      source, sourceSha256: input.cacheKey, subject, ...size,
+      margin: input.margin, background: [255, 255, 255], shadow: 'remove', toneSync: 'preserve', mark: input.markBinding,
+      render(raster, plan) {
+        const evidence = frameSubjectOnBackground({
+          ...raster, rgba: raster.data, subjectAlpha: subject, shadow: 'none',
+          targetSize: plan, targetFill: 1 - 2 * input.margin,
+        });
+        return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
+      },
+    });
+    const profile = MARKETPLACE_PROFILES.shopify;
+    const checked = checkMarketplaceImage({
+      output: { width: size.width, height: size.height, data: evidence.rgba }, alpha: evidence.alpha,
+      resampledSource: evidence.resampledSource, profiles: [profile],
+    });
+    renderedSizes.push({
+      ...size, continuation, rgba: evidence.rgba, canvasAlpha: evidence.alpha, shadowFootprint: evidence.shadowFootprint,
+      marketplaceOutput: {
+        profileId: profile.id, path: size.name, format: 'png', presetHash: input.cacheKey,
+        metrics: checked.metrics, verdict: checked.verdicts[0]!,
+      },
+    });
+  }
+  return {
+    width: source.width, height: source.height, sizes: renderedSizes, colorProfile: SRGB_PROFILE,
+    segmentationStatus: 'ok', segmentationReason: null, cutoutMethod: 'alpha-input', sourceBorderContact: 0,
+    sourceCutoutCoverage: null, sourceCutoutNormBbox: null, sourceEnvelope: null,
+    timingsMs: { decodeMs: 0, cutoutMs: 0, gpuRefineMs: 0, toneMs: 0, compositeMs: 0 },
+  };
+};
+
+it.each(['png', 'jpeg'] as const)('writes each branded %s variant once and reuses the qualified attempt', async format => {
+  const { out, run } = await fixture(format);
+  editor.renderCandidate.mockImplementation(frame);
+  const manifest = (await run())!;
+  const outputs = manifest.rows.flatMap(row => row.outputs);
+  expect(outputs.map(output => output.sha256)).toEqual(stagedDigests[format]);
+  expect(manifest.rows.map(row => row.status)).toEqual(['held', 'held']);
+  const pngCalls = vi.mocked(encodeRgba8Png).mock.calls.length;
+  const jpegCalls = vi.mocked(encodeOutput).mock.calls.filter(([, , , outputFormat, quality]) => outputFormat === 'jpeg' && quality === 95).length;
+  const diskReopens = vi.mocked(redecode).mock.calls.filter(([image]) => image.encoder.name === 'disk-reopen');
+  const decodes = vi.mocked(decodeSource).mock.calls.length - editor.renderCandidate.mock.calls.length;
+  for (const output of outputs) {
+    expect(hash(await readFile(join(out, output.path)))).toEqual(output.sha256);
+    expect(output.evidence).toMatchObject({
+      mark: {
+        sizing: { method: 'editor-direct-frame' },
+        mark: {
+          status: 'delivered', placement: expect.any(Object), inspectionBox: expect.any(Object),
+          visibleChangedPixels: expect.any(Number), alpha: { partialAlphaPixels: 0 },
+        },
+      },
+      qualification: { checks: expect.arrayContaining([expect.objectContaining({ check: 'size', passed: true })]) },
+    });
+  }
+  const resumed = (await run(true))!;
+  expect(resumed.rows).toEqual(manifest.rows);
+  expect(editor.renderCandidate).toHaveBeenCalledTimes(2);
+  expect(renderFramedPresentationMark).toHaveBeenCalledTimes(4);
+  expect(pngCalls).toBe(format === 'png' ? 4 : 0);
+  expect(jpegCalls).toBe(format === 'jpeg' ? 4 : 0);
+  expect(diskReopens).toHaveLength(4);
+  expect(decodes).toBe(1);
+  for (const row of manifest.rows) {
+    const attempts = await readdir(join(out, row.evidenceDirectory!));
+    expect(attempts.filter(name => name.startsWith('mark-') || name.startsWith('editor-size-'))).toEqual([]);
+  }
+});
+
+it.each([
+  ['other-size', 'planned binding'],
+  ['other-source', 'planned binding'],
+  ['truncated-frame', 'exact, unshared straight RGBA byte buffer'],
+  ['nonopaque-frame', 'nonopaque-photo'],
+] as const)('retains a per-size refusal for %s', async (fault, reason) => {
+  const { out, run } = await fixture('png');
+  editor.renderCandidate.mockImplementation(async input => {
+    const rendered = await frame(input);
+    const [shop, wide] = rendered.sizes;
+    if (!shop || !wide) throw new Error('Expected both fixture sizes');
+    if (fault === 'nonopaque-frame') wide.rgba[3] = 254;
+    const continuation = fault === 'other-size' ? shop.continuation : fault === 'other-source' ? {
+      ...wide.continuation, program: { ...wide.continuation.program, sourceSha256: '0'.repeat(64) },
+    } : wide.continuation;
+    const rgba = fault === 'truncated-frame' ? wide.rgba.subarray(0, -4) : wide.rgba;
+    return { ...rendered, sizes: [shop, { ...wide, continuation, rgba }] };
+  });
+  const manifest = (await run())!;
+  expect(renderFramedPresentationMark).toHaveBeenCalledTimes(4);
+  for (const row of manifest.rows) {
+    expect(row.outputs.map(output => output.size)).toEqual(['shop']);
+    expect(row.status).toBe('held');
+    const retained = JSON.parse(await readFile(join(out, row.evidenceDirectory!, 'row.json'), 'utf8'));
+    expect(retained.exceptions).toContainEqual(expect.objectContaining({
+      stage: 'mark',
+      reason: expect.stringContaining(reason),
+      evidence: expect.objectContaining({ size: 'wide' }),
+    }));
+  }
+});
+
+it('refuses a swapped staged mark before entering the compositor', async () => {
+  const { out, run } = await fixture('png');
+  editor.renderCandidate.mockImplementation(async input => {
+    const rendered = await frame(input);
+    for (const row of await readdir(join(out, 'stages'))) {
+      const staged = join(out, 'stages', row, 'attempt-000001', 'supplied-mark.png');
+      await writeFile(staged, encodeRgba8Png({ width: 2, height: 1, data: Uint8Array.of(0, 0, 0, 255, 0, 0, 0, 0) }));
+    }
+    return rendered;
+  });
+  const manifest = (await run())!;
+  expect(renderFramedPresentationMark).not.toHaveBeenCalled();
+  for (const row of manifest.rows) {
+    expect(row.outputs).toEqual([]);
+    expect(row.exceptions.filter(entry => entry.stage === 'mark').map(entry => entry.reason)).toEqual([
+      'Presentation mark does not match its planned binding.', 'Presentation mark does not match its planned binding.',
+    ]);
+  }
+});
+
+it('rejects a fully opaque logo at preflight', async () => {
+  const { logo, out, run } = await fixture('png');
+  await writeFile(logo, encodeRgba8Png({ width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) }));
+  await expect(run()).rejects.toThrow('Environment preflight failed');
+  await expect(readdir(out)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(editor.renderCandidate).not.toHaveBeenCalled();
+});
+
+it.each(['format', 'qualification'] as const)('retains the first output and a failure receipt when %s fails on the next size', async stage => {
+  const { out, run } = await fixture('png');
+  editor.renderCandidate.mockImplementation(frame);
+  const actual = await vi.importActual<typeof import('../marketplaceBatch/exportImage')>('../marketplaceBatch/exportImage');
+  const error = new Error('injected variant failure');
+  if (stage === 'format') {
+    vi.mocked(encodeOutput).mockImplementationOnce(actual.encodeOutput).mockImplementationOnce(() => { throw error; });
+  } else {
+    vi.mocked(redecode).mockImplementationOnce(actual.redecode).mockImplementationOnce(() => { throw error; });
+  }
+  const manifest = (await run())!;
+  const [partial, complete] = manifest.rows;
+  expect(renderFramedPresentationMark).toHaveBeenCalledTimes(4);
+  expect(complete?.outputs.map(output => output.size)).toEqual(['shop', 'wide']);
+  expect(partial?.outputs.map(output => output.size)).toEqual(['shop']);
+  expect(partial?.status).toBe('held');
+  const retained = JSON.parse(await readFile(join(out, partial!.evidenceDirectory!, 'row.json'), 'utf8'));
+  expect(retained).toEqual(partial);
+  expect(retained.exceptions).toContainEqual(expect.objectContaining({
+    stage, reason: error.message, evidence: expect.objectContaining({ size: 'wide' }),
+  }));
+});

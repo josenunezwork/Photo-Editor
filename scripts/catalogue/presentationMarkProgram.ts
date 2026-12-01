@@ -6,6 +6,28 @@ import { markPlacement, type MarkResult } from '../studioAssets/pixels/mark';
 import { AssetHold, markOptions, raster, VISIBILITY_RULE, type MarkOptions } from '../studioAssets/pixels/contract';
 import type { PresentationFrameContinuation } from './presentationFrameProgram';
 
+export interface ApprovedPresentationMark {
+  readonly sha256: string;
+  readonly raster: Raster;
+}
+
+export async function renderFramedPresentationMark(
+  image: Raster,
+  mark: ApprovedPresentationMark,
+  options: MarkOptions,
+  continuation: PresentationFrameContinuation,
+  output: { name: string; width: number; height: number },
+  sourceSha256: string | null | undefined,
+): Promise<MarkResult> {
+  const frame = continuation.program.reframe;
+  if (continuation.program.sourceSha256 !== sourceSha256 || frame?.kind !== 'frame'
+    || output.width !== image.width || output.height !== image.height
+    || frame.width !== image.width || frame.height !== image.height) {
+    throw new Error('Presentation mark does not match its planned binding.');
+  }
+  return renderPresentationMark(image, mark.raster, options, mark.sha256, continuation, output.name);
+}
+
 export async function renderPresentationMark(
   image: Raster,
   mark: Raster,

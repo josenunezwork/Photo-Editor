@@ -14,18 +14,23 @@ import { parseBatchArgs } from '../marketplaceBatch/args';
 import { decodeSourceSrgb, startBrowserColorDecoder } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { runMarketplaceBatch } from '../marketplaceBatch/pipeline';
+import { BOUNDS as ASSET_BOUNDS } from '../studioAssets/contract';
+import { alphaEvidence, cropBox } from '../studioAssets/images';
+import { fileIdentity, readFile as readBoundAsset } from '../studioAssets/io';
 import { runAssets } from '../studioAssets/main';
+import { AssetHold } from '../studioAssets/pixels/contract';
 import {
   startCatalogueEditorSession,
   verifyHeadlessEditorAvailable,
   type CatalogueEditorSession,
   type RenderedCandidatePayload,
+  type RenderedSizePayload,
 } from './editorSession';
 import { hash } from './identity';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, countNewClipping, isHardwareAdjustment, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
-import { renderPresentationMark } from './presentationMarkProgram';
+import { renderFramedPresentationMark, renderPresentationMark, type ApprovedPresentationMark } from './presentationMarkProgram';
 import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 import type { Rect } from '@/lib/marketplace/types';
 
@@ -287,7 +292,7 @@ export async function sizeOutputs(source: string, context: StageContext): Promis
 
 export async function markOutput(item: SizedOutput, context: StageContext): Promise<SizedOutput> {
   if (!context.spec.mark || !context.markFile) return item;
-  const continuation = context.editorRendered?.sizes.find(size => size.name === item.size)?.continuation ?? context.frameContinuation;
+  const continuation = context.frameContinuation;
   if (!continuation) throw new StageFailure('mark', 'missing-presentation-plan', null);
   const input = join(context.directory, 'mark-input-' + item.size), out = join(context.directory, 'mark-' + item.size);
   await mkdir(input);
@@ -302,6 +307,52 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
   const row = report.rows[0];
   if (!row?.output || row.status !== 'delivered') throw new StageFailure('mark', row?.reason ?? 'no-output', { report });
   return { ...item, source: join(out, row.output), evidence: { sizing: item.evidence, mark: row } };
+}
+
+export async function markFramedOutput(
+  size: RenderedSizePayload,
+  approved: ApprovedPresentationMark,
+  options: NonNullable<PresentationSpec['mark']>,
+  markFile: string,
+  context: Pick<StageContext, 'spec' | 'sourceSha256'>,
+) {
+  const output = context.spec.sizes.find(item => item.name === size.name);
+  const identity = await fileIdentity(markFile);
+  if (!output || hash(await readBoundAsset(markFile, ASSET_BOUNDS.sourceBytes, identity)) !== approved.sha256) {
+    throw new StageFailure('mark', 'Presentation mark does not match its planned binding.', { size: size.name });
+  }
+  if (approved.raster.width * approved.raster.height > 1_000_000) {
+    throw new StageFailure('mark', 'logo-pixel-limit', { size: size.name });
+  }
+  const image = { width: size.width, height: size.height, data: size.rgba };
+  try {
+    const result = await renderFramedPresentationMark(image, approved, options, size.continuation, output, context.sourceSha256);
+    if (await fileIdentity(markFile) !== identity) {
+      throw new StageFailure('mark', 'logo-changed', { size: size.name });
+    }
+    const dimensions = { width: image.width, height: image.height };
+    return {
+      image: result.image,
+      evidence: {
+        sizing: { method: 'editor-direct-frame', ...dimensions },
+        mark: {
+          status: 'delivered',
+          sourceRasterSha256: hash(image.data),
+          assetSha256: approved.sha256,
+          sourceSize: dimensions,
+          outputSize: dimensions,
+          placement: result.placement,
+          inspectionBox: cropBox(image, result.placement),
+          visibleChangedPixels: result.visibleChangedPixels,
+          alpha: alphaEvidence(result.image),
+        },
+      },
+    };
+  } catch (error) {
+    if (!(error instanceof AssetHold)) throw error;
+    throw new StageFailure('mark', `delivery-refused: 0 delivered; 1 held; ${error.code}`,
+      { size: size.name, reason: error.code });
+  }
 }
 
 export async function encodeFinal(source: string, spec: PresentationSpec): Promise<{ bytes: Buffer; sha256: string; encoder: unknown }> {
