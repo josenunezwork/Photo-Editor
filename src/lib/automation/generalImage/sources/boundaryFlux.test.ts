@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
-import { boundaryFluxPenalty, traceBoundaryFlux } from './boundaryFlux';
+import { boundaryFluxPenalty, pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
 
 const width = 64, height = 64;
 const roi = { x: 16, y: 16, width: 32, height: 32 };
@@ -45,5 +45,18 @@ describe('boundary flux', () => {
     expect(flat).toHaveLength(0);
     expect(translucent).toHaveLength(0);
     expect(boundaryFluxPenalty(raster(() => 255), flat)).toBe(0);
+  });
+
+  it('requires agreement across the repair when a single side favours a different draft', () => {
+    const stripe = (_x: number, y: number) => y % 14 < 7 ? 90 : 132;
+    const witnesses = traceBoundaryFlux(raster(stripe, true), matte);
+    const baseline = { raster: raster(() => 112), score: { compositeScore: 0.9 } };
+    const leftOnly = { raster: raster((x, y) => x < width / 2 ? stripe(x, y) : 112), score: { compositeScore: 0.88 } };
+    const continued = { raster: raster(stripe), score: { compositeScore: 0.88 } };
+    const penalty = (candidate: typeof baseline) =>
+      1 / candidate.score.compositeScore + boundaryFluxPenalty(candidate.raster, witnesses);
+    expect(penalty(leftOnly)).toBeLessThan(penalty(baseline));
+    expect(pickBoundaryFluxDraft(baseline, [baseline, leftOnly], witnesses)).toBe(baseline);
+    expect(pickBoundaryFluxDraft(baseline, [baseline, continued], witnesses)).toBe(continued);
   });
 });

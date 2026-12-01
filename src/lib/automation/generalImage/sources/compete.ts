@@ -34,7 +34,7 @@ import { describeSourceKind, SourceUnavailableError } from './types';
 import { fillAgreedSurround } from './fillSource';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
-import { boundaryFluxPenalty, traceBoundaryFlux } from './boundaryFlux';
+import { pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -598,16 +598,10 @@ export async function runLayerCompetition(
     }
   }
 
-  const flux = kind === 'removal' && passing.length > 0 && distinct.length > 1
-    ? traceBoundaryFlux(input.baseRaster, input.matte) : undefined;
-  // Add flux in the existing penalty space. Hard checks and reviewer inputs still
-  // use the shared score, and equal local scores stay in proposal order.
-  const byMeasured = distinct.map(candidate => {
-    const { compositeScore } = candidate.score;
-    const penalty = flux ? boundaryFluxPenalty(candidate.raster, flux) : 0;
-    return { candidate, score: penalty ? 1 / (1 / compositeScore + penalty) : compositeScore };
-  }).sort((a, b) => b.score - a.score);
-  let winner: RenderedLayerCandidate | undefined = byMeasured[0]?.candidate;
+  // Keep proposal order for exact score ties.
+  const byMeasured = [...distinct].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
+  let winner: RenderedLayerCandidate | undefined = byMeasured[0];
+  let boundaryFluxWitnesses: number | undefined;
   let usedReviewer = false;
   let contactSheet: CandidateContactSheetResult | null = null;
   let rankDecision: CandidateRankDecision | null = null;
@@ -673,6 +667,11 @@ export async function runLayerCompetition(
       rankDecision = null;
       if (rendered.length === CANDIDATE_LABELS.length) rendered.pop();
       rendered.push(continuation);
+    } else if (winner?.score.passedHardChecks && distinct.length > 1 && !contactSheet) {
+      // A fitted seam or a comparison shared with a reviewer retains its existing selection path.
+      const witnesses = traceBoundaryFlux(input.baseRaster, input.matte);
+      boundaryFluxWitnesses = witnesses.length;
+      winner = pickBoundaryFluxDraft(winner, distinct, witnesses);
     }
   }
   if (!winner) return null;
@@ -685,6 +684,6 @@ export async function runLayerCompetition(
     usedReviewer,
     contactSheet,
     rankDecision,
-    ...(flux ? { boundaryFluxWitnesses: flux.length } : {}),
+    ...(boundaryFluxWitnesses !== undefined ? { boundaryFluxWitnesses } : {}),
   });
 }

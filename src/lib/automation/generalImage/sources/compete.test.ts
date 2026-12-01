@@ -81,6 +81,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       runSource: (source, crop) => ({ ...crop, data: source === proposals[0]!.source ? broken : continued }),
     });
     expect(result?.candidates).toHaveLength(2);
+    expect(result!.candidates[0]!.score.compositeScore).toBeGreaterThan(result!.candidates[1]!.score.compositeScore);
     expect(result?.winner.proposal.id).toBe(proposals[1]!.id);
     expect(result?.boundaryFluxWitnesses).toBeGreaterThanOrEqual(6);
     const winner = result!.winner;

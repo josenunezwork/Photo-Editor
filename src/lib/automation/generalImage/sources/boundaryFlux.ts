@@ -7,12 +7,14 @@ interface Point {
 }
 
 interface FluxWitness {
+  readonly face: number;
   readonly weight: number;
   readonly exterior: readonly [Rgb, Rgb];
   readonly interior: readonly (readonly [Point, Point])[];
 }
 
 const MIN_WITNESSES = 6;
+const MIN_FACE_WITNESSES = MIN_WITNESSES / 2;
 const MAX_WITNESSES = 512;
 const MAX_SCAN_PIXELS = 32_768;
 const FLANK_OFFSET = 1.5;
@@ -65,7 +67,8 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
   const onRay = (x: number, y: number) => interior(Math.round(x), Math.round(y));
   const witnesses: FluxWitness[] = [];
 
-  const scanFace = (x: number, y: number, dx: number, dy: number) => {
+  const scanFace = (x: number, y: number, face: number) => {
+    const [dx, dy] = INWARD_AXES[face]!;
     // The closest centre is 1.5 px beyond the face. A farther sample can recover
     // an edge obscured by matte feathering, while each face contributes only once.
     for (let distance = 2; distance <= 5; distance++) {
@@ -108,7 +111,7 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
       if (!sampleRgb(before, inside[0]![0], interior) || !sampleRgb(before, inside[0]![1], interior)) continue;
       // Subpixel flank probes absorb the phase uncertainty from projecting a pixel-grid gradient.
       const valid = inside.filter(([a, b], i) => i === 0 || (sampleRgb(before, a, interior) && sampleRgb(before, b, interior)));
-      witnesses.push({ weight: weight / span, exterior: [left, right], interior: valid });
+      witnesses.push({ face, weight: weight / span, exterior: [left, right], interior: valid });
       return;
     }
   };
@@ -118,12 +121,12 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
   for (let y = Math.max(0, roi.y); y < bottom; y += stride) {
     for (let x = Math.max(0, roi.x); x < right; x += stride) {
       if (!interior(x, y)) continue;
-      for (const [dx, dy] of INWARD_AXES) {
+      for (const [face, [dx, dy]] of INWARD_AXES.entries()) {
         for (let offset = 0; offset < stride; offset++) {
           const bx = x - dx * offset, by = y - dy * offset;
           if (!interior(bx, by)) break;
           if (interior(bx - dx, by - dy)) continue;
-          scanFace(bx, by, dx, dy);
+          scanFace(bx, by, face);
           break;
         }
       }
@@ -133,24 +136,86 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
   return witnesses;
 }
 
-export function boundaryFluxPenalty(after: Raster, witnesses: readonly FluxWitness[]): number {
-  if (witnesses.length < MIN_WITNESSES) return 0;
-  let total = 0, weight = 0;
-  for (const witness of witnesses) {
-    weight += witness.weight;
-    const [outsideLeft, outsideRight] = witness.exterior;
-    let best = 255;
-    for (const [insideLeft, insideRight] of witness.interior) {
-      const left = sampleRgb(after, insideLeft), right = sampleRgb(after, insideRight);
-      if (!left || !right) continue;
-      let error = 0;
-      for (let channel = 0; channel < 3; channel++) {
-        const l = left[channel]! - outsideLeft[channel]!, r = right[channel]! - outsideRight[channel]!;
-        error += (Math.abs(l) + Math.abs(r)) / 2 + Math.abs(r - l);
-      }
-      best = Math.min(best, error / 6);
+function witnessError(after: Raster, witness: FluxWitness): number {
+  const [outsideLeft, outsideRight] = witness.exterior;
+  let best = 255;
+  for (const [insideLeft, insideRight] of witness.interior) {
+    const left = sampleRgb(after, insideLeft), right = sampleRgb(after, insideRight);
+    if (!left || !right) continue;
+    let error = 0;
+    for (let channel = 0; channel < 3; channel++) {
+      const l = left[channel]! - outsideLeft[channel]!, r = right[channel]! - outsideRight[channel]!;
+      error += (Math.abs(l) + Math.abs(r)) / 2 + Math.abs(r - l);
     }
-    total += witness.weight * best;
+    best = Math.min(best, error / 6);
   }
-  return weight ? Math.min(1.5, total / weight / 22) * 0.55 : 0;
+  return best;
+}
+
+export function measureBoundaryFlux(after: Raster, witnesses: readonly FluxWitness[]) {
+  const errors = witnesses.map(witness => witnessError(after, witness));
+  const weight = witnesses.reduce((sum, witness) => sum + witness.weight, 0);
+  const meanError = weight ? witnesses.reduce((sum, witness, i) => sum + witness.weight * errors[i]!, 0) / weight : 0;
+  return { errors, meanError, penalty: witnesses.length < MIN_WITNESSES ? 0 : Math.min(1.5, meanError / 22) * 0.55 };
+}
+
+export function boundaryFluxPenalty(after: Raster, witnesses: readonly FluxWitness[]): number {
+  return measureBoundaryFlux(after, witnesses).penalty;
+}
+
+type FluxMeasurement = ReturnType<typeof measureBoundaryFlux>;
+
+/** Require evidence on both sides of a repair before trusting boundary flux over the local score. */
+export function corroboratesBoundaryFlux(
+  witnesses: readonly FluxWitness[], baseline: FluxMeasurement, challenger: FluxMeasurement,
+): boolean {
+  if (witnesses.length < MIN_WITNESSES || challenger.meanError >= baseline.meanError) return false;
+  const faces = INWARD_AXES.map(() => ({ count: 0, support: 0, opposition: 0, weight: 0 }));
+  for (const [i, witness] of witnesses.entries()) {
+    const [left, right] = witness.exterior;
+    const contrast = left.reduce((sum, channel, c) => sum + Math.abs(channel - right[c]!), 0) / 3;
+    if (contrast < MIN_EDGE) continue;
+    const face = faces[witness.face]!;
+    face.weight += witness.weight;
+    const reduction = baseline.errors[i]! - challenger.errors[i]!;
+    // A small difference at a strong edge is compatible with uncertainty in its projected position.
+    if (reduction >= contrast / 8 && reduction >= baseline.errors[i]! / 4) {
+      face.count++;
+      face.support += witness.weight;
+    } else if (-reduction >= contrast / 8 && -reduction >= challenger.errors[i]! / 4) {
+      face.opposition += witness.weight;
+    }
+  }
+  const supportsRepair = ({ count, support, opposition, weight }: (typeof faces)[number]) =>
+    count >= MIN_FACE_WITNESSES && support >= weight / 3 && support >= 2 * opposition;
+  return (supportsRepair(faces[0]!) && supportsRepair(faces[1]!))
+    || (supportsRepair(faces[2]!) && supportsRepair(faces[3]!));
+}
+
+interface FluxCandidate {
+  readonly raster: Raster;
+  readonly score: { readonly compositeScore: number };
+}
+
+export function pickBoundaryFluxDraft<T extends FluxCandidate>(
+  baseline: T, candidates: readonly T[], witnesses: readonly FluxWitness[],
+): T {
+  if (witnesses.length < MIN_WITNESSES) return baseline;
+  const baselineFlux = measureBoundaryFlux(baseline.raster, witnesses);
+  let winner = baseline;
+  let winnerFlux = baselineFlux;
+  let bestPenalty = 1 / baseline.score.compositeScore + baselineFlux.penalty;
+  for (const candidate of candidates) {
+    if (candidate === baseline) continue;
+    const measuredPenalty = 1 / candidate.score.compositeScore;
+    if (measuredPenalty >= bestPenalty) continue;
+    const flux = measureBoundaryFlux(candidate.raster, witnesses);
+    const penalty = measuredPenalty + flux.penalty;
+    if (penalty < bestPenalty) {
+      winner = candidate;
+      winnerFlux = flux;
+      bestPenalty = penalty;
+    }
+  }
+  return winner !== baseline && corroboratesBoundaryFlux(witnesses, baselineFlux, winnerFlux) ? winner : baseline;
 }
