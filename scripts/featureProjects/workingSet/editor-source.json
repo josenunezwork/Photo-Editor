@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bed7b25b701ead8ca8dbdba5fca17f9c6c230bfb",
-  "editorRevision": "bed7b25b701ead8ca8dbdba5fca17f9c6c230bfb",
+  "qualifiedBase": "092c978bbc64247f56e2243eb10d7a9559ec0238",
+  "editorRevision": "092c978bbc64247f56e2243eb10d7a9559ec0238",
   "files": [
     {
       "path": "index.html",
@@ -2951,8 +2951,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "b535673d05d99a8bf65bdaa3278f54b35409a1b8d961aa4aae15cdaada100bcf",
-      "bytes": 291189
+      "sha256": "35ca206e6efd6c24391c4c1cd505840572f2de377c94bc3bad1f0b4995fbc1b5",
+      "bytes": 291952
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -9876,8 +9876,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "c5d62ebf5248af5f9053f367381ac6fb80ffda498e5a7d910106b735f909fdc6",
-      "bytes": 57285
+      "sha256": "ddef86940c99ab4341f5af85c0909a3fcd3409dea1656a2ce5eab5daffb4614a",
+      "bytes": 57312
     },
     {
       "path": "src/lib/shell/toolbarColors.ts",
@@ -10361,8 +10361,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "afc0d6d5fd348f353009495ea73e07bf9d84698f3d6b34fdc6be4813a9f5e2c9",
-      "bytes": 47248
+      "sha256": "8e1073f6255bae429890f296d4fa3f499abdf3943fe6ae41a3ce5953e17149c7",
+      "bytes": 49606
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -10376,8 +10376,8 @@
     },
     {
       "path": "src/tools/paint/convolve.ts",
-      "sha256": "e9ce18ecc0cc9bd0e71abf50b30216c518a40a443006f2f084ab24ba564aef0d",
-      "bytes": 2652
+      "sha256": "174e8211a86f88aafae02101b5165f26a05e33ddb5d88c63baf84a99ebcdcfb5",
+      "bytes": 7448
     },
     {
       "path": "src/tools/paint/gradient.ts",
@@ -10391,8 +10391,8 @@
     },
     {
       "path": "src/tools/paint/liquify.ts",
-      "sha256": "dc80c06ad41a985490c440f3d0d822f0977b9c8ecf50e9b51b757d833d2d926b",
-      "bytes": 4789
+      "sha256": "02252da8e3c8a13d1df6f5d9ed87190aa76addd6973d2ca9d4278ee795d1bdb0",
+      "bytes": 6505
     },
     {
       "path": "src/tools/paint/quickMaskStroke.ts",
@@ -12476,8 +12476,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "00284db5f859ec394312fa2cd5971ac747ddf0a4c0c9dd3dc8b339efef676722",
-      "bytes": 548983
+      "sha256": "c7d33a877fb6b147a866241e16b2ba74e5b2ca078bd5628dd41c8f2d6357bb8a",
+      "bytes": 549237
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -12856,8 +12856,8 @@
     },
     {
       "path": "src/ui/canvas/geometry/rectTransform.tsx",
-      "sha256": "668d6e300d4df10ec4de6a9b6ca0d70e5e21111f8112489ad895ffca5439dc8f",
-      "bytes": 12671
+      "sha256": "4eae8c195b3502f2d557c24270667b46b2001344d303bea275a75fcaceb6e329",
+      "bytes": 14686
     },
     {
       "path": "src/ui/canvas/geometryEditCopy.ts",
@@ -12916,8 +12916,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "24ed3690424f36eeb75fc268912c9e90b592a286e17609c0ba6c4291bba1bafc",
-      "bytes": 12320
+      "sha256": "76c9e4be1e0c23ada65d89fa656c6cb574e602ca5d0b8a950f954419b423cf8c",
+      "bytes": 14188
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -12976,8 +12976,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "0acbdc19841f95e01eeb32b82f25e994fa37e0440a53b71ec8ba9ac8be79047f",
-      "bytes": 300977
+      "sha256": "6238058e81dfda71ad0fe275e3d39d0653e4df6a8cf00c4949e84956783996ea",
+      "bytes": 309950
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -13061,8 +13061,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useStraightPaintGesture.ts",
-      "sha256": "2495e395948d69e4eef1685c33ba7b9e74ba4fa1369e64fb537fdde63c2a131b",
-      "bytes": 13834
+      "sha256": "5228c4c3a3277c601bb85dccf778b66d99e7f8377c9814748e1b700366db87ac",
+      "bytes": 14349
     },
     {
       "path": "src/ui/canvas/hooks/useSubjectSelectionCommand.ts",
@@ -13376,8 +13376,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/strokeSamples.ts",
-      "sha256": "dd1de90569cd2eec707f8beb55ad42f511f47e95e07220f0481d590e4d1005a6",
-      "bytes": 14678
+      "sha256": "e4ed8d495a89a154dd09b03f8e961a8514f7e87eec60c0de04aa1aa88ce35532",
+      "bytes": 17318
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
