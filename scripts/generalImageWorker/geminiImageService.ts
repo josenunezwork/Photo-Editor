@@ -17,6 +17,7 @@ import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOrig
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
+import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -33,7 +34,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralI
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
-const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const INTERACTIONS = IMAGE_ESCALATION_RECIPIENTS.gemini;
 const INTERACTIONS_API_REVISION = '2026-05-20';
 const GEMINI_GENERATION_BLOCK_CODES = new Set([
   'safety', 'recitation', 'language', 'prohibited_content', 'spii', 'blocklist',
@@ -1010,6 +1011,12 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       await setImmediate();
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
       if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini image target binding changed.');
+      await recordImageEscalation({
+        recipient: INTERACTIONS, model, executionRevision, requestBytes: Buffer.byteLength(body, 'utf8'), quotedMicros: boundMicros,
+        crop: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height }
+          : { x: 0, y: 0, width, height },
+      }, signal);
+      if (signal.aborted || !stillBound()) throw new ImageServiceFailure('input', 'notSent');
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
       const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
       const upstreamAbort = new AbortController();

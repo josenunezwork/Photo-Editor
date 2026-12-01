@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { generalImageConnection } from './generalImageConnection';
+import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from './generalImageConnectionCopy';
+import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 
 export interface GeneralImageConnectionStatusProps {
   readonly working?: boolean;
@@ -51,6 +52,9 @@ export function GeneralImageConnectionStatus({
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
   const showSetup = !unavailable && (info.next === 'setup' || imageServiceOff);
   const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
+  const capsAddress = !compact && state.worker !== null && variant !== 'project' && (!header || open)
+    && (phase === 'connected' || phase === 'working')
+    ? generalImageSessionAddress() : null;
 
   const check = async (connect = false) => {
     statusRef.current?.focus();
@@ -86,6 +90,7 @@ export function GeneralImageConnectionStatus({
         onUseOnDevice();
       }}>{COPY.useOnDevice}</button> : null}
       {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
+      {capsAddress ? <GeneralImageWorkerCaps pairingAddress={capsAddress} /> : null}
       {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
       {showSetup && phase !== 'origin-refused' && !(setupRequest > 0 && setupOpen) ? <button
         type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}

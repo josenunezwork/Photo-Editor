@@ -5,6 +5,7 @@
 // than continuing with a half-dead cutout stage.
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { resolve } from 'node:path';
+import { PHOTO_TIMEOUT_MS, photoDeadline } from '../catalogue/batchSupervisor';
 
 export type ChildSpawn = (command: string, args: readonly string[]) => ChildProcessWithoutNullStreams;
 
@@ -52,7 +53,16 @@ export class CutoutChild {
     this.child.stdin.on('error', () => { /* reported through 'close' with the stderr tail */ });
   }
 
+  get failed(): boolean { return this.dead !== null; }
+
   request(body: Readonly<Record<string, unknown>>): Promise<ChildResponse> {
+    return photoDeadline('Marketplace cutout', () => this.send(body), () => {
+      this.fail('marketplace cutout child timed out');
+      this.child.kill('SIGKILL');
+    }, body.op === 'hello' ? 15_000 : PHOTO_TIMEOUT_MS);
+  }
+
+  private send(body: Readonly<Record<string, unknown>>): Promise<ChildResponse> {
     if (this.dead) return Promise.reject(this.dead);
     this.sequence += 1;
     const id = 'r' + this.sequence;
@@ -63,7 +73,7 @@ export class CutoutChild {
   }
 
   async close(): Promise<void> {
-    if (this.dead) return;
+    if (this.child.exitCode !== null || this.child.signalCode !== null || !this.child.pid) return;
     const exited = new Promise<void>(done => this.child.once('close', () => done()));
     this.child.stdin.end();
     const timer = setTimeout(() => this.child.kill('SIGKILL'), 5000);

@@ -10,7 +10,8 @@
  * and the shared benchmark scheduler. Use --require-ties for a same-revision smoke.
  * See interleavedAb.md for inputs, evidence and the pre-live procedure.
  */
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { assertDevPath } from './calibrationData';
@@ -19,8 +20,9 @@ import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, startAbArm, type ArmName } 
 import { abIntervals, abTiming, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { sealAbInputs } from './interleavedAbWorkerEntry';
 import { loadRemovalRouteTasks } from './removalTasks';
-import { evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
-import { loadEvalTaskSelection, verifyEvalTaskFixtures } from './tasks';
+import { developmentPath } from './removalPhysicsBank';
+import { CENSUS_DEV_TASK_FILE, evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
+import { loadEvalTaskSelection, nearMissPath, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
 
 const ARM_NAMES = ['A', 'B', 'C'] as const;
@@ -48,12 +50,17 @@ export function parseAbOptions(args: readonly string[]) {
   const { values } = parseArgs({ args: args.filter(arg => arg !== '--'), options: {
     arm: { type: 'string', multiple: true }, passes: { type: 'string', default: '3' }, out: { type: 'string' },
     'dry-run': { type: 'boolean' }, saved: { type: 'string', multiple: true }, 'verify-workers': { type: 'boolean' },
-    tasks: { type: 'string' }, only: { type: 'string' }, 'removal-dev': { type: 'string' }, 'near-miss-root': { type: 'string' },
+    tasks: { type: 'string' }, 'census-dev': { type: 'boolean' }, only: { type: 'string' },
+    'removal-dev': { type: 'string' }, 'near-miss-root': { type: 'string' },
     live: { type: 'boolean' }, image: { type: 'string', multiple: true }, 'docker-socket': { type: 'string' },
     'sam-python': { type: 'string' }, 'sam-checkpoint': { type: 'string' }, 'sam-code-root': { type: 'string' },
     'budget-micros': { type: 'string' }, 'require-ties': { type: 'boolean' },
   } });
   const arms = bindings(values.arm, ARM_NAMES, '--arm');
+  if (values['census-dev']) {
+    if (values.tasks || values['removal-dev']) throw new Error('Select the census development set on its own.');
+    values.tasks = CENSUS_DEV_TASK_FILE;
+  }
   const names = ARM_NAMES.filter(arm => arms.has(arm));
   const passes = Number(values.passes);
   if (!values.out || !arms.has('A') || !arms.has('B') || !Number.isSafeInteger(passes) || passes < 1 || passes > 10
@@ -66,9 +73,9 @@ export function parseAbOptions(args: readonly string[]) {
   const budget = Number(values['budget-micros'] ?? 0);
   const samArgs = [values['sam-python'], values['sam-checkpoint'], values['sam-code-root']];
   if (values.live) {
-    if (saved.size || values['verify-workers'] || !values.only || images.size !== names.length || samArgs.some(value => !value)
+    if (saved.size || values['verify-workers'] || (!values.only && !values['census-dev']) || images.size !== names.length || samArgs.some(value => !value)
       || !Number.isSafeInteger(budget) || (values['budget-micros'] !== undefined && budget < AB_IMAGE_HOLD)) {
-      throw new Error('Live requires DEV --only, an image per arm, all three SAM paths, and either no image spending or an explicit cap of at least 500000 micros.');
+      throw new Error('Live requires DEV --only or --census-dev, an image per arm, all three SAM paths, and either no image spending or an explicit cap of at least 500000 micros.');
     }
   } else if (saved.size !== schedule.length || values['budget-micros'] !== undefined || samArgs.some(Boolean)
     || (images.size && (!values['verify-workers'] || images.size !== names.length || [...images.values()].includes('build')))) {
@@ -129,21 +136,39 @@ function intervalText(metric: ReturnType<typeof abIntervals>) {
   return `${estimate.difference.toFixed(4)} (${interval}, ${estimate.photos} photos)`;
 }
 
+export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abIntervals>['estimate']>, label = 'Rubric') {
+  if (!estimate.interval || estimate.detectableDifference === null) return null;
+  const [low, high] = estimate.interval;
+  const mde = estimate.detectableDifference;
+  const power = Math.abs(estimate.difference) < mde ? 'below MDE'
+    : low <= 0 && high >= 0 ? 'inconclusive' : 'resolved';
+  return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${mde.toFixed(4)}, ${power})`;
+}
+
 async function writeReport(out: string, report: {
   verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
   arms: ReturnType<typeof byArm>; rows: readonly AbPairResult[];
 }) {
   const comparisons = [...new Set(report.rows.map(row => row.id.split('-')[0]!))].map(pair => {
     const rows = report.rows.filter(row => row.id.startsWith(`${pair}-`));
+    const delivered = rows.filter(row => row.left.resultDigest !== null && row.right.resultDigest !== null);
     return {
       pair, rubric: abIntervals(rows, row => row.rubricDelta),
+      deliveredRubric: abIntervals(delivered, row => row.rubricDelta),
       pairwise: abIntervals(rows, row => row.pairwise === null ? null : row.pairwise === 'tie' ? 0 : row.pairwise === 'right' ? 1 : -1),
     };
+  });
+  const liveMetric = (metric: ReturnType<typeof abIntervals>, label: string) =>
+    (metric.estimate && liveComparisonLine(metric.estimate, label)) ?? `${label} interval and MDE unavailable`;
+  const liveLines = report.offline ? [] : comparisons.map(comparison => {
+    const effects = [liveMetric(comparison.rubric, 'Rubric'), liveMetric(comparison.deliveredRubric, 'Both delivered'),
+      liveMetric(comparison.pairwise, 'Pairwise')];
+    return `- ${comparison.pair} · ${effects.join(' | ')}`;
   });
   const lines = [
     `# ${report.verdict}`, '', '## Pre-mortem', '', ...premortem.map(point => `- ${point}`), '',
     report.offline ? 'Mode: saved DEV receipts. No live judge calls. Arm revisions identify the requested snapshots. Archive revisions are recorded per pair in report.json.' : `Mode: fresh DEV trials. Judge: ${report.judge ?? 'no calls needed'}.`,
-    `Pass order: ${report.order.join(' → ')}`, '',
+    `Pass order: ${report.order.join(' → ')}`, '', ...liveLines, '',
     '## Arms', '', '| Arm | Revision | Delivered | First draft p50 / p90 (ms) | Terminal p50 / p90 (ms) |',
     '|---|---|---:|---:|---:|',
     ...Object.entries(report.arms).map(([name, totals]) => {
@@ -153,7 +178,7 @@ async function writeReport(out: string, report: {
     'Differences are right minus left. The 90% bootstrap interval resamples source photos, keeping their repeats together. An undelivered draft earns zero rubric credit. Byte-identical outputs fix the paired delta at zero without assigning absolute credit. Unresolved pairs stay out of the interval.',
     '', '| Arms | Rubric difference and 90% interval | Rubric coverage | Pairwise difference and 90% interval | Pairwise coverage |',
     '|---|---|---:|---|---:|',
-    ...comparisons.map(row => `| ${row.pair} | ${intervalText(row.rubric)} | ${row.rubric.observed}/${row.rubric.total} | ${intervalText(row.pairwise)} | ${row.pairwise.observed}/${row.pairwise.total} |`),
+    ...comparisons.map(row => `| ${row.pair} | ${report.offline ? intervalText(row.rubric) : liveMetric(row.rubric, 'Rubric')} | ${row.rubric.observed}/${row.rubric.total} | ${report.offline ? intervalText(row.pairwise) : liveMetric(row.pairwise, 'Pairwise')} | ${row.pairwise.observed}/${row.pairwise.total} |`),
     '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise | Split | Fit strips | Native crops | Cause |',
     '|---|---|---:|---|---|---|---:|---|---|',
     ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | |`),
@@ -166,6 +191,9 @@ async function writeReport(out: string, report: {
 export async function runInterleavedAb(args: readonly string[], signal: AbortSignal) {
   const { values, arms, names, passes, schedule, saved, images, budget } = parseAbOptions(args);
   const live = !!values.live;
+  for (const path of [values.out!, values.tasks, values['removal-dev'], values['near-miss-root']]) {
+    if (path) await developmentPath(path, path === values.out);
+  }
   const out = resolve(values.out!);
   const taskFile = resolve(values.tasks ?? 'scripts/engine-eval/tasks.json');
   const removal = values['removal-dev'] ? resolve(values['removal-dev']) : null;
@@ -176,13 +204,26 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   }
   const revisions = Object.fromEntries(await Promise.all(names.map(async name => [name, await armRevision(arms.get(name)!, signal)])));
   const selection = await loadEvalTaskSelection(taskFile, values.tasks ? ['hard'] : EVAL_TASK_SETS);
-  const available = [...selection.tasks, ...(removal ? await loadRemovalRouteTasks(removal) : []),
-    ...FRAMING_ROUTE_TASKS.filter(task => evalTaskSplit(task) === 'dev')];
+  const available = values['census-dev'] ? selection.tasks : [
+    ...selection.tasks, ...(removal ? await loadRemovalRouteTasks(removal) : []),
+    ...FRAMING_ROUTE_TASKS.filter(task => evalTaskSplit(task) === 'dev'),
+  ];
   const selected = chooseTasks(available, values.only);
   const tasks = new Map(selected.map(task => [task.id, task]));
   if (!tasks.size) throw new Error('No DEV requests selected.');
-  if (live) {
-    await verifyEvalTaskFixtures(selected, selection.defaultPhotoRoot, nearMiss);
+  if (live || (values['verify-workers'] && values.only)) {
+    for (const task of selected) {
+      for (const path of [...task.photoPaths, ...(task.referencePhotoPaths ?? [])]) {
+        if (/holdout|heldout|held[-_]out/i.test(path)) throw new Error('The development evaluator accepts development photos only.');
+        const file = await developmentPath(resolveEvalPhotoPath(path, selection.defaultPhotoRoot));
+        if (values['census-dev'] && path !== createHash('sha256').update(await readFile(file)).digest('hex') + '.jpg') {
+          throw new Error('Census development original does not match its pinned digest.');
+        }
+      }
+      const prior = nearMissPath(task, nearMiss);
+      if (prior) await developmentPath(prior);
+    }
+    if (live) await verifyEvalTaskFixtures(selected, selection.defaultPhotoRoot, nearMiss);
   }
   await mkdir(dirname(out), { recursive: true, mode: 0o700 });
   if (await realpath(dirname(out)) !== dirname(out)) throw new Error('Expected a non-symlink output parent.');
@@ -229,6 +270,7 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       signal.throwIfAborted();
       console.log(`[ab] ${live ? 'Running' : 'Reading'} ${step.id}`);
       const archived = saved.get(step.id);
+      if (archived) await developmentPath(archived.replace(/#r[1-9][0-9]*$/, ''));
       const run = archived ? savedBinding(archived) : { path: join(out, `pass-${step.id}`), tag: undefined };
       if (!archived) {
         await dispatchAbPass(workers.get(step.arm)!, [
@@ -245,7 +287,8 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       if (live && [...trial.values()].some(receipt => receipt.archiveRevision !== revisions[step.arm])) {
         throw new Error(`Trial ${step.id} did not checkpoint its pinned engine revision.`);
       }
-      const expected = values.only ? new Map(selected.flatMap(task => task.photoPaths.map((_path, index) => [`${task.id}#${index + 1}`, true]))) : null;
+      const expected = (values.only || values['census-dev'])
+        ? new Map(selected.flatMap(task => task.photoPaths.map((_path, index) => [`${task.id}#${index + 1}`, true]))) : null;
       assertMatchingTrials(expected ?? passRuns.values().next().value ?? trial, trial, step.id);
       passRuns.set(step.id, trial);
       order.push(step.id);

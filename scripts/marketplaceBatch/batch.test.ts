@@ -2,7 +2,7 @@
 // with `--sam none`, using the real host `python3 -I` cutout child.
 import { spawn } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
@@ -90,6 +90,24 @@ describe('marketplace batch over generated images (--sam none)', () => {
     const first = await readFile(join(root, 'png', 'images', 'amazon-main', 'a-white.png'));
     const second = await readFile(join(root, 'png-again', 'images', 'amazon-main', 'a-white.png'));
     expect(second.equals(first)).toBe(true);
+  }, 60_000);
+
+  it('reports the default WebP exclusion and reuses finished candidates when admission is requested', async () => {
+    const dir = join(root, 'codec-input'), out = join(root, 'codec-output');
+    await mkdir(dir);
+    await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'a.jpg'));
+    await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'b.webp'));
+    const args = ['--in', dir, '--out', out, '--profile', 'shopify'];
+    const original = await runMarketplaceBatch(parseBatchArgs(args));
+    expect(original.report.images.map(image => image.stem)).toEqual(['a']);
+    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
+    expect(triage.rows).toEqual(expect.arrayContaining([expect.objectContaining({ photo: 'b.webp', status: 'abstained' })]));
+    const first = join(out, original.report.images[0]!.outputs[0]!.path);
+    const inode = (await stat(first)).ino;
+    const resumed = await runMarketplaceBatch(parseBatchArgs([...args, '--resume', '--include-webp']));
+    expect(resumed.report.images.map(image => image.stem)).toEqual(['a', 'b']);
+    expect((await stat(first)).ino).toBe(inode);
+    expect(await readFile(join(out, resumed.report.images[1]!.outputs[0]!.path))).toEqual(await readFile(first));
   }, 60_000);
 });
 
