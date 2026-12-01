@@ -777,7 +777,7 @@ export function localMethodReviewSize({ width, height }: Size): Size {
 
 function renderLocalMethodReview(candidate: LocalMethodRasterCandidate, cleanSource: LocalMethodSource,
   working: ReturnType<typeof localMethodWorkingSource>, sweep: ReturnType<typeof estimateStudioSweepField>,
-  toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean): Raster {
+  toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean, approvedArtwork: ReplacementMarkMatchInput | null): Raster {
   const canvas = localMethodReviewSize(candidate);
   const scale = LOCAL_METHOD_REVIEW_EDGE / Math.max(candidate.width, candidate.height);
   const { transform, logo } = candidate;
@@ -797,8 +797,10 @@ function renderLocalMethodReview(candidate: LocalMethodRasterCandidate, cleanSou
   const y = Math.min(canvas.height - 1, Math.round(logo.box.y * scale));
   const width = Math.max(1, Math.min(canvas.width - x, Math.round(logo.width * scale)));
   const height = Math.max(1, Math.min(canvas.height - y, Math.round(logo.height * scale)));
+  // Use the native layer for placement and sample approved artwork once so fine strokes survive Review.
+  const artwork = approvedArtwork ?? logo;
   const scaledLogo = { width, height, box: { x, y, width, height },
-    rgba: resampleStraightRgbaLinear(logo.rgba, logo.width, logo.height, width, height) };
+    rgba: resampleStraightRgbaLinear(artwork.rgba, artwork.width, artwork.height, width, height) };
   return { ...rendered, rgba: compositeLogoOverPreview(rendered.rgba, rendered.width, scaledLogo) };
 }
 
@@ -1513,7 +1515,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : null;
     if (programResult) options?.onProgramRendered?.(programResult.program);
     const rendered = programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
-      ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap)
+      ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap, decodedReplacementMark)
       : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },

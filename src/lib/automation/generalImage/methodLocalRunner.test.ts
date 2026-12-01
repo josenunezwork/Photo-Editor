@@ -6,7 +6,7 @@ import * as pngDecoder from '@/lib/image/pngDecoder';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
-import { srgbToLinearChannel } from '@/lib/color/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, learnBrandMarks } from './methodBrandMarks';
@@ -62,6 +62,43 @@ export function product(width = 200, height = 160): LocalMethodSource {
     rgba.set([80, 100, 120, subject ? 255 : 0], (y * width + x) * 4);
   }
   return { width, height, rgba, identity: 'source', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
+}
+
+function referenceLogoOnWhite(art: { width: number; height: number; rgba: Uint8Array }, width: number, height: number) {
+  const weights = (from: number, to: number, pixel: number) => {
+    const ratio = from / to;
+    const center = (pixel + 0.5) * ratio - 0.5;
+    return Array.from({ length: from }, (_, i) => Math.max(0, 1 - Math.abs(i - center) / Math.max(1, ratio)));
+  };
+  const result = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 0; y < height; y++) {
+    const vertical = weights(art.height, height, y);
+    for (let x = 0; x < width; x++) {
+      const horizontal = weights(art.width, width, x);
+      let total = 0;
+      let coverage = 0;
+      const premultiplied = [0, 0, 0];
+      for (let sy = 0; sy < art.height; sy++) {
+        for (let sx = 0; sx < art.width; sx++) {
+          const weight = vertical[sy]! * horizontal[sx]!;
+          const i = (sy * art.width + sx) * 4;
+          const coveredWeight = weight * art.rgba[i + 3]! / 255;
+          total += weight;
+          coverage += coveredWeight;
+          for (let c = 0; c < 3; c++) {
+            premultiplied[c]! += coveredWeight * srgbToLinearChannel(art.rgba[i + c]! / 255);
+          }
+        }
+      }
+      const alpha = Math.round(255 * coverage / total) / 255;
+      if (alpha === 0) continue;
+      for (let c = 0; c < 3; c++) {
+        const straight = Math.round(255 * linearToSrgbChannel(premultiplied[c]! / coverage)) / 255;
+        result[(y * width + x) * 4 + c] = Math.round(255 * linearToSrgbChannel(1 - alpha + alpha * srgbToLinearChannel(straight)));
+      }
+    }
+  }
+  return result;
 }
 
 function clippedProduct() {
@@ -1059,6 +1096,85 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(1000 - (box.x + box.width)).toBe(20);
       expect(1000 - (box.y + box.height)).toBe(20);
     }
+  });
+
+  it.each([
+    {
+      output: [1001, 997], review: [640, 637], nativeBox: [849, 951, 137, 25], reviewBox: [543, 608, 88, 16], solid: false,
+      nativeDigest: 'e1f43f8a6c864e696556ceb739f17eb3b5ef65bda14d33aeaf8987ecac6d2a0c',
+      outsideDigest: '818958278d6541f1a49af64c20a2935a2331a57bfcf9a79d7d62285dcf938c8e',
+      logoDigest: '3a388feaeac769334b97955c2b6ba145e70512fd1f11ba49e760f4b0ef3ceeb6',
+    },
+    {
+      output: [977, 1013], review: [617, 640], nativeBox: [828, 968, 134, 24], reviewBox: [523, 612, 85, 15], solid: false,
+      nativeDigest: 'c59e9c37d1cbff53c6fde0b63b9520aa41fec44a8da44e55743958c8e77d5139',
+      outsideDigest: '8e8c9a68dfd2ed3fb67bec750dd7e43c3d72337a2ad2ff3d117efa4b2f662137',
+      logoDigest: 'ef665ce2733784c84e155eb701e3521ad58712e847356f8937e0829c4c854831',
+    },
+    {
+      output: [641, 639], review: [640, 638], nativeBox: [543, 610, 88, 16], reviewBox: [542, 609, 88, 16], solid: true,
+      nativeDigest: 'e7dbb257d3bd1cecb168cebfbf5407eb4b7672de82345354390b4af9211d6083',
+      outsideDigest: '9b6cb57cc645b2e2600cd16939609a80079e1f03add9dbe88e5c71b70e204a1f',
+      logoDigest: 'a737f73f893bcdd40f40e3adfe09a0f7cda29e22f9cb92957d2b90cffdce87fb',
+    },
+  ] as const)('samples approved logo artwork directly for a deferred $output review', async fixture => {
+    const { output: [width, height], review, nativeBox, reviewBox: [x, y, w, h], solid } = fixture;
+    const ink = [62, 78, 98] as const;
+    const learnedSet = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
+      productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+    })));
+    const clean = studioProductWithCornerMark({
+      width: 600, height: 600, productBox: { x: 160, y: 60, w: 280, h: 460, rgb: ink }, withMark: false,
+    });
+    const source = { ...clean, markEvidence: await buildLocalMethodMarkEvidence(clean, learnedSet) };
+    const art = { width: 159, height: 29, rgba: new Uint8Array(159 * 29 * 4) };
+    for (let y = 0; y < art.height; y++) {
+      for (let x = 0; x < art.width; x++) {
+        const pixel = solid || x % 4 === 0 ? [...ink, 255]
+          : x % 4 === 1 && y % 3 !== 0 ? [188, 36, 17, 96]
+          : [14, 220, 41, 0];
+        art.rgba.set(pixel, (y * art.width + x) * 4);
+      }
+    }
+    const mark = await encodeReplacementMarkPng({
+      ...art, corner: 'bottom-right', size: 0.137, insetX: 0.015, insetY: 0.021,
+    });
+    const base = await whiteMethod();
+    const method = { ...base, artifact: {
+      ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width, height },
+      logos: { policy: 'replace' as const, mark }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const,
+    } };
+    const draft = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+    if (draft.status !== 'review-draft' || !draft.candidate.logo) throw new Error(draft.receipt.failures.join(', '));
+    const { logo, preview } = draft.candidate;
+    expect([logo.box.x, logo.box.y, logo.width, logo.height]).toEqual(nativeBox);
+    expect([preview.width, preview.height]).toEqual(review);
+
+    const reference = referenceLogoOnWhite(art, w, h);
+    const actual = new Uint8Array(reference.length);
+    const outside = preview.rgba.slice();
+    for (let row = 0; row < h; row++) {
+      const start = ((y + row) * preview.width + x) * 4;
+      actual.set(preview.rgba.subarray(start, start + w * 4), row * w * 4);
+      outside.fill(0, start, start + w * 4);
+    }
+
+    const direct = await runLocalMethod(method, source);
+    const checks = method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2];
+    const finished = await finishLocalMethodReview(draft.candidate, draft.receipt, checks, {});
+    if (direct.status !== 'checks-passed' || finished.status !== 'checks-passed') {
+      throw new Error([...direct.receipt.failures, ...finished.receipt.failures].join(', '));
+    }
+    expect(await sha256Bytes(outside)).toBe(fixture.outsideDigest);
+    expect(draft.receipt.logoDigest).toBe(fixture.logoDigest);
+    expect(direct.receipt.outputPixelDigest).toBe(fixture.nativeDigest);
+    expect(finished.receipt.outputPixelDigest).toBe(fixture.nativeDigest);
+    expect(finished.candidate.logo).toEqual(direct.candidate.logo);
+    let driftedPixels = 0;
+    for (let i = 0; i < actual.length; i += 4) {
+      if (actual.subarray(i, i + 4).some((value, channel) => value !== reference[i + channel])) driftedPixels++;
+    }
+    expect(driftedPixels).toBe(0);
   });
 
   it('clears only detached pixels inside the cleared mark box without touching outside or connected product pixels', async () => {
