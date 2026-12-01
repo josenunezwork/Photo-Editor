@@ -6,6 +6,9 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from './types';
 
 /** Response header advertising the worker-backed LayerProgram pixel Sources runnable in this session. */
 export const GENERAL_IMAGE_LAYER_SOURCES_HEADER = 'X-Gimpshop-Layer-Sources' as const;
+
+// Stable refusal diagnostic carried by the existing layer-source response.
+export const GENERAL_IMAGE_DONOR_PHASE_REFUSAL = 'The repeat could not be verified on both sides of the mark.';
 export const GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER = 'X-Gimpshop-Layer-Source-Concurrency' as const;
 export const GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY = 3;
 

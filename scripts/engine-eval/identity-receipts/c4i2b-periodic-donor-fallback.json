@@ -1,0 +1,843 @@
+{
+  "baseline": "7a6852612784aeadd9f6e0924fa63e5399312e7c",
+  "implementation": "603bd39747a93ec87f2bd0d151e0f66bdfddb759",
+  "verdict": "LAND",
+  "scope": {
+    "modelCalls": 0,
+    "paidCalls": 0,
+    "spendDollars": 0,
+    "excludedPhotoPathsOpened": 0
+  },
+  "diagnosis": {
+    "case": "diagonal-multi-surface-45",
+    "mainShiftY": [
+      52,
+      48
+    ],
+    "mainRingRgbMae": [
+      1.8,
+      1.701
+    ],
+    "mainCopied": [
+      "locks",
+      "door numbers"
+    ],
+    "previousUnboundedRingMae": 39.39964793159814,
+    "measuredRemovalRefusedBothArms": true,
+    "diagnosticSha256": "a8d6274705602c9d38a0f31b223facbed5472e06763bb086e20b0d282b30b4a4"
+  },
+  "donorReplay": {
+    "plantedCases": [
+      {
+        "case": "shadow-01",
+        "mainMae": 63.31392907801418,
+        "candidateMae": 63.31392907801418,
+        "mainCollateralMae": 0.4632465109755242,
+        "candidateCollateralMae": 0.4632465109755242,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "shadow-02",
+        "mainMae": 5.803851157949518,
+        "candidateMae": 5.803851157949518,
+        "mainCollateralMae": 0.007466931718315238,
+        "candidateCollateralMae": 0.007466931718315238,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "shadow-03",
+        "mainMae": 7.076935355147645,
+        "candidateMae": 7.076935355147645,
+        "mainCollateralMae": 0.007258007921603633,
+        "candidateCollateralMae": 0.007258007921603633,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "shadow-04",
+        "mainMae": 6.273857422882492,
+        "candidateMae": 6.273857422882492,
+        "mainCollateralMae": 0.040194000496457966,
+        "candidateCollateralMae": 0.040194000496457966,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "shadow-05",
+        "mainMae": 71.11146074859225,
+        "candidateMae": 71.11146074859225,
+        "mainCollateralMae": 0.13925301618622066,
+        "candidateCollateralMae": 0.13925301618622066,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "shadow-06",
+        "mainMae": 2.632629712259024,
+        "candidateMae": 2.632629712259024,
+        "mainCollateralMae": 0.002451061497725134,
+        "candidateCollateralMae": 0.002451061497725134,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "shadow-07",
+        "mainMae": 3.383776091081594,
+        "candidateMae": 3.383776091081594,
+        "mainCollateralMae": 0.004189715153271032,
+        "candidateCollateralMae": 0.004189715153271032,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "shadow-08",
+        "mainMae": 4.843311386719747,
+        "candidateMae": 4.843311386719747,
+        "mainCollateralMae": 0.01615192481269732,
+        "candidateCollateralMae": 0.01615192481269732,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "uniform-09",
+        "mainMae": 0.8456486042692939,
+        "candidateMae": 0.8456486042692939,
+        "mainCollateralMae": 0.0036587135942982127,
+        "candidateCollateralMae": 0.0036587135942982127,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "uniform-10",
+        "mainMae": 1.3579638752052545,
+        "candidateMae": 1.3579638752052545,
+        "mainCollateralMae": 0.018515459858422966,
+        "candidateCollateralMae": 0.018515459858422966,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "uniform-11",
+        "mainMae": 3.085245901639344,
+        "candidateMae": 3.085245901639344,
+        "mainCollateralMae": 0.024274679257244865,
+        "candidateCollateralMae": 0.024274679257244865,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "uniform-12",
+        "mainMae": 2.560109289617486,
+        "candidateMae": 2.560109289617486,
+        "mainCollateralMae": 0.01794379841727979,
+        "candidateCollateralMae": 0.01794379841727979,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "uniform-13",
+        "mainMae": 1.9178981937602628,
+        "candidateMae": 1.9178981937602628,
+        "mainCollateralMae": 0.003316699783613701,
+        "candidateCollateralMae": 0.003316699783613701,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "uniform-14",
+        "mainMae": 2.201423097974822,
+        "candidateMae": 2.201423097974822,
+        "mainCollateralMae": 0.003568066031466383,
+        "candidateCollateralMae": 0.003568066031466383,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "wide-15",
+        "mainMae": 28.926965398081208,
+        "candidateMae": 28.926965398081208,
+        "mainCollateralMae": 1.0660474010939074,
+        "candidateCollateralMae": 1.0660474010939074,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "wide-16",
+        "mainMae": 11.06528262193434,
+        "candidateMae": 11.06528262193434,
+        "mainCollateralMae": 0.12897872999997076,
+        "candidateCollateralMae": 0.12897872999997076,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "wide-17",
+        "mainMae": 2.704499321303595,
+        "candidateMae": 2.704499321303595,
+        "mainCollateralMae": 0.23439857789066576,
+        "candidateCollateralMae": 0.23439857789066576,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "wide-18",
+        "mainMae": 4.751401299280002,
+        "candidateMae": 4.751401299280002,
+        "mainCollateralMae": 0.21698152820107283,
+        "candidateCollateralMae": 0.21698152820107283,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "wide-19",
+        "mainMae": 0.876205694700154,
+        "candidateMae": 0.876205694700154,
+        "mainCollateralMae": 0.02226723364722675,
+        "candidateCollateralMae": 0.02226723364722675,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "wide-20",
+        "mainMae": 7.36966576392836,
+        "candidateMae": 7.36966576392836,
+        "mainCollateralMae": 0.06683552859689652,
+        "candidateCollateralMae": 0.06683552859689652,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "badge-21",
+        "mainMae": 5.383232567513099,
+        "candidateMae": 5.383232567513099,
+        "mainCollateralMae": 0.016462298817172375,
+        "candidateCollateralMae": 0.016462298817172375,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "badge-22",
+        "mainMae": 54.77339782345828,
+        "candidateMae": 54.77339782345828,
+        "mainCollateralMae": 0.06572352284029663,
+        "candidateCollateralMae": 0.06572352284029663,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "badge-23",
+        "mainMae": 3.038129786376461,
+        "candidateMae": 3.038129786376461,
+        "mainCollateralMae": 0.01187662520105823,
+        "candidateCollateralMae": 0.01187662520105823,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "badge-24",
+        "mainMae": 39.67932285368803,
+        "candidateMae": 39.67932285368803,
+        "mainCollateralMae": 0.3104774851126793,
+        "candidateCollateralMae": 0.3104774851126793,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "badge-25",
+        "mainMae": 15.758403869407497,
+        "candidateMae": 15.758403869407497,
+        "mainCollateralMae": 0.04428352059610818,
+        "candidateCollateralMae": 0.04428352059610818,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "badge-26",
+        "mainMae": 31.480290205562273,
+        "candidateMae": 31.480290205562273,
+        "mainCollateralMae": 0.10780965487148934,
+        "candidateCollateralMae": 0.10780965487148934,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "periodic-27",
+        "mainMae": 33.69423619508263,
+        "candidateMae": 33.69423619508263,
+        "mainCollateralMae": 0.22511139268122812,
+        "candidateCollateralMae": 0.22511139268122812,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "periodic-28",
+        "mainMae": 8.67956469165659,
+        "candidateMae": 8.67956469165659,
+        "mainCollateralMae": 0.08135567620182424,
+        "candidateCollateralMae": 0.08135567620182424,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "periodic-29",
+        "mainMae": 3.700523982265216,
+        "candidateMae": 3.700523982265216,
+        "mainCollateralMae": 0.015372050156774885,
+        "candidateCollateralMae": 0.015372050156774885,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "periodic-30",
+        "mainMae": 3.4,
+        "candidateMae": 3.4,
+        "mainCollateralMae": 0.018591459474881056,
+        "candidateCollateralMae": 0.018591459474881056,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "periodic-31",
+        "mainMae": 6.42273276904474,
+        "candidateMae": 6.42273276904474,
+        "mainCollateralMae": 0.008499128717634587,
+        "candidateCollateralMae": 0.008499128717634587,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "periodic-32",
+        "mainMae": 7.935751713018944,
+        "candidateMae": 7.935751713018944,
+        "mainCollateralMae": 0.24021777845621534,
+        "candidateCollateralMae": 0.24021777845621534,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "tight-shadow-stack-33",
+        "mainMae": 45.32431110151809,
+        "candidateMae": 45.32431110151809,
+        "mainCollateralMae": 0.4103097072819784,
+        "candidateCollateralMae": 0.4103097072819784,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "tight-shadow-stack-34",
+        "mainMae": 60.762391095918964,
+        "candidateMae": 60.762391095918964,
+        "mainCollateralMae": 0.5097564687711403,
+        "candidateCollateralMae": 0.5097564687711403,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "tight-shadow-stack-35",
+        "mainMae": 12.017940032618242,
+        "candidateMae": 12.017940032618242,
+        "mainCollateralMae": 0.026156350227193693,
+        "candidateCollateralMae": 0.026156350227193693,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "tight-shadow-stack-36",
+        "mainMae": 8.77918900706103,
+        "candidateMae": 8.77918900706103,
+        "mainCollateralMae": 0.02202873644858518,
+        "candidateCollateralMae": 0.02202873644858518,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "tight-shadow-stack-37",
+        "mainMae": 7.231900855920114,
+        "candidateMae": 7.231900855920114,
+        "mainCollateralMae": 0.01891840729864997,
+        "candidateCollateralMae": 0.01891840729864997,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "tight-shadow-stack-38",
+        "mainMae": 5.299408611548098,
+        "candidateMae": 5.299408611548098,
+        "mainCollateralMae": 0.020149039938822236,
+        "candidateCollateralMae": 0.020149039938822236,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "emboss-bevel-39",
+        "mainMae": 5.690680766688698,
+        "candidateMae": 5.690680766688698,
+        "mainCollateralMae": 0.002298257545554748,
+        "candidateCollateralMae": 0.002298257545554748,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "emboss-bevel-40",
+        "mainMae": 7.511333914559721,
+        "candidateMae": 7.511333914559721,
+        "mainCollateralMae": 0.02221158897518178,
+        "candidateCollateralMae": 0.02221158897518178,
+        "mainRoute": "fill:match-ring",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "emboss-bevel-41",
+        "mainMae": 10.696916608269095,
+        "candidateMae": 10.696916608269095,
+        "mainCollateralMae": 0.0007854025648668835,
+        "candidateCollateralMae": 0.0007854025648668835,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "emboss-bevel-42",
+        "mainMae": 5.440625688477638,
+        "candidateMae": 5.440625688477638,
+        "mainCollateralMae": 0.003544542978421171,
+        "candidateCollateralMae": 0.003544542978421171,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "emboss-bevel-43",
+        "mainMae": 3.0418482999128162,
+        "candidateMae": 3.0418482999128162,
+        "mainCollateralMae": 0.0030148601486349475,
+        "candidateCollateralMae": 0.0030148601486349475,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "emboss-bevel-44",
+        "mainMae": 22.120882971268394,
+        "candidateMae": 22.120882971268394,
+        "mainCollateralMae": 0.025999783414218075,
+        "candidateCollateralMae": 0.025999783414218075,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "diagonal-multi-surface-45",
+        "mainMae": 25.653401232239407,
+        "candidateMae": 18.197409782472022,
+        "mainCollateralMae": 12.327239649630624,
+        "candidateCollateralMae": 0.05837300272599929,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "fill:match-ring",
+        "sameIdentity": false,
+        "delivered": true
+      },
+      {
+        "case": "diagonal-multi-surface-46",
+        "mainMae": 9.27173179145337,
+        "candidateMae": 9.27173179145337,
+        "mainCollateralMae": 0.22012451259527704,
+        "candidateCollateralMae": 0.22012451259527704,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "diagonal-multi-surface-47",
+        "mainMae": 3.4331439673405146,
+        "candidateMae": 3.4331439673405146,
+        "mainCollateralMae": 0.07405817035904383,
+        "candidateCollateralMae": 0.07405817035904383,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "diagonal-multi-surface-48",
+        "mainMae": 4.361622506196905,
+        "candidateMae": 4.361622506196905,
+        "mainCollateralMae": 0.08636409702637438,
+        "candidateCollateralMae": 0.08636409702637438,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      },
+      {
+        "case": "native-49",
+        "mainMae": 33.83710283773951,
+        "candidateMae": 33.83710283773951,
+        "mainCollateralMae": 0.00014427659286285344,
+        "candidateCollateralMae": 0.00014427659286285344,
+        "mainRoute": "none",
+        "candidateRoute": "none",
+        "sameIdentity": true,
+        "delivered": false
+      },
+      {
+        "case": "native-50",
+        "mainMae": 137.60646865898508,
+        "candidateMae": 137.60646865898508,
+        "mainCollateralMae": 2.573009295655022e-06,
+        "candidateCollateralMae": 2.573009295655022e-06,
+        "mainRoute": "none",
+        "candidateRoute": "none",
+        "sameIdentity": true,
+        "delivered": false
+      },
+      {
+        "case": "native-51",
+        "mainMae": 44.645252938991455,
+        "candidateMae": 44.645252938991455,
+        "mainCollateralMae": 0.00015553108950613787,
+        "candidateCollateralMae": 0.00015553108950613787,
+        "mainRoute": "none",
+        "candidateRoute": "none",
+        "sameIdentity": true,
+        "delivered": false
+      },
+      {
+        "case": "native-52",
+        "mainMae": 2.3154249106109064,
+        "candidateMae": 2.3154249106109064,
+        "mainCollateralMae": 0.001777405535153823,
+        "candidateCollateralMae": 0.001777405535153823,
+        "mainRoute": "inpaint:donor",
+        "candidateRoute": "inpaint:donor",
+        "sameIdentity": true,
+        "delivered": true
+      }
+    ],
+    "retainedCasesWithoutPixelTruth": [
+      {
+        "case": "T3-mailbox-text-02",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "T4-mailbox-text-04",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "T5-mailbox-text-39",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "T6-badge-55",
+        "route": "op:remove-mark",
+        "byteIdentical": true
+      },
+      {
+        "case": "T7-badge-57",
+        "route": "inpaint:donor",
+        "byteIdentical": true
+      },
+      {
+        "case": "T8-badge-65",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "L-mailbox-easy",
+        "route": "inpaint:donor",
+        "byteIdentical": true
+      },
+      {
+        "case": "L-mailbox-medium",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "L-mailbox-hard",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "R01-grey-grille-price-tag",
+        "route": "inpaint:donor",
+        "byteIdentical": true
+      },
+      {
+        "case": "R02-tan-grille-sticker",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "R03-blue-door-joins-stock-label",
+        "route": "inpaint:donor",
+        "byteIdentical": true
+      },
+      {
+        "case": "R04-wood-door-seam-price-tag",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      },
+      {
+        "case": "R12-see-through-inventory-caption",
+        "route": "fill:match-ring",
+        "byteIdentical": true
+      }
+    ],
+    "changedCases": [
+      "diagonal-multi-surface-45"
+    ],
+    "worker": {
+      "main": {
+        "calls": 131,
+        "accepted": 94,
+        "periodic": 2,
+        "phase": 0,
+        "phaseRefused": 0
+      },
+      "candidate": {
+        "calls": 131,
+        "accepted": 92,
+        "periodic": 2,
+        "phase": 2,
+        "phaseRefused": 2
+      }
+    },
+    "workerDifferences": [
+      {
+        "case": "diagonal-multi-surface-45",
+        "inputSha256": "700f37d4281c05ef19b27cf958b52a248f1fea81365a80c3784b1dfcb2bfa4eb",
+        "mainRgbSha256": "28c474b93c3298386afeb2097bb86b904e8d20e943762bb2f41724b2bbbf07f2",
+        "candidateRgbSha256": "79531e241a108d44e4a39b3ee0b48ab5f70f587dc340fc17934480a92dacc1e0"
+      },
+      {
+        "case": "diagonal-multi-surface-45",
+        "inputSha256": "fedc7845cbdd90093efdcaffafedbf2451215fcce1132afe8e912a95b7815d72",
+        "mainRgbSha256": "a06d54e4a9292f78e4aa3ddd5e44b2a080d75b9e7f1c161ad24ea5dd74beb329",
+        "candidateRgbSha256": "79531e241a108d44e4a39b3ee0b48ab5f70f587dc340fc17934480a92dacc1e0"
+      }
+    ],
+    "substitutedFallbacks": 1,
+    "noDraftBothArms": [
+      "native-49",
+      "native-50",
+      "native-51"
+    ],
+    "programCharacters": {
+      "main": 28968,
+      "candidate": 30890
+    },
+    "packedHeadroom": 1878,
+    "fallbackProfileOnFullCaseGrid": {
+      "width": 1000,
+      "height": 600,
+      "medianMs": 3.079916500000081,
+      "minMs": 2.5235419999999067,
+      "maxMs": 12.64604200000008,
+      "iterations": 6
+    },
+    "wallSeconds": 1013.5382422920001,
+    "sha256": "6698feb032f2c22c35bc2cd469d3a5e0545e0aab9b852e14a81aa242b95daecc"
+  },
+  "fastLanding": {
+    "cases": 94,
+    "unexpected": [],
+    "nativeKeep": "v2-native-3",
+    "wallSeconds": 415.024244792,
+    "sha256": "5441f5f972edcc37d4ddca1ccf832a14e8d4e7ba6c473bbbe1b754ef5a058d1b"
+  },
+  "verification": {
+    "typecheck": {
+      "result": "passed",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    "vitest": {
+      "files": 5,
+      "testsPassed": 196,
+      "sha256": "ab4c31623d7f9cf177d067fabea39766d766ad068d2d50230f909fc14568bd27"
+    },
+    "folders": {
+      "totals": {
+        "src/automationRuntime/generalImage": {
+          "files": 41,
+          "tests": 586,
+          "failedTests": 0,
+          "skippedTests": 0
+        },
+        "scripts/generalImageWorker": {
+          "files": 151,
+          "tests": 1911,
+          "failedTests": 1,
+          "skippedTests": 0
+        }
+      },
+      "sha256": "d741def6c0a59a21ca91a2aeb6cc59f857ef38f34201734e0f821c3ecf2e9478",
+      "isolatedInitialTimeout": {
+        "case": "whole-photo adjust then generative patch at native size",
+        "exitCodes": [
+          "Candidate exit=0",
+          "Main exit=0"
+        ],
+        "candidateLogSha256": "e830b7349cea7c0e2ef8a0b21284a6bec9edbac640728d705d21ae23d133a6f6",
+        "mainLogSha256": "0c760c10787353444bcd24b19873c3f9e4d9bc4de70b03515a0699a08d3a4afb"
+      }
+    },
+    "packing": {
+      "testsPassed": 11,
+      "testsSkipped": 10,
+      "sha256": "e2a108f4311b5b159f2b271814008a820bc2584f1a42795fb65bcd6374be270f"
+    }
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "nativeWitness": {
+      "unboundedRegion": {
+        "nativeSize": [
+          4000,
+          4000
+        ],
+        "calls": [
+          {
+            "donorApplied": 0,
+            "donorVerified": 0,
+            "donorPeriodic": 1,
+            "donorPhaseChecked": 1,
+            "donorShiftX": 0,
+            "donorShiftY": -4,
+            "donorRingMae": 3.482,
+            "donorRingGradMae": 1.03,
+            "donorConfidence": 0
+          }
+        ]
+      },
+      "flatControl": {
+        "nativeSize": [
+          4000,
+          4000
+        ],
+        "calls": [
+          {
+            "donorApplied": 0,
+            "donorVerified": 0,
+            "donorPeriodic": 1,
+            "donorPhaseChecked": 1,
+            "donorShiftX": 0,
+            "donorShiftY": -4,
+            "donorRingMae": 3.92,
+            "donorRingGradMae": 1.176,
+            "donorConfidence": 0
+          }
+        ],
+        "plantedUniformPatch": {
+          "x": 10,
+          "y": 21,
+          "side": 3
+        },
+        "winner": "fill:match-ring",
+        "preserveCoverage": true,
+        "changed": 2209,
+        "outside": 0,
+        "alphaChanges": 0
+      }
+    },
+    "screenshots": {
+      "browser-truth.png": "c093a267d86cc6c838d25d4247dd703b8d98404aa71edddf5e5d6651008adbc8",
+      "browser-main.png": "9b1e56d6807b7a7a62a537bf770aa3b40d90152c66341b8c4a302be194a10787",
+      "browser-candidate.png": "3da2084894e4de0c26153be7452b2e976a4dde453834fd8b8efea84feeb46f32",
+      "browser-native-before.png": "07dc006bb59393bd956c964ed3fd004eafa564c57f5bf742a8889545582db20b",
+      "browser-native-candidate.png": "51d2d01a6ba0b43d7fa8f1cc141b8b1618af4bfa9bed30e18947791b1de64410"
+    }
+  }
+}
