@@ -73,7 +73,9 @@ describe('generalImageTaskController LayerProgram integration', () => {
         });
     });
     const imageEdit = vi.fn();
-    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published' }));
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async ({ binding, form }) => ({
+      status: 'published', historyEntryId: 'reference-keep', layerId: 'curves', form, binding, sourceKey: null,
+    }));
     const controller = createGeneralImageTaskController({
       status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
       experiment: vi.fn(), imageEdit, cancel: vi.fn(async () => {}),
