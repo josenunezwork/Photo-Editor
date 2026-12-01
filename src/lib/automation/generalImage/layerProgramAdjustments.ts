@@ -97,22 +97,6 @@ function gaussianBlurRoi(
   stdDevX: number,
   stdDevY: number,
 ): Float32Array {
-  const w = roi.width;
-  const h = roi.height;
-  const srcR = new Float32Array(w * h);
-  const srcG = new Float32Array(w * h);
-  const srcB = new Float32Array(w * h);
-  for (let ry = 0; ry < h; ry += 1) {
-    const docRow = (roi.y + ry) * source.width + roi.x;
-    const localRow = ry * w;
-    for (let rx = 0; rx < w; rx += 1) {
-      const p = (docRow + rx) * 4;
-      srcR[localRow + rx] = SRGB8_TO_LINEAR[source.data[p]!]!;
-      srcG[localRow + rx] = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
-      srcB[localRow + rx] = SRGB8_TO_LINEAR[source.data[p + 2]!]!;
-    }
-  }
-
   const makeKernel = (sigma: number): Float32Array => {
     const clamped = Math.max(0, Math.min(24, sigma));
     const radius = Math.ceil(clamped * 2.5);
@@ -133,22 +117,44 @@ function gaussianBlurRoi(
   const ky = makeKernel(stdDevY);
   const radX = (kx.length - 1) >> 1;
   const radY = (ky.length - 1) >> 1;
-  const tmpR = new Float32Array(w * h);
-  const tmpG = new Float32Array(w * h);
-  const tmpB = new Float32Array(w * h);
+  const { width: w, height: h } = roi;
+  // The write rectangle can split a continuous surface. Only the document edge extends samples.
+  const readX = Math.max(0, roi.x - radX);
+  const readY = Math.max(0, roi.y - radY);
+  const readWidth = Math.min(source.width, roi.x + w + radX) - readX;
+  const readHeight = Math.min(source.height, roi.y + h + radY) - readY;
+  const offsetX = roi.x - readX;
+  const offsetY = roi.y - readY;
+  const srcR = new Float32Array(readWidth);
+  const srcG = new Float32Array(readWidth);
+  const srcB = new Float32Array(readWidth);
+  const tmpR = new Float32Array(w * readHeight);
+  const tmpG = new Float32Array(w * readHeight);
+  const tmpB = new Float32Array(w * readHeight);
 
-  for (let y = 0; y < h; y += 1) {
+  for (let y = 0; y < readHeight; y += 1) {
+    const docRow = (readY + y) * source.width + readX;
+    for (let x = 0; x < readWidth; x += 1) {
+      const p = (docRow + x) * 4;
+      srcR[x] = SRGB8_TO_LINEAR[source.data[p]!]!;
+      srcG[x] = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
+      srcB[x] = SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+    }
+
+    // The vertical pass uses the extra rows but only needs the original output columns.
     const row = y * w;
     for (let x = 0; x < w; x += 1) {
+      const centerX = x + offsetX;
       let r = 0;
       let g = 0;
       let b = 0;
       for (let k = -radX; k <= radX; k += 1) {
-        const sx = x + k < 0 ? 0 : x + k >= w ? w - 1 : x + k;
+        const sampleX = centerX + k;
+        const sx = sampleX < 0 ? 0 : sampleX >= readWidth ? readWidth - 1 : sampleX;
         const wt = kx[k + radX]!;
-        r += srcR[row + sx]! * wt;
-        g += srcG[row + sx]! * wt;
-        b += srcB[row + sx]! * wt;
+        r += srcR[sx]! * wt;
+        g += srcG[sx]! * wt;
+        b += srcB[sx]! * wt;
       }
       tmpR[row + x] = r;
       tmpG[row + x] = g;
@@ -158,12 +164,14 @@ function gaussianBlurRoi(
 
   const out = new Float32Array(w * h * 3);
   for (let y = 0; y < h; y += 1) {
+    const centerY = y + offsetY;
     for (let x = 0; x < w; x += 1) {
       let r = 0;
       let g = 0;
       let b = 0;
       for (let k = -radY; k <= radY; k += 1) {
-        const sy = y + k < 0 ? 0 : y + k >= h ? h - 1 : y + k;
+        const sampleY = centerY + k;
+        const sy = sampleY < 0 ? 0 : sampleY >= readHeight ? readHeight - 1 : sampleY;
         const wt = ky[k + radY]!;
         const idx = sy * w + x;
         r += tmpR[idx]! * wt;
@@ -213,7 +221,7 @@ export function applyAdjustmentNodeToRaster(
 
   const out = source.data.slice();
 
-  // Spatial filter ops evaluate a blurred ROI plane once, then blend strictly through `alpha * opacity`.
+  // Keep convolution context separate from the matte and opacity that authorize writes.
   if (node.type === 'gaussian-blur' || node.type === 'unsharp-mask' || node.type === 'sharpen' || node.type === 'clarity') {
     const stdDevX = node.type === 'gaussian-blur'
       ? numParam(node, 'stdDevX', 1.5)
