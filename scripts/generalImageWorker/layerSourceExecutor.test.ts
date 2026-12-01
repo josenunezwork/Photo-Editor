@@ -128,7 +128,7 @@ it('admits a 16 MP masked source through bounded helper calls and blends the ove
     nativeSize: raster, sceneModel: null, assets: [], layerSources: ['recolor-surface'], taskId: 'test-helper-16mp',
     signal: new AbortController().signal, dispatchGenerativeSource: () => { throw new Error('Unexpected paid source.'); },
   });
-  const atlas: PartAtlas = { nativeSize: raster, workingSize: raster, getMask: () => null, listParts: () => [], isReliable: () => true };
+  const atlas: PartAtlas = { nativeSize: raster, workingSize: raster, getMask: () => null, listPicks: () => [], listParts: () => [], isReliable: () => true };
   const start = performance.now();
   const result = await runSource({ op: 'recolor-surface', params: { targetRgb: [25, 50, 75], protect } },
     { ...raster, roi }, alpha, new Uint8Array(alpha.length), { raster, atlas, grid: 'native-roi', frame: null });

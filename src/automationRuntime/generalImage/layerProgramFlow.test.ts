@@ -2250,7 +2250,7 @@ describe('runLayerProgramFlow', () => {
       nativeSize, getMask: (_ref, grid, roi) => scope(grid, roi),
       getWriteScope: () => scope,
       getPartMeta: () => ({ id: 'mark', kind: 'mark', label: 'Mark', reliable: true, nativeMarkGrounded: true,
-        box: { left: 3125, top: 3125, right: 6875, bottom: 6875 } }),
+        coverage: 0.140625, dominantRgb: [225, 24, 30], box: { left: 3125, top: 3125, right: 6875, bottom: 6875 } }),
     };
     const program: LayerProgram = {
       programId: 'native-ranked', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], reframe: null, attempts: [],

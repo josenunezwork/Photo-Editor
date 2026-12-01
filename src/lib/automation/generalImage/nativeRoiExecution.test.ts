@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
-import type { LayerProgram, PartAtlas, PartAtlasPartMeta, PixelRect, Raster, ResolveMatteFn, RunSourceFn } from './layerProgramTypes';
+import type { LayerProgram, PartAtlas, PixelRect, Raster, ResolveMatteFn, RunSourceFn } from './layerProgramTypes';
 import { sliceDestinationRoi } from './detailTransfer';
 import { canExecuteNativeRoi, padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 
@@ -51,8 +51,11 @@ it('keeps the native detail on a 16 MP raster, reuses the draft, and locks the p
   const nativeAllowed = alphaFor(nativeRoi, neighbour);
   const workingAllowed = alphaFor(workingRoi, { x: 201, y: 161, width: 1, height: 1 });
   const atlas: PartAtlas = {
-    nativeSize, workingSize, getMask: () => null, listParts: () => [], isReliable: () => true,
-    getPartMeta: () => ({ nativeMarkGrounded: true } as PartAtlasPartMeta),
+    nativeSize, workingSize, getMask: () => null, listPicks: () => [], listParts: () => [], isReliable: () => true,
+    getPartMeta: () => ({
+      id: 'mark', kind: 'mark', label: 'Mark', box: { left: 2000, top: 1600, right: 2160, bottom: 1750 },
+      coverage: 0.00024, dominantRgb: [96, 96, 96], reliable: true, nativeMarkGrounded: true,
+    }),
     getWriteScope: () => targetGrid => targetGrid === 'native-roi' ? nativeAllowed : workingAllowed,
   };
   const resolveMatte: ResolveMatteFn = (_where, _protect, _atlas, grid) => {
