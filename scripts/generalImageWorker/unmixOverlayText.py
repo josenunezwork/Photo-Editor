@@ -391,12 +391,14 @@ def _removal_opaque_ink(rgb, mask, fit):
 
 def _uot_stroke_scale(mask):
     # Native high-resolution crops scale stroke width and drop-shadow blur proportionally.
-    # Leave ordinary working-grid strokes (p98 half-width < 7 px) at scale 1 so 1 MP outputs stay byte-identical.
+    # Leave ordinary working-grid strokes (p98 < 7 px) and solid coloured regions (p98 > 28 px) at scale 1.
     if int(mask.sum()) < 1000:
         return 1
     dist = ndimage.distance_transform_edt(mask)
     p98 = float(np.percentile(dist[mask], 98))
-    return 1 if p98 < 7.0 else min(4, max(2, int(round(p98 / 4.0))))
+    if p98 < 7.0 or p98 > 28.0:
+        return 1
+    return min(4, max(2, int(round(p98 / 4.0))))
 
 
 def _uot_downsample_2d(arr, k):
@@ -521,6 +523,8 @@ def _uot_estimate_overlay_at_scale(rgb, stroke_seed, stroke_fringe, full_min_dim
 def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=None):
     est = _uot_estimate_overlay_at_scale(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow, 1)
     if est is not None and est["isTranslucent"] and est["fitMae"] <= 3.0 and est["pairedSurfaceSpan"] >= 25.0:
+        return est
+    if est is not None and shadow is None and est["pairs"] >= 12:
         return est
     scale = _uot_stroke_scale(stroke_seed)
     if scale < 2:

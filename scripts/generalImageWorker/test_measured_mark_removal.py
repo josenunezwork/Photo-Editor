@@ -473,10 +473,13 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         np.testing.assert_array_equal(result["pixels"][clean_product, :3], clean[clean_product, :3])
 
     def test_scaled_stroke_shadow_fit_recovers_wide_native_drop_shadow_without_affecting_1mp_strokes(self):
-        # Ordinary thin 1 MP strokes stay at scale 1 (byte-identical path).
+        # Ordinary thin 1 MP strokes and solid coloured product regions stay at scale 1 (byte-identical path).
         thin = np.zeros((160, 200), dtype=bool)
         thin[75:81, 40:160] = True
         self.assertEqual(overlay_recovery._uot_stroke_scale(thin), 1)
+        solid_blob = np.zeros((200, 200), dtype=bool)
+        solid_blob[20:180, 20:180] = True
+        self.assertEqual(overlay_recovery._uot_stroke_scale(solid_blob), 1)
 
         # Native high-resolution thick stroke (half-width >= 10 px) with a wide displaced drop shadow.
         h, w = 320, 420
