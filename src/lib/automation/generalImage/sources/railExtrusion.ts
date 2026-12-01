@@ -1,13 +1,13 @@
 import type { Raster, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 
-const MAX_CROP_AREA = 256 * 256;
-const MAX_SPAN = 144;
+export const MAX_RAIL_CROP_AREA = 256 * 256;
+export const MAX_RAIL_SPAN = 144;
 const MAX_SHIFT = 3;
 const FLANK_ROWS = 7;
 const MAX_AXIS_GRADIENT_RATIO = 0.35;
 
-interface RailGeometry {
+export interface RailGeometry {
   readonly tx: number;
   readonly ty: number;
   readonly left: number;
@@ -74,7 +74,7 @@ function rectifiedGeometry(crop: RgbCrop, excluded: Uint8Array, tx: number, ty: 
     minV = Math.min(minV, v);
     maxV = Math.max(maxV, v);
   }
-  if (maxU - minU < 5 || maxU - minU > MAX_SPAN || maxV - minV < 5 || maxV - minV > MAX_SPAN) return null;
+  if (maxU - minU < 5 || maxU - minU > MAX_RAIL_SPAN || maxV - minV < 5 || maxV - minV > MAX_RAIL_SPAN) return null;
   return {
     tx, ty, left: minU - 5, right: maxU + 5,
     first: Math.floor(minV) - MAX_SHIFT - 1, last: Math.ceil(maxV) + MAX_SHIFT + 1,
@@ -238,11 +238,18 @@ function fitProfiles(
 }
 
 export function fitRailExtrusion(crop: RgbCrop, excluded: Uint8Array, requireAnisotropy = true): RailExtrusion | null {
-  if (crop.width * crop.height > MAX_CROP_AREA || excluded.length !== crop.width * crop.height) return null;
+  if (crop.width * crop.height > MAX_RAIL_CROP_AREA || excluded.length !== crop.width * crop.height) return null;
   const tangent = surroundTangent(crop, excluded);
   if (!tangent) return null;
   const geometry = rectifiedGeometry(crop, excluded, tangent.tx, tangent.ty);
   return geometry ? fitProfiles(crop, excluded, geometry, workingGrid, requireAnisotropy) : null;
+}
+
+/** Confirm a proposed crossing using only the two clean flanks of its local window. */
+export function fitRailCrossing(crop: RgbCrop, excluded: Uint8Array, geometry: RailGeometry): RailExtrusion | null {
+  if (crop.width * crop.height > MAX_RAIL_CROP_AREA || excluded.length !== crop.width * crop.height
+    || geometry.right - geometry.left > MAX_RAIL_SPAN + 10 || geometry.last - geometry.first > MAX_RAIL_SPAN) return null;
+  return fitProfiles(crop, excluded, geometry, workingGrid, true);
 }
 
 export function renderRailExtrusion(
