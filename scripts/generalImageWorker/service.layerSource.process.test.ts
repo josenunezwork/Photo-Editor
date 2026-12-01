@@ -14,6 +14,7 @@ import {
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
+import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
@@ -787,6 +788,82 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       || repairSeenRefusedRungs.includes('source:inpaint:lama'),
     ).toBe(true);
     controller.dispose();
+  });
+
+  it('returns the measured absence of a mark as a refusal without a source draft', async () => {
+    const width = 128, height = 128;
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    const mask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const shade = 110 + Math.floor(y / 12);
+        rgba.set([shade, shade, shade, 255], i * 4);
+        if (x >= 40 && x < 88 && y >= 40 && y < 88) mask[i] = 255;
+      }
+    }
+    const result = await executeWorkerLayerSource({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'unmarked-surface',
+      kind: 'remove-mark',
+      crop: encodeGeneralImagePixels(width, height, rgba)!,
+      alpha8Base64: Buffer.from(mask).toString('base64'),
+      inpaintQualified: true,
+      ventGuard: false,
+    }, createRealPythonRunner(), AbortSignal.timeout(10_000));
+    expect(result).toEqual({
+      kind: 'refused', sourceKind: 'op:remove-mark', reason: 'No mark found to remove.',
+    });
+  });
+
+  it('removes a faint mark beside matching print without writing through the native scope edge', async () => {
+    function raster(width: number, height: number) {
+      const data = new Uint8Array(width * height * 4);
+      const mask = new Uint8Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const sx = Math.floor((x + 0.5) * 100 / width);
+          const sy = Math.floor((y + 0.5) * 100 / height);
+          const index = y * width + x;
+          const inside = sx >= 33 && sx < 66 && sy >= 33 && sy < 66;
+          const ink = inside && sx >= 61 && sy < 62;
+          const print = sx >= 66 && sx < 84 && sy >= 33 && sy < 35;
+          const shade = ink || print ? 146 : 160;
+          data.set([shade, shade, shade, 255], index * 4);
+          mask[index] = inside ? 255 : 0;
+        }
+      }
+      return { width, height, data, mask };
+    }
+
+    const preview = raster(100, 100);
+    const native = raster(201, 203);
+    const removal = await executeWorkerLayerSource({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'faint-mark-beside-print',
+      kind: 'remove-mark',
+      crop: encodeGeneralImagePixels(preview.width, preview.height, preview.data)!,
+      alpha8Base64: Buffer.from(preview.mask).toString('base64'),
+      inpaintQualified: false,
+      ventGuard: false,
+    }, createRealPythonRunner(), AbortSignal.timeout(10_000));
+    expect(removal.kind).toBe('pixels');
+    if (removal.kind !== 'pixels') throw new Error(removal.reason);
+    expect(removal.measurements.removalMethod).toBe(1);
+    const draft = decodeGeneralImagePixels(removal.pixels)!;
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: preview,
+      patch: { width: preview.width, height: preview.height, data: draft },
+      mask: preview.mask,
+      detail: 'none',
+      featherPx: 0,
+      preserveCoverage: true,
+    }, native.mask);
+    for (const [before, after] of [[preview, draft], [native, kept.data]] as const) {
+      expect(after.some((value, index) => value !== before.data[index])).toBe(true);
+      expect(after.some((value, index) => value !== before.data[index]
+        && (!before.mask[index >>> 2] || index % 4 === 3))).toBe(false);
+    }
   });
 
   it('executes real measuredMarkRemoval.py (op:remove-mark) and ground-composite (op:ground-composite) via /v1/layer-source', async () => {
