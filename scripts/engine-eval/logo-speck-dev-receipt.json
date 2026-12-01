@@ -1,0 +1,3798 @@
+{
+  "source": "7f47da40e1d39d3899730e3a0900239470fdabd4",
+  "baseline": "4356efcd46e7ddc02a02ccb9888802ab701df32c",
+  "mainMergedAtStart": "1482625ec4682e96a8536ac5811dcde9436d0994",
+  "inputSha256": {
+    "smb/mailboxes/01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
+    "smb/mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+    "smb/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+    "smb/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+    "smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+    "smb/mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+    "smb/mailboxes/07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+    "smb/mailboxes/08-custom-plexiglass-window-for-receptacle.jpg": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
+    "smb/mailboxes/09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg": "b63ed74e03607176408d505a4a5595d3efc284b5c68eb8fd24a16a1a9288604d",
+    "smb/mailboxes/10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg": "d731414a3726a2648224d9e9e7a8963e12eacf24e183dc86647f2f10f3562c8a",
+    "smb/mailboxes/11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg": "59dafdd52b39e0b2e7d50d0f7e4e78add6c46ef0bbb02591fc841604318b1736",
+    "smb/mailboxes/12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+    "smb/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
+    "smb/mailboxes/14-thumb-latch-for-aluminum-mailbox-door.jpg": "57f88ba3b38349dc676b27a00bdb4755c0317632a64b76f69c8a935156a91f9c",
+    "smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg": "52e61086a46331fdc0e150895a7cfdf870029692efe138547abbed25cbee3571",
+    "smb/mailboxes/16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
+    "smb/mailboxes/17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg": "bfcd784ec052b94de3d15213a0dd56c3a24c0a80d6248b09ada425d39b7f074d",
+    "smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
+    "smb/mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg": "0e44eb84a11ab7c7192906eab317d7b0308f737815dc97cecd164c3225d2a5a6",
+    "smb/mailboxes/20-thumb-latch-for-4b-horizontal-mailbox-door.jpg": "fe0817b8b20ce3cafbf712d835811a6f35f87872c26e1d0dbd2deb3ccc9095a9",
+    "smb/mailboxes/21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg": "ef1a7fbd1c02ba7b8798658268ed31217cb4dac0deea5135ed0c6e95b5832a0b",
+    "smb/mailboxes/22-thumb-latch-option-for-mail-house.jpg": "97c7ca6ff84ec9816d0328ff3893a96d62c32bd31b759333686fa505d397bf03",
+    "smb/mailboxes/23-aluminum-mailbox-1-door-rack-ladder-system.jpg": "6ef97aa2318bbf6cb6809725ff6bfa9bbccf067d64c58b431ded2efce0818926",
+    "smb/mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg": "2ff0e36401f2d5bccfa9334465456b0a0ba40e37d465291fcf09cceda4615abc",
+    "smb/mailboxes/25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg": "4f6f4e07990a165eaf410e07d839003b09b5c3a0ad8ba54bff33d057fad62ac4",
+    "smb/mailboxes/26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+    "smb/mailboxes/27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg": "a1874284eac1a6f026f1d7a404441964a0ea9fe7e31f6640f297aeed73ba576e",
+    "smb/mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg": "9fed2d81677712fbecc93e825c80346eda89d4cb3357a3579452d156b62f6aa1",
+    "smb/mailboxes/29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg": "02a482177a1cf3b73fe3d3774069ab12430c740721e450696a8fe3f5cd1b6ef1",
+    "smb/mailboxes/30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
+    "smb/mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c",
+    "smb/mailboxes/32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg": "6d07a2e7dc19372ac47fe670753be282d91e37dfa4f177d138a4a344c6145057",
+    "smb/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg": "1e829025da5638649a956b8d0649d9c89b9c9f27e8a486cd7444177e3c24e9b4",
+    "smb/mailboxes/34-replacement-door-with-resettable-combination-lock-standard-a.jpg": "e2702a87be18d4c7c802c69d5b0d7338ed68377aaee29d8a169cb4b6cda4342d",
+    "smb/mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg": "bdd67531c39192e76d70a48e0cf33f950cda4aa492f7cc14dc1b620f0958a2bb",
+    "smb/mailboxes/36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg": "b80d792786ea8ae8e1d9ed4f359c82e01b67a46c36daaf2f63c15a09efecc482",
+    "smb/mailboxes/37-cluster-box-unit-pedestal-base-cover.jpg": "58eca112461f318aed30462cae0f33b8a70e0df53e610f052b2be9b31450ce95",
+    "smb/mailboxes/38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg": "fc6fc008b59e9887f828d921186f4556e93cfbe1be3307f990eb50cda6fa5d88",
+    "smb/mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg": "ed5de041c3ae652350d281ca3c261e5a4a49263cc8f24ceac1e6a0c62463c568",
+    "smb/mailboxes/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg": "bdabcefef7989161e1bbf72633c9a94926afa32c22153cb324e26f5c1590008c",
+    "smb/reference/lockers-logo-2026-crop.png": "b91be0590fc13fafdfecf5a7f2c8cc12b446d1d92acc5d8ebbff9785ee9f4b94",
+    "smb/reference/lockers-logo-2026-transparent.png": "e84e4a3dc78e314d513a68aa99017006031c6a4c28ced2f30df6065e6d589336",
+    "stores/www.studioneat.com/adapter-d1-1.jpg": "a29d8f0f4578f1486e3b64f45d6632f13327ac89b183e009157db9d8cbfd139f"
+  },
+  "summaries": {
+    "mailboxReplay": {
+      "photos": 40,
+      "cases": 80,
+      "artworkPreparations": 80,
+      "measuredMarks": 78,
+      "previewRenders": 78,
+      "askPreviewRenders": 78,
+      "askNativeRenders": 76,
+      "nativeRetainedRenders": 78,
+      "askRefusedPreview": [],
+      "askRefusedNative": [
+        "04:crop",
+        "04:transparent"
+      ],
+      "askDeliveryChanges": [],
+      "deliveryChanges": [],
+      "held": [
+        "11:crop",
+        "11:transparent"
+      ],
+      "unchangedPreview": 0,
+      "unchangedNative": 0,
+      "oldMaskRemoved": 2036,
+      "oldMaskAdded": 0,
+      "cornersChanged": 0,
+      "differentNativeSourceAndRetained": 0,
+      "pixels": {
+        "previewMetrics": {
+          "changed": 429784,
+          "outside": 0,
+          "outsideQuad": 0,
+          "alphaChanged": 0
+        },
+        "nativeMetrics": {
+          "changed": 715694,
+          "outside": 0,
+          "outsideQuad": 0,
+          "alphaChanged": 0
+        },
+        "askPreviewMetrics": {
+          "changed": 429784,
+          "outside": 0,
+          "outsideQuad": 0,
+          "alphaChanged": 0
+        },
+        "askNativeMetrics": {
+          "changed": 698613,
+          "outside": 0,
+          "outsideQuad": 0,
+          "alphaChanged": 0
+        }
+      },
+      "pageErrors": [],
+      "blockedOffOrigin": 0
+    },
+    "nodeChromiumIdenticalRecords": 80,
+    "uniqueRemovedOldMaskPixels": 1018,
+    "noLogoIdentity": [
+      {
+        "file": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+        "steps": 1,
+        "beforeHash": "564ea777237a70c914b35d884f54a372c4578ee5bbae8cac7d4de77450769545",
+        "afterHash": "564ea777237a70c914b35d884f54a372c4578ee5bbae8cac7d4de77450769545",
+        "sourceHash": "7d9d501bbedf941e6966ed78d5e6ce82b07cddbe72fa985785694eda7c35daf1"
+      },
+      {
+        "file": "11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
+        "steps": 0,
+        "beforeHash": "5b320f91506f6a470d1c61787d86532d3e2c159b70b14a4488e8e3b0d4603d2b",
+        "afterHash": "5b320f91506f6a470d1c61787d86532d3e2c159b70b14a4488e8e3b0d4603d2b",
+        "sourceHash": "5b320f91506f6a470d1c61787d86532d3e2c159b70b14a4488e8e3b0d4603d2b"
+      },
+      {
+        "file": "23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+        "steps": 1,
+        "beforeHash": "e606a9bf01c28bad572ee64738826567c96e7bf33b9f163b46096a3fdc7d3394",
+        "afterHash": "e606a9bf01c28bad572ee64738826567c96e7bf33b9f163b46096a3fdc7d3394",
+        "sourceHash": "1a1b579d053a9665faed4f5152272312fb0d96b6fd62ea64506290138dae32d7"
+      }
+    ],
+    "mailbox04NativeMatte": [
+      {
+        "arm": "baseline",
+        "oldInk": 7230,
+        "nonOpaqueMatte": 173,
+        "minMatte": 205
+      },
+      {
+        "arm": "candidate",
+        "oldInk": 7149,
+        "nonOpaqueMatte": 172,
+        "minMatte": 205
+      }
+    ],
+    "artwork": [
+      {
+        "variant": "crop",
+        "prepared": [
+          236,
+          51
+        ],
+        "before": [
+          236,
+          51
+        ],
+        "changedPixels": 0,
+        "prepareMs": 3
+      },
+      {
+        "variant": "transparent",
+        "prepared": [
+          243,
+          59
+        ],
+        "before": [
+          243,
+          59
+        ],
+        "changedPixels": 0,
+        "prepareMs": 1.199999988079071
+      }
+    ],
+    "realTextureControl": {
+      "size": [
+        4000,
+        4000
+      ],
+      "detectionMs": 2,
+      "nativeRenderMs": 41.900000005960464,
+      "changed": 41664,
+      "outside": 0,
+      "outsideQuad": 0,
+      "alphaChanged": 0
+    },
+    "projectLook": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "cleanAndDustyPreviewIdentical": true
+    },
+    "providerCalls": 0
+  },
+  "regressions": {
+    "artworkAndSourceSpecks": {
+      "failBefore": 4,
+      "passBefore": 1,
+      "skippedBefore": 16
+    },
+    "dustOnlySlot": {
+      "failBefore": 1,
+      "skippedBefore": 15
+    },
+    "touchedFiles": {
+      "files": 3,
+      "passed": 44
+    },
+    "localLookTargeted": {
+      "passed": 1,
+      "skipped": 48
+    },
+    "runtime": {
+      "files": 39,
+      "passed": 535
+    },
+    "workerWithinCombinedRun": {
+      "files": 146,
+      "passed": 1862,
+      "failed": 12
+    },
+    "workerAffectedFileRetry": {
+      "files": 4,
+      "passed": 85,
+      "failed": 2,
+      "python": "3.11"
+    },
+    "workerPacking": {
+      "passed": 10,
+      "failed": 1,
+      "skipped": 10,
+      "requiredHeadroom": 1500,
+      "observedHeadroom": 1479,
+      "sameFailureOnBaseline": true
+    },
+    "typecheck": "pass",
+    "isolatedWorkerReference": {
+      "summary": [
+        "Test Files  2 failed (2)",
+        "Tests  2 failed | 60 skipped (62)",
+        "Duration  51.90s (transform 5.80s, setup 36ms, collect 8.94s, tests 42.34s, environment 0ms, prepare 77ms)"
+      ],
+      "failures": [
+        "FAIL  scripts/generalImageWorker/localCritic.test.ts > local critic at draft size > measures a 3.8 MP result on a sampled copy, crops at full resolution and stays fast",
+        "FAIL  scripts/generalImageWorker/service.layerProgram.process.test.ts > worker HTTP LayerProgram contract > keeps and undoes 'whole-photo adjust then generative pa\u2026' at native size through the worker and canvas host"
+      ]
+    }
+  },
+  "artifactSha256": {
+    "report.json": "8f3db9e461e43b9958d2fc5b5d5286679a787f25fadd200b1cca974a2d1ec798",
+    "offline.json": "db3a3caadf544bbb67907ad7601fab11a2ca618dc0e59ac5189b16ed86beb04b",
+    "no-logo-identity.json": "59c604d6296b0721ffdfd15f33dbb496178d66c79f80d68a92406899240db540",
+    "native-matte-probe.json": "a3abc7b8a0958db3b2b1b7a57a42b69c1190beb2d79510dac656abdc1d9bcc1c",
+    "project-look-1440.png": "6855d87b6b8bf75b0ac7a9611cd024a770738609594a9866ab07c0860d8b9275",
+    "textured-photo-1440.png": "4407de7d1e6269072d6289eb1267e4ec29b78d134fee7661ba06eb62bf351be6",
+    "changed-crops-0.png": "5e7b30706caf2750de63e3d53fc3193e23613fc263579c0a08f4a1e985751752",
+    "39-crop-old.png": "bad5112ff4f673da6011f59450b463df88b38d599874c984bc38a068b256fb26",
+    "39-crop-new.png": "021d28891737f774022eb97fc21c8ba3627c3ef33663fb7be7cf16b862527643"
+  },
+  "visualReview": {
+    "mailboxes": [
+      "01",
+      "02",
+      "04",
+      "39"
+    ],
+    "notes": "The visible logo envelopes and the nearby caption remain in place. A rectangular texture transition is visible within the planted solid-label repair on the 16 MP control."
+  },
+  "cases": [
+    {
+      "sample": "01",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "01",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "02",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "02",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "03",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "03",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "04",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 55,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1825,
+      "nativeDelta": 2504,
+      "previewMetrics": {
+        "changed": 5245,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8857,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5245,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": null,
+      "askRefusedPreview": false,
+      "askRefusedNative": true,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": null
+    },
+    {
+      "sample": "04",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 55,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1536,
+      "nativeDelta": 2268,
+      "previewMetrics": {
+        "changed": 4811,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8224,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 4811,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": null,
+      "askRefusedPreview": false,
+      "askRefusedNative": true,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": null
+    },
+    {
+      "sample": "05",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "05",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "06",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "06",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "07",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "07",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "08",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "08",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "09",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "09",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "10",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "10",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "11",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "holdBefore": true,
+      "holdAfter": true
+    },
+    {
+      "sample": "11",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "holdBefore": true,
+      "holdAfter": true
+    },
+    {
+      "sample": "12",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 20,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 838,
+      "nativeDelta": 1294,
+      "previewMetrics": {
+        "changed": 5266,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8982,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5266,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8982,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "12",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 20,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1041,
+      "nativeDelta": 1079,
+      "previewMetrics": {
+        "changed": 4972,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8366,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 4972,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8366,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "13",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "13",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "14",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "14",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "15",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "15",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "16",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "16",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "17",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "17",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "18",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "18",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "19",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "19",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "20",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "20",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "21",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "21",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "22",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "22",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "23",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "23",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "24",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "24",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "25",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "25",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "26",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 20,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 838,
+      "nativeDelta": 1294,
+      "previewMetrics": {
+        "changed": 5266,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8982,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5266,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8982,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "26",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 20,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1041,
+      "nativeDelta": 1079,
+      "previewMetrics": {
+        "changed": 4972,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8366,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 4972,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8366,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "27",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "27",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "28",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "28",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "29",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "29",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "30",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "30",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "31",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "31",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "32",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "32",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "33",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "33",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "34",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "34",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "35",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "35",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "36",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "36",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "37",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "37",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "38",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1330,
+      "nativeDelta": 1518,
+      "previewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5635,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9253,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "38",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 25,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1147,
+      "nativeDelta": 1538,
+      "previewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5208,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8766,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "39",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 61,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 2064,
+      "nativeDelta": 2965,
+      "previewMetrics": {
+        "changed": 5376,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 9049,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5376,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 9049,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "39",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 61,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 1765,
+      "nativeDelta": 2467,
+      "previewMetrics": {
+        "changed": 5071,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 8457,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 5071,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 8457,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "40",
+      "variant": "crop",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 12,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 655,
+      "nativeDelta": 636,
+      "previewMetrics": {
+        "changed": 10190,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 17137,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 10190,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 17137,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    },
+    {
+      "sample": "40",
+      "variant": "transparent",
+      "preview": [
+        768,
+        768
+      ],
+      "native": [
+        1000,
+        1000
+      ],
+      "removed": 12,
+      "added": 0,
+      "cornersChanged": false,
+      "previewDelta": 520,
+      "nativeDelta": 589,
+      "previewMetrics": {
+        "changed": 9953,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "nativeMetrics": {
+        "changed": 16628,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askPreviewMetrics": {
+        "changed": 9953,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askNativeMetrics": {
+        "changed": 16628,
+        "outside": 0,
+        "outsideQuad": 0,
+        "alphaChanged": 0
+      },
+      "askRefusedPreview": false,
+      "askRefusedNative": false,
+      "askDeliveryChanged": false,
+      "askRetainedDelta": 0
+    }
+  ]
+}
