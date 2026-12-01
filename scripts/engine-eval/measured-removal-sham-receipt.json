@@ -1,0 +1,128 @@
+{
+  "measurement": "Native-context measured removal on the sham subset of the independent development truth bank.",
+  "main": "6e2ad64cc33d4298cc9c4d52fb4eed6ed51586ac",
+  "candidate": "603dff25fc44441f37a802dcd38a659a0a40dbac",
+  "bankSeed": 80261130,
+  "cases": 24,
+  "mainEditedCases": 4,
+  "candidateEditedCases": 0,
+  "mainChangedPixels": 40161,
+  "candidateChangedPixels": 0,
+  "mainUniformFillCases": 11,
+  "candidateUniformFillCases": 0,
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "nativeCropsCompared": 4,
+    "ordinarySizeRealPhotoCrops": 1,
+    "candidateChangedPixels": 0
+  },
+  "baselineEdits": [
+    {
+      "id": "white-0-3/sham",
+      "sourcePhoto": "06-66016TN-A_f.jpg",
+      "mainRemovalMethod": 1,
+      "candidateRemovalMethod": 0,
+      "mainChangedPixels": 11605,
+      "candidateChangedPixels": 0,
+      "mainTruthError": 0.8373547335600907,
+      "candidateTruthError": 0.0,
+      "backdropSpan": 117.0,
+      "borderDeltaFromFill": 0.0,
+      "selectedRingMinimumRgb": [
+        200.0,
+        186.0,
+        174.0
+      ],
+      "selectedRingMaximumRgb": [
+        255.0,
+        255.0,
+        255.0
+      ],
+      "maximumInteriorExcursionFromSelectedRing": 0.0,
+      "interiorSupportPixelsAtFourLevels": 0,
+      "mainOutputSha256": "3474b368f694be98f94fade87b25ac8cb3ae47d31f3c981d6d9badb805204b11",
+      "candidateOutputSha256": "f3d18b4db83331a15a5d545829be2297128c453b8900e424c3d96310f74e650a"
+    },
+    {
+      "id": "studio-1-1/sham",
+      "sourcePhoto": null,
+      "mainRemovalMethod": 1,
+      "candidateRemovalMethod": 0,
+      "mainChangedPixels": 9358,
+      "candidateChangedPixels": 0,
+      "mainTruthError": 0.4973426870748299,
+      "candidateTruthError": 0.0,
+      "backdropSpan": 4.0,
+      "borderDeltaFromFill": 3.0,
+      "selectedRingMinimumRgb": [
+        194.0,
+        190.0,
+        179.0
+      ],
+      "selectedRingMaximumRgb": [
+        198.0,
+        194.0,
+        183.0
+      ],
+      "maximumInteriorExcursionFromSelectedRing": 0.0,
+      "interiorSupportPixelsAtFourLevels": 0,
+      "mainOutputSha256": "f9c9f5deb57793fb1f65ff2513ef3c53361d73767de85aba980c7e4af45eba55",
+      "candidateOutputSha256": "f3c9d9058d5e02404962fc58e637c1fdf48da2148602246fd0ad52d59bbd92a9"
+    },
+    {
+      "id": "studio-1-2/sham",
+      "sourcePhoto": null,
+      "mainRemovalMethod": 1,
+      "candidateRemovalMethod": 0,
+      "mainChangedPixels": 16088,
+      "candidateChangedPixels": 0,
+      "mainTruthError": 0.5896045918367347,
+      "candidateTruthError": 0.0,
+      "backdropSpan": 8.0,
+      "borderDeltaFromFill": 4.0,
+      "selectedRingMinimumRgb": [
+        91.0,
+        82.0,
+        142.0
+      ],
+      "selectedRingMaximumRgb": [
+        98.0,
+        90.0,
+        151.0
+      ],
+      "maximumInteriorExcursionFromSelectedRing": 0.0,
+      "interiorSupportPixelsAtFourLevels": 0,
+      "mainOutputSha256": "9c1e789c1ad4b9ae633f1f8414e32fe2484085f49656ceef4f397907b7e16ea6",
+      "candidateOutputSha256": "84c583c9e6d66e6cb484bffe8b8f60618b7d6d03e6c6a9f9a6dd52a491a7ba3d"
+    },
+    {
+      "id": "textured-1-1/sham",
+      "sourcePhoto": "albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+      "mainRemovalMethod": 1,
+      "candidateRemovalMethod": 0,
+      "mainChangedPixels": 3110,
+      "candidateChangedPixels": 0,
+      "mainTruthError": 0.16245039682539683,
+      "candidateTruthError": 0.0,
+      "backdropSpan": 1.0,
+      "borderDeltaFromFill": 2.0,
+      "selectedRingMinimumRgb": [
+        250.0,
+        250.0,
+        250.0
+      ],
+      "selectedRingMaximumRgb": [
+        251.0,
+        251.0,
+        251.0
+      ],
+      "maximumInteriorExcursionFromSelectedRing": 2.0,
+      "interiorSupportPixelsAtFourLevels": 0,
+      "mainOutputSha256": "5e3fc645fc877872fba57b69dd7f84ec9f802451ae70ad0fceb237b0e7f5c8d2",
+      "candidateOutputSha256": "580c4c26e181ca22b152e0a9365386d3341fe6d571ed26ba94f49a8f08c0920d"
+    }
+  ]
+}
