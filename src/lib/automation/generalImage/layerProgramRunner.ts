@@ -31,7 +31,7 @@ import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { planPerspectiveFrame } from './perspectiveStraighten';
-import { PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
+import { perspectiveProgramScopeAllowed, PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
@@ -683,7 +683,8 @@ export function planLayerReframeFrame(
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
   if (reframe.kind === 'crop') return planLayerCropFrame(source, reframe, target, native, cropMarks);
-  if (reframe.kind === 'perspective') return planPerspectiveFrame(source, native, target === 'preview');
+  if (reframe.kind === 'perspective') return planPerspectiveFrame(source, native, target === 'preview',
+    reframe.width || reframe.height ? { width: reframe.width, height: reframe.height } : undefined);
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
     const previewSize = generalImageFramePreviewSize(requestedSize);
@@ -822,8 +823,9 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'perspective') {
-    const frame = planPerspectiveFrame(source, native, target === 'preview');
-    if (!frame) throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
+    const frame = planLayerReframeFrame(source, reframe, null, target, native);
+    if (!frame) throw new SourceUnavailableError('reframe:perspective', reframe.width > 0
+      ? PERSPECTIVE_STRAIGHTEN_COPY.outputUnavailable : PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
     const { output } = frame.transform;
     return { raster: { ...output, data: renderGeneralImageFrame(source, output, frame.transform, null) }, frame };
   }
@@ -989,8 +991,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   if (program.reframe?.kind === 'upscale' && (input.userPermissionMask || input.writePermissionMask)) {
     throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
   }
-  if (program.reframe?.kind === 'perspective' && (program.pre.length || program.post.length || program.queries.length
-    || input.userPermissionMask || input.writePermissionMask)) {
+  if (program.reframe?.kind === 'perspective' && (input.userPermissionMask || input.writePermissionMask
+    || !perspectiveProgramScopeAllowed(program))) {
     throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.scope);
   }
   const recolorTargets = input.recolorTargets ?? resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));

@@ -668,9 +668,12 @@ export function createGeneralImageProgramTask<RequestToken>(
           },
         };
       }
+      const perspectiveRequest = readPerspectiveStraightenRequest(captured.goal);
+      const perspectiveCompound = typeof perspectiveRequest === 'object' ? perspectiveRequest : null;
       if (captured.assets.length === 1 && !captured.areaEdit && !captured.canonicalRegionKey && !captured.canonicalRegion
-        && !userMask && !captured.selectedMethods?.length && readPerspectiveStraightenRequest(captured.goal) === 'crop') {
-        scene = Object.freeze({ ...scene, perspective: true });
+        && !userMask && !captured.selectedMethods?.length && !captured.originalReferenceSharing
+        && (perspectiveRequest === 'crop' || perspectiveCompound)) {
+        scene = Object.freeze({ ...scene, perspective: true, ...(perspectiveCompound ? { perspectiveCompound } : {}) });
       }
       const memoryTier = Boolean(worker.runLayerSource && status.layerSources?.length) || hasWorkerSam ? 'paired-worker' : 'browser-only';
       const personProtectionResolvable =
@@ -693,7 +696,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         ...recalledEntries,
         entries: recalledEntries.entries.filter(entry => !entry.replayChecks || canReplayHere),
       };
-      if (eligibleEntries || hasV6Selected) {
+      // A recalled frame or tone recipe can satisfy only half of a compound perspective request.
+      if (!perspectiveCompound && (eligibleEntries || hasV6Selected)) {
         const retrievalStore = createProgramMemoryStore(eligibleEntries);
         for (const method of rankedQualifiedMethods) {
           if (method.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) continue;

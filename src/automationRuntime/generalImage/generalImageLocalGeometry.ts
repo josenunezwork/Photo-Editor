@@ -81,6 +81,9 @@ export async function planLocalGeometry(
       || input.canonicalRegion || input.selectedMethods?.length || input.originalReferenceSharing) {
       return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope };
     }
+    if (perspective !== 'crop') {
+      return input.maxModelCostMicros > 0 ? null : { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope };
+    }
     if (input.requireInitialPlan) return null;
     const bytes = decodeGeneralImagePixels(source);
     if (!bytes || signal.aborted) return null;

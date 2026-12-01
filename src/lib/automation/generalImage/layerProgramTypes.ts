@@ -134,7 +134,7 @@ export type ReframeSpec =
       height: number;
       rotationDegrees: number | null;
     }>
-  | Readonly<{ kind: 'perspective'; width: 0; height: 0 }>
+  | Readonly<{ kind: 'perspective'; width: number; height: number }>
   | Readonly<{
       kind: 'upscale';
       scale: number;
