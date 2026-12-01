@@ -9877,6 +9877,7 @@ export function CanvasView() {
     cursorClass,
     endPointer,
     healEdgeReadoutRef,
+    onCanvasClick,
     onCanvasContextMenu,
     onCanvasDoubleClick,
     onPointerDown,
@@ -10301,6 +10302,7 @@ export function CanvasView() {
         : undefined}
       id="canvas-workspace"
       tabIndex={-1}
+      onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
       onDoubleClick={(event) => { if (isCanvasToolTarget(event)) onCanvasDoubleClick(event); }}
       onDrop={(event) => {
