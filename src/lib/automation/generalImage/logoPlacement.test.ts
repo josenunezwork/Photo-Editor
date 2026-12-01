@@ -75,20 +75,21 @@ describe('brand mark placement', () => {
   });
 
   it('fits the four matte crossings at subpixel accuracy for wide and tall planes', () => {
-    const size = { width: 150, height: 120 };
     const planes: QuadCorners[] = [
       corners,
       [{ x: 18.2, y: 21.8 }, { x: 126.4, y: 35.8 }, { x: 118.6, y: 83.4 }, { x: 24.2, y: 97.6 }],
       [{ x: 40.8, y: 10.2 }, { x: 71.4, y: 15.6 }, { x: 83.6, y: 99.4 }, { x: 33.8, y: 105.1 }],
+      [{ x: 18.3, y: 36.4 }, { x: 1129.7, y: 47.6 }, { x: 1094.2, y: 183.5 }, { x: 62.6, y: 180.3 }],
     ];
     let worst = 0;
     for (const plane of planes) {
+      const box = bounds(plane);
+      const size = { width: box.x + box.width + 3, height: box.y + box.height + 3 };
       const toPlane = invertHomography(homographyFromUnitSquare(plane)!)!;
       const mask = Uint8Array.from({ length: size.width * size.height }, (_, i) => {
         const point = applyHomography(toPlane, { x: i % size.width + 0.5, y: Math.floor(i / size.width) + 0.5 });
         return point && point.x >= 0 && point.x < 1 && point.y >= 0 && point.y < 1 ? 255 : 0;
       });
-      const box = bounds(plane);
       const measured = measureSurfacePanel(size, mask, box);
       expect(measured).not.toBeNull();
       for (const [i, point] of measured!.entries()) worst = Math.max(worst, Math.hypot(point.x - plane[i]!.x, point.y - plane[i]!.y));
@@ -151,6 +152,24 @@ describe('brand mark placement', () => {
     expect(flatMae / count).toBeGreaterThan(5);
     expect(grainCovariance / count).toBeGreaterThan(1);
     console.log(`paintBrandMark pixels=${count} shadingMae=${(flatMae / count).toFixed(3)}→${(printMae / count).toFixed(3)} grainTransfer=${(grainCovariance / count).toFixed(3)}`);
+  });
+
+  it('keeps fine dark-metal texture from being amplified by light ink', () => {
+    const width = 64, height = 48;
+    const source = flat(width, height, [0, 0, 0, 255]);
+    const asset = flat(16, 12, [190, 190, 190, 255]);
+    const panel = { x: 0, y: 0, width, height };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      source.data.fill(encodeLinear(0.034 + (y % 2 ? 0.014 : -0.014)), i, i + 3);
+    }
+    const finish = paintBrandMark(source, asset, { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+      allowed: new Uint8Array(width * height).fill(255), surface: { finish: 'print', panel },
+    })!;
+    const dark = finish.data[(22 * width + 30) * 4]!, light = finish.data[(23 * width + 30) * 4]!;
+    expect(light - dark).toBeGreaterThan(2);
+    expect(light - dark).toBeLessThan(8);
+    expect((dark + light) / 2).toBeCloseTo(190, 0);
   });
 
   it('keeps a horizontal wordmark level when its trademark is the only right-edge ink', () => {

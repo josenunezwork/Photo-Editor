@@ -297,7 +297,7 @@ function inkEnvelopeCorners(box: BrandMarkBox, ink: Uint8Array, panel: boolean):
 
 type PanelEdge = Readonly<{ normalX: number; normalY: number; offset: number }>;
 
-function fitPanelEdge(mask: Uint8Array, { width, height }: Size, start: Point, end: Point): PanelEdge | null {
+function fitPanelEdge(mask: Uint8Array, { width, height }: Size, search: Size, start: Point, end: Point): PanelEdge | null {
   const dx = end.x - start.x, dy = end.y - start.y;
   const acrossRows = Math.abs(dx) < Math.abs(dy);
   const along0 = acrossRows ? start.y : start.x;
@@ -312,14 +312,14 @@ function fitPanelEdge(mask: Uint8Array, { width, height }: Size, start: Point, e
   const inward = Math.sign(acrossRows ? -dy : dx);
   // The discrete hull may pick a run endpoint several pixels from the
   // intersection of two almost axis-aligned edges.
-  const search = Math.min(14, 2 + alongLength * 0.15);
+  const radius = acrossRows ? search.width : search.height;
   let count = 0, sumX = 0, sumY = 0, sumXX = 0, sumXY = 0, sumYY = 0;
   for (let s = first; s < last; s++) {
     const along = s + 0.5 - along0;
     const predicted = cross0 + (cross1 - cross0) * along / (along1 - along0);
     let match = Infinity;
-    const firstCross = Math.max(1, Math.ceil(predicted - search));
-    const lastCross = Math.min(crossLimit - 1, Math.floor(predicted + search));
+    const firstCross = Math.max(1, Math.ceil(predicted - radius));
+    const lastCross = Math.min(crossLimit - 1, Math.floor(predicted + radius));
     for (let t = inward > 0 ? firstCross : lastCross; t >= firstCross && t <= lastCross; t += inward) {
       const inner = inward > 0 ? t : t - 1;
       const outer = inward > 0 ? t - 1 : t;
@@ -372,14 +372,15 @@ export function measureSurfacePanel(size: Size, mask: Uint8Array, box: BrandMark
   }
   const initial = inkEnvelopeCorners(box, bounded, true);
   if (!initial || initial.every((p, i) => Math.hypot(p.x - bounds[i]!.x, p.y - bounds[i]!.y) < 2)) return null;
-  const top = fitPanelEdge(mask, size, initial[0], initial[1]);
-  const right = fitPanelEdge(mask, size, initial[1], initial[2]);
-  const bottom = fitPanelEdge(mask, size, initial[2], initial[3]);
-  const left = fitPanelEdge(mask, size, initial[3], initial[0]);
+  const search = { width: Math.max(4, box.width * 0.08), height: Math.max(4, box.height * 0.08) };
+  const top = fitPanelEdge(mask, size, search, initial[0], initial[1]);
+  const right = fitPanelEdge(mask, size, search, initial[1], initial[2]);
+  const bottom = fitPanelEdge(mask, size, search, initial[2], initial[3]);
+  const left = fitPanelEdge(mask, size, search, initial[3], initial[0]);
   if (!top || !right || !bottom || !left) return null;
   const corners: QuadCorners = [panelCorner(left, top), panelCorner(top, right), panelCorner(right, bottom), panelCorner(bottom, left)];
   if (!homographyFromUnitSquare(corners)
-    || corners.some((p, i) => Math.hypot(p.x - initial[i]!.x, p.y - initial[i]!.y) > 14)
+    || corners.some((p, i) => Math.abs(p.x - initial[i]!.x) > search.width || Math.abs(p.y - initial[i]!.y) > search.height)
     || corners.every((p, i) => Math.hypot(p.x - bounds[i]!.x, p.y - bounds[i]!.y) < 2)) return null;
   return corners;
 }
@@ -447,19 +448,26 @@ function measureSurfaceLight(source: RgbaImage, box: BrandMarkBox, allowed: Uint
   const { x, y, width, height } = box;
   const valid = new Float32Array(width * height);
   const observed = new Float32Array(valid.length);
-  const square = new Float32Array(valid.length);
   for (let v = 0; v < height; v++) for (let u = 0; u < width; u++) {
     const i = v * width + u;
     const pixel = (y + v) * source.width + x + u;
     if (allowed[pixel] !== 255 || source.data[pixel * 4 + 3] !== 255) continue;
     valid[i] = 1;
     observed[i] = linearPixelLuma(source, x + u, y + v);
-    square[i] = observed[i]! ** 2;
   }
   const radius = Math.max(2, Math.round(Math.min(width, height) / 14));
   const blur = (field: Float32Array, r: number) => boxBlurSeparable(field, width, height, r);
+  // Prepare the guide before fitting shading. Otherwise dark, textured
+  // substrates multiply their fine residual by the ink-to-substrate brightness ratio.
+  const guide = blur(observed, 2);
+  const guideDensity = blur(valid, 2);
+  const square = new Float32Array(valid.length);
+  for (let i = 0; i < valid.length; i++) {
+    guide[i] = valid[i] ? guide[i]! / guideDensity[i]! : 0;
+    square[i] = guide[i]! ** 2;
+  }
   const density = blur(valid, radius);
-  const mean = blur(observed, radius);
+  const mean = blur(guide, radius);
   const variance = blur(square, radius);
   for (let i = 0; i < valid.length; i++) {
     if (!valid[i]) {
@@ -478,18 +486,16 @@ function measureSurfaceLight(source: RgbaImage, box: BrandMarkBox, allowed: Uint
   }
   const gain = blur(variance, radius);
   const offset = blur(mean, radius);
-  const fine = blur(observed, 1);
-  const fineDensity = blur(valid, 1);
   let sum = 0, count = 0;
   for (let i = 0; i < valid.length; i++) {
     if (!valid[i]) continue;
-    mean[i] = (gain[i]! * observed[i]! + offset[i]!) / density[i]!;
+    mean[i] = (gain[i]! * guide[i]! + offset[i]!) / density[i]!;
     sum += observed[i]!;
     count++;
     // Residual beyond the local lighting band can include a hardware edge.
     // Bound its amplitude relative to the substrate before adding it to the ink.
     const limit = 0.01 + 0.05 * mean[i]!;
-    square[i] = clamp(observed[i]! - fine[i]! / fineDensity[i]!, -limit, limit);
+    square[i] = clamp(observed[i]! - guide[i]!, -limit, limit);
   }
   return { smooth: mean, grain: square, reference: count ? sum / count : 0 };
 }

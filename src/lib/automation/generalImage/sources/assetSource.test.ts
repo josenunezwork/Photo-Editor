@@ -45,7 +45,7 @@ it('preserves the rectangular contain path byte for byte', async () => {
     ring[pixel] = 0;
     expected.set([144, 65, 28].map(channel => compositeBrandMarkChannel(255, channel, 1)), pixel * 4);
   }
-  // Native-size uniform artwork makes the legacy contain/resample result exact at every pixel.
+  // Uniform artwork makes the legacy integer contain/resample result exact at every pixel.
   const result = await runSourceWithContext(operation, crop, allowed, ring, { resolveAsset: () => graphic() });
   expect(result.data).toEqual(expected);
 });
@@ -91,7 +91,8 @@ it('uses the planar source during preview and cold native execution without chan
     for (let i = 0; i < allowed.length; i++) {
       const p = i * 4;
       if (result.raster.data[p + 3] !== raster.data[p + 3]) throw new Error('Surface changed alpha.');
-      if (result.raster.data[p] === raster.data[p] && result.raster.data[p + 1] === raster.data[p + 1]) continue;
+      if (result.raster.data[p] === raster.data[p] && result.raster.data[p + 1] === raster.data[p + 1]
+        && result.raster.data[p + 2] === raster.data[p + 2]) continue;
       expect(allowed[i]).toBe(255);
       written++;
     }
