@@ -6,6 +6,7 @@ import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -383,9 +384,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const { from, to } = changes[0]!;
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
   }
-  const recolor = requests?.[0]?.recolor;
-  if (recolor && target === 'subject' && changes.every(change => change.kind === 'color-range')) {
-    return reply(copy.surfaceRecolored(recolor.destinationText), false);
+  if (target === 'subject' && changes.every(change => change.kind === 'color-range')) {
+    const recolor = requests?.[0]?.recolor ?? readSubjectRecolorFollowUp(input.text);
+    if (recolor) return reply(copy.surfaceRecolored(recolor.destinationText), false);
   }
   const cast = readColourCastRequest(repairedInput.text);
   if (cast) {

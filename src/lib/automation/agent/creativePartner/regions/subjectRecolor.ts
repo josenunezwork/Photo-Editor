@@ -3,6 +3,7 @@ import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundCo
 import { COLOR_NEUTRAL, COLOR_RANGES } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
+import { SUBJECT_NOUN_RE, SUBJECT_POSITION_RE } from './subjectNouns';
 
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
 export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'color-range' }>;
@@ -44,17 +45,29 @@ function colorHsl(words: string): Hsl | null {
 /** Parts the on-device subject matte cannot separate from the rest of the product; recolouring one needs a marked area. */
 const PART_NOUN = /^(?:caps?|lids?|tops?|roofs?|domes?|handles?|doors?|drawers?|labels?|logos?|lettering|text|stickers?|straps?|soles?|laces?|bases?|pedestals?|stands?|legs?|feet|foot|frames?|trims?|edges?|knobs?|latch(?:es)?|locks?|hinges?|panels?|shelf|shelves|buttons?|zippers?|collars?|sleeves?|cuffs?|heels?|toes?|tongues?|buckles?|wheels?|screens?|cords?|cables?|plates?|numbers?|posts?|stripes?|pockets?|hoods?|seats?|arms?|backs?|cushions?|spouts?|nozzles?|rims?|bands?|faces?|dials?)$/u;
 
-const RECOLOR = /^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?$/u;
+const EXCLUSION = '(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?';
+/** A recolour verb says the words are a colour change, so its surface may be any word the subject carries. */
+const RECOLOR = new RegExp(`^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)${EXCLUSION}$`, 'u');
+/** Everyday verbs ("make", "turn", "change") also set a tone or a scene, so their surface must name the subject or a part of it. */
+const EVERYDAY_RECOLOR = new RegExp(`^(?:make|turn|change|switch|paint|colou?r) (?:the |this |that |my |our |its |their )?(?<surface>.+?)${EXCLUSION}$`, 'u');
 const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|unchanged|only|and|then|with|into|on|in|of|keep|keeping)\b/u;
 
-function readSurfaceAndColor(text: string) {
+/** "change the colour of the mailbox to navy" names the mailbox; "change the colour to navy" names the subject itself. */
+function everydayRecolorWords(text: string): string {
+  return text
+    .replace(/^(change|switch|make|turn) (?:the |its |their )?colou?rs? of /u, '$1 ')
+    .replace(/^(?:change|switch|make|turn) (?:the |its |their )?colou?rs? (?:(?:to|into) )?/u, 'make the subject ');
+}
+
+function readSurfaceAndColor(text: string, everyday = false) {
   const words = text.split(' ');
   for (let length = Math.min(words.length - 1, 3); length > 0; length--) {
     const colorText = words.slice(-length).join(' ');
     const color = colorHsl(colorText);
     if (!color) continue;
     const surface = words.slice(0, -length);
-    if (surface.at(-1) === 'to') surface.pop();
+    if (surface.at(-1) === 'to' || everyday && surface.at(-1) === 'into') surface.pop();
+    if (everyday && surface.length > 1 && /^colou?rs?$/u.test(surface.at(-1)!)) surface.pop();
     if (!surface.length || NON_SURFACE_WORDS.test(surface.join(' '))
       || !surface.every(word => /^[\p{L}'’-]+$/u.test(word))) return null;
     return { surface, color, colorText };
@@ -62,18 +75,62 @@ function readSurfaceAndColor(text: string) {
   return null;
 }
 
-/** A named color constrains a surface match inside a single admitted subject. */
+/** Comparative words that move a named colour, in the order a person stacks them: "a deeper, more saturated navy". */
+const COLOR_ADJUSTMENT = /^(?:(?<amount>a bit|a little|slightly|much|even) )?(?<change>deeper|darker|richer|bolder|stronger|lighter|paler|brighter|softer|more saturated|more vivid|more intense|less saturated|more muted)(?:,? and |, | |$)/u;
+
+function adjustColor([hue, saturation, lightness]: Hsl, change: string, amount: string | undefined): Hsl {
+  const step = amount === 'much' ? 1.6 : amount === undefined || amount === 'even' ? 1 : 0.5;
+  if (change === 'deeper' || change === 'darker') return [hue, saturation, lightness * (1 - 0.3 * step)];
+  if (change === 'lighter' || change === 'brighter') return [hue, saturation, lightness + (1 - lightness) * 0.25 * step];
+  if (change === 'paler') return [hue, saturation * (1 - 0.2 * step), lightness + (1 - lightness) * 0.25 * step];
+  if (change === 'softer' || change === 'less saturated' || change === 'more muted') return [hue, saturation * (1 - 0.3 * step), lightness];
+  return [hue, saturation + (1 - saturation) * 0.5 * step, lightness];
+}
+
+/**
+ * A palette revision supplies a new destination. The caller must bind it to the active recolour's region.
+ */
+export function readSubjectRecolorFollowUp(words: string): Pick<SubjectRecolorRequest, 'destination' | 'destinationText'> | null {
+  const text = stripConversationalEdgesV1(words);
+  if (text.length > 2000) return null;
+  const instead = / instead$/u.test(text);
+  const wanted = text.replace(/ instead$/u, '').replace(/^(?:make it|go|try|use) /u, '');
+  let rest = wanted.replace(/^an? (?!bit |little )/u, '');
+  const changes: Array<readonly [string, string | undefined]> = [];
+  for (let match = COLOR_ADJUSTMENT.exec(rest); match?.groups && changes.length < 4; match = COLOR_ADJUSTMENT.exec(rest)) {
+    changes.push([match.groups.change!, match.groups.amount]);
+    rest = rest.slice(match[0].length);
+  }
+  // "make it blue instead" may mean a cooler photo; only a colour moved by a comparative, or a bare "navy instead", is a recolour.
+  if (changes.length === 0 && (!instead || wanted !== text.replace(/ instead$/u, ''))) return null;
+  let destination = colorHsl(rest);
+  if (!destination) return null;
+  for (const [change, amount] of changes) destination = adjustColor(destination, change, amount);
+  return { destination, destinationText: changes.length > 0 ? wanted : rest };
+}
+
+/** A recolour verb, or an everyday verb whose surface names the subject or one of its parts. */
 export function readSubjectRecolor(words: string): SubjectRecolorRequest | null {
-  const match = RECOLOR.exec(stripConversationalEdgesV1(words))?.groups;
+  const text = stripConversationalEdgesV1(words);
+  const named = RECOLOR.exec(text)?.groups;
+  const everyday = named ? undefined : EVERYDAY_RECOLOR.exec(everydayRecolorWords(text))?.groups;
+  const match = named ?? everyday;
   if (!match?.surface) return null;
-  const edit = readSurfaceAndColor(match.surface);
+  const edit = readSurfaceAndColor(match.surface, everyday !== undefined);
   const exclusion = match.exclusion ? readSurfaceAndColor(match.exclusion) : null;
   if (!edit || match.exclusion && !exclusion) return null;
   const { surface } = edit;
+  const head = surface.at(-1)!;
+  const partHead = PART_NOUN.test(head);
+  // "the portrait" is the photo itself; a colour for it is a tone, not a recolour.
+  if (everyday && !partHead && (!SUBJECT_NOUN_RE.test(head) || head === 'portrait')) return null;
   const source = (surface.length > 2 ? colorHsl(surface.slice(0, 2).join(' ')) : null)
     ?? (surface.length > 1 ? colorHsl(surface[0]!) : null);
-  return { source, destination: edit.color, destinationText: edit.colorText, preserve: exclusion?.color ?? null,
-    namesPart: PART_NOUN.test(surface.at(-1)!) };
+  // "the left locker" is one of several; the subject matte would recolour all of them.
+  const qualifiers = surface.slice(0, -1).join(' ');
+  const namesPart = partHead || surface.some(word => SUBJECT_POSITION_RE.test(word))
+    || Boolean(everyday && qualifiers && !source && !/^(?:whole|entire)$/u.test(qualifiers));
+  return { source, destination: edit.color, destinationText: edit.colorText, preserve: exclusion?.color ?? null, namesPart };
 }
 
 const hueDifference = (to: number, from: number): number => (to - from + 540) % 360 - 180;
