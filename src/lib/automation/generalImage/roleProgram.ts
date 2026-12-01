@@ -444,12 +444,13 @@ function parsePolicies(value: unknown): RoleProgramPolicies | null {
 function parseReplacementAsset(value: unknown): RoleProgramReplacementAsset | null {
   const rec = readExactDataRecord(value, {
     required: ['assetId', 'sha256', 'width', 'height', 'corner', 'size', 'insetX', 'insetY'],
-    optional: ['pngBase64'],
+    optional: ['pngBase64', 'placement'],
   });
   if (!rec || !validId(rec.assetId) || typeof rec.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(rec.sha256)) return null;
   if (!validInt(rec.width, 1, 1024) || !validInt(rec.height, 1, 1024)) return null;
   if (rec.corner !== 'top-left' && rec.corner !== 'top-right' && rec.corner !== 'bottom-left' && rec.corner !== 'bottom-right') return null;
   if (!validFinite(rec.size, 0.05, 0.35) || !validFinite(rec.insetX, 0, 0.15) || !validFinite(rec.insetY, 0, 0.15)) return null;
+  if (rec.placement !== undefined && rec.placement !== 'canvas-anchor' && rec.placement !== 'surface-quad') return null;
   if (rec.pngBase64 !== undefined && (typeof rec.pngBase64 !== 'string' || rec.pngBase64.length > 43_692)) return null;
   return {
     assetId: rec.assetId,
@@ -460,6 +461,7 @@ function parseReplacementAsset(value: unknown): RoleProgramReplacementAsset | nu
     size: rec.size,
     insetX: rec.insetX,
     insetY: rec.insetY,
+    ...(rec.placement !== undefined ? { placement: rec.placement } : {}),
     ...(rec.pngBase64 !== undefined ? { pngBase64: rec.pngBase64 } : {}),
   };
 }
@@ -759,15 +761,19 @@ export function compileMethodV6ToRoleProgram(
       insetX,
       insetY,
       pngBase64: mark.pngBase64,
+      ...(mark.placement ? { placement: mark.placement } : {}),
     };
+    const source: Source = mark.placement
+      ? { asset: assetId, fit: 'native', opacity: 100 }
+      : { asset: assetId, fit: 'contain' };
     post.push({
       id: 'place-replacement-mark',
       kind: 'patch',
       intent: `Place the shop brand mark in the ${mark.corner} corner.`,
       where: { role: 'brand-mark-slot' },
       protect: { union: [makeSubjectWhere(), { role: 'person' }] },
-      source: { asset: assetId, fit: 'contain' },
-      browserFallback: { asset: assetId, fit: 'contain' },
+      source,
+      browserFallback: { ...source },
       detail: 'none',
     });
   }
@@ -1587,9 +1593,9 @@ export function compileRoleProgramToLayerProgram(
       return resolved;
     }
     if (role === 'brand-mark-slot') {
-      const resolved = availableParts.has('brand-mark-slot') ? 'brand-mark-slot' : 'full-frame';
-      boundRoles['brand-mark-slot'] = resolved;
-      return resolved;
+      if (!availableParts.has('brand-mark-slot')) return null;
+      boundRoles['brand-mark-slot'] = 'brand-mark-slot';
+      return 'brand-mark-slot';
     }
     const candidates = ROLE_TO_PART_CANDIDATES[role];
     for (const candidate of candidates) {
