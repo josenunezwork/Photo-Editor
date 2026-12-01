@@ -11,7 +11,6 @@ import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalIma
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { readGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import {
   createLocalStorageProgramMemoryStore,
   type ProgramMemoryStore,
@@ -159,12 +158,11 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     captureCurrentPhoto={async (selection, signal, localUpscale) => {
       if (!actions?.generalImage) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
-      const candidateCount = readGeneralImageCandidateCount();
       const providerTarget = workerStatus?.imageService
-        ? { ...workerStatus.imageService, candidateCount }
+        ? { ...workerStatus.imageService, candidateCount: 1 as const }
         : workerStatus
-          ? { provider: 'python', candidateCount }
-          : { candidateCount };
+          ? { provider: 'python', candidateCount: 1 as const }
+          : { candidateCount: 1 as const };
       const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
       const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
       return actions.generalImage.capture(signal, {
@@ -191,6 +189,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
         programMemoryForProject: memoryForProject,
+        includeLocalVariants: !handoff,
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
