@@ -106,6 +106,45 @@ it('replays a chosen global adjustment after a cached patch and refuses a cache 
   expect(sourceCall).toHaveBeenCalledOnce();
 });
 
+it('replays a post-resize alternative after the same cached retained framing', async () => {
+  const source = makePhoto(80, 80);
+  const size = { width: 40, height: 40 };
+  const { frame } = applyLayerPhotoResize(source, size, source)!;
+  const atlas = makeTestAtlas(source, {
+    mark: { x: 16, y: 16, width: 16, height: 16 },
+    'whole-photo': { x: 0, y: 0, width: source.width, height: source.height },
+  });
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [50, 70, 90] }, detail: 'none' } as const;
+  const tone = { id: 'tone', kind: 'adjust', where: { part: 'whole-photo' },
+    node: { type: 'exposure', params: { exposure: 0.5, blackLevel: 0 } } } as const;
+  const program: LayerProgram = {
+    programId: 'resize-alternative', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    pre: [], post: [patch, tone], intent: [], queries: [], attempts: [],
+    reframe: { kind: 'frame', ...size, square: false, margin: null, marginPixels: null, padding: 'transparent' },
+  };
+  const sourceCall = vi.fn(runSource);
+  const cache = createLayerRenderCache();
+  const input = { workingSource: source, atlas, resolveMatte: adaptResolveMatteForRunner(), runSource: sourceCall,
+    target: 'preview' as const, retainedReframe: () => frame, cache };
+  const winner = await executeLayerProgram({ ...input, program });
+  const alternative: LayerProgram = {
+    ...program, post: [{ ...patch, source: { fill: [90, 100, 110] } }, tone],
+  };
+  const beforeTone = await executeLayerProgram({ ...input, program: { ...alternative, post: alternative.post.slice(0, 1) } });
+  const replay = { program: alternative, cacheOnly: true, replaySuffixAfter: patch.id };
+  const result = await executeLayerProgram({ ...input, ...replay });
+  expect(result.reframeFromCache).toBe(true);
+  expect(result.reframeFrame).toBe(winner.reframeFrame);
+  expect(result.traces.map(trace => [trace.layerId, trace.fromCache])).toEqual([['mark', true], ['tone', false]]);
+  const adjustment = result.retainedAdjustments[0]!;
+  expect(result.raster.data).toEqual(applyAdjustmentNodeToRaster(beforeTone.raster, adjustment.roi,
+    new Uint8Array(adjustment.roi.width * adjustment.roi.height).fill(255), tone.node).data);
+  expect(result.outputDigest).not.toBe(winner.outputDigest);
+  await expect(executeLayerProgram({ ...input, ...replay, retainedReframe: () => ({ ...frame }) })).rejects.toThrow('framing is no longer cached');
+  await expect(executeLayerProgram({ ...input, ...replay, cache: createLayerRenderCache() })).rejects.toThrow('framing is no longer cached');
+  expect(sourceCall).toHaveBeenCalledTimes(2);
+});
+
 describe('measured collar publication limits', () => {
   const size = { width: 16, height: 16 };
   const roi = { x: 0, y: 0, ...size };
