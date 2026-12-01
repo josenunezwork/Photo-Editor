@@ -80,6 +80,7 @@ import {
   normalizedBoxToPixelBox,
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
+import { requestedRecolorTarget } from './targetColorResolver';
 import { formatSceneModelSummary } from './sceneModelProtocol';
 import type { GeneralImagePixels, GeneralImagePreview } from './types';
 
@@ -1380,8 +1381,13 @@ class SceneModelImpl implements SceneModel {
         if (!insidePart) {
           return Object.freeze({ status: 'missing', reason: 'Enclosing part for auto-hardware was not found.' });
         }
-        const hwMask = extractAutoHardwareMask(this.source, insidePart.mask.resolveWorkingMask());
+        const material = Boolean(requestedRecolorTarget(context?.goal));
+        const hwMask = extractAutoHardwareMask(this.source, insidePart.mask.resolveWorkingMask(), material ? 'material' : 'legacy');
         if (!hwMask) {
+          if (material && !insidePart.unreliable) {
+            this.confirmedEmptyParts.add(id);
+            return { status: 'resolved', parts: Object.freeze([]) };
+          }
           return Object.freeze({ status: 'missing', reason: 'No metallic hardware fittings detected inside the part.' });
         }
         const part = this.makePartFromWorkingAlpha({
