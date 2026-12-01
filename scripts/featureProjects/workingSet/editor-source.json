@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f342728f07fa6486fb10de34ac499e011da1d8e2",
-  "editorRevision": "f342728f07fa6486fb10de34ac499e011da1d8e2",
+  "qualifiedBase": "cd50d2f7f07198297093ad8ad646ca3f3eb10fc8",
+  "editorRevision": "cd50d2f7f07198297093ad8ad646ca3f3eb10fc8",
   "files": [
     {
       "path": "index.html",
@@ -12386,8 +12386,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "d35cde8e9d585cfc05645dd7c67bed01f51c93ba942061d5a983ab92854c353e",
-      "bytes": 545421
+      "sha256": "04b4a20460c5480499ef70aea68b48ce290145d4fac4d0e2b48d088034fbefd9",
+      "bytes": 545524
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -12886,8 +12886,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "006cb84c4b1a614833bff8c47327904dcb739ef1427795e5ea30a0b2c204adfc",
-      "bytes": 294125
+      "sha256": "a6545eabe08e17abb2d3d0088d44ff5fad1c008835f04469552dc0d2beb60601",
+      "bytes": 296511
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
