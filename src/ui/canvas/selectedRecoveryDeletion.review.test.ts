@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { readRecoveryDeparture, recordRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
 import {
   isTiledRecoverySession,
   loadRecoverySession,
@@ -36,6 +37,7 @@ const noRestore = async () => { throw new Error('Deletion review must not invoke
 
 describe('exact recovery deletion review ownership', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     vi.stubGlobal('indexedDB', new IDBFactory());
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     useEditorStore.setState({ document: null });
@@ -50,6 +52,7 @@ describe('exact recovery deletion review ownership', () => {
   it('requires confirmation, preserves cancelled selection, and deletes only the selected reviewed checkpoint', async () => {
     const selected = await saveOffer('selected', createDocument({ name: 'Chosen', width: 2, height: 2 }));
     const untouched = await saveOffer('untouched', createDocument({ name: 'Unchosen', width: 2, height: 2 }));
+    recordRecoveryDeparture([[selected.tabId, []], [untouched.tabId, []]]);
     const { result } = renderHook(() => useRecoveryReview(noRestore));
     await openReview(result, 2);
     const key = result.current.rows.find((row) => row.summary.includes(selected.name))!.key;
@@ -63,6 +66,7 @@ describe('exact recovery deletion review ownership', () => {
     expect(result.current.deletion).toBeUndefined();
     expect(result.current.rows.filter((row) => row.selected).map((row) => row.key)).toEqual([key]);
     await expect(loadRecoverySession(selected.tabId)).resolves.toEqual(selected);
+    expect([...readRecoveryDeparture().keys()]).toEqual([selected.tabId, untouched.tabId]);
 
     act(() => { result.current.reviewAllDeletion(); });
     expect(result.current.deletion?.rows).toHaveLength(2);
@@ -74,11 +78,13 @@ describe('exact recovery deletion review ownership', () => {
     expect(result.current.rows.map((row) => row.summary)).toEqual([expect.stringContaining(untouched.name)]);
     await expect(loadRecoverySession(selected.tabId)).resolves.toBeNull();
     await expect(loadRecoverySession(untouched.tabId)).resolves.toEqual(untouched);
+    expect([...readRecoveryDeparture().keys()]).toEqual([untouched.tabId]);
   });
 
   it('keeps the originally reviewed witness when storage changes before confirmation', async () => {
     const document = createDocument({ name: 'Original', width: 2, height: 2 });
     const offered = await saveOffer('replace-after-review', document);
+    recordRecoveryDeparture([[offered.tabId, []]]);
     const { result } = renderHook(() => useRecoveryReview(noRestore));
     await openReview(result, 1);
     act(() => { result.current.reviewAllDeletion(); });
@@ -91,6 +97,7 @@ describe('exact recovery deletion review ownership', () => {
     expect(result.current.rows).toHaveLength(1);
     expect(result.current.rows[0]?.summary).toContain(offered.name);
     await expect(loadRecoverySession(offered.tabId)).resolves.toEqual(replacement);
+    expect(readRecoveryDeparture().has(offered.tabId)).toBe(true);
   });
 
   it('a stale confirmation cannot delete a checkpoint after its review is cancelled', async () => {

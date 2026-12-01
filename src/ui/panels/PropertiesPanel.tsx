@@ -81,7 +81,7 @@ import {
   filterEffectPresets,
 } from '@/lib/effect/effectMeta';
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
-import { histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
+import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { effectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
 import {
@@ -365,6 +365,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
+  const disclosureFocus = useEditorStore((state) => {
+    const request = state.panelDockFocusRequest;
+    return request?.panel === 'properties' && request.target?.kind === 'disclosure' ? request.target : null;
+  });
   const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
   const effectSoloTarget = useEditorStore((state) => state.effectSoloTarget);
   const bridge = useEditorStore((state) => state.resourceBridge);
@@ -507,6 +511,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       return next;
     });
   }, []);
+
+  const documentId = document?.id;
+  useEffect(() => {
+    if (active && disclosureFocus && disclosureFocus.documentId === documentId && disclosureFocus.layerId === activeLayerId) {
+      setInspectorDisclosureOpen(disclosureFocus.id, true);
+    }
+  }, [active, activeLayerId, disclosureFocus, documentId, setInspectorDisclosureOpen]);
 
   const cancelPendingLookPreview = useCallback(() => {
     if (lookPreviewTimerRef.current !== null) {
@@ -1546,7 +1557,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         onOpenChange={(open) => setInspectorDisclosureOpen('histogram', open)}
         open={inspectorDisclosures.histogram}
         summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'Tone readout')}
-        title="Histogram"
+        title={HISTOGRAM_COPY.title}
       >
         {histogramUnavailable ? (
           <p

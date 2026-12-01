@@ -109,11 +109,14 @@ import {
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   migrateRecoveryDocumentMetadata,
+  recoveryCheckpointIdsForDeparture,
   recoveryCheckpointWitnessFromOffer,
   type StoredSession,
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
+import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
+import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
@@ -190,7 +193,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, commandPublishedForWitness, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -2924,9 +2927,33 @@ export function CanvasView() {
       event.returnValue = '';
     };
 
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      const state = useEditorStore.getState();
+      const projects = useLibraryStore.getState().projects;
+      const activeId = activeDocumentTabIdRef.current;
+      const liveIsPublished = !tabTransitionRef.current && !state.automationDocumentIsolationActive;
+      // Beforeunload can be canceled. Pagehide records the departure without starting a GPU readback.
+      recordRecoveryDeparture(documentTabsRef.current.flatMap((tab): RecoveryDepartureEntry[] => {
+        const latest = tab.id === activeId && liveIsPublished
+          ? { dirty: state.dirty, session: { document: state.document } } : tab;
+        const leavingDocument = latest.session?.document;
+        if (!leavingDocument || !documentTabHasUnsavedWork(latest, projects)) return [];
+        return [[tab.id, recoveryCheckpointIdsForDeparture(
+          tab.id,
+          (captured) => documentMatchesHistoryCheckpoint(leavingDocument, captured),
+          state.savedSelections[leavingDocument.id] ?? EMPTY_SAVED_SELECTIONS,
+        )]];
+      }));
+    };
+
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [activeDocumentTabIdRef, documentTabsRef]);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [activeDocumentTabIdRef, documentTabsRef, tabTransitionRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
