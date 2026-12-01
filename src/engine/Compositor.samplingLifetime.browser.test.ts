@@ -1,4 +1,5 @@
 import { startModuleBrowser } from '@/test/moduleBrowser';
+import type { MaskProperties } from '@/lib/layer/maskProperties';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 describe('composite sampling lifetime on WebGL', () => {
@@ -99,5 +100,86 @@ describe('composite sampling lifetime on WebGL', () => {
       });
       expect(result.error).toBe(0); expect(result.finite).toBe(true); expect(result.incrementalCount).toBeGreaterThan(0); expect(result.changed).toBe(true); expect(result.outside).toBe(true); expect(result.fullEqual).toBe(true);
     } finally { await page.close(); }
+  }, 60_000);
+
+  const maskCases: { name: string; properties: MaskProperties; regional: boolean; crossesTile: boolean }[] = [
+    { name: 'plain', properties: {}, regional: true, crossesTile: false },
+    { name: 'inverted', properties: { inverted: true, density: 0.8 }, regional: true, crossesTile: false },
+    { name: 'feathered and inverted', properties: { inverted: true, feather: 24 }, regional: true, crossesTile: true },
+    { name: 'displaced', properties: { offset: { x: -60, y: 0 } }, regional: false, crossesTile: true },
+  ];
+
+  it.each(maskCases)('matches fresh full pixels after regional painting of a $name mask', async ({ properties, regional, crossesTile }) => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async (maskProperties) => {
+        const [{ Compositor }, { createDocument }, { createRasterLayer }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer')];
+        const width = 768;
+        const height = 768;
+        const size = 400;
+        const canvas = document.createElement('canvas');
+        const renderer = new Compositor(canvas);
+        try {
+          const layer = {
+            ...createRasterLayer({ id: 'base', name: 'Base', width: size, height: size, offset: { x: 20, y: 200 } }),
+            hasMask: true,
+            maskProperties,
+          };
+          renderer.uploadPixelsToLayer(layer.id, size, size, new Uint8Array(size * size * 4).fill(255));
+          renderer.uploadMaskDataTopDown(layer.id, size, size, new Float32Array(size * size).fill(1));
+          const model = createDocument({ name: 'Mask paint', width, height, layers: [layer] });
+          const capture = () => renderer.readCompositePixelsSrgb(model).data;
+          const before = capture();
+          renderer.copyMaskTexture(layer.id, 'backup');
+          const rect = { x: 248, y: 157, w: 36, h: 36 };
+          const coverage = new Uint8Array(rect.w * rect.h * 4).fill(255);
+          const maskBefore = renderer.sampleMaskPixelSrgb(layer, rect.x + 4, rect.y + 4);
+          const statsBefore = renderer.getPerfStats();
+          renderer.applyCoverageRegionToDrawable(layer.id, 'mask', 'backup', size, size, rect, coverage, [0, 0, 0, 1], 1);
+          const maskAfter = renderer.sampleMaskPixelSrgb(layer, rect.x + 4, rect.y + 4);
+          const immediate = capture();
+          const statsAfter = renderer.getPerfStats();
+          const maskImmediate = await renderer.readEffectiveMaskPixelsSrgbAsync(layer);
+
+          // Force both a full frame and a new processed-mask texture for the oracle.
+          renderer.composite({ ...model, layers: [{ ...layer, maskProperties: { ...maskProperties, inverted: !maskProperties.inverted } }] });
+          const full = capture();
+          const maskFull = await renderer.readEffectiveMaskPixelsSrgbAsync(layer);
+          const changed = immediate.some((value, index) => value !== before[index]);
+          let changedAcrossTile = false;
+          let changedFarAway = false;
+          for (let i = 3; i < immediate.length; i += 4) {
+            if (immediate[i] === before[i]) continue;
+            const pixel = (i - 3) / 4;
+            const x = pixel % width;
+            const y = Math.floor(pixel / width);
+            if (x < 256) changedAcrossTile = true;
+            if (x < 128 || x >= 512 || y < 256 || y >= 512) changedFarAway = true;
+          }
+          renderer.restoreMaskTexture('backup', layer.id);
+          const restored = capture();
+          return {
+            maskBefore, maskAfter, changed, changedAcrossTile, changedFarAway,
+            passes: [statsAfter.incrementalComposites - statsBefore.incrementalComposites, statsAfter.fullComposites - statsBefore.fullComposites],
+            matchesFull: immediate.every((value, index) => value === full[index]),
+            maskMatchesFull: !!maskImmediate && !!maskFull && maskImmediate.data.every((value, index) => value === maskFull.data[index]),
+            restored: restored.every((value, index) => value === before[index]),
+          };
+        } finally {
+          renderer.dispose();
+        }
+      }, properties);
+      expect(result).toEqual({
+        maskBefore: 1, maskAfter: 0, changed: true, changedAcrossTile: crossesTile, changedFarAway: false,
+        passes: regional ? [1, 0] : [0, 1], matchesFull: true, maskMatchesFull: true, restored: true,
+      });
+    } finally {
+      await page.close();
+    }
   }, 60_000);
 });
