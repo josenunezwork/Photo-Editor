@@ -1064,6 +1064,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       endAudition,
       auditioning,
       captureBefore,
+      captureSpotlight: session.captureSpotlight,
       measuredEnhance,
       starterThumbnails,
       onMoreMoodsOpenChange,

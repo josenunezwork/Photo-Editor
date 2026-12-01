@@ -1272,6 +1272,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           step ? { ...step, before: unmaskGraph(step.before), after: unmaskGraph(step.after) } : step;
         const conversation = talk && region ? { ...talk,
           lastChange: unmaskStep(talk.lastChange) ?? null, lastStep: unmaskStep(talk.lastStep) ?? null,
+          steeringTrail: talk.steeringTrail?.map(step => unmaskStep(step)!),
           ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}),
           ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
         } : talk;
@@ -2247,6 +2248,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (shown.code !== 'auditioning') return shown;
       const handle: CreativePartnerAuditionV1 = { code: 'auditioning', isShowing: shown.isShowing, clear: shown.clear };
       return Object.freeze(handle);
+    },
+    async captureSpotlight(frameId, signal) {
+      const view = controller.client.getView();
+      const frame = view.displayedFrame;
+      const raw = frame?.frameId === frameId && view.presentation === 'exact-draft' ? rawFrameFor(frame) : null;
+      const adapter = native;
+      if (!raw || !adapter?.captureSpotlight || disposed || publishing || recovering || signal.aborted) return null;
+      const image = await adapter.captureSpotlight(raw.frame, signal);
+      return !signal.aborted && native === adapter && rawFrameFor(controller.client.getView().displayedFrame) === raw ? image : null;
     },
     async captureBeforeImage(signal) {
       if (disposed || recovering) return refused('recovery-required');

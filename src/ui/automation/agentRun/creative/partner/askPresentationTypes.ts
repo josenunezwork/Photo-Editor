@@ -1,3 +1,4 @@
+import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -109,6 +110,7 @@ export interface AskPhotoPorts {
   readonly endAudition: () => void;
   /** True from an audition's start until its end has settled; Keep waits for it (CP1 §11). */
   readonly auditioning: boolean;
+  readonly captureSpotlight?: (frameId: string, signal: AbortSignal) => Promise<AskSpotlightImage | null>;
   readonly captureBefore: (signal: AbortSignal) => Promise<AskBeforeImage | null>;
   /** Repositions an unkept whole-photo crop draft on the canvas. */
   readonly onRepositionCrop?: (position: Readonly<{ x: number; y: number }>) => boolean | void;
