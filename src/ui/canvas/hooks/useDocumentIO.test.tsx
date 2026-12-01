@@ -23,7 +23,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { createHistoryState } from '@/state/history';
-import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
+import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession, type LayerResourceBridge } from '@/state/editorStore';
 import { IDBFactory } from 'fake-indexeddb';
 import { recentAssetId, saveProject as saveLibraryProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -35,6 +35,7 @@ import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumen
 
 import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
+import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
 
@@ -610,6 +611,82 @@ describe('useDocumentIO', () => {
     } finally {
       useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
       header.mockRestore();
+    }
+  });
+});
+
+describe('useDocumentLifecycle Smart Object commit', () => {
+  it.each(['before the commit', 'as the parent becomes active'])('honors a parent layer locked %s and allows retry after unlock', async (when) => {
+    resetTabAndEditorStores();
+    const target = createRasterLayer({ name: 'Product', width: 8, height: 8 });
+    target.smartObject = { version: 1, name: 'Product' };
+    const neighbor = createRasterLayer({ name: 'Neighbor', width: 8, height: 8, locked: true });
+    const parent = { ...createBlankDocument(8, 8, 'Parent'), layers: [target, neighbor], activeLayerId: target.id };
+    const child = createBlankDocument(8, 8, 'Contents');
+    const originalPixels = new Uint8Array(8 * 8 * 4).fill(71);
+    const childPixels = new Uint8Array(8 * 8 * 4).fill(149);
+    const neighborPixels = new Uint8Array(8 * 8 * 4).fill(35);
+    const pixels = new Map([[target.id, originalPixels], [neighbor.id, neighborPixels]]);
+    const bridge = {
+      copyLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      applyImage: vi.fn((id: string, _kind: string, _w: number, _h: number, rgba: Uint8Array) => { pixels.set(id, rgba.slice()); }),
+      replaceLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      disposeLayer: vi.fn(),
+      disposeBackup: vi.fn(),
+    } satisfies Partial<LayerResourceBridge>;
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(parent, showToast);
+    const readCompositePixelsSrgb = vi.fn(() => ({ width: 8, height: 8, data: childPixels }));
+    ports.compositorRef.current = { invalidate: vi.fn(), readCompositePixelsSrgb } as never;
+
+    useEditorStore.getState().setDocument(parent);
+    if (when === 'before the commit') useEditorStore.getState().setLayerLocked(target.id, true);
+    const parentTab = sessionTab('parent', useEditorStore.getState().captureDocumentSession());
+    useEditorStore.getState().setDocument(child, { dirty: true });
+    const childSession = useEditorStore.getState().captureDocumentSession();
+    const link = {
+      parentTabId: parentTab.id, parentDocumentId: parent.id, layerId: target.id, layerName: target.name,
+      parentSourceMatches: () => true,
+    };
+    useDocumentTabsStore.getState().publish([parentTab, { ...sessionTab('child', childSession), smartObjectEdit: link }], 'child');
+    useEditorStore.setState({ resourceBridge: bridge as unknown as LayerResourceBridge });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const lockOnActivation = vi.fn(() => useEditorStore.getState().setLayerLocked(target.id, true));
+    const unsubscribe = useDocumentTabsStore.subscribe((tabs, previous) => {
+      if (when === 'as the parent becomes active' && tabs.activeTabId === 'parent' && previous.busy && !tabs.busy
+        && lockOnActivation.mock.calls.length === 0) lockOnActivation();
+    });
+    try {
+      await expect(result.current.commitSmartObjectContents()).rejects.toThrow(smartObjectPreviewCopy.parentLocked(target.name));
+      expect(lockOnActivation).toHaveBeenCalledTimes(when === 'as the parent becomes active' ? 1 : 0);
+      expect(readCompositePixelsSrgb).toHaveBeenCalledTimes(when === 'as the parent becomes active' ? 1 : 0);
+      expect(bridge.copyLayer).not.toHaveBeenCalled();
+      expect(bridge.applyImage).not.toHaveBeenCalled();
+      expect(pixels.get(target.id)).toBe(originalPixels);
+      expect(pixels.get(neighbor.id)).toBe(neighborPixels);
+      expect(useDocumentTabsStore.getState().activeTabId).toBe('child');
+      const retainedChild = useDocumentTabsStore.getState().tabs.find(tab => tab.id === 'child');
+      expect(retainedChild).toMatchObject({ dirty: true, smartObjectEdit: link });
+      expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), childSession)).toBe(true);
+      expect(showToast.mock.calls.some(([, tone]) => tone === 'success')).toBe(false);
+
+      await result.current.switchDocumentTab('parent');
+      expect(useEditorStore.getState().history.undoStack.map(command => command.label)).toEqual(['Lock layer']);
+      useEditorStore.getState().setLayerLocked(target.id, false);
+      await result.current.switchDocumentTab('child');
+      await result.current.commitSmartObjectContents();
+      expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['parent']);
+      expect(pixels.get(target.id)).toEqual(childPixels);
+      expect(pixels.get(neighbor.id)).toBe(neighborPixels);
+      expect(useEditorStore.getState().history.undoStack.map(command => command.label))
+        .toEqual(['Lock layer', 'Unlock layer', 'Commit Smart Object contents']);
+      useEditorStore.getState().undo();
+      expect(pixels.get(target.id)).toEqual(originalPixels);
+      expect(pixels.get(neighbor.id)).toBe(neighborPixels);
+    } finally {
+      unsubscribe();
+      resetTabAndEditorStores();
+      useEditorStore.setState({ resourceBridge: null });
     }
   });
 });

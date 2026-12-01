@@ -12,6 +12,7 @@ import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
@@ -2839,6 +2840,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     if (!link.parentSourceMatches(true)) return 'parent-source-changed' as const;
 
+    // An already-locked destination can refuse without flattening or leaving the contents tab.
+    const savedParent = parentTab.session?.document;
+    const savedLayer = savedParent?.id === link.parentDocumentId ? findLayerById(savedParent.layers, link.layerId) : undefined;
+    if (savedLayer?.smartObject && savedLayer.locked) {
+      throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(savedLayer.name));
+    }
+
     const flattened = compositor.readCompositePixelsSrgb(contentsDocument);
     await switchDocumentTab(link.parentTabId);
 
@@ -2854,6 +2862,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!link.parentSourceMatches()) {
       await switchDocumentTab(childTabId);
       return 'parent-source-changed' as const;
+    }
+
+    // Confirm the live lock after the asynchronous tab switch, before taking a backup or writing pixels.
+    if (layer.locked) {
+      await switchDocumentTab(childTabId);
+      throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(layer.name));
     }
 
     const sourceSize = layerSourceSize(layer);
