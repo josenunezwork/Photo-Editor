@@ -67,7 +67,7 @@ import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
 import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
-import { saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
@@ -531,16 +531,16 @@ describe('ExportDialog', () => {
       view.rerender(<ExportHarness {...props} open={false} />);
       act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
       view.rerender(<ExportHarness {...props} />);
-      expectSize(1_200, 1_200, 120);
+      expectSize(1_000, 1_000, 100);
       await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
-      expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 1_200, height: 1_200, scale: 1.2 });
+      expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 1_000, height: 1_000, scale: 1 });
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
     }
   });
 
   it('shows one effective size while refusing a remembered target over the memory limit', () => {
-    expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'long-edge', pixels: 32_000 } })).toBe(true);
+    expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'scale', value: 8 } })).toBe(true);
     try {
       const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
       const refusal = exportTargetValidationError(2_000, 1_341, 8)!;
@@ -627,6 +627,53 @@ describe('ExportDialog', () => {
     expect((screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square }) as HTMLInputElement).value).toBe('1800');
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     expect(vi.mocked(onSubmit).mock.calls[0]![0].targets[0]).toMatchObject({ format: 'jpeg', squareSize: 1800, width: 1800, height: 1800, background: 'white' });
+  });
+
+  it('keeps the Web size limit when saving a non-size change on a smaller photo', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 525, documentHeight: 639 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '100');
+    try {
+      await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
+      await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
+      expect(loadQuickExportPresets().find(({ id }) => id === 'web')).toMatchObject({
+        metadataPolicy: 'strip-all', size: { kind: 'long-edge', pixels: 2048 },
+      });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 525, height: 639, scale: 1, repeatLongEdge: 2048 });
+    } finally {
+      localStorage.removeItem('gimpshop:export-quick-presets:v1');
+    }
+  });
+
+  it('saves a manually edited preset scale without a pixel target', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 800, documentHeight: 528 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+    await user.click(scale);
+    fireEvent.change(scale, { target: { value: '50' } });
+    await user.tab();
+    try {
+      await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
+      expect(loadQuickExportPresets().find(({ id }) => id === 'web')?.size).toEqual({ kind: 'scale', value: .5 });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      const target = vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0];
+      expect(target).toMatchObject({ width: 400, height: 264, scale: .5 });
+      expect(target?.repeatLongEdge).toBeUndefined();
+    } finally {
+      localStorage.removeItem('gimpshop:export-quick-presets:v1');
+    }
+  });
+
+  it('keeps the Web long edge within the cap after the displayed scale is rounded', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 10_217, documentHeight: 128 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    expect(Number(screen.getByRole<HTMLInputElement>('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }).value)).toBeLessThanOrEqual(2048);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]?.width).toBe(2047);
   });
 
   it('labels a pending capture as loading and offers retry only after a terminal failure', async () => {
