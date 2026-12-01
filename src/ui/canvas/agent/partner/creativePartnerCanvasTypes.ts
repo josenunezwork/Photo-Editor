@@ -1,3 +1,4 @@
+import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { CreativeAssignmentClientV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -278,6 +279,7 @@ export interface CreativePartnerCanvasSessionV1 {
    */
   renderQuickVersion?(text: string, longEdge: number, signal: AbortSignal): Promise<string | null>;
   /** MAGIC1 S3 — see `CreativePartnerBeforeImageV1`. */
+  captureSpotlight?(frameId: string, signal: AbortSignal): Promise<AskSpotlightImage | null>;
   captureBeforeImage?(signal?: AbortSignal): Promise<CreativePartnerBeforeImageV1 | CreativeAssignmentRefusedV1>;
   /** Detached native values of the kept whole-photo nodes, including their original pixel units. */
   readKeptLookEffects?(): readonly import('@/model/AdjustmentNode').AdjustmentNode[] | null;

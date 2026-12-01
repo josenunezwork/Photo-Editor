@@ -871,6 +871,11 @@ export function AskExperience(props: AskExperienceProps) {
     ? findWholePhotoCropV1(view.currentDraft.graph) : null;
   const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
   const draftStraightenAngle = draftStraightenOp?.kind === 'straighten' ? draftStraightenOp.angleMillidegrees : 0;
+  const spotlight = !showProgressive && view.presentation === 'exact-draft' && displayedFrame?.quality === 'exact'
+    && displayedFrame.branchId === currentDraft?.branchId && displayedFrame.graphDigest === currentDraft.graphDigest
+    && photo?.captureSpotlight && !draftCrop && !draftStraightenAngle && !orderedCreativeAssignmentFrameV1(currentDraft.graph)
+    && (currentDraft.graph.protection || currentDraft.graph.operations.some(op => op.kind === 'mark-removal' || op.scope.kind === 'region'))
+    ? { frameId: displayedFrame.frameId, capture: photo.captureSpotlight } : undefined;
   const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && draftStraightenAngle !== 0 && view.currentDraft?.graph.operations.length === 1;
   const activeCropDraft = view.currentDraft?.graph.operations.some(op => op.kind === 'crop') === true;
   const followUpChips = activeCropDraft
@@ -1229,7 +1234,7 @@ export function AskExperience(props: AskExperienceProps) {
           : view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef}
-        holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} /> : null}
+        holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}
       {draftCrop ? <AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}
         holding={holding} onReposition={photo?.onRepositionCrop} /> : null}

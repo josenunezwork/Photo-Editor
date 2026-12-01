@@ -36,7 +36,7 @@ import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, can
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
+import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
   creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
@@ -272,7 +272,14 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const snapshot = (step: DraftStep) => Object.freeze({
       before: writeCreativeAssignmentGraphV1(step.before), after: writeCreativeAssignmentGraphV1(step.after),
     });
+    const steeringTrail = [];
+    for (let index = steps.length - 1; index >= keptDepth; index--) {
+      const step = steps[index]!;
+      if (step.percent !== 100 || !readComparativeSteeringV1(step.text)) break;
+      steeringTrail.unshift({ ...snapshot(step), text: step.text });
+    }
     return Object.freeze({
+      steeringTrail,
       lastChange: last ? Object.freeze({
         before: writeCreativeAssignmentGraphV1(last.basis.before), after: writeCreativeAssignmentGraphV1(last.basis.after), wordings: last.basis.wordings,
       }) : null,
@@ -1024,7 +1031,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
             // "A bit less" corrects the request before it; "less" after it still means less of that quality.
-            const followed = creativeAssignmentContextualFollowUpV1(input.text, request) !== null && talk.lastChange !== null;
+            const followed = talk.lastChange !== null && (creativeAssignmentContextualFollowUpV1(input.text, request) !== null
+              || (talk.lastStep !== null && readComparativeSteeringV1(input.text) !== null));
             const basis = followed ? talk.lastChange! : Object.freeze({ before: startGraph, after: settledGraph, wordings });
             steps.push(mapDraftStep({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }

@@ -1302,7 +1302,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               : payload.instructions;
             const reply = await proposeReview({
               instructions: targetInstructions.length > 0
-                ? `${evidenceInstructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a failed finding with primitive="intent" and about="intent" if the draft edits the wrong part. Treat the outlines as annotations.`
+                ? `${evidenceInstructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a finding with d="iif" if the draft edits the wrong part. Treat the outlines as annotations.`
                 : evidenceInstructions,
               allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
               ...(groundingQuestions ? { groundingQuestions } : {}),
