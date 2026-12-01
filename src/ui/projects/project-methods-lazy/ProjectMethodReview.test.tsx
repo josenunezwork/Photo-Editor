@@ -19,7 +19,7 @@ import { encodeReplacementMarkPng, serializeBrandMarkSet } from '@/lib/automatio
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
-import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -195,6 +195,49 @@ it('reports the original bulk selection and reveals the photo that failed its fu
   });
   fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
   await waitFor(() => expect(footer.queryByRole('button', { name: COPY.showBulkKeepResult })).toBeNull());
+});
+
+it.each(['card', 'keep-all', 'filtered-card'] as const)('explains a full-size rejection for a single %s Keep and focuses the rejected photo', async entry => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const smallerDraft = { executionJson: JSON.stringify({ derived: { transform: { canvas: { width: 16, height: 16 } } } }) };
+  items.value[0] = item(0, 'succeeded', { methodResult: smallerDraft, methodKeep: { state: 'kept' } });
+  items.value[2] = item(2, 'succeeded', { methodResult: smallerDraft });
+  keep.mockImplementationOnce(async () => {
+    items.value[2] = item(2, 'skipped', { needsCheck: true, skipReason: COPY.keepOutcome['full-size-check-failed'],
+      methodFailureJson: JSON.stringify({ failures: ['detached-ink-islands'] }) });
+    return ['full-size-check-failed'];
+  });
+  const onExportKept = vi.fn();
+  const footer = renderReview({ onExportKept });
+  if (entry === 'filtered-card') {
+    fireEvent.click(await screen.findByRole('button', { name: COPY.showSmallerResults(2) }));
+    expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
+  }
+  const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
+  const button = entry === 'keep-all' ? await footer.findByRole('button', { name: COPY.keepPassing(1) })
+    : within(ready).getByRole('button', { name: COPY.keep });
+  await waitFor(() => expect(button).toHaveProperty('disabled', false));
+  button.focus();
+  fireEvent.click(button);
+
+  expect(keep).toHaveBeenCalledExactlyOnceWith('job', [2], expect.anything(), expect.any(Function),
+    entry === 'keep-all' ? 'ready-only' : 'card', expect.any(AbortSignal), expect.any(Function));
+  const status = document.querySelector('#method-review-keep-status[role="status"]')!;
+  await waitFor(() => expect(status.textContent).toBe(COPY.singleKeepCheckFailed('Photo c', PROJECT_METHOD_MARK_REASONS.detachedInkIslands)));
+  expect(document.activeElement).toBe(status);
+
+  const checks = screen.getByRole('region', { name: COPY.checksSection(2) });
+  const card = within(checks).getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  const group = card.closest('details')!;
+  group.open = false;
+  fireEvent.click(footer.getByRole('button', { name: COPY.showSingleKeepResult }));
+  expect(group.open).toBe(true);
+  expect(document.activeElement).toBe(card);
+  expect(card.textContent).toContain(PROJECT_METHOD_MARK_REASONS.detachedInkIslands);
+  expect(screen.queryByRole('region', { name: COPY.readySection(1) })).toBeNull();
+  fireEvent.click(footer.getByRole('button', { name: COPY.exportKept }));
+  expect(onExportKept.mock.calls.map(([photoIds]) => photoIds)).toEqual([['a']]);
 });
 
 it('counts an already-kept photo and reveals an unsuccessful photo that stays Ready', async () => {
