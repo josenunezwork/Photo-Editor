@@ -17,6 +17,7 @@ import type {
   LocalMethodFailedCapability,
 } from '@/lib/automation/generalImage/methodLocalRunner';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
@@ -54,7 +55,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleCheckUnavailable: 'Couldn’t check the original here.',
   sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
   samplePreviewUnavailable: 'Preview unavailable',
-  fewFindableSamples: 'This device found a product in fewer than 3 photos. You can still try other photos.',
+  fewFindableSamples: 'This device found a product in fewer than 3 photos.',
   chooseSample: (title: string) => `Use ${title} as a sample`,
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
@@ -321,6 +322,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   viewLabel: (title: string) => `${title} view`,
   accept: 'Accept', accepted: 'Accepted', reject: 'Reject', rejected: 'Rejected',
   replace: 'Replace Sample',
+  removeSample: 'Remove Sample',
+  noSpareSample: 'There’s no unused photo in this set to replace a sample.',
+  noSpareSampleFixedLook: 'To try a different photo, return to the project and change your selection or add a photo.',
+  editLookSettings: 'Edit Look Settings',
   sampleWouldEnlarge: 'This size and margin would enlarge the product.',
   fixSampleSize: (width: number, height: number) => `Use ${dimensionText(width, height)} for this look`,
   fixSampleMargin: (percent: number) => `Use a wider margin (${percent}%)`,
@@ -328,10 +333,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   fixSampleRemoveLogoHelp: 'This changes the logo setting for the whole look and tries every sample again.',
   previousSampleSettings: 'This result used the previous settings.',
   tryOtherSamples: 'Try Remaining Samples with This Look',
-  rejectedHelp: 'Replace this sample or go back to change the look.',
   checksPassed: (count: number) => `All ${countNoun(count, 'check')} passed`,
   checkPassed: (label: string) => `${label} passed`,
-  checkUnavailable: (label: string) => `${label} couldn’t be checked. Try another photo.`,
+  checkUnavailable: (label: string) => `${label} couldn’t be checked.`,
   noSampleResult: 'No result for this photo',
   largerThanOriginal: (width: number, height: number) => `Larger than the original (${dimensionText(width, height)}).`,
   largerCanvasPadding: 'The background fills the extra space.',
@@ -379,7 +383,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runIntakeStopped: 'Stopped before preparing results.',
   runStopFailed: 'The run couldn’t be stopped. Try again.',
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
-  runStopped: (done: number, total: number) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. You can review the results already prepared.`,
+  runStopped: (done: number, total: number, leftToProcess = 0) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. ${leftToProcess
+    ? `${PROJECT_CARD_COPY.leftToProcess(leftToProcess)}.` : 'You can review the results already prepared.'}`,
   runFailed: 'The editor couldn’t apply the look. Check the photos and try again.',
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
@@ -610,13 +615,13 @@ export const PROJECT_METHODS_COPY = Object.freeze({
 });
 
 const SAMPLE_CHECK_FAILURES: Readonly<Record<string, string>> = Object.freeze({
-  'subject-position': 'The product sits too close to an edge. Go back to adjust the framing or replace this sample.',
-  'subject-fill': 'The product takes up too much or too little of the photo. Change the margin or replace this sample.',
-  'background-evenness': 'The new background looks uneven. Try a sample with a plainer background.',
-  'background-residual': 'Some of the old background still shows. Try a sample with clearer edges around the product.',
-  'tone-clipping': 'Some of the lightest or darkest product details may be lost. Try a different look or replace this sample.',
-  'source-preservation': 'Part of the product may be missing. Change the framing or replace this sample.',
-  'output-size': 'The result came out at the wrong size. Try another photo or change the look.',
+  'subject-position': 'The product sits too close to an edge. Try adjusting the framing.',
+  'subject-fill': 'The product takes up too much or too little of the photo. Try changing the margin.',
+  'background-evenness': 'The new background looks uneven.',
+  'background-residual': 'Some of the old background still shows.',
+  'tone-clipping': 'Some of the lightest or darkest product details may be lost.',
+  'source-preservation': 'Part of the product may be missing. Try changing the framing.',
+  'output-size': 'The result came out at the wrong size. Try changing the look’s size.',
 });
 
 export function projectMethodSampleCheckText(metric: string, label: string, status: 'fail' | 'unavailable'): string {
@@ -719,10 +724,10 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'matte-confidence-too-low': 'The product outline is uncertain.',
   'source-enlargement-required': 'This size and margin would enlarge the product. Choose a smaller size or a larger margin.',
   'source-resource-limit': 'The photo is too large to process on this device.',
-  'unsupported-source-intake': 'This photo format couldn’t be read. Try a different photo.',
+  'unsupported-source-intake': 'This photo format couldn’t be read.',
   'source-unavailable': 'This photo is unavailable on this device.',
-  'internal-method-error': 'The editor couldn’t process this photo. Try again or replace the sample.',
-  'execution-time-limit': 'This photo took too long to process. Try another photo.',
+  'internal-method-error': 'The editor couldn’t process this photo. Try again.',
+  'execution-time-limit': 'This photo took too long to process.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': PROJECT_METHOD_SUBJECT_REASONS.multiple,
   'person-or-animal': 'A person or animal was found. Choose a photo of a product.',

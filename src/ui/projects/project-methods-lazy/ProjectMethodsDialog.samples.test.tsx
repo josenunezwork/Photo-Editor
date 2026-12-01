@@ -463,6 +463,33 @@ it.each(['on-device', 'test-engine'])('keeps accepted comparisons on the checked
   }
 });
 
+it.each(['the whole project', 'the current selection'])('keeps sample review usable when %s has no spare sample', async (scope) => {
+  const sampleIds = ids.slice(0, 3);
+  const scopedProject = scope === 'the whole project' ? { ...project, documents: project.documents.slice(0, 3) } : project;
+  const selectedIds = scope === 'the whole project' ? [] : sampleIds;
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={scopedProject} selectedIds={selectedIds} /></TooltipProvider>);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(3));
+  if (chosen().includes('a')) fireEvent.click(tile('a'));
+  for (const id of sampleIds) if (!chosen().includes(id)) fireEvent.click(tile(id));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  fireEvent.change(screen.getByRole('combobox', { name: COPY.resultSizeLabel }), { target: { value: 'square-2000' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  await next(); await next(); await next();
+  await waitFor(() => expect(cards().sort()).toEqual(sampleIds));
+  await waitFor(() => expect(screen.queryByText(COPY.trying(3, 3))).toBeNull());
+
+  expect(screen.queryAllByRole('button', { name: COPY.replace })).toHaveLength(0);
+  expect(screen.queryAllByRole('button', { name: COPY.removeSample })).toHaveLength(0);
+  expect(screen.getByText(COPY.noSpareSample)).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.saveLook })).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.editLookSettings, description: COPY.noSpareSample }));
+  expect(screen.getByRole('combobox', { name: COPY.resultSizeLabel })).toHaveProperty('value', 'square-2000');
+  expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
+  expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1);
+  expect(mocks.accept).not.toHaveBeenCalled();
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   await waitForTiles();
@@ -483,6 +510,7 @@ it('shows each sample result as it arrives and, after a replacement, tries only 
   // Replacing one sample keeps the other two results; only the newcomer is read and tried.
   fireEvent.click(screen.getAllByRole('button', { name: COPY.replace })[1]!);
   expect(chosen()).toEqual(['a', 'c']);
+  expect(screen.queryByRole('button', { name: COPY.chooseSample('Photo b') })).toBeNull();
   fireEvent.click(document.querySelector('[data-project-method-sample-option="d"]')!);
   fireEvent.click(screen.getByRole('button', { name: COPY.tryNewSample(1) }));
   await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
@@ -541,7 +569,8 @@ it('accepts only passing undecided samples on click and names the saved look aft
     const save = screen.getByRole('button', { name: COPY.saveLook });
     expect(save).toHaveProperty('disabled', true);
 
-    fireEvent.click(card(failed).getByRole('button', { name: COPY.replace }));
+    expect(card(failed).queryByRole('button', { name: COPY.replace })).toBeNull();
+    fireEvent.click(card(failed).getByRole('button', { name: COPY.removeSample }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
     await screen.findByText(COPY.acceptedCount(2, 3));
     fireEvent.click(card('a').getByRole('button', { name: COPY.accept }));
