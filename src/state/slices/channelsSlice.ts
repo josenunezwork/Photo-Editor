@@ -24,6 +24,7 @@ export interface ChannelsSlice {
    * Photoshop keeps the row selection separate from the eyeball column: you can turn the composite
    * back on to watch the full-colour image while still painting into one channel. Deriving the
    * write mask from visibility would mean hiding a channel silently stopped you editing it.
+   * The open tab retains its target in memory so switching tabs cannot widen the next stroke.
    */
   channelTarget: ChannelTarget;
   /**
@@ -111,7 +112,7 @@ export function createChannelsSlice<State extends ChannelsSliceState>(
   };
 }
 
-/** The reset every document transition applies. Exported so each transition site uses one source. */
+/** Starting channel state for a new or freshly loaded document. */
 export const CHANNELS_SLICE_RESET: ChannelsSliceState = Object.freeze({
   channelTarget: ALL_CHANNELS_TARGETED,
   channelView: ALL_CHANNELS_VISIBLE,

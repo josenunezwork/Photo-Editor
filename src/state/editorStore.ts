@@ -232,6 +232,7 @@ import type {
   DuplicateLayerOptions,
   PickedColorReadout,
   PaintCoverageEffect,
+  ChannelTarget,
   ToolOptionsState,
 } from '@/model/EditorValueTypes';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -682,6 +683,7 @@ export interface EditorDocumentSession {
   selectedEffectId: string | null;
   activeEditTarget: ActiveEditTarget | null;
   quickMaskActive: boolean;
+  channelTarget: ChannelTarget;
   lastPickedColor: PickedColorReadout | null;
   lastPickedColorContext: ColorSamplerDocumentContext | null;
   compareEffectsEnabled: boolean;
@@ -737,6 +739,7 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
     && left.selectedEffectId === right.selectedEffectId
     && left.activeEditTarget === right.activeEditTarget
     && left.quickMaskActive === right.quickMaskActive
+    && left.channelTarget === right.channelTarget
     && left.lastPickedColor === right.lastPickedColor
     && left.lastPickedColorContext === right.lastPickedColorContext
     && left.compareEffectsEnabled === right.compareEffectsEnabled
@@ -2235,13 +2238,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
         activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
         quickMaskActive: session.quickMaskActive,
+        channelTarget: session.channelTarget,
+        channelView: CHANNELS_SLICE_RESET.channelView,
         lastPickedColor: session.lastPickedColor,
         lastPickedColorContext: session.lastPickedColorContext,
-        // Channel view and target are per-document view state that the session does not carry, so a
-        // tab switch resets them rather than letting the previous document's channel selection
-        // silently keep restricting the brush. Quick Mask restores this tab's captured routing
-        // mode above, in the same publication as its document, edit target, and history.
-        ...CHANNELS_SLICE_RESET,
         compareEffectsEnabled: normalizedLayerState?.compareEffectsEnabled ?? false,
         compareEffectsSplit: session.compareEffectsSplit,
         compareEffectsPeek: normalizedLayerState?.compareEffectsPeek ?? false,
@@ -4144,6 +4144,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         selectedEffectId: state.selectedEffectId,
         activeEditTarget: state.activeEditTarget,
         quickMaskActive: state.quickMaskActive,
+        channelTarget: state.channelTarget,
         lastPickedColor: state.lastPickedColor,
         lastPickedColorContext: state.lastPickedColorContext,
         compareEffectsEnabled: state.compareEffectsEnabled,

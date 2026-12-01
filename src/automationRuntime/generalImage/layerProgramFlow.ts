@@ -727,7 +727,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission !== undefined;
   const sourcePort = input.runSource ?? defaultRunSource;
   let admittedPaidSource: Parameters<RunSourceFn>[0] | null = null;
-  const dispatchSource: RunSourceFn = (source, crop, alpha, ring, stage, renderSignal) => {
+  const guardSource = (port: RunSourceFn): RunSourceFn => (source, crop, alpha, ring, stage, renderSignal) => {
     if ('generative' in source) {
       if (paidMarkSourceScope(source)) {
         if (source !== admittedPaidSource) {
@@ -738,9 +738,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         throw new SourceUnavailableError('source:generative', 'This edit needs a measured on-device draft first.');
       }
     }
-    return sourcePort(source, crop, alpha, ring, stage, renderSignal);
+    return port(source, crop, alpha, ring, stage, renderSignal);
   };
-  const runSource = Object.assign(dispatchSource, { cacheKey: sourcePort.cacheKey });
+  const runSource = Object.assign(guardSource(sourcePort), {
+    cacheKey: sourcePort.cacheKey,
+    forCompetition: sourcePort.forCompetition
+      ? (competitionSignal?: AbortSignal) => guardSource(sourcePort.forCompetition!(competitionSignal))
+      : undefined,
+  });
   const cache = input.cache ?? createLayerRenderCache();
   const rankCropsFn = input.rankCrops ?? rankCrops;
   const nextRepairFn = input.nextRepair ?? defaultNextRepair;
