@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
+import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 
 import {
   collectSavedProjectTabIds,
@@ -62,6 +63,7 @@ function makeTab(id: string, document: ReturnType<typeof createBlankDocument>): 
       selectedEffectId: null,
       activeEditTarget: null,
       quickMaskActive: false,
+      channelTarget: ALL_CHANNELS_TARGETED,
       lastPickedColor: null,
       lastPickedColorContext: null,
       compareEffectsEnabled: false,

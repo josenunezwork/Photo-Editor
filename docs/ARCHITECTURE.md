@@ -243,9 +243,9 @@ counted separately from `data.byteLength`.
 ### Live document sessions and tabs
 
 `EditorDocumentSession` captures the document-specific state retained for one open tab: `Document`, dirty/saved-name
-state, viewport, active layer/edit target, Quick Mask active state, history
+state, viewport, active layer/edit target, Quick Mask active state, channel paint target, history
 (including its live GPU-resource closures), thumbnails, drafts, comparison state, and contextual start state.
-Channel view and target reset on a tab switch; global tool preferences are not part of the captured session.
+Channel visibility returns to the full composite on a tab switch. Global tool preferences live outside the captured session.
 `CanvasView` keeps these sessions in memory and switches them directly; ordinary tab
 changes do not serialize through PNG or `.gimpshop`, so source precision, hidden pixels, and undo/redo remain live.
 GPU resources stay in the shared compositor and are keyed by runtime ids. Every imported document, layer, guide,
