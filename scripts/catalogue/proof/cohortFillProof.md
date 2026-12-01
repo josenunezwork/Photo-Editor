@@ -1,5 +1,11 @@
 # Cohort fill comparison
 
+**Keep the edge continuation experimental.** The integrated worker and
+the continuation each produced 171 automatic accepts and zero
+shop-ready exports across all 275 development photos. The opt-in batch
+uses the integrated worker result. The continuation runs in the
+comparison harness.
+
 ## Pre-mortem
 
 | Failure | Design or test |
@@ -86,3 +92,57 @@ The full engine folders reported 2,513 passes and four failures across
 and main revision `39944ca6e`. The cancellation concurrency test
 reproduced on both revisions with one active source where it expected
 two. The isolated suites each reported four passes and one failure.
+
+## Full development comparison
+
+The worker finished all 275 photos in the frozen plan, with 187 measured
+winners, 52 donor winners, 10 ring-fill winners and 26 rows without a
+passing candidate. The first revision captured 212 rows. The resumed
+partition captured 63 after the periodic donor edge-restoration
+exclusion fix. The exact-reply trial recorded zero reused responses across
+its 378 requests. Each paired comparison reuses its own integrated
+winner regardless of worker revision.
+
+| Group | Photos | Automatic before / after | Shop-ready before / after |
+| --- | ---: | ---: | ---: |
+| All red artwork | 275 | 171 / 171 | 0 / 0 |
+| Aligned diagonal CUSTOM | 80 | 52 / 52 | 0 / 0 |
+| Aligned stacked Custom Colors Available | 50 | 17 / 17 | 0 / 0 |
+
+The historical cohort had 170 automatic accepts, including 52 aligned
+diagonal and 16 aligned stacked. The full comparison uses those archived
+ordinary refusals during local publication. It reran the opt-in cohort
+arm on all 275 photos. Publication wrote 171 comparison drafts and
+copied 623 originals with matching digests, with zero provider requests.
+
+The final review covered all 171 machine-eligible photos plus 20
+fixed-sample refusals. Before and after were both checked at whole-image
+scale and in the six established 1:1 crops for the 48 fixed photos.
+Exact raster matches reused 114 earlier review pairs. The other 77
+pairs received a new whole-image and native-crop review. The known
+left-silhouette spurs ceased to be visible. The final comparison still
+has small failures, including the thicker seam at 0415 and doubled trim
+at 0658. The 0731 dark strip receded to a 12-pixel nick.
+
+The fit entered on 187 winners. It changed 2,773 pixels across 71
+photos, with a median fit time of 0.022 seconds. It kept existing
+transitions on 36,781 attempted pixel evaluations. The worker requested
+donor exclusions 550 times and recorded 262 phase refusals. All 494
+preview and 494 native candidate audits had zero outside-mask writes.
+The real comparisons used 1,000 × 1,000 rasters. The separate preview
+and native rounding control reached the continuation on both grids.
+
+The final fit changed 10 pixels on saved 02 and 17 on saved 39, with
+zero exterior or alpha changes. The 52-case census grounded 52 of 52
+and ran 104 worker replays. Its 14 unexpected controls matched the
+previous receipt by ID. Final focused Vitest reported 15 passes across
+three files. Earlier integration Vitest reported 64 passes across six
+files. Donor and measured removal separately passed 12 and 27 Python
+tests.
+
+Chromium opened the full 1,000 × 1,000 draft by keyboard and the
+492 × 720 unscaled crop sheet by mouse for 0180 and 0640 at
+1,440 × 900. The browser still showed red scraps in 0180 and
+interrupted uprights in 0640. The private server exited after the check.
+
+[Per-group results and source-bound receipts](cohortFillResults.json)
