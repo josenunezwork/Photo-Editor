@@ -245,7 +245,7 @@ import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
-import type { StraightPaintGesturePort } from './useStraightPaintGesture';
+import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -5418,17 +5418,34 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   };
 
+  /**
+   * Canvas presses cancel pointer-down's default, and that also cancels the
+   * browser's own focus move. A press a tool accepts takes keyboard focus here
+   * instead. Without it, Cmd+Z, Cmd+D, the arrow nudge and Crop's Enter stay
+   * with the last focused control (Ask's prompt, a number field, the tool rail),
+   * and the keymap rightly leaves a text field's keys alone. Leaving a field
+   * can commit it on blur, so the result says whether the press still matches
+   * live state: the document it edits, the viewport that mapped its point (a
+   * zoom field applies its draft on blur), and the tool options it reads.
+   * `target` is a guide's own strip; every other press focuses the canvas.
+   */
+  const claimCanvasKeyboard = (event: PointerEvent<HTMLElement>, target: HTMLElement = event.currentTarget): boolean => {
+    const planned = useEditorStore.getState();
+    if (target === event.currentTarget) target.focus(CANVAS_PRESS_FOCUS);
+    else target.focus();
+    const live = useEditorStore.getState();
+    return live.document === planned.document && live.viewport === planned.viewport
+      && live.toolOptions === planned.toolOptions;
+  };
+
   const startRectPointer = (
     event: PointerEvent<HTMLElement>,
     next: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>,
   ): boolean => {
     event.preventDefault();
-    if (next.type === 'crop') {
-      // Pointer-down suppresses native focus, so give the canvas focus before
-      // the tool rail can consume Crop's next Enter or Escape.
-      event.currentTarget.focus({ preventScroll: true });
-      if (useEditorStore.getState().document !== document) return false;
-    }
+    // Crop handle presses arrive here before the shared claim in onPointerDown.
+    if (!claimCanvasKeyboard(event)) return false;
+    if (next.type === 'crop' && useEditorStore.getState().document !== document) return false;
     setInteraction(next);
     event.currentTarget.setPointerCapture(event.pointerId);
     return true;
@@ -5548,6 +5565,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : null;
 
       if (rulerOrientation) {
+        // The pull's first point was mapped through the viewport, so drop it
+        // when leaving a field changes that viewport or the document.
+        if (!claimCanvasKeyboard(event)) {
+          event.preventDefault();
+          return;
+        }
         startGuideDrag(event.pointerId, rulerOrientation, docPoint, null);
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
@@ -5564,7 +5587,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : null;
 
       if (showGuides && targetedGuide && activeTool === 'move' && !shouldPan) {
-        pointerTarget?.focus();
+        // A guide's strip owns its arrow keys. A guide caught by proximity has
+        // no strip under the pointer, and the canvas keys move the selected one.
+        // That proximity hit used the old viewport, so a stale press is dropped.
+        if (!claimCanvasKeyboard(event, pointerTarget ?? event.currentTarget)) {
+          event.preventDefault();
+          return;
+        }
         startGuideDrag(
           event.pointerId,
           targetedGuide.orientation,
@@ -5638,6 +5667,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // The transform overlay can extend past the image. A hit there owns the
     // press, while empty workspace must never start the box-scale fallback.
     if (outsideDocument && !transformHandle) {
+      return;
+    }
+
+    // Every tool branch below works on the photo, so its press takes the
+    // keyboard before the tool samples live state. Zoom only navigates (Hand
+    // and pans returned above), Text hands the keyboard to its own inline
+    // editor, and a spot marked for Ask belongs to Ask's draft, whose Keep and
+    // Discard return focus to the prompt. Those leave focus where it was.
+    const keepsFocus = activeTool === 'zoom' || activeTool === 'text'
+      || (activeTool === 'heal' && ports.askSpotPointActive?.() === true);
+    if (event.button === 0 && !keepsFocus && !claimCanvasKeyboard(event)) {
+      // Leaving the field committed it. This press was planned against the
+      // state before that commit (its point mapped through the old viewport),
+      // so drop it. A new document also ends a straight-line anchor and a Pen
+      // draft whose anchors belong to the old one. A new viewport or tool
+      // option leaves those document-space anchors valid, so they stay.
+      if (useEditorStore.getState().document !== currentDocument) {
+        straightPaintGesture?.retire();
+        if (activeTool === 'pen') setInteraction(null);
+      }
+      event.preventDefault();
       return;
     }
 
@@ -5866,10 +5916,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'pen') {
-      // Canceling pointer-down's default also suppresses native focus. Give
-      // the accepted press keyboard ownership before the rail handles draft keys.
       event.preventDefault();
-      event.currentTarget.focus({ preventScroll: true });
       if (useEditorStore.getState().document !== currentDocument) {
         setInteraction(null);
         return;
@@ -6068,10 +6115,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'lasso' || activeTool === 'magneticLasso') {
       if (activeTool === 'magneticLasso' || toolOptions.lassoMode === 'polygon') {
         if (event.button !== 0) return;
-        // Preventing native pointer focus leaves Enter and Escape on the tool
-        // rail unless the accepted canvas press explicitly takes focus.
         event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
         if (!currentDocument || useEditorStore.getState().document !== currentDocument) return;
         lassoTracePressRef.current = {
           document: currentDocument,
@@ -6108,7 +6152,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      event.currentTarget.focus({ preventScroll: true });
       setInteraction({
         type: 'gradient',
         pointerId: event.pointerId,
@@ -6125,9 +6168,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'transform') {
-      // Pointer gestures own Enter/Escape; leaving focus on the tool button
-      // lets the toolbar consume those keys before the canvas can settle.
-      event.currentTarget.focus({ preventScroll: true });
       if (useEditorStore.getState().document !== document) {
         event.preventDefault();
         return;
