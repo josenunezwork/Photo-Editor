@@ -83,10 +83,10 @@ it.each(['invalid-png', 'invalid-count', 'decoder-failure'] as const)('retains a
  await expect(f.backend.imageEdit(request,new AbortController().signal)).rejects.toMatchObject({kind:'billing',dispatch:'notSent'});
  expect(f.paid).toHaveBeenCalledOnce();
 });
-it('splits the trusted request quote across every native batch image when usage is unusable', async () => {
+it('reports zero for every unusable batch image when usage is unusable', async () => {
  const f = fixture(250000,1000,undefined,{...usage,output_tokens:196,total_tokens:1696});
  f.paid.mockImplementation(async()=>new Response(JSON.stringify({usage:{...usage,output_tokens:196,total_tokens:1696},data:[{b64_json:'bad'},{b64_json:'bad'},{b64_json:'bad'}]})));
- await expect(f.backend.imageEditMany!(request,3,new AbortController().signal)).rejects.toMatchObject({receipts:Array.from({length:3},()=>({chargedMicros:221_435,reservedMicros:250_000,costStatus:'upper-bound'}))});
+ await expect(f.backend.imageEditMany!(request,3,new AbortController().signal)).rejects.toMatchObject({receipts:Array.from({length:3},()=>({chargedMicros:0,reservedMicros:250_000,costStatus:'reported',usageStatus:'no-charge-reported'}))});
 });
 it('allocates every native request charge to a failure receipt before validating any image',async()=>{
  const f=fixture(),reported={...usage,output_tokens:100000,total_tokens:101500};

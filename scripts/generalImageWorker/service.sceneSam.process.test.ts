@@ -474,7 +474,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas);
     const running = controller.start({
-      goal: 'Repaint the cabinet slate blue.',
+      goal: 'Use the image model to repaint the cabinet slate blue.',
       assets: [photo],
       binding: { documentId: 'doc-gen-409', revision: 1, generation: 1 },
       sourceKey: 'k-gen',

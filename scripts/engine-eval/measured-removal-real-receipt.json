@@ -1,0 +1,810 @@
+{
+  "verdict": "LAND",
+  "measurement": "Deterministic paired development removal against merged main",
+  "originalShamBranch": {
+    "main": "03a92049da4b8460c39db4ea1b7e718dd6035f6b",
+    "revision": "92e339a872094c78cfe188ba7fb17ec5679ead79",
+    "seed": 80261130,
+    "codec": {
+      "pillow": "11.0.0",
+      "jpeg": "8.0",
+      "webp": "1.6.0"
+    },
+    "scenes": 24,
+    "wallSeconds": 727.466,
+    "cases": 168,
+    "families": {
+      "text": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 8,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 10,
+          "candidate": 10
+        },
+        "meanTruthError": {
+          "main": 8.146377510472567,
+          "candidate": 8.146377510472567
+        }
+      },
+      "logo": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 7,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 8,
+          "candidate": 8
+        },
+        "meanTruthError": {
+          "main": 16.93645638645393,
+          "candidate": 16.93645638645393
+        }
+      },
+      "badge": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 7,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 12,
+          "candidate": 12
+        },
+        "meanTruthError": {
+          "main": 10.121363344554883,
+          "candidate": 10.121363344554883
+        }
+      },
+      "sticker": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 10,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 10,
+          "candidate": 10
+        },
+        "meanTruthError": {
+          "main": 27.740462702171016,
+          "candidate": 27.740462702171016
+        }
+      },
+      "caption": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 10,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 12,
+          "candidate": 12
+        },
+        "meanTruthError": {
+          "main": 5.714535338639373,
+          "candidate": 5.714535338639373
+        }
+      },
+      "engraving": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 13,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 13,
+          "candidate": 13
+        },
+        "meanTruthError": {
+          "main": 9.836726636846024,
+          "candidate": 9.836726636846024
+        }
+      },
+      "sham": {
+        "cases": 24,
+        "outputChanges": 4,
+        "newRefusals": 11,
+        "admissionCalls": 11,
+        "admissionVetoes": 11,
+        "editedCases": {
+          "main": 4,
+          "candidate": 0
+        },
+        "meanTruthError": {
+          "main": 0.08694801705404384,
+          "candidate": 0.0
+        }
+      }
+    },
+    "changedOutputCases": [
+      {
+        "id": "white-0-3/sham",
+        "size": [
+          1000,
+          1000
+        ],
+        "sourcePhoto": "06-66016TN-A_f.jpg",
+        "mainError": 0.8373547335600907,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          11605,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "3474b368f694be98f94fade87b25ac8cb3ae47d31f3c981d6d9badb805204b11",
+          "f3d18b4db83331a15a5d545829be2297128c453b8900e424c3d96310f74e650a"
+        ]
+      },
+      {
+        "id": "studio-1-1/sham",
+        "size": [
+          4000,
+          3200
+        ],
+        "sourcePhoto": null,
+        "mainError": 0.4973426870748299,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          9358,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "f9c9f5deb57793fb1f65ff2513ef3c53361d73767de85aba980c7e4af45eba55",
+          "f3c9d9058d5e02404962fc58e637c1fdf48da2148602246fd0ad52d59bbd92a9"
+        ]
+      },
+      {
+        "id": "studio-1-2/sham",
+        "size": [
+          4000,
+          3200
+        ],
+        "sourcePhoto": null,
+        "mainError": 0.5896045918367347,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          16088,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "9c1e789c1ad4b9ae633f1f8414e32fe2484085f49656ceef4f397907b7e16ea6",
+          "84c583c9e6d66e6cb484bffe8b8f60618b7d6d03e6c6a9f9a6dd52a491a7ba3d"
+        ]
+      },
+      {
+        "id": "textured-1-1/sham",
+        "size": [
+          4000,
+          4000
+        ],
+        "sourcePhoto": "albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+        "mainError": 0.16245039682539683,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          3110,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "5e3fc645fc877872fba57b69dd7f84ec9f802451ae70ad0fceb237b0e7f5c8d2",
+          "580c4c26e181ca22b152e0a9365386d3341fe6d571ed26ba94f49a8f08c0920d"
+        ]
+      }
+    ],
+    "scopeWrites": {
+      "exteriorWrites": {
+        "main": 508890,
+        "candidate": 468729
+      },
+      "protectedWrites": {
+        "main": 14660,
+        "candidate": 14660
+      },
+      "forbiddenWrites": {
+        "main": 0,
+        "candidate": 0
+      },
+      "alphaWrites": {
+        "main": 0,
+        "candidate": 0
+      }
+    },
+    "admissionMilliseconds": {
+      "median": 48.929,
+      "maximum": 285.178
+    },
+    "rawJsonlSha256": "19c618b5bc7ff55dc42d38dd893de11ec224342298b1266ea164c7989a6d7c4e"
+  },
+  "correctedCandidate": {
+    "main": "47801a7bdea060814e9ea902375224078a490dc3",
+    "revision": "77a7e4713e8d7c318324955c23b05cc5baf85037",
+    "seed": 80261130,
+    "codec": {
+      "pillow": "11.0.0",
+      "jpeg": "8.0",
+      "webp": "1.6.0"
+    },
+    "scenes": 24,
+    "wallSeconds": 755.324,
+    "cases": 168,
+    "families": {
+      "text": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 8,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 10,
+          "candidate": 10
+        },
+        "meanTruthError": {
+          "main": 8.146377510472567,
+          "candidate": 8.146377510472567
+        }
+      },
+      "logo": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 7,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 8,
+          "candidate": 8
+        },
+        "meanTruthError": {
+          "main": 16.93645638645393,
+          "candidate": 16.93645638645393
+        }
+      },
+      "badge": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 7,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 12,
+          "candidate": 12
+        },
+        "meanTruthError": {
+          "main": 10.121363344554883,
+          "candidate": 10.121363344554883
+        }
+      },
+      "sticker": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 10,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 10,
+          "candidate": 10
+        },
+        "meanTruthError": {
+          "main": 27.740462702171016,
+          "candidate": 27.740462702171016
+        }
+      },
+      "caption": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 10,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 12,
+          "candidate": 12
+        },
+        "meanTruthError": {
+          "main": 5.714535338639373,
+          "candidate": 5.714535338639373
+        }
+      },
+      "engraving": {
+        "cases": 24,
+        "outputChanges": 0,
+        "newRefusals": 0,
+        "admissionCalls": 13,
+        "admissionVetoes": 0,
+        "editedCases": {
+          "main": 13,
+          "candidate": 13
+        },
+        "meanTruthError": {
+          "main": 9.836726636846024,
+          "candidate": 9.836726636846024
+        }
+      },
+      "sham": {
+        "cases": 24,
+        "outputChanges": 4,
+        "newRefusals": 11,
+        "admissionCalls": 11,
+        "admissionVetoes": 11,
+        "editedCases": {
+          "main": 4,
+          "candidate": 0
+        },
+        "meanTruthError": {
+          "main": 0.08694801705404384,
+          "candidate": 0.0
+        }
+      }
+    },
+    "changedOutputCases": [
+      {
+        "id": "white-0-3/sham",
+        "size": [
+          1000,
+          1000
+        ],
+        "sourcePhoto": "06-66016TN-A_f.jpg",
+        "mainError": 0.8373547335600907,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          11605,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "3474b368f694be98f94fade87b25ac8cb3ae47d31f3c981d6d9badb805204b11",
+          "f3d18b4db83331a15a5d545829be2297128c453b8900e424c3d96310f74e650a"
+        ]
+      },
+      {
+        "id": "studio-1-1/sham",
+        "size": [
+          4000,
+          3200
+        ],
+        "sourcePhoto": null,
+        "mainError": 0.4973426870748299,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          9358,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "f9c9f5deb57793fb1f65ff2513ef3c53361d73767de85aba980c7e4af45eba55",
+          "f3c9d9058d5e02404962fc58e637c1fdf48da2148602246fd0ad52d59bbd92a9"
+        ]
+      },
+      {
+        "id": "studio-1-2/sham",
+        "size": [
+          4000,
+          3200
+        ],
+        "sourcePhoto": null,
+        "mainError": 0.5896045918367347,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          16088,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "9c1e789c1ad4b9ae633f1f8414e32fe2484085f49656ceef4f397907b7e16ea6",
+          "84c583c9e6d66e6cb484bffe8b8f60618b7d6d03e6c6a9f9a6dd52a491a7ba3d"
+        ]
+      },
+      {
+        "id": "textured-1-1/sham",
+        "size": [
+          4000,
+          4000
+        ],
+        "sourcePhoto": "albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+        "mainError": 0.16245039682539683,
+        "candidateError": 0.0,
+        "errorDirection": "better",
+        "changedPixels": [
+          3110,
+          0
+        ],
+        "methods": [
+          1,
+          0
+        ],
+        "outputDigests": [
+          "5e3fc645fc877872fba57b69dd7f84ec9f802451ae70ad0fceb237b0e7f5c8d2",
+          "580c4c26e181ca22b152e0a9365386d3341fe6d571ed26ba94f49a8f08c0920d"
+        ]
+      }
+    ],
+    "scopeWrites": {
+      "exteriorWrites": {
+        "main": 508890,
+        "candidate": 468729
+      },
+      "protectedWrites": {
+        "main": 14660,
+        "candidate": 14660
+      },
+      "forbiddenWrites": {
+        "main": 0,
+        "candidate": 0
+      },
+      "alphaWrites": {
+        "main": 0,
+        "candidate": 0
+      }
+    },
+    "admissionMilliseconds": {
+      "median": 44.649,
+      "maximum": 381.373
+    },
+    "rawJsonlSha256": "dac29aa0c18474e91cc5ba5e74f96667418aba5c77f49389dee5414ed9a1a25d"
+  },
+  "sameColourNeighbour": [
+    {
+      "size": [
+        100,
+        100
+      ],
+      "targetPixels": 145,
+      "main": {
+        "method": 1,
+        "truthError": 0.23448275862068965,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      },
+      "original": {
+        "method": 0,
+        "truthError": 14.0,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      },
+      "candidate": {
+        "method": 1,
+        "truthError": 0.23448275862068965,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      }
+    },
+    {
+      "size": [
+        200,
+        200
+      ],
+      "targetPixels": 315,
+      "main": {
+        "method": 1,
+        "truthError": 0.10793650793650794,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      },
+      "original": {
+        "method": 0,
+        "truthError": 14.0,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      },
+      "candidate": {
+        "method": 1,
+        "truthError": 0.10793650793650794,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      }
+    },
+    {
+      "size": [
+        201,
+        203
+      ],
+      "targetPixels": 320,
+      "main": {
+        "method": 1,
+        "truthError": 0.10625,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      },
+      "original": {
+        "method": 0,
+        "truthError": 14.0,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      },
+      "candidate": {
+        "method": 1,
+        "truthError": 0.10625,
+        "outsideWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0
+      }
+    }
+  ],
+  "routedReplay": {
+    "base": "47801a7bd",
+    "revision": "77a7e4713e8d7c318324955c23b05cc5baf85037",
+    "image": "sha256:2678e2b7fd5a5e585d714d234549190d42340f73a34104585365a5b5abda3fa7",
+    "runtime": "macOS Python bootstrap with the pinned container image’s LaMa weights",
+    "reuse": "Only byte-identical unchanged worker requests are reused within a pair.",
+    "lamaWeightsSha256": "326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec",
+    "banks": {
+      "saved52": {
+        "cases": 52,
+        "outcomes": {
+          "main": {
+            "delivered": 52
+          },
+          "candidate": {
+            "delivered": 52
+          }
+        },
+        "workers": {
+          "main": {
+            "donor": 104,
+            "lama": 152,
+            "measured": 108
+          },
+          "candidate": {
+            "donor": 104,
+            "lama": 152,
+            "measured": 108
+          }
+        },
+        "newRefusals": 0,
+        "admissionCalls": 0,
+        "admissionVetoes": 0,
+        "admissionCases": [],
+        "differentCases": [],
+        "previewIdentity": 52,
+        "nativeKeepIdentity": 52,
+        "reusedExactRequests": 256
+      },
+      "retained14": {
+        "cases": 14,
+        "outcomes": {
+          "main": {
+            "delivered": 14
+          },
+          "candidate": {
+            "delivered": 14
+          }
+        },
+        "workers": {
+          "main": {
+            "donor": 27,
+            "lama": 47,
+            "measured": 24
+          },
+          "candidate": {
+            "donor": 27,
+            "lama": 47,
+            "measured": 24
+          }
+        },
+        "newRefusals": 0,
+        "admissionCalls": 0,
+        "admissionVetoes": 0,
+        "admissionCases": [],
+        "differentCases": [],
+        "previewIdentity": 14,
+        "nativeKeepIdentity": 14,
+        "reusedExactRequests": 74
+      },
+      "physics28": {
+        "cases": 28,
+        "outcomes": {
+          "main": {
+            "delivered": 28
+          },
+          "candidate": {
+            "delivered": 28
+          }
+        },
+        "workers": {
+          "main": {
+            "donor": 56,
+            "lama": 64,
+            "measured": 63
+          },
+          "candidate": {
+            "donor": 56,
+            "lama": 64,
+            "measured": 63
+          }
+        },
+        "newRefusals": 0,
+        "admissionCalls": 0,
+        "admissionVetoes": 0,
+        "admissionCases": [],
+        "differentCases": [],
+        "previewIdentity": 28,
+        "nativeKeepIdentity": 28,
+        "reusedExactRequests": 120
+      }
+    },
+    "bootstrapFilesMatchedImage": 7,
+    "offlineReplayResumes": [
+      {
+        "resumedCompleted": 22,
+        "timeoutMs": 900000
+      },
+      {
+        "resumedCompleted": 33,
+        "timeoutMs": 900000
+      },
+      {
+        "resumedCompleted": 38,
+        "timeoutMs": 900000
+      }
+    ],
+    "rawJsonlSha256": [
+      "0db8f5347def270636c4ea62ddc30951bf1dd588c42ba30906a372ab10d99da4",
+      "a332b5953021b9f12d13baa10f8f4620c5535df72da409c4ea97c1ca9ecb95ba"
+    ],
+    "containerControls": {
+      "candidateRevision": "5c561b8c864a9c354c1faa59f9fc88f3980a64ae",
+      "pairedCases": 3,
+      "armDifferences": [],
+      "mainHostVsContainerDifferent": [
+        "shadow-01",
+        "shadow-03"
+      ]
+    }
+  },
+  "retainedPythonBaselineContradictions": [
+    {
+      "id": "T4",
+      "expected": 1012,
+      "main": {
+        "redPixels": 1985,
+        "digest": "7b4557d9728fc703b5d4e4e10ee81b05a023c3315d8c9fa54fbdf21b741be368",
+        "method": 2
+      },
+      "candidate": {
+        "redPixels": 1985,
+        "digest": "7b4557d9728fc703b5d4e4e10ee81b05a023c3315d8c9fa54fbdf21b741be368",
+        "method": 2
+      }
+    },
+    {
+      "id": "T5-grounded",
+      "expected": 0,
+      "main": {
+        "redPixels": 267,
+        "digest": "b85e99940e3c395e1a7ec79c04cc7d5aafc571d55590d86b01cb6690a07b467f",
+        "method": 2
+      },
+      "candidate": {
+        "redPixels": 267,
+        "digest": "b85e99940e3c395e1a7ec79c04cc7d5aafc571d55590d86b01cb6690a07b467f",
+        "method": 2
+      }
+    },
+    {
+      "id": "T5-tight",
+      "expected": 644,
+      "main": {
+        "redPixels": 1715,
+        "digest": "d09807315e7c42a2150a359e77bf0f7b7945d15f4598b0d9c53229f38abf8a3a",
+        "method": 2
+      },
+      "candidate": {
+        "redPixels": 1715,
+        "digest": "d09807315e7c42a2150a359e77bf0f7b7945d15f4598b0d9c53229f38abf8a3a",
+        "method": 2
+      }
+    }
+  ],
+  "packing": {
+    "limit": 32768,
+    "requiredHeadroom": 1500,
+    "mainCharacters": 31221,
+    "originalCandidateCharacters": 31606,
+    "correctedCharacters": 29147,
+    "correctedHeadroom": 3621
+  },
+  "browser": {
+    "photo": "albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+    "size": [
+      4000,
+      4000
+    ],
+    "context": [
+      2622,
+      663,
+      2962,
+      903
+    ],
+    "changedPixels": {
+      "main": 3110,
+      "candidate": 0
+    },
+    "digests": {
+      "original": "580c4c26e181ca22b152e0a9365386d3341fe6d571ed26ba94f49a8f08c0920d",
+      "main": "5e3fc645fc877872fba57b69dd7f84ec9f802451ae70ad0fceb237b0e7f5c8d2",
+      "candidate": "580c4c26e181ca22b152e0a9365386d3341fe6d571ed26ba94f49a8f08c0920d"
+    },
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "dimensions": {
+      "source": [
+        340,
+        240
+      ],
+      "displayed": [
+        340,
+        240
+      ]
+    },
+    "mainChangedPixels": 3110,
+    "candidateChangedPixels": 0,
+    "input": "mouse and keyboard",
+    "screenshotSha256": "9c22bf07f1f55f61b6287fb6e9ee961a8926dceea1b7d14836368d6bcce1e351",
+    "mainMaximumChannelDelta": 2
+  },
+  "vitest": {
+    "src/automationRuntime/generalImage": {
+      "passedFiles": 41,
+      "testsPassed": 553,
+      "failedFiles": 0,
+      "testsFailed": 0,
+      "skippedTests": 0
+    },
+    "scripts/generalImageWorker": {
+      "passedFiles": 146,
+      "testsPassed": 1879,
+      "failedFiles": 0,
+      "testsFailed": 0,
+      "skippedTests": 0
+    }
+  },
+  "packingGuardTests": 11,
+  "measuredRemovalPythonTests": 17,
+  "forgeWorkerBridgeSmoke": 2,
+  "typecheck": "pass after merging the main readonly-test repair",
+  "providerCalls": 0,
+  "heldOutInputs": 0
+}
