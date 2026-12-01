@@ -6,7 +6,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { materializeSelectionGeometry } from '@/lib/selection/selectionGeometry';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 
-import { materializeDocumentGeometryPlan, planDocumentGeometry } from './documentGeometry';
+import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from './documentGeometry';
 
 function documentWithLayer() {
   const layer = createRasterLayer({ id: 'raster', name: 'Raster', width: 100, height: 50 });
@@ -292,6 +292,84 @@ it('plans a half turn with unchanged source sizes and reflected document metadat
   expect(plan.after.guides).toEqual([{ id: 'vertical', orientation: 'vertical', position: 75 }]);
   expect(plan.after.annotations[0]).toMatchObject({ x: 80, y: 40 });
   expect(plan.resourceEntries[0]).toMatchObject({ operation: 'rotate-180', source: { from: { w: 10, h: 20 }, to: { w: 10, h: 20 } } });
+});
+
+describe('document geometry carries mask placement with the image', () => {
+  it.each([
+    ['rotate-90-cw', { x: 3, y: 7 }],
+    ['rotate-90-ccw', { x: -3, y: -7 }],
+    ['rotate-180', { x: -7, y: 3 }],
+    ['flip-horizontal', { x: -7, y: -3 }],
+    ['flip-vertical', { x: 7, y: 3 }],
+  ] as const)('maps displaced masks through %s independently of link and enable state', (kind, offset) => {
+    const document = documentWithLayer();
+    const raster = document.layers[0]!;
+    const text = {
+      ...createRasterLayer({ id: 'text', name: 'Text', width: 10, height: 20 }),
+      text: createTextContent(10, 20),
+    };
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50, hasMask: true });
+    const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 100, height: 50, effects: [] });
+    const properties = { offset: { x: 7, y: -3 }, feather: 2, density: 0.5, inverted: true };
+    const zeroProperties = { offset: { x: 0, y: 0 } };
+    const before = { ...document, layers: [
+      { ...raster, maskProperties: properties, maskLinked: false },
+      { ...text, hasMask: true, maskProperties: properties, maskEnabled: false },
+      { ...group, maskProperties: properties },
+      { ...adjustment, hasMask: true, maskProperties: properties },
+      { ...raster, id: 'unmasked', hasMask: false },
+      { ...raster, id: 'zero-offset', maskProperties: zeroProperties },
+    ] };
+
+    const plan = planDocumentGeometry(before, { kind });
+    if (plan.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(plan.after.layers.map(layer => layer.maskProperties)).toEqual([
+      ...Array.from({ length: 4 }, () => ({ ...properties, offset })),
+      undefined,
+      zeroProperties,
+    ]);
+    expect(plan.after.layers[0]?.maskLinked).toBe(false);
+    expect(plan.after.layers[1]?.maskEnabled).toBe(false);
+    expect(plan.after.layers[5]?.maskProperties).toBe(zeroProperties);
+    expect(properties.offset).toEqual({ x: 7, y: -3 });
+    expect(plan.resourceEntries.map(entry => entry.mask?.documentGrid)).toEqual([
+      false, undefined, true, true, undefined, false,
+    ]);
+  });
+
+  it.each<{ operation: DocumentGeometryOperation; offset: { x: number; y: number } }>([
+    { operation: { kind: 'scale-image', width: 200, height: 25 }, offset: { x: 14, y: -1.5 } },
+    { operation: { kind: 'crop', x: 10, y: 5, width: 30, height: 30, angle: Math.PI / 4, outputSquarePixels: 60 },
+      offset: { x: 10 * Math.SQRT2, y: 4 * Math.SQRT2 } },
+    { operation: { kind: 'resize-canvas', width: 120, height: 70, anchor: 'center' }, offset: { x: 7, y: -3 } },
+    { operation: { kind: 'crop', x: 10, y: 5, width: 30, height: 20 }, offset: { x: 7, y: -3 } },
+  ])('applies only the linear part of $operation.kind to a raster mask displacement', ({ operation, offset }) => {
+    const document = documentWithLayer();
+    const raster = document.layers[0]!;
+    const before = { ...document, layers: [{ ...raster, maskProperties: { offset: { x: 7, y: -3 } } }] };
+    const plan = planDocumentGeometry(before, operation);
+    if (plan.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(plan.after.layers[0]?.maskProperties?.offset?.x).toBeCloseTo(offset.x, 12);
+    expect(plan.after.layers[0]?.maskProperties?.offset?.y).toBeCloseTo(offset.y, 12);
+  });
+
+  it('maps both pieces of placement for a group mask moved before unlinking', () => {
+    const document = documentWithLayer();
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50, hasMask: true, rotation: 0.25 });
+    const before = { ...document, layers: [{
+      ...group, offset: { x: 5, y: 2 }, maskLinked: false, maskProperties: { offset: { x: 7, y: -3 } },
+    }] };
+    const plan = planDocumentGeometry(before, { kind: 'flip-horizontal' });
+    if (plan.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(plan.after.layers[0]).toMatchObject({
+      offset: { x: -5, y: 2 }, rotation: -0.25, maskProperties: { offset: { x: -7, y: -3 } },
+    });
+    const scaled = planDocumentGeometry(before, { kind: 'scale-image', width: 200, height: 100 });
+    if (scaled.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(scaled.after.layers[0]).toMatchObject({
+      offset: { x: 10, y: 4 }, rotation: 0.25, maskProperties: { offset: { x: 14, y: -6 } },
+    });
+  });
 });
 
 describe('invertible document geometry on odd sizes and non-square offset layers', () => {

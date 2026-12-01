@@ -7,6 +7,7 @@ import { bumpRevision, replaceLayers, updateLayer, type Document } from '@/model
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraph';
+import { reorientLayerMask } from '@/lib/document/documentReorientation';
 
 import type { AgentAddTextLayerV1 } from './agentRecipeActions';
 import type { AgentDocumentGeometryOperationV1 } from './agentRecipeActions';
@@ -49,13 +50,13 @@ export function buildDocumentGeometryDocumentV1(document: Document, operation: A
       ...document,
       guides: flipGuides(document.guides, horizontal ? 'horizontal' : 'vertical', { width: document.width, height: document.height }),
       layoutFrames: flipLayoutFrames(document.layoutFrames, horizontal ? 'horizontal' : 'vertical', { w: document.width, h: document.height }),
-      layers: document.layers.map((layer) => ({
+      layers: document.layers.map((layer) => reorientLayerMask(layer, {
         ...layer,
         offset: horizontal
           ? { ...layer.offset, x: document.width - layer.offset.x - layer.size.w }
           : { ...layer.offset, y: document.height - layer.offset.y - layer.size.h },
         rotation: -layer.rotation,
-      })),
+      }, operation)),
     };
   }
   const clockwise = operation === 'rotate-90-cw';
@@ -65,14 +66,14 @@ export function buildDocumentGeometryDocumentV1(document: Document, operation: A
     height: document.width,
     guides: rotateGuides90(document.guides, clockwise, { width: document.width, height: document.height }),
     layoutFrames: normalizeLayoutFrames(rotateLayoutFrames90(document.layoutFrames, clockwise, { w: document.width, h: document.height }), { w: document.height, h: document.width }),
-    layers: document.layers.map((layer) => ({
+    layers: document.layers.map((layer) => reorientLayerMask(layer, {
       ...layer,
       sourceSize: { w: layer.sourceSize.h, h: layer.sourceSize.w },
       size: { w: layer.size.h, h: layer.size.w },
       offset: clockwise
         ? { x: document.height - layer.offset.y - layer.size.h, y: layer.offset.x }
         : { x: layer.offset.y, y: document.width - layer.offset.x - layer.size.w },
-    })),
+    }, operation)),
   };
 }
 

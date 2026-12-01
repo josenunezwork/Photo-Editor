@@ -130,7 +130,11 @@ beforeEach(() => useEditorStore.getState().setDocument(null));
 
 describe('exact Agent whole-document geometry command', () => {
   it('applies and verifies resources before publishing exactly one model/history revision', async () => {
-    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const document = fixture();
+    const layer = document.layers[0]!;
+    layer.maskLinked = false;
+    layer.maskProperties = { offset: { x: 2, y: -1 } };
+    useEditorStore.getState().setDocument(document);
     const fake = harness();
     const expected = transformAgentDocumentGeometryResourceBundle(
       [{ layerId: 'private-layer', source: true, mask: true, width: 3, height: 2 }],
@@ -144,6 +148,7 @@ describe('exact Agent whole-document geometry command', () => {
     expect(fake.restoreCalls()).toBe(1);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().document?.layers[0]?.offset.x).toBe(0);
+    expect(useEditorStore.getState().document?.layers[0]?.maskProperties?.offset).toEqual({ x: -2, y: -1 });
     const published = useEditorStore.getState().document;
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(document);
