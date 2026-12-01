@@ -54,6 +54,7 @@ describe('shop wording reaches the existing on-device operation', () => {
   it.each([
     'Crop it to a square for my Amazon listing, keep the lockers centered',
     'Crop it to a square, keeping the bicycle centred',
+    'Make it square instead, keep the subject centered',
   ])('keeps the centering instruction with %s', words => {
     expect(readCropIntentV1(words)).toEqual({ kind: 'aspect', aspectWidth: 1, aspectHeight: 1, centerSubject: true });
     expect(readCreativeAssignmentCompoundStepsV1(words)).toEqual({ steps: [words], unboundProtection: null });

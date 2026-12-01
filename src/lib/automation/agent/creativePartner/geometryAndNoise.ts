@@ -286,15 +286,17 @@ function cleanClause(wording: string): string {
 
 const KNOWN_RATIOS = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4', '21:9']);
 const LISTING_PURPOSE = /(?:,\s*| )for (?:(?:my|our|the|a|an|this) )?(?:(?!(?:and|or|but|then|with|without|except|keep|preserve|only)\b)[\p{L}\d'-]+ ){0,3}(?:listings?|product pages?|catalog(?:ue)?s?|marketplace|shop|store|website)$/u;
+const REVISION_TAIL = /(?:,\s*| )instead$/u;
 // A subject placement clause belongs to the crop and uses the same estimated subject bounds.
 const CROP_SUBJECT_CENTER = new RegExp(
   '(?:,\\s*| )(?:and |while )?keep(?:ing)? ' + SUBJECT_PHRASE_V1 + ' (?:cent(?:ered|red)|in the (?:cent(?:er|re)|middle))$', 'u',
 );
 
 export function readCropIntentV1(wording: string): CropIntentV1 | null {
-  const words = cleanClause(wording).replace(/(?:,\s*| )instead$/u, '').replace(LISTING_PURPOSE, '');
+  const words = cleanClause(wording).replace(REVISION_TAIL, '').replace(LISTING_PURPOSE, '');
   const center = CROP_SUBJECT_CENTER.exec(words);
-  const intent = readCropShape(center ? words.slice(0, center.index).replace(LISTING_PURPOSE, '') : words);
+  const shape = center ? words.slice(0, center.index).replace(LISTING_PURPOSE, '') : words;
+  const intent = readCropShape(shape.replace(REVISION_TAIL, ''));
   if (!center || !intent) return intent;
   if (intent.kind === 'aspect' || intent.kind === 'instagram' || (intent.kind === 'sized-square' && !intent.centered)) {
     return { ...intent, centerSubject: true };
