@@ -1,0 +1,108 @@
+{
+  "item": "Clear space for actual artwork alpha",
+  "tests": {
+    "focused": {
+      "files": 4,
+      "passed": 24,
+      "failed": 0,
+      "wallSeconds": 472.84
+    },
+    "packing": {
+      "files": 2,
+      "passed": 11,
+      "skipped": 14,
+      "minimumHeadroom": 1500
+    },
+    "appTypecheck": "passed",
+    "scriptsTypecheck": {
+      "matchedMainDiagnostics": [
+        "scripts/catalogueTone/run.ts:197",
+        "scripts/generalImageWorker/service.layerSource.process.test.ts:832",
+        "scripts/generalImageWorker/service.layerSource.process.test.ts:833"
+      ]
+    },
+    "inkAlphaCells": 81,
+    "packedMatteCells": 84,
+    "cliReproduction": {
+      "before": "mark-clearance",
+      "writtenInkPixelsPerVariant": 2400,
+      "exteriorWrites": 0,
+      "protectedPaddingPixels": {
+        "editorRelative": 3549,
+        "cpuRelative": 3434,
+        "editorFixed": 3549
+      },
+      "touchingProduct": "held with the unbranded output digest"
+    },
+    "sharedBlockJpegControl": {
+      "quality": 95,
+      "clearRows": 4,
+      "nativeProductWrites": 0,
+      "decodedProductDeltas": 240
+    }
+  },
+  "defaultCatalogue": {
+    "base": "79c9d5706147df24a7c15e271f998ad7ca2b011e",
+    "candidate": "53e00bac35aa50a8d2aab84b7076d6aa386c5b0a",
+    "image": "sha256:c9d481983ae17c88ff0bac523c65329a63cf32a0ae33dec555eeedbd0eedb2df",
+    "mode": "full",
+    "banks": [
+      "catalogue"
+    ],
+    "wallSeconds": 380.911688458,
+    "unexpected": [],
+    "allowChanged": [],
+    "sha256": "19bece1c982351063858468ec64a5800148beb8bd7ed6d7833dd15ce28a46b04",
+    "savedLook": 30,
+    "roleProgram": 30
+  },
+  "landingIdentity": {
+    "base": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
+    "candidate": "b7703fa40b972717d0eac4c4831f91066bb46206",
+    "image": "sha256:c9d481983ae17c88ff0bac523c65329a63cf32a0ae33dec555eeedbd0eedb2df",
+    "mode": "landing",
+    "banks": [
+      "retained",
+      "v1",
+      "physics-v2"
+    ],
+    "wallSeconds": 297.707714209,
+    "unexpected": [],
+    "allowChanged": [],
+    "sha256": "80e316a163ae402cf1cc85a560fbd05826a50ca1f91cf0f19e52011cf4fa221a",
+    "removals": 94,
+    "nativeKeep": "v2-native-3",
+    "artworkClearanceEntries": 0
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "evidence": [
+      {
+        "id": "adapter",
+        "changed": 1269,
+        "paddingProduct": 9136,
+        "outsideInk": 0,
+        "productWrites": 0,
+        "sourceMp": 16
+      },
+      {
+        "id": "tuna",
+        "changed": 1269,
+        "paddingProduct": 29777,
+        "outsideInk": 0,
+        "productWrites": 0,
+        "sourceMp": 16
+      }
+    ],
+    "offOrigin": 0,
+    "mouseAfter": true,
+    "keyboardBefore": true,
+    "beforeScreenshotSha256": "13dd0c678fe566c23ca1f65b006eabdb3045295206ed00e55289962b8b9d0d6a",
+    "afterScreenshotSha256": "f11c8f0def084fd00aa6d3519e6aa715da787734649878d61bb47d770fa7b810"
+  },
+  "providerRequests": 0,
+  "spend": 0
+}
