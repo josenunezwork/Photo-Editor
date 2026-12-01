@@ -16,7 +16,7 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
   let spans = 0;
   let confirmed = 0;
   let conflicts = 0;
-  const rejected = { wideSpans: 0, protectedReads: 0, transparentReads: 0, disagreeingGeometry: 0 };
+  const rejected = { wideSpans: 0, protectedReads: 0, transparentReads: 0, disagreeingGeometry: 0, existingEdge: 0 };
 
   function visible(pixel: number) {
     if (protectedPixels?.[pixel]) {
@@ -101,13 +101,14 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
           const nearAt = near.at(position);
           const crossing = nearAt + t * (far.at(position) - nearAt);
           if (Math.abs(crossing) > 1.5 * scale) continue;
-          const a = crossing > 0 ? near.low : near.high;
-          const b = crossing > 0 ? far.low : far.high;
-          const prediction: Rgb = [
-            Math.round(a[0] + t * (b[0] - a[0])),
-            Math.round(a[1] + t * (b[1] - a[1])),
-            Math.round(a[2] + t * (b[2] - a[2])),
-          ];
+          const low = blendColour(near.low, far.low, t);
+          const high = blendColour(near.high, far.high, t);
+          // A measured edge near an existing draft edge cannot distinguish subpixel placement.
+          if (draftEdgePresent(draft, pixel, cross, crossing, scale, low, high)) {
+            rejected.existingEdge++;
+            continue;
+          }
+          const prediction = crossing > 0 ? low : high;
           const existing = estimates.get(pixel);
           if (existing && distance(existing, prediction) > 12) {
             estimates.set(pixel, null);
@@ -156,6 +157,25 @@ function fitEdgeLine(samples: readonly EdgeSample[], gap: number): EdgeLine | nu
 
 function colourAt(raster: Raster, pixel: number): Rgb {
   return [raster.data[4 * pixel]!, raster.data[4 * pixel + 1]!, raster.data[4 * pixel + 2]!];
+}
+
+function blendColour(a: Rgb, b: Rgb, t: number): Rgb {
+  return [
+    Math.round(a[0] + t * (b[0] - a[0])),
+    Math.round(a[1] + t * (b[1] - a[1])),
+    Math.round(a[2] + t * (b[2] - a[2])),
+  ];
+}
+
+function draftEdgePresent(draft: Raster, pixel: number, cross: number, crossing: number, scale: number, low: Rgb, high: Rgb) {
+  const predicted = Math.floor(crossing);
+  for (let offset = predicted - scale; offset <= predicted + scale; offset++) {
+    const a = pixel + offset * cross, b = a + cross;
+    if (draft.data[4 * a + 3] !== 255 || draft.data[4 * b + 3] !== 255) continue;
+    if (pixelDistance(draft.data, a, draft.data, b) >= 24
+      && distance(colourAt(draft, a), low) <= 18 && distance(colourAt(draft, b), high) <= 18) return true;
+  }
+  return false;
 }
 
 function pixelDistance(a: Uint8Array, first: number, b: Uint8Array, second: number) {

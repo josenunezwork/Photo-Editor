@@ -25,8 +25,8 @@ function fixture(size: { width: number; height: number }, mask: Uint8Array, vert
 function crossingMask(width: number, height: number, vertical = false) {
   const mask = new Uint8Array(width * height);
   const x = Math.floor(width / 2), y = Math.floor(height / 2);
-  for (let row = y - (vertical ? 5 : 1); row < y + (vertical ? 4 : 2); row++) {
-    mask.fill(255, row * width + x - (vertical ? 1 : 5), row * width + x + (vertical ? 2 : 4));
+  for (let row = y - (vertical ? 5 : 2); row < y + (vertical ? 4 : 2); row++) {
+    mask.fill(255, row * width + x - (vertical ? 2 : 5), row * width + x + (vertical ? 2 : 4));
   }
   return mask;
 }
@@ -39,7 +39,7 @@ describe('cohort edge continuation', () => {
     const actual = continueCatalogueEdges(source, draft, mask);
     expect(actual.spans).toBeGreaterThan(0);
     expect(actual.confirmed).toBeGreaterThan(0);
-    expect(actual.changed).toBe(9);
+    expect(actual.changed).toBe(18);
     expect(actual.raster.data).toEqual(clean);
     expect(outsideWrites(draft, actual.raster, mask)).toBe(0);
     const finished = continueCatalogueEdges(source, actual.raster, mask);
@@ -52,7 +52,10 @@ describe('cohort edge continuation', () => {
       const width = 97, height = 49, y = Math.floor(height / 2);
       const edge = Math.floor(width / 2) + 4;
       const mask = crossingMask(width, height);
-      if (flaw === 'wide') mask.fill(255, (y - 1) * width + 12, (y - 1) * width + 84);
+      if (flaw === 'wide') {
+        mask.fill(255, (y - 1) * width + 12, (y - 1) * width + 84);
+        mask.fill(255, (y - 2) * width + 12, (y - 2) * width + 84);
+      }
       const { source, draft } = fixture({ width, height }, mask);
       const protectedPixels = new Uint8Array(mask.length);
       for (let row = y - 5; row <= y + 4; row++) {
@@ -77,10 +80,24 @@ describe('cohort edge continuation', () => {
     },
   );
 
+  it('leaves a complete draft edge within the source alignment uncertainty alone', () => {
+    const width = 65, height = 49, y = Math.floor(height / 2);
+    const mask = crossingMask(width, height);
+    const { source, draft } = fixture({ width, height }, mask);
+    for (let x = 27; x < 36; x++) {
+      draft.data.set(seam, 4 * ((y - 2) * width + x));
+    }
+    const actual = continueCatalogueEdges(source, draft, mask);
+    expect(actual.confirmed).toBeGreaterThan(0);
+    expect(actual.rejected.existingEdge).toBeGreaterThan(0);
+    expect(actual.raster).toBe(draft);
+  });
+
   it('executes on working and native grids and retains touching same-colour print across rounding', () => {
     const native = { width: 117, height: 91 };
     const working = { width: 61, height: 47 };
     const sourceMask = crossingMask(native.width, native.height);
+    for (let y = 41; y < 43; y++) sourceMask.fill(255, y * native.width + 53, y * native.width + 62);
     const protectedPixels = new Uint8Array(sourceMask.length);
     const neighbor = 46 * native.width + 62;
     sourceMask[neighbor] = protectedPixels[neighbor] = 255;
