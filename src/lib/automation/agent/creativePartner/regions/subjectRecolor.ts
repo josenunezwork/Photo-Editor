@@ -3,7 +3,8 @@ import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundCo
 import { COLOR_NEUTRAL, COLOR_RANGES } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
-import { srgbLuma709 } from '@/lib/marketplace/color';
+import { deltaE2000Srgb8, encodeLinear, linearLuma709, linearRgbToOklab, oklabToLinearRgb, SRGB8_TO_LINEAR, srgbLuma709 } from '@/lib/marketplace/color';
+import { bracketDiamond } from '@/lib/automation/generalImage/perceptualBracket';
 import { SUBJECT_NOUN_RE, SUBJECT_POSITION_RE } from './subjectNouns';
 
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
@@ -159,6 +160,109 @@ const NEUTRAL_CHROMA = 16;
 const chromaCoverage = (chroma: number): number => Math.max(0, Math.min(1, (chroma - NEUTRAL_CHROMA) / 20));
 const hslChroma = ([, saturation, lightness]: Hsl): number => saturation * (1 - Math.abs(2 * lightness - 1)) * 255;
 
+type FinishSample = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
+const byte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
+const lumaAt = (data: FinishSample['data'], p: number) => srgbLuma709(data[p]!, data[p + 1]!, data[p + 2]!);
+const linearRgb = ([r, g, b]: Rgb): Rgb => [SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!];
+
+/** JPEG chroma drift repeats on an 8 px grid without a matching luminance edge. */
+function hasBlockedFinish({ width, height, data }: FinishSample, mask: Uint8Array): boolean {
+  if (width < 24 || height < 24) return false;
+  for (const transpose of [false, true]) {
+    const across = transpose ? height : width, along = transpose ? width : height;
+    const stride = transpose ? width : 1;
+    const hit = new Uint32Array(8), seen = new Uint32Array(8);
+    const rows = Math.max(1, Math.ceil(along / 96));
+    const blocks = 8 * Math.max(1, Math.ceil(across / 256));
+    for (let y = 0; y < along; y += rows) {
+      const base = transpose ? y : y * width;
+      for (let x = 1; x < across; x += blocks) {
+        for (let phase = 0; phase < 8 && x + phase < across; phase++) {
+          const i = base + (x + phase) * stride, j = i - stride;
+          if (mask[i]! < 64 || mask[j]! < 64) continue;
+          const a = i * 4, b = j * 4;
+          const dy = lumaAt(data, a) - lumaAt(data, b);
+          seen[phase]! += 1;
+          if (Math.abs(dy) <= 2 && Math.max(Math.abs(data[a]! - data[b]! - dy), Math.abs(data[a + 2]! - data[b + 2]! - dy)) >= 3) {
+            hit[phase]! += 1;
+          }
+        }
+      }
+    }
+    const rates = Array.from(hit, (count, phase) => count / Math.max(1, seen[phase]!));
+    const peak = Math.max(...rates), best = rates.indexOf(peak);
+    const rest = (rates.reduce((sum, rate) => sum + rate, 0) - peak) / 7;
+    if (hit[best]! < 12 || peak < 0.12 || peak <= rest * 3) return false;
+  }
+  return true;
+}
+
+function diffuseFinishReference({ width, height, data }: FinishSample, mask: Uint8Array, reference: number): Rgb | null {
+  const step = Math.max(1, Math.floor(Math.sqrt(width * height / 4096)));
+  let reds = 0, blues = 0, total = 0;
+  for (let y = 4; y + 3 < height; y += step) {
+    for (let x = 4; x + 3 < width; x += step) {
+      const i = y * width + x;
+      if (mask[i]! < 240 || Math.abs(lumaAt(data, i * 4) - reference) > 12) continue;
+      for (let dy = -4; dy < 4; dy++) {
+        for (let dx = -4; dx < 4; dx++) {
+          const nearby = (y + dy) * width + x + dx;
+          if (mask[nearby]! < 240) continue;
+          const p = nearby * 4;
+          const yPrime = lumaAt(data, p);
+          const weight = Math.max(0, 1 - Math.abs(yPrime - reference) / 12) / (1 + dx * dx + dy * dy);
+          reds += weight * (data[p]! - yPrime);
+          blues += weight * (data[p + 2]! - yPrime);
+          total += weight;
+        }
+      }
+    }
+  }
+  if (total < 4) return null;
+  const red = reds / total, blue = blues / total;
+  return [byte(reference + red), byte(reference - (0.2126 * red + 0.0722 * blue) / 0.7152), byte(reference + blue)];
+}
+
+function restoreBlockedCoverage(sample: FinishSample, mask: Uint8Array, subject: Uint8Array, reference: Rgb): void {
+  const { width, height, data } = sample;
+  const pivot = srgbLuma709(...reference);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      if (subject[i] !== 255 || mask[i]! < 64 || mask[i] === 255) continue;
+      // A weak interior mask weight can be a codec artifact. Zero support or any uncertain
+      // adjacent coverage can be a separately coloured part, even on the same luma.
+      if (mask[i - 1]! < 64 || mask[i + 1]! < 64 || mask[i - width]! < 64 || mask[i + width]! < 64
+        || Math.abs(lumaAt(data, i * 4) - pivot) > 12) continue;
+      mask[i] = 255;
+    }
+  }
+}
+
+function bracketSwatch(target: Rgb, reference: Rgb, luma: number): Rgb {
+  const { l, a, b } = linearRgbToOklab(...linearRgb(target));
+  const chroma = Math.hypot(a, b);
+  const [r, g, blue] = reference;
+  const correction = luma - srgbLuma709(r, g, blue);
+  const corrected = linearRgb([byte(r + correction), byte(g + correction), byte(blue + correction)]);
+  const ratio = linearLuma709(...corrected) / linearLuma709(...linearRgb(reference));
+  let bestScore = Number.POSITIVE_INFINITY;
+  let best = target;
+  for (const [dL, dC] of bracketDiamond(0.035, 0.025)) {
+    const scale = chroma ? Math.max(0, chroma + dC) / chroma : 1;
+    const rgb = oklabToLinearRgb({ l: l + dL, a: a * scale, b: b * scale });
+    if (rgb.some(channel => channel < -1e-6 || channel > 1 + 1e-6)) continue;
+    const candidate: Rgb = [encodeLinear(rgb[0]), encodeLinear(rgb[1]), encodeLinear(rgb[2])];
+    const observed: Rgb = [encodeLinear(rgb[0] * ratio), encodeLinear(rgb[1] * ratio), encodeLinear(rgb[2] * ratio)];
+    const score = deltaE2000Srgb8(...observed, ...target);
+    if (score < bestScore) {
+      bestScore = score;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 /** Studio cutouts can include labels printed alongside the product. Keep their color out of the subject match. */
 function mainSubjectCoverage(subject: Uint8Array, width: number, height: number) {
   const scale = Math.min(1, 512 / Math.max(width, height));
@@ -202,7 +306,7 @@ function enclosedByFinish(mask: Uint8Array, width: number, height: number, pixel
 /** Measures the admitted finish and chooses an editable treatment for that finish. */
 export function prepareSubjectRecolor(
   request: SubjectRecolorRequest,
-  sample: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>,
+  sample: FinishSample,
   subject: Uint8Array,
   signal: AbortSignal,
   marked: boolean,
@@ -299,11 +403,21 @@ export function prepareSubjectRecolor(
         if (chroma <= NEUTRAL_CHROMA && enclosedByFinish(alpha8, width, height, i, radius)) mask[i] = subject[i]!;
       }
     }
-    const [redByte, greenByte, blueByte] = request.destinationRgb;
+    const finishReference = finishLuma / finishWeight;
+    const target = request.destinationRgb;
+    const reference = hasBlockedFinish(sample, mask)
+      ? diffuseFinishReference(sample, mask, finishReference) : null;
+    const linearReference = reference === null ? 0 : linearLuma709(...linearRgb(reference));
+    const targetLuma = srgbLuma709(...target);
+    const useRatio = reference !== null && targetLuma >= 23 && targetLuma < finishReference
+      && linearReference < 0.95 && linearReference > Math.max(...linearRgb(target));
+    if (reference && !protectAmbiguous) restoreBlockedCoverage(sample, mask, subject, reference);
+    const [redByte, greenByte, blueByte] = useRatio ? bracketSwatch(target, reference, finishReference) : target;
     return { alpha8: mask, operation: {
       kind: 'recolor', redByte, greenByte, blueByte,
-      referenceLumaPermille: Math.max(1, Math.round(finishLuma / finishWeight / 255 * 1000)),
+      referenceLumaPermille: Math.max(1, Math.round(finishReference / 255 * 1000)),
       amountPermille: 1000,
+      ...(useRatio ? { sourceFinishRgb24: (reference[0] << 16) | (reference[1] << 8) | reference[2] } : {}),
     } };
   }
   const operation = { ...COLOR_NEUTRAL, kind: 'color-range' as const };
