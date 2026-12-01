@@ -793,6 +793,80 @@ describe('ExportDialog', () => {
     }
   });
 
+  it('saves an edited long edge as a pixel cap on differently sized photos', async () => {
+    const user = userEvent.setup();
+    const first = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
+    await user.click(edge);
+    fireEvent.change(edge, { target: { value: '1600' } });
+    await user.tab();
+    await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
+    expect(loadQuickExportPresets().find(({ id }) => id === 'web')?.size).toEqual({ kind: 'long-edge', pixels: 1600 });
+    first.unmount();
+
+    for (const [width, height, outputWidth, outputHeight] of [[1000, 800, 1000, 800], [6000, 4000, 1600, 1067]] as const) {
+      const next = renderExportDialog({ documentWidth: width, documentHeight: height });
+      await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(vi.mocked(next.onSubmit).mock.calls[0]?.[0].targets[0]).toMatchObject({
+        width: outputWidth, height: outputHeight, repeatLongEdge: 1600,
+      });
+      next.unmount();
+    }
+  });
+
+  it('hands off the edited long edge for Last used before saving any preset changes', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
+    await user.click(edge);
+    fireEvent.change(edge, { target: { value: '1600' } });
+    await user.tab();
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]).toMatchObject({
+      width: 1600, height: 1200, scale: .4, repeatLongEdge: 1600,
+    });
+  });
+
+  it('keeps the edited long edge on its own queue row', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
+    await user.click(edge);
+    fireEvent.change(edge, { target: { value: '1600' } });
+    await user.tab();
+    await user.click(screen.getByRole('button', { name: '50%' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
+    const targets = vi.mocked(onSubmit).mock.calls[0]?.[0].targets;
+    expect(targets).toMatchObject([
+      { width: 1600, height: 1200, scale: .4, repeatLongEdge: 1600 },
+      { width: 2000, height: 1500, scale: .5 },
+    ]);
+    expect(targets?.[1]?.repeatLongEdge).toBeUndefined();
+  });
+
+  it('keeps explicit percentage sizing when the scale returns to the preset’s former value', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+    for (const value of ['40', '51.2']) {
+      await user.click(scale);
+      fireEvent.change(scale, { target: { value } });
+      await user.tab();
+    }
+    expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'modified');
+    await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
+    expect(loadQuickExportPresets().find(({ id }) => id === 'web')?.size).toEqual({ kind: 'scale', value: .512 });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    const target = vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0];
+    expect(target).toMatchObject({ width: 2048, height: 1536, scale: .512 });
+    expect(target?.repeatLongEdge).toBeUndefined();
+  });
+
   it('saves a manually edited preset scale without a pixel target', async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderExportDialog({ documentWidth: 800, documentHeight: 528 });
