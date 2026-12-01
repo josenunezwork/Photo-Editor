@@ -132,6 +132,10 @@ def repeated_red_mark(source, donor, ring, donor_ring):
     return source_red.sum() >= 40 and np.mean(donor_red[source_red]) > .35
 
 
+def neutral_background(rgb):
+    return (rgb.min(axis=1) >= 245) & (np.ptp(rgb, axis=1) <= 7)
+
+
 def tone_and_fill(source, donor, matrix, mask, excluded):
     """Estimate the colour change on the clean ring and write only authorised pixels."""
     y, x = native_ring(mask, excluded)
@@ -150,12 +154,15 @@ def tone_and_fill(source, donor, matrix, mask, excluded):
     if min(fit.sum(), check.sum()) < 55:
         return None, {"reason": "insufficient-native-check"}
     gain, offset = tone_fit(donor_ring[fit, :3], ring[fit])
+    white = neutral_background(ring) & neutral_background(donor_ring[:, :3]) & (blocks != 0)
+    white_offset = np.median(ring[white] - donor_ring[white, :3], axis=0) if white.sum() >= 150 else None
     error = np.abs(donor_ring[check, :3] * gain + offset - ring[check]).mean(axis=1)
     tile = (x[check] * 6 // mask.shape[1]) + 6 * (y[check] * 6 // mask.shape[0])
     tile_errors = [float(np.median(error[tile == cell])) for cell, count in Counter(tile).items() if count >= 30]
     stats = {"nativeRingP90": float(np.quantile(error, .90)), "nativeRingWorstTile": max(tile_errors, default=None),
              "nativeFitSamples": int(fit.sum()), "nativeCheckSamples": int(check.sum()),
-             "toneGain": gain.tolist(), "toneOffset": offset.tolist()}
+             "toneGain": gain.tolist(), "toneOffset": offset.tolist(), "backgroundFitSamples": int(white.sum()),
+             "backgroundOffset": None if white_offset is None else white_offset.tolist()}
     if not tile_errors or max(tile_errors) > 17 or stats['nativeRingP90'] > 19:
         return None, {**stats, "reason": "native-ring-mismatch"}
     y, x = np.nonzero(mask & (source[..., 3] == 255))
@@ -167,7 +174,13 @@ def tone_and_fill(source, donor, matrix, mask, excluded):
         return None, {**stats, "reason": "donor-repeats-red-artwork"}
     # A narrow internal feather preserves the untouched ring, even beside protected ink.
     feather = np.clip((distance_transform_edt(mask)[y, x] + .6) / 2.5, 0, 1)[:, None]
-    corrected = np.clip(rgb[:, :3] * gain + offset, 0, 255)
+    corrected = rgb[:, :3] * gain + offset
+    if white_offset is not None:
+        # White sweep backgrounds do not inherit the lighting or finish of the product.
+        white_weight = (np.clip((rgb[:, :3].min(axis=1) - 235) / 17, 0, 1)
+                        * np.clip((15 - np.ptp(rgb[:, :3], axis=1)) / 8, 0, 1))[:, None]
+        corrected += white_weight * (rgb[:, :3] + white_offset - corrected)
+    corrected = np.clip(corrected, 0, 255)
     draft = source.copy()
     draft[y, x, :3] = np.rint(original + feather * (corrected - original)).astype(np.uint8)
     changed = np.any(draft != source, axis=-1)

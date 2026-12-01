@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import distance_transform_edt, gaussian_filter
 
 from cohortText import child, safe
 from siblingFill import build_photo, match_candidates, tone_and_fill, artwork_planes
@@ -115,6 +115,23 @@ class SiblingFillTests(unittest.TestCase):
         self.assertIsNone(draft)
         self.assertEqual(stats['reason'], 'donor-repeats-red-artwork')
         self.assertEqual(stats['nativeRingP90'], 0)
+
+    def test_tone_matching_keeps_white_background_separate_from_product(self):
+        donor = plant()
+        donor[:, :160, :3] = 255
+        clean = donor.copy()
+        product = donor[..., 0] < 240
+        clean[product, :3] -= 19
+        target, packed = mark(clean)
+        mask, excluded = artwork_planes(packed, target)
+        draft, stats = tone_and_fill(target, donor, np.eye(3), mask, excluded)
+        self.assertIsNotNone(draft, stats)
+        self.assertGreater(stats['backgroundFitSamples'], 150)
+        self.assertLess(stats['toneOffset'][0], -12)
+        white_interior = (distance_transform_edt(mask) >= 3) & (donor[..., 0] == 255)
+        self.assertGreater(white_interior.sum(), 3000)
+        np.testing.assert_array_equal(draft[white_interior], clean[white_interior])
+        np.testing.assert_array_equal(draft[~mask], target[~mask])
 
     def test_rejects_reserved_path_and_symlink_without_opening_files(self):
         with tempfile.TemporaryDirectory(dir='.tmp') as tmp:
