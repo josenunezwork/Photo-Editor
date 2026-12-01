@@ -1125,16 +1125,23 @@ it('clips the editable adjustment mask again on the native grid', async () => {
 });
 
 it('samples outside a spatial adjustment ROI in preview and native Keep without changing protected pixels', async () => {
-  const working = makePhoto(48, 32);
-  const native = makePhoto(97, 65);
-  const mark = { x: 8, y: 1, width: 24, height: 16 };
+  const working = makePhoto(96, 80);
+  const native = makePhoto(193, 161);
+  const mark = { x: 27, y: 1, width: 26, height: 42 };
+  // Contrast beyond the runner's matte padding must still affect the blurred result.
+  for (const [source, stripWidth] of [[working, 14], [native, 28]] as const) {
+    for (let y = 0; y < source.height; y += 1) {
+      const row = y * source.width;
+      source.data.fill(255, row * 4, (row + stripWidth) * 4);
+    }
+  }
   const atlas: PartAtlas = {
     ...makeTestAtlas(working, { mark }),
     nativeSize: native,
     getWriteScope: () => (grid, roi) => Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
-      roi.x + i % roi.width > (grid === 'working' ? 8 : 17) ? 255 : 0),
+      roi.x + i % roi.width > (grid === 'working' ? 27 : 55) ? 255 : 0),
   };
-  const node = { type: 'gaussian-blur', params: { stdDevX: 2.4, stdDevY: 1.1 } } as const;
+  const node = { type: 'gaussian-blur', params: { stdDevX: 18, stdDevY: 1.1 } } as const;
   const program: LayerProgram = {
     programId: 'spatial-adjustment-scope', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
     intent: [], queries: [], post: [], reframe: null, attempts: [],
@@ -1150,8 +1157,8 @@ it('samples outside a spatial adjustment ROI in preview and native Keep without 
   if (keptLayer?.kind !== 'adjust' || !keptLayer.adjustment.mask) throw new Error('Missing native adjustment mask');
 
   const matrices = [
-    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 8 },
-    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 17 },
+    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 27 },
+    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 55 },
   ];
   const fullFrameDeltas: number[] = [];
   for (const { source, result, matte, neighbour } of matrices) {
