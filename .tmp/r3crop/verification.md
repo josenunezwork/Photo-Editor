@@ -18,7 +18,7 @@ Preview and native replay took medians of 1447 ms and 678 ms across the 15-photo
 | Crop-focused Vitest | Test Files 5 passed (5). Tests 13 passed, 112 skipped (125). |
 | `npm run engine:guards -- packing` | Test Files 2 passed (2). Tests 11 passed, 10 skipped (21). |
 | E15 parity with extended timeouts in a temporary test copy | Test Files 1 passed (1). Tests 2 passed, 2 skipped (4). Saved-look PNGs 30/30 and RoleProgram PNGs 30/30 matched their pins. |
-| Combined direct Vitest folder run | Test Files 21 failed, 355 passed (376). Tests 64 failed, 4118 passed, 1 todo (4183). Vitest reported one `onTaskUpdate` RPC timeout. |
+| Combined direct Vitest folder run | Test Files 21 failed, 355 passed (376). Tests 64 failed, 4118 passed, 1 todo (4183). Vitest reported one `onTaskUpdate` RPC timeout. Forty-two test failures were reported as test timeouts. |
 | `src/automationRuntime/generalImage` within that run | 39 files and 537 passing tests. |
 | `scripts/generalImageWorker` within that run | 146 files, 1846 passing tests and 29 failures. |
 | Targeted main and candidate worker reruns | Six of six passed on each revision. |
@@ -28,4 +28,4 @@ The red-first wire test confirmed that main rejected `reframe.kind: crop`. The s
 
 ## Removal replay
 
-The archived-output replay matched 46 saved outputs byte-for-byte through preview and native publication on main and the candidate. The archive has no saved routed output for `diagonal-multi-surface-47`, `diagonal-multi-surface-48`, or `native-49` through `native-52`. The slow full solver replay was stopped after ten main-arm cases. A fresh comparison of the six missing results is queued. The removal plans contain no crop reframe, so the removal proof checks a control path. All 15 crop plans reached the new branch.
+The archived-output replay matched 46 saved outputs byte-for-byte through preview and native publication on main and the candidate. The archive has no saved routed output for `diagonal-multi-surface-47`, `diagonal-multi-surface-48`, or `native-49` through `native-52`. The slow full solver replay was stopped after ten main-arm cases. The six-case rerun timed out at the first case on both revisions before either arm wrote a receipt. Those six cases remain unverified, with no intentional differences allowed. The removal plans contain no crop reframe, so the removal proof checks a control path. All 15 crop plans reached the new branch.
