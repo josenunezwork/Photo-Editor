@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
@@ -2232,6 +2233,64 @@ describe('runLayerProgramFlow', () => {
       }
       expect(outsideChanges).toBe(0);
     }
+  });
+
+  it('ranks the native draft on the working photo and retains the same winner for Keep', async () => {
+    const workingSize = { width: 80, height: 80 };
+    const nativeSize = { width: 160, height: 160 };
+    const working = paintBox(makeSolidRaster(80, 80, 175, 175, 175), 25, 25, 55, 55, 225, 24, 30);
+    const native = paintBox(makeSolidRaster(160, 160, 175, 175, 175), 50, 50, 110, 110, 225, 24, 30);
+    const mark = makeBoxMask(80, 80, 25, 25, 55, 55);
+    const scope = (grid: 'working' | 'native-roi', roi?: { x: number; y: number; width: number; height: number }) => {
+      const size = grid === 'native-roi' ? nativeSize : workingSize;
+      return projectWriteScope(mark, workingSize, size, roi ?? { x: 0, y: 0, ...size });
+    };
+    const atlas: PartAtlas = {
+      ...makeAtlas(80, 80, { mark }, {}),
+      nativeSize, getMask: (_ref, grid, roi) => scope(grid, roi),
+      getWriteScope: () => scope,
+      getPartMeta: () => ({ id: 'mark', kind: 'mark', label: 'Mark', reliable: true, nativeMarkGrounded: true,
+        box: { left: 3125, top: 3125, right: 6875, bottom: 6875 } }),
+    };
+    const program: LayerProgram = {
+      programId: 'native-ranked', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], reframe: null, attempts: [],
+      intent: [{ id: 'intent', layerId: 'mark', say: 'Remove the printed mark.' }],
+      pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }],
+      post: [],
+    };
+    const run = vi.fn<RunSourceFn>((candidate, crop, _alpha, _ring, stage) => {
+      expect(stage?.grid).toBe('native-roi');
+      const data = crop.data.map((value, i) => i % 4 === 3 ? value : 'op' in candidate ? 175 + ((i >> 2) % crop.width) % 2 : 170);
+      return { ...crop, data };
+    });
+    const rank = vi.fn(async ({ candidates }: CandidateRankInput) => {
+      const winner = candidates.find(candidate => candidate.sourceKind === 'op:remove-mark')!.label;
+      return { winner, ranking: [winner, ...candidates.filter(candidate => candidate.label !== winner).map(candidate => candidate.label)],
+        rejected: [], reason: 'Matches the surrounding surface.', defectBox: null };
+    });
+    const readNativeRoi = vi.fn(async (roi: Parameters<typeof scope>[1]) => sliceDestinationRoi(native, roi!));
+    const output = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      goal: 'Remove the printed mark.', workingSource: working, readNativeRoi, atlas,
+      scene: { ...baseScene, native: nativeSize, working: workingSize, markRemoval: true, parts: [] },
+      runSource: run, rankLayerCandidates: rank, groundQuery: okGroundQuery, propose: async () => null,
+      review: async () => ({ state: 'clean', doubts: [] }), pace: 'until-complete',
+      sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      competitionConfig: { maxCandidates: 2, planCandidatesByLayerId: { mark: [{ inpaint: 'lama' }] } },
+    });
+    expect(output.status).toBe('completed');
+    if (output.status !== 'completed') throw new Error(output.status);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(readNativeRoi).toHaveBeenCalledOnce();
+    expect(rank).toHaveBeenCalledOnce();
+    expect(output.execution.traces[0]?.fromCache).toBe(true);
+    expect(output.execution.retainedPatches[0]?.nativeRoi).toBeDefined();
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(output.execution).programSteps!).after;
+    const first = (77 * native.width + 81) * 4;
+    expect([kept.data[first], kept.data[first + 4]].sort()).toEqual([175, 176]);
+    expect(kept.data[(77 * native.width + 49) * 4]).toBe(175);
+    console.info('Native competition reached=2 triggered=2 with one bounded native read');
   });
 
   it('competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false', async () => {

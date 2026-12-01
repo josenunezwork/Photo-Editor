@@ -148,11 +148,14 @@ import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
 // Search for "── N." to jump.
 
 // ── 1. Task ports and scene preparation ────────────────────────────────
-export async function readNativeWindow(
+async function readNativeWindow(
   port: NativeMarkRead, roi: Parameters<NativeMarkRead['read']>[0], signal: AbortSignal,
 ): Promise<Uint8Array | null> {
   const edge = GENERAL_IMAGE_REMOVAL_MAX_CROP;
-  if (roi.width <= edge && roi.height <= edge) return port.read(roi, signal);
+  if (roi.width <= edge && roi.height <= edge) {
+    const pixels = await port.read(roi, signal);
+    return !signal.aborted && pixels?.length === roi.width * roi.height * 4 ? pixels : null;
+  }
   const data = new Uint8Array(roi.width * roi.height * 4);
   for (let y = 0; y < roi.height; y += edge) {
     for (let x = 0; x < roi.width; x += edge) {
@@ -168,7 +171,7 @@ export async function readNativeWindow(
   return data;
 }
 
-interface GeneralImageProgramSession {
+export interface GeneralImageProgramSession {
   taskId: string;
   program: LayerProgram | null;
   openProgram: LayerProgram | null;
