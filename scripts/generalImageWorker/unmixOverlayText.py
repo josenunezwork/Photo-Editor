@@ -210,6 +210,12 @@ def _uot_fit_overlay_at_boundary(rgb, seed, fringe, shadow):
     y, x = y[::stride], x[::stride]
     clean = rgb[tuple(nearest[:, y, x])].astype(np.float64)
     mixed = rgb[y, x].astype(np.float64)
+    # A coloured product surface continuing across the mask edge pairs with itself (mixed ~ clean),
+    # making C = (1 - a) * U + a * O degenerate. Keep only pairs shifted by an actual overlay.
+    shifted = np.max(np.abs(mixed - clean), axis=1) >= 8.0
+    if int(shifted.sum()) < max(32, int(0.45 * len(clean))):
+        return None
+    clean, mixed = clean[shifted], mixed[shifted]
     weight = np.ones(len(clean))
     for iteration in range(5):
         if np.count_nonzero(weight) < 32:
@@ -242,7 +248,7 @@ def _uot_fit_overlay_at_boundary(rgb, seed, fringe, shadow):
     lo, hi = np.percentile(clean[inliers], (2, 98), axis=0)
     span = float((hi - lo).max())
     mae = float(error[inliers].mean())
-    if span < 25 or mae > 3.5:
+    if span < 25 or mae > 3.5 or float(np.median(np.max(np.abs(mixed[inliers] - clean[inliers]), axis=1))) < 12.0:
         return None
     return {"alpha": alpha, "overlay": ink.astype(np.float32), "fitMae": mae,
             "pairs": pairs, "pairedSurfaceSpan": span, "hasOpacityAnchor": True,
@@ -383,23 +389,50 @@ def _removal_opaque_ink(rgb, mask, fit):
     return protected
 
 
-def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=None):
+def _uot_stroke_scale(mask):
+    # Native high-resolution crops scale stroke width and drop-shadow blur proportionally.
+    # Leave ordinary working-grid strokes (p98 half-width < 7 px) at scale 1 so 1 MP outputs stay byte-identical.
+    if int(mask.sum()) < 1000:
+        return 1
+    dist = ndimage.distance_transform_edt(mask)
+    p98 = float(np.percentile(dist[mask], 98))
+    return 1 if p98 < 7.0 else min(4, max(2, int(round(p98 / 4.0))))
+
+
+def _uot_downsample_2d(arr, k):
+    h, w = arr.shape
+    dh, dw = h // k, w // k
+    if dh < 24 or dw < 24:
+        return None
+    return arr[:dh * k, :dw * k].reshape(dh, k, dw, k).mean(axis=(1, 3)).astype(np.float32)
+
+
+def _uot_upsample_2d(arr, shape, k):
+    h, w = shape
+    dh, dw = arr.shape
+    yc = np.clip((np.arange(h, dtype=np.float32) + np.float32(0.5)) / np.float32(k) - np.float32(0.5), 0.0, float(dh - 1))
+    xc = np.clip((np.arange(w, dtype=np.float32) + np.float32(0.5)) / np.float32(k) - np.float32(0.5), 0.0, float(dw - 1))
+    gy, gx = np.meshgrid(yc, xc, indexing="ij")
+    return ndimage.map_coordinates(arr.astype(np.float32), [gy, gx], order=1, mode="nearest").astype(np.float32)
+
+
+def _uot_estimate_overlay_at_scale(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow, scale):
     # Pair uniform eroded stroke interiors with nearby uniform clean backgrounds to fit C = (1 - a) * U + a * O.
     h, w, _ = rgb.shape
-    erode_it = 4 if full_min_dim >= 400 else 2
+    erode_it = (4 if full_min_dim >= 400 else 2) * scale
     core = ndimage.binary_erosion(stroke_seed, iterations=erode_it)
     if int(core.sum()) < 24:
         core = ndimage.binary_erosion(stroke_seed, iterations=1)
     if int(core.sum()) < 16:
         core = stroke_seed
-    clean_mask = ~ndimage.binary_dilation(stroke_fringe, iterations=5)
+    clean_mask = ~ndimage.binary_dilation(stroke_fringe, iterations=5 * scale)
     if shadow is not None:
         clean_mask &= shadow < np.float32(0.01)
     ys, xs = np.where(core)
     if len(ys) < 16:
         return None
     step = max(1, len(ys) // 2400)
-    win = 40 if full_min_dim >= 400 else 28
+    win = min(140, (40 if full_min_dim >= 400 else 28) * scale)
     pu, pc = [], []
     for y, x in zip(ys[::step], xs[::step]):
         # Require a locally uniform 7x7 stroke patch so small plates or printed text never pair with an adjacent plain panel.
@@ -483,6 +516,21 @@ def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=
         "hasOpacityAnchor": has_opacity_anchor,
         "isTranslucent": is_translucent,
     }
+
+
+def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=None):
+    est = _uot_estimate_overlay_at_scale(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow, 1)
+    if est is not None and est["isTranslucent"] and est["fitMae"] <= 3.0 and est["pairedSurfaceSpan"] >= 25.0:
+        return est
+    scale = _uot_stroke_scale(stroke_seed)
+    if scale < 2:
+        return est
+    scaled = _uot_estimate_overlay_at_scale(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow, scale)
+    if scaled is None:
+        return est
+    if est is None or (scaled["isTranslucent"] and (not est["isTranslucent"] or scaled["fitMae"] < est["fitMae"])):
+        return scaled
+    return est
 
 
 def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
@@ -876,12 +924,23 @@ def _uot_shadow_samples(luma, strokes):
 
 def _uot_fit_drop_shadow(luma, strokes, *, directional=False, evidence=None):
     samples = _uot_cached_fit(evidence, "samples", lambda: _uot_shadow_samples(luma, strokes))
-    if samples is None or samples[4] < (0.00005 if directional else 0.0002):
+    if samples is not None and samples[4] >= (0.00005 if directional else 0.0002):
+        fit = _uot_cached_fit(evidence, "geometry", lambda: _uot_fit_shadow_geometry(strokes, samples))
+        if fit is not None:
+            return None if (directional and fit[0] < 1.5) else fit[1]
+    k = _uot_stroke_scale(strokes)
+    if k < 2 or min(luma.shape) < 64 * k:
         return None
-    fit = _uot_cached_fit(evidence, "geometry", lambda: _uot_fit_shadow_geometry(strokes, samples))
-    if fit is None or (directional and fit[0] < 1.5):
-        return None
-    return fit[1]
+    def _fit_scaled():
+        luma_ds = _uot_downsample_2d(luma, k)
+        strokes_ds = _uot_downsample_2d(strokes.astype(np.float32), k)
+        if luma_ds is None or strokes_ds is None:
+            return None
+        res = _uot_fit_drop_shadow(luma_ds, strokes_ds >= np.float32(0.5), directional=directional)
+        if res is None:
+            return None
+        return _uot_upsample_2d(res[0], luma.shape, k), _uot_upsample_2d(res[1], luma.shape, k)
+    return _uot_cached_fit(evidence, f"scaled_drop_{k}_{int(directional)}", _fit_scaled)
 
 
 def _uot_fit_shadow_geometry(strokes, samples):
@@ -1482,10 +1541,23 @@ def _uot_fit_dark_shadow(luma, glyph, distance):
     # and seed directly at the detected peak so 5-18 px directional shadows are captured cleanly.
     strokes_bin = (distance == 0) if np.any(distance == 0) else (glyph > np.float32(0.35))
     loc = _uot_fft_shadow_locate(luma, strokes_bin, max_shift=18, psr_threshold=5.0)
-    if loc is None or loc["dark"] is None:
+    if loc is not None and loc["dark"] is not None:
+        dy0, dx0 = loc["dark"][:2]
+        fit = _uot_fit_shadow_from_seed(luma, glyph, distance, dy0, dx0)
+        if fit is not None:
+            return fit
+    k = _uot_stroke_scale(strokes_bin)
+    if k < 2 or min(luma.shape) < 64 * k:
         return None
-    dy0, dx0 = loc["dark"][:2]
-    return _uot_fit_shadow_from_seed(luma, glyph, distance, dy0, dx0)
+    luma_ds = _uot_downsample_2d(luma, k)
+    glyph_ds = _uot_downsample_2d(glyph, k)
+    if luma_ds is None or glyph_ds is None:
+        return None
+    dist_ds = ndimage.distance_transform_edt(~(glyph_ds > np.float32(0.35))).astype(np.float32)
+    fit_ds = _uot_fit_dark_shadow(luma_ds, glyph_ds, dist_ds)
+    if fit_ds is None:
+        return None
+    return _uot_upsample_2d(fit_ds[0], luma.shape, k), fit_ds[1]
 
 
 def _uot_visible_source_edges(source, y, x):
@@ -3454,6 +3526,234 @@ def refine_overlay_residue(
     }
 
 
+def _uot_recover_novel_translucent_overlay(source, mask):
+    """Recover a translucent overlay missed by Lab auto-detection using exterior-novel pixels and two-sided flanks."""
+    rgb_u8 = source[..., :3]
+    rgb = rgb_u8.astype(np.float32)
+    h, w = mask.shape
+    ext = ~mask
+    if not ext.any() or int(mask.sum()) < 64:
+        return None
+    ext_ring = ndimage.binary_dilation(mask, iterations=24) & ext
+    ext_rgb = np.unique(rgb_u8[ext_ring if ext_ring.any() else ext], axis=0)
+    dist_ext, _ = spatial.cKDTree(ext_rgb).query(rgb_u8[mask], p=np.inf)
+    novel = np.zeros(mask.shape, dtype=bool)
+    novel[mask] = dist_ext >= 12
+    if int(novel.sum()) < 48:
+        return None
+    core = ndimage.binary_erosion(novel, iterations=2)
+    if int(core.sum()) < 32:
+        core = ndimage.binary_erosion(novel, iterations=1)
+    fit_pts = core if int(core.sum()) >= 32 else novel
+    ny, nx = np.nonzero(fit_pts)
+    stride = max(1, len(ny) // 4000)
+    ny, nx = ny[::stride], nx[::stride]
+
+    us, cs = [], []
+    clean_flank = ~ndimage.binary_dilation(novel, iterations=3)
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        for d in (8, 14, 22, 32, 44):
+            y1, x1 = ny - dy * d, nx - dx * d
+            y2, x2 = ny + dy * d, nx + dx * d
+            ok = (y1 >= 0) & (y1 < h) & (x1 >= 0) & (x1 < w) & (y2 >= 0) & (y2 < h) & (x2 >= 0) & (x2 < w)
+            idx = np.flatnonzero(ok)
+            if not idx.size:
+                continue
+            idx = idx[clean_flank[y1[idx], x1[idx]] & clean_flank[y2[idx], x2[idx]]]
+            if not idx.size:
+                continue
+            p1, p2, pc = rgb[y1[idx], x1[idx]], rgb[y2[idx], x2[idx]], rgb[ny[idx], nx[idx]]
+            agree = np.max(np.abs(p1 - p2), axis=1) <= 14
+            if agree.any():
+                u_mid = 0.5 * (p1[agree] + p2[agree])
+                valid = np.max(np.abs(pc[agree] - u_mid), axis=1) >= 12
+                if valid.any():
+                    us.append(u_mid[valid])
+                    cs.append(pc[agree][valid])
+    if not us:
+        return None
+    u_all, c_all = np.concatenate(us), np.concatenate(cs)
+    if len(u_all) < 32:
+        return None
+    keep = np.ones(len(u_all), dtype=bool)
+    alpha, ink_o = 0.0, np.zeros(3, dtype=np.float32)
+    for it in range(6):
+        ui, ci = u_all[keep], c_all[keep]
+        if len(ui) < 32:
+            return None
+        um, cm = ui.mean(axis=0), ci.mean(axis=0)
+        du, dc = ui - um, ci - cm
+        denom = float((du * du).sum())
+        if denom < 1.0:
+            return None
+        slope = float(np.clip((du * dc).sum() / denom, 0.05, 0.95))
+        alpha = 1.0 - slope
+        ink_o = np.clip((cm - slope * um) / max(alpha, 1e-4), 0.0, 255.0)
+        err = np.abs(c_all - ((1.0 - alpha) * u_all + alpha * ink_o)).mean(axis=1)
+        nxt = err <= max(4.0, 12.0 - 1.5 * it)
+        if int(nxt.sum()) < 32:
+            return None
+        if np.array_equal(keep, nxt):
+            break
+        keep = nxt
+    inl = err <= 4.0
+    if int(inl.sum()) < 32 or not (0.15 <= alpha <= 0.85):
+        return None
+    lo, hi = np.percentile(u_all[inl], (2, 98), axis=0)
+    span = float((hi - lo).max())
+    mae = float(err[inl].mean())
+    med_shift = float(np.median(np.max(np.abs(c_all[inl] - u_all[inl]), axis=1)))
+    if span < 35.0 or mae > 3.0 or med_shift < 14.0:
+        return None
+
+    # Respect unmix's refusal when Lab auto-detection already targeted this same overlay hue
+    # (for example, when a same-colour product part inside the mask contaminated the fit).
+    L, a_ch, b_ch = _uot_rgb_to_lab_u8(rgb_u8)
+    auto_seed, _ = _uot_detect_strokes(L, a_ch, b_ch, mask, "auto")
+    col_u8 = np.clip(np.rint(ink_o), 0, 255).astype(np.uint8).reshape(1, 1, 3)
+    _, oa, ob = _uot_rgb_to_lab_u8(col_u8)
+    o_a, o_b = float(oa[0, 0]), float(ob[0, 0])
+    o_c = float(np.hypot(o_a, o_b))
+    if o_c >= 24.0 and int(auto_seed.sum()) >= 64:
+        s_a, s_b = float(np.median(a_ch[auto_seed])), float(np.median(b_ch[auto_seed]))
+        s_c = float(np.hypot(s_a, s_b))
+        if s_c >= 20.0 and (s_a * o_a + s_b * o_b) / (s_c * o_c) >= 0.85:
+            return None
+
+    low_chroma = o_c < 24.0
+    t_cap = min(0.85, max(alpha, alpha * 1.18))
+
+    def estimate_t(u_ref, c_obs, *, sep_min=32.0, t_frac=0.14, perp_frac=0.18, perp_cap=None):
+        ou = ink_o[None, :] - u_ref
+        cu = c_obs - u_ref
+        ou2 = np.sum(ou * ou, axis=1)
+        norm = np.sqrt(ou2)
+        sep = ou2 >= sep_min ** 2
+        t_clip = np.clip(np.sum(cu * ou, axis=1) / np.maximum(ou2, 1.0), 0.0, t_cap)
+        perp = np.max(np.abs(c_obs - (u_ref + t_clip[:, None] * ou)), axis=1)
+        tol = np.maximum(8.5, perp_frac * norm)
+        if perp_cap is not None:
+            tol = np.minimum(perp_cap, tol)
+        valid_t = sep & (t_clip >= t_frac * alpha) & (perp <= tol)
+        return np.where(valid_t, t_clip, np.float32(0.0))
+
+    def flank_u(pts_y, pts_x, exclude, mdiff=18.0):
+        best_u = np.zeros((len(pts_y), 3), dtype=np.float32)
+        best_sc = np.full(len(pts_y), 1e9, dtype=np.float32)
+        for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+            for d in (6, 12, 18, 26, 36, 48):
+                y1, x1 = pts_y - dy * d, pts_x - dx * d
+                y2, x2 = pts_y + dy * d, pts_x + dx * d
+                ok = (y1 >= 0) & (y1 < h) & (x1 >= 0) & (x1 < w) & (y2 >= 0) & (y2 < h) & (x2 >= 0) & (x2 < w)
+                idx = np.flatnonzero(ok)
+                if not idx.size:
+                    continue
+                idx = idx[~exclude[y1[idx], x1[idx]] & ~exclude[y2[idx], x2[idx]]]
+                if not idx.size:
+                    continue
+                p1, p2 = rgb[y1[idx], x1[idx]], rgb[y2[idx], x2[idx]]
+                df = np.max(np.abs(p1 - p2), axis=1)
+                good = df <= mdiff
+                if not good.any():
+                    continue
+                gidx = idx[good]
+                sc = df[good] + 0.2 * d
+                better = sc < best_sc[gidx]
+                if better.any():
+                    bidx = gidx[better]
+                    best_sc[bidx] = sc[better]
+                    best_u[bidx] = 0.5 * (p1[good][better] + p2[good][better])
+        return best_u, best_sc < 1e8
+
+    my, mx = np.nonzero(mask)
+    u1, ok1 = flank_u(my, mx, novel, mdiff=18.0 if low_chroma else 16.0)
+    t_map = np.zeros(mask.shape, dtype=np.float32)
+    r1 = np.flatnonzero(ok1)
+    p_cap = None if low_chroma else 16.0
+    if r1.size:
+        t_map[my[r1], mx[r1]] = estimate_t(
+            u1[r1], rgb[my[r1], mx[r1]], sep_min=32.0, perp_frac=0.20 if low_chroma else 0.15, perp_cap=p_cap,
+        )
+
+    novel_anchor = novel & (t_map >= 0.25 * alpha)
+    lbl_n, _ = ndimage.label(novel_anchor)
+    clean_anchor = np.zeros(mask.shape, dtype=bool)
+    for cid, sl in enumerate(ndimage.find_objects(lbl_n), 1):
+        if sl is None:
+            continue
+        comp = lbl_n[sl] == cid
+        if int(comp.sum()) >= 8:
+            clean_anchor[sl] |= comp
+    if not clean_anchor.any():
+        return None
+
+    def pick_seeds(tm):
+        lbl_s, _ = ndimage.label(((tm >= 0.25 * alpha) | clean_anchor) & mask)
+        cs_m = np.zeros(mask.shape, dtype=bool)
+        for cid, sl in enumerate(ndimage.find_objects(lbl_s), 1):
+            if sl is None:
+                continue
+            comp = lbl_s[sl] == cid
+            n_c = int(comp.sum())
+            if n_c >= 16 and (np.any(comp & clean_anchor[sl]) or (
+                low_chroma and n_c >= 64 and float(np.percentile(tm[sl][comp], 75)) >= 0.45 * alpha
+            )):
+                cs_m[sl] |= comp
+        return cs_m
+
+    clean_seed = pick_seeds(t_map)
+    if not clean_seed.any():
+        return None
+    for _ in range(2):
+        grow = ndimage.binary_dilation(clean_seed, iterations=12 if low_chroma else 6) & mask
+        gy, gx = np.nonzero(grow)
+        ug, okg = flank_u(gy, gx, clean_seed, mdiff=26.0 if low_chroma else 16.0)
+        rg = np.flatnonzero(okg)
+        if rg.size:
+            t_map[gy[rg], gx[rg]] = np.maximum(
+                t_map[gy[rg], gx[rg]],
+                estimate_t(ug[rg], rgb[gy[rg], gx[rg]], sep_min=32.0, perp_frac=0.20 if low_chroma else 0.15, perp_cap=p_cap),
+            )
+        clean_bg = ~ndimage.binary_dilation(clean_seed, iterations=3)
+        if clean_bg.any():
+            dist_bg, nearest = ndimage.distance_transform_edt(~clean_bg, return_indices=True)
+            fp_zone = grow if low_chroma else ((ndimage.binary_closing(clean_seed, iterations=2) | ndimage.binary_fill_holes(clean_seed)) & mask)
+            fp = fp_zone & (t_map == 0) & (dist_bg <= 36)
+            if fp.any():
+                fy, fx = np.nonzero(fp)
+                t_map[fy, fx] = estimate_t(
+                    rgb[nearest[0, fy, fx], nearest[1, fy, fx]], rgb[fy, fx],
+                    sep_min=36.0, t_frac=0.24 if low_chroma else 0.25, perp_frac=0.20 if low_chroma else 0.14, perp_cap=p_cap,
+                )
+        clean_seed = pick_seeds(t_map)
+
+    lbl_f, _ = ndimage.label((t_map >= 0.14 * alpha) & mask)
+    w_mask = np.zeros(mask.shape, dtype=bool)
+    for cid, sl in enumerate(ndimage.find_objects(lbl_f), 1):
+        if sl is None:
+            continue
+        comp = lbl_f[sl] == cid
+        if int(comp.sum()) >= 16 and np.any(comp & clean_seed[sl]):
+            w_mask[sl] |= comp
+    if not w_mask.any():
+        return None
+    out = source.copy()
+    t_w = t_map[w_mask]
+    rec = (rgb[w_mask] - t_w[:, None] * ink_o[None, :]) / np.maximum(1.0 - t_w[:, None], 0.12)
+    out[w_mask, :3] = np.clip(np.rint(rec), 0, 255).astype(np.uint8)
+    return out, {
+        "isTranslucent": 1,
+        "overlayAlpha": round(float(alpha), 4),
+        "overlayR": round(float(ink_o[0]), 2),
+        "overlayG": round(float(ink_o[1]), 2),
+        "overlayB": round(float(ink_o[2]), 2),
+        "fitMae": round(mae, 2),
+        "samplePairs": int(inl.sum()),
+        "pairedSurfaceSpan": round(span, 2),
+        "changedPixels": int(w_mask.sum()),
+    }
+
+
 def recover_refused_overlay(source, mask, *, _measured_evidence=None):
     """Try the boundary fit and seam-safe refinement after measured removal refuses the established fit."""
     unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask,
@@ -3463,7 +3763,7 @@ def recover_refused_overlay(source, mask, *, _measured_evidence=None):
     fit_limit = 3.5 if fit.get("boundaryFit") else 3.0
     if not (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
             and fit["fitMae"] <= fit_limit and fit["changedPixels"] > 0):
-        return None
+        return _uot_recover_novel_translucent_overlay(source, mask)
     ink = np.array([fit["overlayR"], fit["overlayG"], fit["overlayB"]], dtype=np.float32)
     recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
                                        clean_white_backdrop=True, from_measured_unmix=True, fitted_ink=ink,
