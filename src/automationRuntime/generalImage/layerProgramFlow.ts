@@ -1379,7 +1379,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
-                    stage,
+                    stage: product && isGroundCompositeLayer(layer)
+                      ? { ...stage, compositeSubject: product.subjectRef } : stage,
                     proposals,
                     sharePreviews,
                     rankCandidates: groundingDraftReview ? undefined : input.rankLayerCandidates,

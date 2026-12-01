@@ -9,6 +9,7 @@ import { projectWriteScope } from './matteExpr';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { preparePixels } from './pixelPreparation';
 import { encodeGeneralImagePixels } from './pixels';
+import { buildTier0SceneModel } from './sceneModel';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 const nativeSize = { width: 465, height: 319 };
@@ -94,6 +95,72 @@ describe('native composite product protection', () => {
     }
     expect(kept.layers).toHaveLength(1);
     expect(kept.layers[0]).toMatchObject({ kind: 'adjust' });
+  });
+
+  it.each([
+    { legacyBox: false, label: 'cabinet' },
+    { legacyBox: true, label: 'cabinet' },
+    { legacyBox: false, label: 'surface-mounted cabinet' },
+  ])('keeps $label exact and edits the floor between its legs (legacy box: $legacyBox)', async ({ legacyBox, label }) => {
+    const size = { width: 100, height: 100 };
+    const pixel = (x: number, y: number) => y * size.width + x;
+    const subject = new Uint8Array(10000);
+    const room: Raster = { ...size, data: new Uint8Array(40000) };
+    for (let y = 0; y < size.height; y++) {
+      for (let x = 0; x < size.width; x++) {
+        const i = pixel(x, y);
+        const cabinet = x >= 24 && x < 76 && y >= 16 && y < 82
+          && (y < 64 || x < 32 || x >= 68);
+        subject[i] = cabinet ? 255 : 0;
+        const rgb = cabinet ? [82, 106, 144] : y > 62 ? [204, 200, 195] : x < 47 ? [170, 145, 130] : [72, 80, 90];
+        room.data.set([...rgb, 255], i * 4);
+      }
+    }
+    for (const size of [{ width: 100, height: 100 }, { width: 200, height: 200 }, { width: 201, height: 203 }]) {
+      const scene = buildTier0SceneModel({
+        pixels: encodeGeneralImagePixels(room.width, room.height, room.data)!, nativeSize: size, documentRevision: 'room',
+        tools: { segmentText: async () => [{ ...room, alpha: subject, score: 0.99, scoreKind: 'detector-confidence', regionId: 'cabinet', label }] },
+      })!;
+      expect(scene.hasPart('product')).toBe(false);
+      expect((await scene.groundPartQuery('cabinet', { kind: 'find', noun: label, count: 'one' })).status).toBe('resolved');
+      expect(scene.getPart('cabinet')?.kind).toBe('custom');
+      expect(scene.getPart('cabinet')?.label).toBe(label);
+      const roomProgram: LayerProgram = { ...program, pre: [
+        {
+          id: 'ground', kind: 'patch', source: { op: 'ground-composite', params: legacyBox
+            ? { left: 2400, top: 1600, right: 7600, bottom: 8200, contact: 0.7, harmonize: 0 }
+            : { contact: 0.7, harmonize: 0 } },
+          where: { minus: [{ part: 'whole-photo' }, { part: 'cabinet' }] }, detail: 'none',
+        },
+        ...(legacyBox ? [program.pre[1]!] : []),
+      ] };
+      const solver = vi.fn<RunSourceFn>((_source, crop) => ({
+        ...crop, data: Uint8Array.from(crop.data, (value, i) => i % 4 === 3 ? value : 60),
+      }));
+      const execution = await executeLayerProgram({
+        program: roomProgram, atlas: scene.toPartAtlas(), cache: createLayerRenderCache(), target: 'preview',
+        workingSource: room, resolveMatte: adaptResolveMatteForRunner(), runSource: solver,
+      });
+      expect(solver).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(),
+        expect.objectContaining({ compositeSubject: { part: 'cabinet' } }));
+      assertCompositeProductBytes(room.data, execution.raster.data, subject);
+      expect(execution.raster.data[pixel(50, 74) * 4]).not.toBe(room.data[pixel(50, 74) * 4]);
+      const operation = buildLayerProgramOperationRaster(execution);
+      const input = { ...size, data: new Uint8Array(size.width * size.height * 4) };
+      const truth = new Uint8Array(size.width * size.height);
+      for (let y = 0; y < size.height; y++) {
+        for (let x = 0; x < size.width; x++) {
+          const source = pixel(Math.floor((x + 0.5) * room.width / size.width), Math.floor((y + 0.5) * room.height / size.height));
+          const dest = y * size.width + x;
+          truth[dest] = subject[source]!;
+          input.data.set(room.data.subarray(source * 4, source * 4 + 4), dest * 4);
+        }
+      }
+      const kept = renderLayerProgramPublication(input, operation.programSteps!, undefined, operation.productInterior).after;
+      assertCompositeProductBytes(input.data, kept.data, truth);
+      const betweenLegs = (Math.floor(size.height * 0.74) * size.width + Math.floor(size.width * 0.5)) * 4;
+      expect(kept.data[betweenLegs]).not.toBe(input.data[betweenLegs]);
+    }
   });
 
   it('uses actual selection crop dimensions when the atlas describes the full document', async () => {

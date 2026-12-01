@@ -221,9 +221,12 @@ function workerSourcesForStage(
           ? stage.atlas.getMask({ part: id }, stage.grid)
           : sceneModel?.resolvePartMask(id, photo) ?? null;
         const numberedGrounded = sceneModel?.listNumberedParts() ?? [];
-        let fullSubject = resolvePart('product');
+        const subjectRef = stage?.compositeSubject;
+        let fullSubject = stage && subjectRef !== undefined
+          ? subjectRef && stage.atlas.getMask(subjectRef, stage.grid)
+          : resolvePart('product');
         let fullFloor = resolvePart('floor');
-        if (!fullSubject) {
+        if (!fullSubject && subjectRef === undefined) {
           const groundedSubject = numberedGrounded.find(({ part }) =>
             part.kind === 'product' || part.kind === 'product-subpart' || part.kind === 'custom',
           );
@@ -285,6 +288,7 @@ function workerSourcesForStage(
         }
         // Fail-closed person exclusion: never cast shadows or harmonize over any grounded person mask.
         const personParts = sceneModel?.getPartsByKind('person') ?? [];
+        const subjectId = subjectRef && ('part' in subjectRef ? subjectRef.part : stage?.atlas.getPartMeta?.(subjectRef)?.id);
         if (personParts.length > 0) {
           subjectAlpha = subjectAlpha.slice();
           floorAlpha = floorAlpha.slice();
@@ -294,7 +298,7 @@ function workerSourcesForStage(
             const personSlice = sliceFullMaskToRoi(personMask, photo.width, ctxWin.win);
             for (let i = 0; i < personSlice.length; i += 1) {
               if (personSlice[i]! > 0) {
-                subjectAlpha[i] = 0;
+                if (subjectId !== personPart.name) subjectAlpha[i] = 0;
                 floorAlpha[i] = 0;
               }
             }

@@ -1,6 +1,6 @@
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { projectWriteScope } from './matteExpr';
+import { collectMatteRefs, projectWriteScope } from './matteExpr';
 import type { Layer, PartAtlas, PartRef, PixelRect } from './layerProgramTypes';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
 import type { GeneralImagePixels } from './types';
@@ -12,6 +12,7 @@ interface ProductMask {
 
 interface CompositeProductProtection {
   readonly interior: ProductMask;
+  readonly subjectRef: PartRef | null;
   readonly writeLimit: (roi: PixelRect, size: Size, edgePass: boolean) => Uint8Array;
 }
 
@@ -34,16 +35,43 @@ function boxedProduct(layer: Layer, size: Size): Uint8Array | null {
   return mask;
 }
 
+const compositeSubjectKind = /^(?:product|product-subpart|custom|person)$/u;
+const compositeFloorLabel = /\b(?:floor|ground|concrete|pavement|surface)\s*$/iu;
+
+function compositeSubjectRefs(atlas: PartAtlas, layer: Layer): PartRef[] {
+  const parts = atlas.listPartMeta?.() ?? [];
+  const subjects = parts.filter(part => compositeSubjectKind.test(part.kind)
+    && (part.kind !== 'custom' || !compositeFloorLabel.test(part.label)));
+  const explicitlyExcluded = 'minus' in layer.where ? collectMatteRefs(layer.where.minus[1]) : [];
+  const excludedSubjects = explicitlyExcluded.filter(ref => {
+    const meta = atlas.getPartMeta?.(ref);
+    return meta && subjects.some(part => part.id === meta.id);
+  });
+  return [
+    ...['product', 'subject'].filter(id => atlas.listParts().includes(id)).map(part => ({ part })),
+    ...subjects.filter(part => part.kind === 'product').map(part => ({ part: part.id })),
+    ...excludedSubjects,
+    ...subjects.map(part => ({ part: part.id })),
+  ];
+}
+
 /** The product matte sets the boundary. Colour similarity to the destination grants no write permission. */
-export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer | undefined, nativeSize = atlas.nativeSize): CompositeProductProtection | null {
+export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer, nativeSize = atlas.nativeSize): CompositeProductProtection | null {
   const size = Object.freeze({ ...nativeSize });
   const { width, height } = size;
-  const ref: PartRef = { part: 'product' };
-  const named = atlas.listPartMeta?.().find(part => part.kind === 'product' && atlas.isReliable({ part: part.id }));
   const cropGrid = atlas.nativeSize.width !== width || atlas.nativeSize.height !== height;
   const grid = cropGrid ? 'working' : 'native-roi';
-  const canonical = atlas.getMask(ref, grid);
-  const grounded = canonical?.some(Boolean) ? canonical : named && atlas.getMask({ part: named.id }, grid);
+  let subjectRef: PartRef | null = null;
+  let grounded: Uint8Array | null = null;
+  for (const ref of compositeSubjectRefs(atlas, grounding)) {
+    if (!atlas.isReliable(ref)) continue;
+    const mask = atlas.getMask(ref, grid);
+    if (mask?.some(Boolean)) {
+      subjectRef = ref;
+      grounded = mask;
+      break;
+    }
+  }
   // Area captures are crop-local even when the scene atlas reports the document size.
   // Transfer coverage from the crop's working matte without making an edge pixel writable.
   const matte = grounded && cropGrid
@@ -51,7 +79,7 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer | und
       .map(value => value ? 0 : 255)
     : grounded;
   const hasMatte = matte?.length === width * height && matte.some(Boolean);
-  const product = hasMatte ? matte : grounding && boxedProduct(grounding, size);
+  const product = hasMatte ? matte : boxedProduct(grounding, size);
   if (!product) return null;
   const bounds = alphaBoundingBox(product, size, 1);
   if (!bounds) return null;
@@ -77,6 +105,7 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer | und
   const outsideInterior = radius ? interior.map(value => 255 - value) : exterior;
   return {
     interior: { size, alpha: interior },
+    subjectRef: hasMatte ? subjectRef : null,
     writeLimit: (roi, target, edgePass) => projectWriteScope(edgePass ? outsideInterior : exterior, size, target, roi),
   };
 }
