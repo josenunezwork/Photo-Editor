@@ -336,13 +336,13 @@ function verifyEncodedMark(
         mismatches++;
         // Keep unexplained PNG pixels visible to the ordinary product and backdrop checks.
         if (exact) {
-          if (inspection === base) inspection = base.slice();
+          if (inspection === base) inspection = new Uint8Array(base);
           inspection.set(rgba.subarray(p, p + 4), p);
         }
       } else if (!exact && !samePixel(marked, q, unmarked, q)) {
         encodedSupport++;
         // Subtract only the confirmed mark contribution, including legitimate codec ringing.
-        if (inspection === base) inspection = base.slice();
+        if (inspection === base) inspection = new Uint8Array(base);
         inspection.set(unmarked.subarray(q, q + 4), p);
       }
     }
