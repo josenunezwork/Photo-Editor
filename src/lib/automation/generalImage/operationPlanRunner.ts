@@ -19,6 +19,11 @@ import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type Gene
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
 import { constrainMatteWrites } from './matteWriteScope';
+import { resampleRetainedMask } from './nativeMaskReplay';
+import { replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
+import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
+
+export { resampleRetainedMask } from './nativeMaskReplay';
 
 export interface GeneralImageMaskedPatchStep {
   readonly sourceSize: Size;
@@ -32,6 +37,7 @@ export interface GeneralImageMaskedPatchStep {
   readonly nativeReplay?: LayerEdgeReplay;
   readonly nativeWriteLimit?: (roi: PixelRect, raster: RgbaImage) => Uint8Array;
   readonly preserveAlpha?: true;
+  readonly preserveCoverage?: true;
   readonly excludeDetailMask?: Uint8Array;
   readonly frameExteriorOnly?: true;
   readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
@@ -71,36 +77,17 @@ const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
 export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
+  if (retainedLayerUpscale(frame)) {
+    const replay = replayLayerUpscale(frame, source, output);
+    if (!replay) throw new Error(GENERAL_IMAGE_UPSCALE_COPY.unavailable);
+    return replay;
+  }
   const data = frame.nativeExpansion
     ? renderGeneralImageFrameExtension(source, output, retainedExpansionTransform(frame, source, output), frame.localRaster?.padding ?? null)
     : frame.localRaster
       ? renderRetainedLocalPhotoFrame(source, output, frame)
       : renderGeneralImageFrame(source, output, frame.transform, null);
   return { width: output.width, height: output.height, data };
-}
-
-export function resampleRetainedMask(
-  mask: Uint8Array,
-  srcW: number,
-  srcH: number,
-  dstW: number,
-  dstH: number,
-): Uint8Array {
-  if (srcW === dstW && srcH === dstH) return mask;
-  const out = new Uint8Array(dstW * dstH);
-  const xMap = new Int32Array(dstW);
-  for (let x = 0; x < dstW; x += 1) {
-    xMap[x] = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / dstW));
-  }
-  for (let y = 0; y < dstH; y += 1) {
-    const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / dstH));
-    const srcRow = sy * srcW;
-    const dstRow = y * dstW;
-    for (let x = 0; x < dstW; x += 1) {
-      out[dstRow + x] = mask[srcRow + xMap[x]!]!;
-    }
-  }
-  return out;
 }
 
 /** Map left, photo and right segments independently so rounding never crosses the join. */
@@ -234,11 +221,15 @@ export function applyRetainedMaskedPatch(
     return (mapping ? mapping.toPreviewY(center) : center * scaleY) - workingRoi.y - 0.5;
   };
   const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
-  if ((replay?.kind === 'background' || openEdge) && workingAlpha && fitAlpha) {
+  // Removal patches already carry the intended coverage. Softening it brings the removed pigment back.
+  const smoothInside = !sameGrid && !mapping && !step.preserveCoverage
+    && current.width >= step.sourceSize.width && current.height >= step.sourceSize.height
+    && replay?.kind !== 'background' && !openEdge;
+  if ((replay?.kind === 'background' || openEdge || smoothInside) && workingAlpha && fitAlpha) {
     nativeAlpha = fitAlpha.slice();
     const { width, height } = workingRoi;
-    const bounded = permission || (replay.kind === 'background' && replay.bounded);
-    const skipUnadmitted = bounded || replay.kind === 'edge';
+    const bounded = Boolean(permission) || (replay?.kind === 'background' && replay.bounded) || smoothInside;
+    const skipUnadmitted = bounded || replay?.kind === 'edge';
     const column = new Int32Array(nativeRoi.width);
     const subpixel = new Float64Array(nativeRoi.width);
     for (let x = 0; x < nativeRoi.width; x++) {
@@ -313,7 +304,7 @@ export function nativeRetainedAdjustmentMask(
   adjustment: GeneralImageRetainedMaskedAdjustment, size: Size, permission?: Uint8Array,
 ): Uint8Array {
   const mask = adjustment.mask
-    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, size.width, size.height)
+    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, size.width, size.height, 'inward-bilinear')
     : new Uint8Array(size.width * size.height).fill(255);
   const limit = adjustment.nativeWriteLimit?.({ x: 0, y: 0, ...size }, size);
   if (!permission && !limit) return mask;
@@ -325,7 +316,7 @@ export function applyNativeRetainedAdjustment(
 ): RgbaImage {
   const { width, height } = current;
   const roi = step.roi;
-  if (!roi) return applyAdjustmentNodeToRaster(current, { x: 0, y: 0, width, height }, mask, step.node, step.curveSampling);
+  if (!roi) return applyAdjustmentNodeToRaster(current, { x: 0, y: 0, width, height }, mask, step.node, undefined, step.curveSampling);
   if (roi.width === 0 || roi.height === 0) return current;
   const x = Math.floor(roi.x * width / step.maskSize.width);
   const y = Math.floor(roi.y * height / step.maskSize.height);
@@ -336,7 +327,7 @@ export function applyNativeRetainedAdjustment(
     const offset = (y + row) * width + x;
     alpha.set(mask.subarray(offset, offset + w), row * w);
   }
-  return applyAdjustmentNodeToRaster(current, { x, y, width: w, height: h }, alpha, step.node, step.curveSampling);
+  return applyAdjustmentNodeToRaster(current, { x, y, width: w, height: h }, alpha, step.node, undefined, step.curveSampling);
 }
 
 /** Keep replays host-issued raster steps at native size. Its editable tone nodes are applied by the canvas. */

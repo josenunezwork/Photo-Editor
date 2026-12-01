@@ -4,6 +4,7 @@ import { hexToRgba, hsvToRgb, rgbToHsv } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { CurveControlPoint, CurveMap, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
+import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 
 const LINEAR_BUCKETS = 4096;
 const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, i) => encodeLinear(i / LINEAR_BUCKETS));
@@ -188,6 +189,7 @@ export function applyAdjustmentNodeToRaster(
   roi: PixelRect,
   alpha: Uint8Array | null,
   node: AdjustmentNodeValue,
+  catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA,
   curveSampling?: 'editor',
 ): Raster {
   if (!hasOp(node.type)) {
@@ -287,6 +289,10 @@ export function applyAdjustmentNodeToRaster(
   const thresholdLow = numParam(node, 'low', 0.5);
   const thresholdHigh = numParam(node, 'high', 1);
   const posterizeLevels = Math.max(1, Math.round(numParam(node, 'levels', 8)));
+  const blackWhiteWeights = [
+    numParam(node, 'red', 0.4), numParam(node, 'yellow', 0.6), numParam(node, 'green', 0.4),
+    numParam(node, 'cyan', 0.6), numParam(node, 'blue', 0.2), numParam(node, 'magenta', 0.8),
+  ];
   const fillColor = hexToRgba(strParam(node, 'color', '#3b82f6'));
   const fillOpacity = clamp01(numParam(node, 'opacity', 0.5));
   const filterDensity = clamp01(numParam(node, 'density', 0.25));
@@ -428,6 +434,28 @@ export function applyAdjustmentNodeToRaster(
           tR = srgb01ToLinear(nR);
           tG = srgb01ToLinear(nG);
           tB = srgb01ToLinear(nB);
+          break;
+        }
+        case 'black-white': {
+          if (catalogueRevision === ROLE_PROGRAM_SCHEMA) break;
+          // The shader weights the perceptual hue before blending the result in linear light.
+          const red = source.data[dst]! / 255;
+          const green = source.data[dst + 1]! / 255;
+          const blue = source.data[dst + 2]! / 255;
+          const max = Math.max(red, green, blue);
+          const min = Math.min(red, green, blue);
+          const chroma = max - min;
+          if (chroma === 0) continue;
+          let hue: number;
+          if (max === red) hue = (green - blue) / chroma;
+          else if (max === green) hue = (blue - red) / chroma + 2;
+          else hue = (red - green) / chroma + 4;
+          if (hue < 0) hue += 6;
+          const sector = Math.floor(hue);
+          const first = blackWhiteWeights[sector]!;
+          const second = blackWhiteWeights[(sector + 1) % blackWhiteWeights.length]!;
+          const weight = first + (second - first) * (hue - sector);
+          tR = tG = tB = srgb01ToLinear(min + chroma * weight);
           break;
         }
         case 'curves': {

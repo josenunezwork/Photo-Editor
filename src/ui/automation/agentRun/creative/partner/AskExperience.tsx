@@ -1,7 +1,6 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
-import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ASK_SET_COPY } from './askSetCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
@@ -1188,7 +1187,6 @@ export function AskExperience(props: AskExperienceProps) {
           {!setReviewOpen && props.subjectBackgroundDraft ? slots?.sourceActions : null}
           {!setReviewOpen && !simplifiedEmpty ? slots?.optionActions : null}
           {optionsOpen && !taskWorkspaceActive && !nativeSpotRequest ? slots?.engineStatus : null}
-          {hasOpenPhoto && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={composing} /> : null}
           {slots?.legacySwitch}
           {slots?.advanced}
           <details data-ask-keys="true" className="text-[12px] leading-5">

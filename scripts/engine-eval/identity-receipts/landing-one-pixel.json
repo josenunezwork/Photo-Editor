@@ -1,0 +1,12 @@
+{
+  "caseId": "v2-native-3",
+  "width": 1024,
+  "height": 1024,
+  "changedPixels": 1,
+  "actual": "4bf9b701e1050e4fd1600f723067941c3634f5793e0eab13acb4e46f70811a20",
+  "changedDigest": "8786d3c01c7c801899a2abf4aee932d9b732b9eb65a9cfb7b80ba0b9204ce395",
+  "unexpected": [
+    "v2-native-3: routedRgbaSha256"
+  ],
+  "allowedDifferences": []
+}

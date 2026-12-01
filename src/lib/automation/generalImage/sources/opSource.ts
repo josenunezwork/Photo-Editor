@@ -132,7 +132,7 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
 
       case 'replace-background':
       case 'cutout-background':
-        return renderBackgroundLayerSource(source, rgbCrop, alpha);
+        return renderBackgroundLayerSource(source, rgbCrop, alpha, ctx.catalogueRevision);
 
       case 'recolor-surface': {
         const targetRgb = readRgb(params);
@@ -233,7 +233,8 @@ export function backgroundLayerParameters(source: Extract<Source, { op: string }
 }
 
 /** A LayerProgram background Source renders on the supplied photo grid, including during Keep. */
-export function renderBackgroundLayerSource(source: Extract<Source, { op: string }>, rgbCrop: RgbCrop, alpha: Uint8Array): RgbCrop {
+export function renderBackgroundLayerSource(source: Extract<Source, { op: string }>, rgbCrop: RgbCrop, alpha: Uint8Array,
+  catalogueRevision?: SourceExecutionContext['catalogueRevision']): RgbCrop {
   const { roi, width, height } = rgbCrop;
   const { mode, rgb, edgeSoftness } = backgroundLayerParameters(source);
   const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
@@ -272,7 +273,7 @@ export function renderBackgroundLayerSource(source: Extract<Source, { op: string
     { width, height },
     op,
     { edgeSoftness },
-    { sourceGrid: true },
+    { sourceGrid: true, catalogueRevision },
   );
   if (!cutout) {
     throw new SourceUnavailableError('op:cutout-background', 'Cutout background could not render the subject matte.');
