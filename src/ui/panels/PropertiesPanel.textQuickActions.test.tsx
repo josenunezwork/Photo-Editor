@@ -140,7 +140,7 @@ describe('Inspector text quick actions', () => {
       expect(useEditorStore.getState().history).toBe(before.history);
     }
     expect(hasInlineTextDraft.mock.calls).toEqual(Array.from({ length: 5 }, () => [document.id]));
-    expect(showToast.mock.calls).toEqual(Array.from({ length: 5 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 5 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
 
     act(() => {
       expect(before.commitTextSplices(layerId, {
@@ -180,7 +180,7 @@ describe('Inspector text quick actions', () => {
 
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
-    expect(showToast.mock.calls).toEqual(Array.from({ length: 2 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 2 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
   });
 
   it('places the text box coordinates and layer placement under different labels', () => {

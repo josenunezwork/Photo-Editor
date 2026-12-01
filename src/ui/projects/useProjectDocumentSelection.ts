@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
-import { registerProjectDetailEscapeLayer } from './projectDetailEscape';
+import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
@@ -30,6 +30,15 @@ function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibrar
 }
 function isProjectDetail(projectId: string): boolean {
   return useEditorStore.getState().hubOpen && isLibraryDetail(projectId, useLibraryStore.getState());
+}
+
+function selectionEscapeFocusTarget(origin: Element): HTMLElement | null {
+  const pane = origin.closest('[data-project-detail]');
+  const tile = origin.closest('[data-project-doc-tile]');
+  return tile?.querySelector<HTMLElement>('[data-project-photo-target]')
+    ?? pane?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]')
+    ?? pane?.querySelector<HTMLElement>('[data-project-detail-back]')
+    ?? null;
 }
 
 function restoredSelection(projectId: string) {
@@ -134,6 +143,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const ids = selection.projectId === projectId ? selection.ids : new Set<string>();
   const enabled = selection.projectId === projectId && selection.enabled;
   const hasSelection = ids.size > 0;
+  const inspecting = inspection.projectId === projectId && inspection.visit === visit && inspection.open;
   const clear = useCallback(() => setSelection(value => ({ ...value, ids: new Set(), anchorId: null, rangeIds: new Set<string>() })), []);
   const toggleMode = useCallback(() => setSelection(value => ({ ...value, enabled: !value.enabled })), []);
   const escapeFocus = useRef<{ origin: Element; target: HTMLElement } | null>(null);
@@ -144,11 +154,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       if (!isProjectDetail(projectId)) return false;
       const origin = document.activeElement;
       if (origin?.closest('[data-project-selection-bar], [data-project-doc-tile] input[type="checkbox"]')) {
-        const pane = origin.closest('[data-project-detail]');
-        const tile = origin.closest('[data-project-doc-tile]');
-        const target = tile?.querySelector<HTMLElement>('[data-project-photo-target]')
-          ?? pane?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]')
-          ?? pane?.querySelector<HTMLElement>('[data-project-detail-back]');
+        const target = selectionEscapeFocusTarget(origin);
         if (target) escapeFocus.current = { origin, target };
       }
       if (hasSelection) clear();
@@ -156,6 +162,21 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       return true;
     });
   }, [clear, enabled, hasSelection, projectId, toggleMode]);
+
+  useEffect(() => {
+    if (!inspecting) return;
+    return registerProjectDetailEscapeLayer(1, () => {
+      if (visit !== visitRef.current || !isProjectDetail(projectId)) return false;
+      const trigger = inspectionTriggerRef.current;
+      if (trigger && isProjectDetailDisclosureFocused(trigger)) {
+        // Closing an empty inspector also removes its disclosure from the selection bar.
+        const target = hasSelection ? trigger : selectionEscapeFocusTarget(trigger);
+        target?.focus();
+      }
+      setInspection({ projectId, visit, open: false });
+      return true;
+    }, () => inspectionTriggerRef.current);
+  }, [hasSelection, inspecting, projectId, visit]);
 
   // Clearing selection can disable a toolbar button, and leaving Select mode removes the tile checkboxes.
   useLayoutEffect(() => {
@@ -317,7 +338,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     else run(result.operation, refs);
   };
   return {
-    inspectionId, inspectionTriggerRef, inspecting: inspection.projectId === projectId && inspection.visit === visit && inspection.open,
+    inspectionId, inspectionTriggerRef, inspecting,
     toggleInspection: () => {
       if (mounted.current && visit === visitRef.current && isProjectDetail(projectId)) {
         setInspection(value => visit === visitRef.current ? { projectId, visit, open: !value.open } : value);

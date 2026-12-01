@@ -10,6 +10,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
+import { PROJECT_SELECTION_INSPECTOR_COPY } from '@/ui/projects/projectDocumentSelectionInspectorCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { PROJECT_PHOTO_QUERY_COPY } from '@/ui/projects/projectPhotoQueryCopy';
@@ -105,6 +106,7 @@ describe('Project Hub Escape on a project page', () => {
     fireEvent.click(tile('ref-3'), { metaKey: true });
     expect(pressed()).toBe(1);
 
+    tile('ref-3').focus();
     escape(tile('ref-3'));
     expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
     expect(pressed()).toBe(0);
@@ -116,5 +118,67 @@ describe('Project Hub Escape on a project page', () => {
 
     escape(tile('ref-3'));
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
+  });
+
+  it.each(['panel', 'disclosure'] as const)('closes Filters before clearing the selection when focus is on the %s', async focus => {
+    await renderHub();
+    fireEvent.click(tile('ref-1'));
+    const filters = screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.filters });
+    fireEvent.click(filters);
+    const focused = focus === 'panel' ? screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.moreFilters }) : filters;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+
+    escape(focused);
+    expect(filters.getAttribute('aria-expanded')).toBe('false');
+    expect(pressed()).toBe(1);
+    expect(readProjectGridView(project.id).selected).toEqual(['ref-1']);
+    expect(document.activeElement).toBe(filters);
+    expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+
+    escape(filters);
+    expect(pressed()).toBe(0);
+    expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+  });
+
+  it('closes the empty Selection Inspector before leaving the project', async () => {
+    await renderHub();
+    fireEvent.click(tile('ref-1'));
+    const review = screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title });
+    review.focus();
+    fireEvent.click(review);
+    const exclude = await screen.findByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.excludeLabel('Mailbox 1', 1) });
+    exclude.focus();
+    fireEvent.click(exclude);
+    expect(pressed()).toBe(0);
+    expect(screen.getByText(PROJECT_SELECTION_INSPECTOR_COPY.empty)).toBeTruthy();
+    expect(document.activeElement).toBe(review);
+
+    escape(review);
+    expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+    expect(screen.queryByRole('region', { name: PROJECT_SELECTION_INSPECTOR_COPY.title })).toBeNull();
+    expect(document.activeElement).toBe(tile('ref-1'));
+
+    escape(tile('ref-1'));
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+  });
+
+  it('closes the focused Selection Inspector and returns focus without changing the selection', async () => {
+    await renderHub();
+    fireEvent.click(tile('ref-1'));
+    const filters = screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.filters });
+    fireEvent.click(filters);
+    const review = screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title });
+    review.focus();
+    fireEvent.click(review);
+    const inspector = await screen.findByRole('region', { name: PROJECT_SELECTION_INSPECTOR_COPY.title });
+    expect(document.activeElement).toBe(inspector);
+
+    escape(inspector);
+    expect(review.getAttribute('aria-expanded')).toBe('false');
+    expect(filters.getAttribute('aria-expanded')).toBe('true');
+    expect(pressed()).toBe(1);
+    expect(document.activeElement).toBe(review);
+    expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
   });
 });
