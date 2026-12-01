@@ -4,7 +4,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 
 import { pushCommand, type Command } from './history';
-import { useEditorStore, type DocumentIsolationToken } from './editorStore';
+import { documentMatchesHistoryCheckpoint, useEditorStore, type DocumentIsolationToken } from './editorStore';
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
 
@@ -258,6 +258,32 @@ describe('completed document resource command replay publication proof', () => {
     expect(undo).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(clone);
     expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('refuses to publish if a resource callback replaces the admitted document with a linked wrapper', () => {
+    const store = useEditorStore.getState;
+    const before = source();
+    store().setDocument(before);
+    const token = store().acquireDocumentIsolation(before.id);
+    const undo = vi.fn();
+    store().commitCompletedDocumentResourceCommand('Resource edit', before, { ...before, name: 'After' },
+      vi.fn(), undo, undefined, undefined, { isolationToken: token });
+    const postimage = store().document;
+    store().releaseDocumentIsolation(token, () => store().document === postimage);
+
+    store().commitCompletedResourceCommand('Pixel change', vi.fn(), vi.fn());
+    store().undo();
+    const linkedWrapper = store().document;
+    expect(linkedWrapper).not.toBe(postimage);
+    expect(documentMatchesHistoryCheckpoint(linkedWrapper, postimage)).toBe(true);
+    useEditorStore.setState({ document: postimage });
+    const history = store().history;
+    undo.mockImplementationOnce(() => useEditorStore.setState({ document: linkedWrapper }));
+
+    expect(() => store().undo()).toThrow('already running');
+    expect(undo).toHaveBeenCalledOnce();
+    expect(store().document).toBe(linkedWrapper);
+    expect(store().history).toBe(history);
   });
 
   it('replays through the fresh-canvas wrapper and restores its launch context', () => {

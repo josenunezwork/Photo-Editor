@@ -107,6 +107,11 @@ interface Lut3dCacheEntry {
 /** Keep optional document-local LUT textures bounded even on long-lived tabs. */
 const MAX_3D_LUT_TEXTURES = 16;
 
+// The compositor flips layer textures on upload, so shader Y starts at the bottom.
+function bottomUpY(topDownY: number): number {
+  return 1 - topDownY;
+}
+
 // ── 2. Execution Result Contracts ───────────────────────────────────────────────
 
 export interface EffectResult {
@@ -209,6 +214,20 @@ export class OpExecutor {
     } | null,
   ): void {
     this.docCoordFrame = frame;
+  }
+
+  private centerInPassUv(node: AdjustmentNode, width: number, height: number): [number, number] {
+    const x = numberParam(node, 'centerX', 0.5);
+    const y = bottomUpY(numberParam(node, 'centerY', 0.5));
+    const frame = this.docCoordFrame;
+    if (!frame) return [x, y];
+
+    // A windowed pass has its own vUv. Keep the center at the same document pixel,
+    // including when that pixel is outside the window.
+    return [
+      (x * frame.fullWidth - frame.glOriginX) / width,
+      (y * frame.fullHeight - frame.glOriginY) / height,
+    ];
   }
 
   /** Called by the compositor for each document render; no global asset registry exists. */
@@ -1801,7 +1820,7 @@ export class OpExecutor {
     program.use();
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), numberParam(node, 'centerY', 0.5)]);
+    program.setUniform('uCenter', this.centerInPassUv(node, width, height));
     program.setUniform('uAmount', scaled);
     program.setUniform('uMode', { kind: 'int', value: isZoom ? 1 : 0 });
     program.setUniform('uAspect', width / height);
@@ -1820,7 +1839,7 @@ export class OpExecutor {
     program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
     program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
     program.setUniform('uAmount', numberParam(node, 'amount', -0.5));
-    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), 1 - numberParam(node, 'centerY', 0.5)]);
+    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), bottomUpY(numberParam(node, 'centerY', 0.5))]);
     program.setUniform('uRadius', [numberParam(node, 'radiusX', 1), numberParam(node, 'radiusY', 1)]);
     program.setUniform('uMidpoint', numberParam(node, 'midpoint', 0.5));
     program.setUniform('uRoundness', numberParam(node, 'roundness', 0.5));
@@ -1933,7 +1952,9 @@ export class OpExecutor {
     program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
     program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
     program.setUniform('uPhase', numberParam(node, 'phase', 0));
-    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), numberParam(node, 'centerY', 0.5)]);
+    if (node.type === 'waves') {
+      program.setUniform('uCenter', this.centerInPassUv(node, width, height));
+    }
     program.setUniform('uAmount', numberParam(node, 'amount', 0.5));
     program.setUniform('uMain', numberParam(node, 'main', 0));
     program.setUniform('uEdge', numberParam(node, 'edge', 0));
@@ -2283,9 +2304,11 @@ export class OpExecutor {
         program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
         program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
         program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
-        program.setUniform('uCenter', numberParam(node, 'center', 0.5));
+        const vertical = stringParam(node, 'orientation', 'horizontal') === 'vertical';
+        const center = numberParam(node, 'center', 0.5);
+        program.setUniform('uCenter', vertical ? center : bottomUpY(center));
         program.setUniform('uWidth', numberParam(node, 'width', 0.22));
-        program.setUniform('uOrient', { kind: 'int', value: stringParam(node, 'orientation', 'horizontal') === 'vertical' ? 1 : 0 });
+        program.setUniform('uOrient', { kind: 'int', value: vertical ? 1 : 0 });
         this.quad.drawFullscreen(program);
         return target;
       },
