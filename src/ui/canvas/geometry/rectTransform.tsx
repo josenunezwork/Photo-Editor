@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
+import type { VectorShapeKind } from '@/model/VectorContent';
 import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
 
@@ -15,6 +16,58 @@ export type RectDragKind = 'draw' | 'move' | RectResizeHandle;
 
 export function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey: boolean, aspectRatio: number | null = null): RectShape {
   return constrainedRectFromPoints(a, b, { aspectRatio, fromCenter: altKey, square: shiftKey });
+}
+
+/** tan(22.5°): a Shift line within this slope of an axis snaps to that axis. */
+const LINE_AXIS_SNAP_SLOPE = Math.SQRT2 - 1;
+
+/**
+ * The Shape tool's drag box, which is both the rubber band and the committed
+ * shape (`shapePathFromRect` reads it for the preview and the store reads it
+ * for the commit).
+ *
+ * Closed kinds get the normalized box, with Shift for a square and Alt to draw
+ * from the centre. A line is signed instead, because `shapePathFromRect` draws
+ * it from `(x, y)` to `(x + w, y + h)`: `(x, y)` is the press point and the
+ * far corner is where the pointer is, so a drag up and to the right rises to
+ * the right. Shift snaps the line to the nearest multiple of 45° (a diagonal
+ * takes the longer of the two legs, as the square does), and Alt centres it on
+ * the press point. Both keep the direction of the drag.
+ */
+export function shapeDragRect(kind: VectorShapeKind, start: LocalPoint, current: LocalPoint, shiftKey: boolean, altKey: boolean): RectShape {
+  if (kind !== 'line') {
+    return normalizedRect(start, current, shiftKey, altKey);
+  }
+
+  let dx = current.x - start.x;
+  let dy = current.y - start.y;
+
+  if (shiftKey) {
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+
+    if (absDy <= absDx * LINE_AXIS_SNAP_SLOPE) {
+      dy = 0;
+    } else if (absDx <= absDy * LINE_AXIS_SNAP_SLOPE) {
+      dx = 0;
+    } else {
+      const leg = Math.max(absDx, absDy);
+      dx = Math.sign(dx) * leg;
+      dy = Math.sign(dy) * leg;
+    }
+  }
+
+  return altKey
+    ? { x: start.x - dx, y: start.y - dy, w: dx * 2, h: dy * 2 }
+    : { x: start.x, y: start.y, w: dx, h: dy };
+}
+
+/**
+ * Whether a Shape drag box makes a visible shape. A closed shape needs area;
+ * a line needs length only, so a horizontal or vertical line still counts.
+ */
+export function shapeDragHasExtent(kind: VectorShapeKind, rect: RectShape): boolean {
+  return kind === 'line' ? Math.hypot(rect.w, rect.h) >= 1 : rectHasArea(rect);
 }
 
 export function layerRect(layer: Layer): RectShape {

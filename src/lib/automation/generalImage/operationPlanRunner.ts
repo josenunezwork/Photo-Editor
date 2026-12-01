@@ -8,7 +8,11 @@ import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGen
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
+import { fitSurfaceArtwork, measureSurfacePanel, paintBrandMark } from './logoPlacement';
+import { maskBoundingBox } from './sceneModelAnalysis';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
+import { renderNativeMatchRing } from './sources/layerSourceComposite';
+import { SourceUnavailableError } from './sources/types';
 import { renderBackgroundLayerSource } from './sources/opSource';
 import { replayRailExtrusion } from './sources/railExtrusion';
 import { renderSeamContinuation } from './sources/seamContinuation';
@@ -225,6 +229,84 @@ export function applyRetainedMaskedPatch(
     }
     const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
     return renderPhysicalRecolor(current, crop, alpha, replay.settings).raster;
+  }
+  const resolvedNative = (replay?.kind === 'surface-asset' || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')
+    ? replay.resolveNativeMatte?.(current) ?? null
+    : null;
+  if (replay?.kind === 'surface-asset'
+    || ((replay?.kind === 'match-ring' || replay?.kind === 'device-donor') && resolvedNative)) {
+    if (permission && permission.length !== current.width * current.height) return current;
+    if (replay.kind === 'surface-asset' && replay.resolveNativeMatte && !resolvedNative) return current;
+    const roi = resolvedNative ? resolvedNative.roi : nativeRoi;
+    if (roi.width === 0 || roi.height === 0) return current;
+    const alpha = (resolvedNative
+      ? resolvedNative.alpha
+      : step.mask ? project(step.mask) : new Uint8Array(roi.width * roi.height).fill(255)).slice();
+    const stepLimit = step.nativeWriteLimit?.(roi, current);
+    const fillReplay = replay.kind === 'match-ring' || replay.kind === 'device-donor';
+    const fillAlpha = fillReplay ? alpha.slice() : alpha;
+    if (fillReplay && replay.limitAlphaByWriteLimit && stepLimit) {
+      for (let i = 0; i < fillAlpha.length; i += 1) fillAlpha[i] = Math.min(fillAlpha[i]!, stepLimit[i]!);
+    }
+    if (permission) {
+      for (let y = 0; y < roi.height; y += 1) {
+        const row = (roi.y + y) * current.width + roi.x;
+        for (let x = 0; x < roi.width; x += 1) {
+          const index = y * roi.width + x;
+          alpha[index] = Math.min(alpha[index]!, permission[row + x]!);
+        }
+      }
+    }
+    if (step.nativeProtection) {
+      const cover = step.nativeProtection(roi, current);
+      if (!cover || cover.length !== alpha.length) return current;
+      for (let i = 0; i < alpha.length; i += 1) if (cover[i]) alpha[i] = 0;
+    }
+    if (!alpha.some(Boolean)) return current;
+    const crop = { ...roi, roi, data: sliceDestinationRoi(current, roi) };
+    if (replay.kind === 'surface-asset') {
+      const box = maskBoundingBox(alpha, crop.width, crop.height, 1);
+      if (!box) return current;
+      const panel = measureSurfacePanel(crop, alpha, box);
+      if (!panel) return current;
+      const corners = fitSurfaceArtwork(replay.asset, panel, replay.insetPx);
+      if (!corners) return current;
+      const surface = paintBrandMark(crop, replay.asset, { kind: 'surface-quad', corners }, {
+        allowed: alpha, surface: { finish: replay.finish, panel: box },
+      });
+      if (!surface) return current;
+      const composited = compositeDetailTransferPatch({
+        destination: current, roi, alpha, patch: { ...crop, data: surface.data },
+        workingSource: null, detail: 'none', inwardFeatherPx: 0,
+      }).raster;
+      return constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha);
+    }
+    const band = resolvedNative!.band;
+    let effectiveLimit = stepLimit ? stepLimit.slice() : undefined;
+    if (permission) {
+      effectiveLimit ??= new Uint8Array(roi.width * roi.height).fill(255);
+      for (let y = 0; y < roi.height; y += 1) {
+        const row = (roi.y + y) * current.width + roi.x;
+        for (let x = 0; x < roi.width; x += 1) {
+          const index = y * roi.width + x;
+          effectiveLimit[index] = Math.min(effectiveLimit[index]!, permission[row + x]!);
+        }
+      }
+    }
+    if (step.nativeProtection) {
+      const cover = step.nativeProtection(roi, current);
+      if (!cover || cover.length !== alpha.length) return current;
+      effectiveLimit ??= new Uint8Array(roi.width * roi.height).fill(255);
+      for (let i = 0; i < alpha.length; i += 1) if (cover[i]) effectiveLimit[i] = 0;
+    }
+    let composited: RgbaImage;
+    try {
+      composited = renderNativeMatchRing(crop, { roi, alpha: fillAlpha, band, edge: resolvedNative!.edge }, current, step.detail, replay.kind);
+    } catch (error) {
+      if (error instanceof SourceUnavailableError) return current;
+      throw error;
+    }
+    return constrainMatteWrites(current, composited, roi, effectiveLimit, step.preserveAlpha);
   }
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {

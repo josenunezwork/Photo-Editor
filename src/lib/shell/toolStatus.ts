@@ -1446,7 +1446,7 @@ export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
   return [
     { value: 'rect', label: 'Rectangle', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square' },
     { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle' },
-    { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from corner to corner of the drag box' },
+    { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from where you press to where you let go; Shift snaps it to 45°' },
     { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count' },
     { value: 'star', label: 'Star', ariaLabel: 'Draw star shapes', tooltip: 'Drag a star with the chosen point count' },
   ];

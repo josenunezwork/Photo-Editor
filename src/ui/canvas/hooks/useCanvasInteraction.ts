@@ -36,6 +36,7 @@ import {
   GPU_COVERAGE_BLEED_PX,
   mergeContiguousTileRects,
   pruneIdenticalRawTextureTilePairs,
+  RASTER_HISTORY_TILE_SIZE,
   rawTextureTilesByteLength,
   STROKE_HISTORY_SUBTILE_SIZE,
   tightenTileRectsByCoverage,
@@ -116,19 +117,19 @@ import {
   strokeCoverageSource,
   strokeDirtyRect,
   strokeHasCoverage,
+  strokePendingDirtyRect,
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
-import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
-import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
+import { applyLiquifyDab, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
   beginSmudgeStroke,
@@ -181,6 +182,8 @@ import {
   quadCentroid,
   rectCenter,
   rectHasArea,
+  shapeDragHasExtent,
+  shapeDragRect,
   snappedRotation,
   transformCorners,
   type LocalPoint,
@@ -221,6 +224,8 @@ import {
   cloneFramePixels,
   clonePixelsFromStroke,
   coverageEffectForTool,
+  convolveFramePixels,
+  convolveWholeDrawablePixels,
   coverageFlushFingerprint,
   healPixelsFromStroke,
   spotHealLayerIsEligible,
@@ -243,7 +248,7 @@ import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
-import type { StraightPaintGesturePort } from './useStraightPaintGesture';
+import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -255,6 +260,7 @@ import type {
   MagneticLassoInteraction,
   PenDraftAnchor,
   PenInteraction,
+  RasterFrameFlush,
   SmudgeSession,
   TransformInteraction,
 } from './interactionTypes';
@@ -434,6 +440,23 @@ interface PaintFrameFlushPort {
   readonly schedulePaintFrameFlush?: (flush: () => void) => void;
   readonly presentPaintFrameNow?: () => void;
   readonly pendingAsyncCommitRef: MutableRefObject<PendingAsyncTileCommit | null>;
+}
+
+function rasterFrameFlush(
+  portRef: MutableRefObject<PaintFrameFlushPort> | undefined,
+  isActive: () => boolean,
+): RasterFrameFlush | null {
+  if (!portRef) return null;
+  const port = portRef.current;
+  return {
+    flushedOnce: false,
+    pendingFrameFlush: false,
+    dirtyRef: port.dirtyRef,
+    scheduleFrameFlush: port.schedulePaintFrameFlush,
+    presentNow: port.presentPaintFrameNow,
+    pendingAsyncCommitRef: port.pendingAsyncCommitRef,
+    isActive,
+  };
 }
 
 const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
@@ -796,6 +819,102 @@ function tryScheduleSmudgeAsyncCommit(
   );
 }
 
+/**
+ * Uploads one Blur/Sharpen frame: the pixels whose coverage changed since the
+ * previous frame, convolved from the stroke-start source and written over the
+ * drawable in replace mode. A pixel's result depends only on that source and its
+ * own coverage, and coverage changes only inside the stroke's pending rect, so
+ * every pixel outside it still holds a correct earlier frame. Recomputing and
+ * uploading the cumulative dirty rect instead made each sample cost more as the
+ * stroke grew. Samples inside one display frame coalesce through `frameFlush`,
+ * as Smudge's do; `forceSync` settles them now.
+ */
+function flushConvolveSession(
+  session: ConvolveSession,
+  target: DrawableTarget,
+  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
+  forceSync = false,
+  presentAfter = forceSync,
+): void {
+  const flush = session.frameFlush;
+  if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
+    if (!flush.pendingFrameFlush) {
+      flush.pendingFrameFlush = true;
+      const queuedIn = useEditorStore.getState().document;
+      flush.scheduleFrameFlush(() => {
+        flush.pendingFrameFlush = false;
+        if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
+        flushConvolveSession(session, target, applyImageReplaceScoped, true, false);
+      });
+    }
+    return;
+  }
+  if (flush) flush.pendingFrameFlush = false;
+  const rect = strokePendingDirtyRect(session.stroke);
+  clearPendingStrokeBounds([session.stroke]);
+  if (!rect) return;
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  const full = { x: 0, y: 0, w: target.width, h: target.height };
+  if (session.wholeDrawableRewrite) {
+    const pixels = convolveWholeDrawablePixels(session);
+    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
+  } else if (applyImageReplaceScoped(target, session.backupId, rect, convolveFramePixels(session, rect))) {
+    recordConvolveWrittenTiles(session, rect);
+  } else {
+    // The region seam refused: rewrite the whole drawable, now and on every later frame.
+    session.wholeDrawableRewrite = true;
+    const pixels = convolveWholeDrawablePixels(session);
+    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
+  }
+  if (flush) {
+    flush.flushedOnce = true;
+    if (presentAfter && wasFlushedOnce) flush.presentNow?.();
+  }
+}
+
+function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionRect): void {
+  const size = RASTER_HISTORY_TILE_SIZE;
+  const tilesX = Math.ceil(session.width / size);
+  const tx1 = Math.floor((rect.x + rect.w - 1) / size);
+  const ty1 = Math.floor((rect.y + rect.h - 1) / size);
+  for (let ty = Math.floor(rect.y / size); ty <= ty1; ty += 1) {
+    for (let tx = Math.floor(rect.x / size); tx <= tx1; tx += 1) session.writtenTiles.add(ty * tilesX + tx);
+  }
+}
+
+/** The history tiles a Blur/Sharpen gesture wrote, in grid order, or null when it wrote none. */
+function convolveWrittenTileRects(session: ConvolveSession): TileCaptureRect[] | null {
+  if (session.writtenTiles.size === 0) return null;
+  const size = RASTER_HISTORY_TILE_SIZE;
+  const tilesX = Math.ceil(session.width / size);
+  return [...session.writtenTiles].sort((a, b) => a - b).map((key) => {
+    const x = (key % tilesX) * size;
+    const y = Math.floor(key / tilesX) * size;
+    return { x, y, width: Math.min(size, session.width - x), height: Math.min(size, session.height - y) };
+  });
+}
+
+function tryScheduleConvolveAsyncCommit(
+  ports: ConvolveFinishPorts,
+  session: ConvolveSession,
+  target: DrawableTarget,
+  rects: readonly TileCaptureRect[],
+  label: string,
+): boolean {
+  const pendingRef = session.frameFlush?.pendingAsyncCommitRef;
+  if (!pendingRef) return false;
+  return tryScheduleAsyncLayerTileCommit(
+    pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
+    target,
+    session.backupId,
+    rects,
+    label,
+    ports.commitRegionTileCommand,
+    { consumesFreshCanvas: true },
+    false,
+  );
+}
+
 function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): BrushOptions {
   return {
     size: toolOptions.brushSize,
@@ -1073,16 +1192,6 @@ type ApplyImageRegionPort = (
   opacity: number,
 ) => boolean;
 
-function applyScopedRasterFrame(
-  session: ConvolveSession | SmudgeSession,
-  target: DrawableTarget,
-  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
-  rect: PixelRegionRect | null,
-  pixels: Uint8Array,
-): void {
-  if (!applyImageReplaceScoped(target, session.backupId, rect, pixels)) session.wholeDrawableRewrite = true;
-}
-
 /**
  * One Clone frame, scoped to the stroke's dirty rect when the seam allows it.
  * The rect MUST be `strokeDirtyRect` (cumulative), never the pending one:
@@ -1165,6 +1274,7 @@ interface ConvolveBeginPorts {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly copyTarget: CopyTargetPort;
   readonly mode: EditorState['toolOptions']['blurSharpenMode'];
+  readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
   readonly rate: number;
 }
 
@@ -1172,8 +1282,6 @@ interface ConvolveFramePorts {
   readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
   readonly brushOptions: () => BrushOptions;
   readonly document: EditorDocument | null;
-  readonly mode: EditorState['toolOptions']['blurSharpenMode'];
-  readonly rate: number;
 }
 
 interface ConvolveContinuePorts extends ConvolveFramePorts {
@@ -1217,7 +1325,10 @@ interface LiquifyContinuePorts {
   readonly dirtyRef: MutableRefObject<boolean>;
 }
 
-type LiquifyFinishPorts = LayerSessionSettlementPorts;
+interface LiquifyFinishPorts extends LayerSessionSettlementPorts {
+  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
+  readonly planTileHistory: PlanTileHistoryPort;
+}
 
 // ── 3. Concrete raster machines ──────────────────────────────────────────────
 
@@ -1363,22 +1474,21 @@ const convolveSessionMachine = createLayerSessionMachine<
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     const point = documentToSourcePoint(target.layer, docPoint);
     if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
-    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return null;
-
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
+    // The stroke-start pixels come from the backup a frame's footprint at a time;
+    // a whole-layer readback here froze a 16 MP press for hundreds of milliseconds.
+    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
+    const sourcePixels = sourceSnapshot
+      ? { width: sourceSnapshot.width, height: sourceSnapshot.height, data: new Uint8Array(0) }
+      : compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
+      sourceSnapshot?.dispose();
+      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+      return null;
+    }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
     const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, ports.brushOptions(), currentDocument.selection, target.layer);
-    const outputPixels = convolveStroke(
-      sourcePixels.data,
-      target.width,
-      target.height,
-      strokeCoverageSource(stroke),
-      strokeDirtyRect(stroke),
-      ports.mode,
-      ports.rate,
-    );
     const session: ConvolveSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -1386,18 +1496,20 @@ const convolveSessionMachine = createLayerSessionMachine<
       height: target.height,
       backupId,
       stroke,
+      mode: ports.mode,
+      rate: ports.rate,
+      sourceSnapshot,
       sourcePixels,
-      outputPixels,
+      writtenTiles: new Set(),
       smoother: createSmoother(initial),
       lastRaw: initial,
+      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
       kind: 'session',
       target,
       session,
-      apply: () => applyScopedRasterFrame(
-        session, target, ports.applyImageReplaceScoped, strokeDirtyRect(session.stroke), session.outputPixels,
-      ),
+      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, true),
     };
   },
   motion: {
@@ -1405,27 +1517,20 @@ const convolveSessionMachine = createLayerSessionMachine<
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
       extendBrushStroke(session.stroke, sample, ports.brushOptions(), ports.document?.selection ?? null);
-      session.outputPixels = convolveStroke(
-        session.sourcePixels.data,
-        session.width,
-        session.height,
-        strokeCoverageSource(session.stroke),
-        strokeDirtyRect(session.stroke),
-        ports.mode,
-        ports.rate,
-      );
-      applyScopedRasterFrame(session, target, ports.applyImageReplaceScoped, strokeDirtyRect(session.stroke), session.outputPixels);
+      flushConvolveSession(session, target, ports.applyImageReplaceScoped);
     },
   },
   planFinish: (ports, session, target) => {
+    flushConvolveSession(session, target, ports.applyImageReplaceScoped, true);
+    session.sourceSnapshot?.dispose();
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
-    const label = ports.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
-    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
-    // Scoped replace uploads the entire rectangular dirtyRect from 8-bit pixels,
-    // including zero-coverage corner tiles, so every tile intersecting dirtyRect
-    // must participate in the before/after diff.
-    const plan = dirtyRect
-      ? ports.planTileHistory(target, session.backupId, regionTileRects(dirtyRect, target.width, target.height))
+    const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
+    // Every frame replaced its whole rect from 8-bit pixels, zero-coverage texels
+    // included, so the history tiles are every tile a frame wrote — never fewer.
+    const tileRects = session.wholeDrawableRewrite ? null : convolveWrittenTileRects(session);
+    if (tileRects && tryScheduleConvolveAsyncCommit(ports, session, target, tileRects, label)) return { kind: 'discard' };
+    const plan = tileRects
+      ? ports.planTileHistory(target, session.backupId, tileRects)
       : ({ status: 'unavailable' } as const);
     return { kind: 'history', label, finalIdPrefix: 'convolve-final', plan, options: { consumesFreshCanvas: true } };
   },
@@ -1474,7 +1579,7 @@ const smudgeSessionMachine = createLayerSessionMachine<
       sourceSnapshot,
       smoother: createSmoother(initial),
       lastRaw: initial,
-      frameFlush: ports.paintFrameFlushPortRef ? { flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
+      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
       kind: 'session',
@@ -1567,7 +1672,14 @@ const liquifySessionMachine = createLayerSessionMachine<
       ports.dirtyRef.current = true;
     },
   },
-  planFinish: () => ({ kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan: { status: 'unavailable' }, options: undefined }),
+  // The warp copies every texel outside the field's footprint exactly, so the
+  // footprint's tiles are the whole change; an empty field changed nothing.
+  planFinish: (ports, session, target) => {
+    const footprint = liquifyFieldPixelBounds(session.field, target.width, target.height);
+    if (!footprint) return { kind: 'discard' };
+    const plan = ports.planTileHistory(target, session.backupId, regionTileRects(footprint, target.width, target.height));
+    return { kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan, options: undefined };
+  },
 });
 
 // ── 4. Interaction contracts ─────────────────────────────────────────────────
@@ -1720,6 +1832,13 @@ interface CachedWandPreview {
 const WAND_WORKER_PIXEL_THRESHOLD = 1_000_000;
 const WAND_PROGRESS_HINT_DELAY_MS = 200;
 const GRADIENT_MIN_DRAG_CSS_PIXELS = 4;
+/** Screen travel before a Free Transform press outside every handle starts rubber-banding the box. */
+const TRANSFORM_BOX_MIN_DRAG_CSS_PIXELS = 4;
+
+function transformBoxPressIsDrag(draft: TransformInteraction, clientX: number, clientY: number): boolean {
+  const press = draft.pendingPressClient;
+  return !press || Math.hypot(clientX - press.x, clientY - press.y) >= TRANSFORM_BOX_MIN_DRAG_CSS_PIXELS;
+}
 
 function snapshotRasterLayerGeometry(layer: Layer): RasterLayerGeometry {
   return {
@@ -3452,7 +3571,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     convolveRef, getDrawableTarget,
     {
       applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, copyTarget,
-      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate,
+      mode: toolOptions.blurSharpenMode, paintFrameFlushPortRef, rate: toolOptions.blurSharpenRate,
     },
     event, docPoint,
   ), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
@@ -3460,21 +3579,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => convolveSessionMachine.continue(
     convolveRef, getDrawableTarget,
     {
-      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, document,
-      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate, smoothing: toolOptions.brushSmoothing,
+      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, document, smoothing: toolOptions.brushSmoothing,
     },
     event, docPoint,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
+  ), [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.brushSmoothing]);
 
   const finishConvolve = useCallback((pointerId: number) => convolveSessionMachine.finish(
     convolveRef, getDrawableTarget,
     {
       applyImageReplaceScoped, brushOptions: brushOptionsForEffect, copyTarget, restoreTarget,
       commitRegionTileCommand, commitCompletedResourceCommand, document, planTileHistory,
-      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate,
     },
     pointerId,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget]);
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.begin(
     smudgeRef, getDrawableTarget,
@@ -3569,10 +3686,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const finishLiquify = useCallback(
     (pointerId: number) => liquifySessionMachine.finish(
       liquifyRef, getDrawableTarget,
-      { copyTarget, restoreTarget, commitCompletedResourceCommand },
+      { copyTarget, restoreTarget, commitRegionTileCommand, commitCompletedResourceCommand, planTileHistory },
       pointerId,
     ),
-    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget],
+    [commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, liquifyRef, planTileHistory, restoreTarget],
   );
 
   const fallbackSelectionSourceCacheRef = useRef<SelectionSourceCache | null>(null);
@@ -4643,8 +4760,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const style = vectorStyleFromToolOptions();
 
     // A click with no drag is not a shape; refuse rather than dropping an
-    // invisible zero-area layer into the stack.
-    if (!rectHasArea(rect)) {
+    // invisible layer into the stack. A line only needs length, so a
+    // horizontal or vertical one (a box with no area) still commits.
+    if (!shapeDragHasExtent(toolOptions.shapeKind, rect)) {
       return;
     }
 
@@ -5162,11 +5280,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         commitQuadTransform(draft);
       } else if (draft.mode === 'rotate') {
         commitRotation(draft);
+      } else if (draft.pendingPressClient) {
+        // A box press that never moved is a click: its rect is the layer's own
+        // box, and committing it would round a fractional offset or size into
+        // a stray undoable edit.
+        setInteraction(null);
       } else {
         commitTransform(draft.rect);
       }
     },
-    [commitQuadTransform, commitRotation, commitTransform],
+    [commitQuadTransform, commitRotation, commitTransform, setInteraction],
   );
 
   /** Abandon a Free Transform. Escape was likewise the only route out. */
@@ -5265,6 +5388,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (convolve) {
       bridge?.restoreLayer(convolve.backupId, convolve.layerId);
+      convolve.sourceSnapshot?.dispose();
       bridge?.disposeBackup(convolve.backupId);
       convolveRef.current = null;
     }
@@ -5393,17 +5517,34 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   };
 
+  /**
+   * Canvas presses cancel pointer-down's default, and that also cancels the
+   * browser's own focus move. A press a tool accepts takes keyboard focus here
+   * instead. Without it, Cmd+Z, Cmd+D, the arrow nudge and Crop's Enter stay
+   * with the last focused control (Ask's prompt, a number field, the tool rail),
+   * and the keymap rightly leaves a text field's keys alone. Leaving a field
+   * can commit it on blur, so the result says whether the press still matches
+   * live state: the document it edits, the viewport that mapped its point (a
+   * zoom field applies its draft on blur), and the tool options it reads.
+   * `target` is a guide's own strip; every other press focuses the canvas.
+   */
+  const claimCanvasKeyboard = (event: PointerEvent<HTMLElement>, target: HTMLElement = event.currentTarget): boolean => {
+    const planned = useEditorStore.getState();
+    if (target === event.currentTarget) target.focus(CANVAS_PRESS_FOCUS);
+    else target.focus();
+    const live = useEditorStore.getState();
+    return live.document === planned.document && live.viewport === planned.viewport
+      && live.toolOptions === planned.toolOptions;
+  };
+
   const startRectPointer = (
     event: PointerEvent<HTMLElement>,
     next: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>,
   ): boolean => {
     event.preventDefault();
-    if (next.type === 'crop') {
-      // Pointer-down suppresses native focus, so give the canvas focus before
-      // the tool rail can consume Crop's next Enter or Escape.
-      event.currentTarget.focus({ preventScroll: true });
-      if (useEditorStore.getState().document !== document) return false;
-    }
+    // Crop handle presses arrive here before the shared claim in onPointerDown.
+    if (!claimCanvasKeyboard(event)) return false;
+    if (next.type === 'crop' && useEditorStore.getState().document !== document) return false;
     setInteraction(next);
     event.currentTarget.setPointerCapture(event.pointerId);
     return true;
@@ -5523,6 +5664,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : null;
 
       if (rulerOrientation) {
+        // The pull's first point was mapped through the viewport, so drop it
+        // when leaving a field changes that viewport or the document.
+        if (!claimCanvasKeyboard(event)) {
+          event.preventDefault();
+          return;
+        }
         startGuideDrag(event.pointerId, rulerOrientation, docPoint, null);
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
@@ -5539,7 +5686,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : null;
 
       if (showGuides && targetedGuide && activeTool === 'move' && !shouldPan) {
-        pointerTarget?.focus();
+        // A guide's strip owns its arrow keys. A guide caught by proximity has
+        // no strip under the pointer, and the canvas keys move the selected one.
+        // That proximity hit used the old viewport, so a stale press is dropped.
+        if (!claimCanvasKeyboard(event, pointerTarget ?? event.currentTarget)) {
+          event.preventDefault();
+          return;
+        }
         startGuideDrag(
           event.pointerId,
           targetedGuide.orientation,
@@ -5613,6 +5766,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // The transform overlay can extend past the image. A hit there owns the
     // press, while empty workspace must never start the box-scale fallback.
     if (outsideDocument && !transformHandle) {
+      return;
+    }
+
+    // Every tool branch below works on the photo, so its press takes the
+    // keyboard before the tool samples live state. Zoom only navigates (Hand
+    // and pans returned above), Text hands the keyboard to its own inline
+    // editor, and a spot marked for Ask belongs to Ask's draft, whose Keep and
+    // Discard return focus to the prompt. Those leave focus where it was.
+    const keepsFocus = activeTool === 'zoom' || activeTool === 'text'
+      || (activeTool === 'heal' && ports.askSpotPointActive?.() === true);
+    if (event.button === 0 && !keepsFocus && !claimCanvasKeyboard(event)) {
+      // Leaving the field committed it. This press was planned against the
+      // state before that commit (its point mapped through the old viewport),
+      // so drop it. A new document also ends a straight-line anchor and a Pen
+      // draft whose anchors belong to the old one. A new viewport or tool
+      // option leaves those document-space anchors valid, so they stay.
+      if (useEditorStore.getState().document !== currentDocument) {
+        straightPaintGesture?.retire();
+        if (activeTool === 'pen') setInteraction(null);
+      }
+      event.preventDefault();
       return;
     }
 
@@ -5827,7 +6001,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'shape') {
-      const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey);
+      const rect = shapeDragRect(toolOptions.shapeKind, docPoint, docPoint, event.shiftKey, event.altKey);
       setInteraction({
         type: 'shape',
         pointerId: event.pointerId,
@@ -5841,10 +6015,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'pen') {
-      // Canceling pointer-down's default also suppresses native focus. Give
-      // the accepted press keyboard ownership before the rail handles draft keys.
       event.preventDefault();
-      event.currentTarget.focus({ preventScroll: true });
       if (useEditorStore.getState().document !== currentDocument) {
         setInteraction(null);
         return;
@@ -6043,10 +6214,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'lasso' || activeTool === 'magneticLasso') {
       if (activeTool === 'magneticLasso' || toolOptions.lassoMode === 'polygon') {
         if (event.button !== 0) return;
-        // Preventing native pointer focus leaves Enter and Escape on the tool
-        // rail unless the accepted canvas press explicitly takes focus.
         event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
         if (!currentDocument || useEditorStore.getState().document !== currentDocument) return;
         lassoTracePressRef.current = {
           document: currentDocument,
@@ -6083,7 +6251,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      event.currentTarget.focus({ preventScroll: true });
       setInteraction({
         type: 'gradient',
         pointerId: event.pointerId,
@@ -6100,9 +6267,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'transform') {
-      // Pointer gestures own Enter/Escape; leaving focus on the tool button
-      // lets the toolbar consume those keys before the canvas can settle.
-      event.currentTarget.focus({ preventScroll: true });
       if (useEditorStore.getState().document !== document) {
         event.preventDefault();
         return;
@@ -6116,9 +6280,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const handle = transformHandle;
 
-      // No handle under the pointer: keep the pre-quad behavior of rubber-banding
-      // the layer box from a click anywhere. On a quad layer the box is superseded,
-      // so that drag would be a silent no-op — do nothing instead.
+      // No handle under the pointer: a drag keeps the pre-quad behavior of
+      // rubber-banding the layer box from its offset to the pointer. On a quad
+      // layer the box is superseded, so that drag would be a silent no-op — do
+      // nothing instead.
       if (!handle && layer.quad) {
         event.preventDefault();
         return;
@@ -6162,14 +6327,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         current: docPoint,
         // A quad layer's rotate arc spins its corners instead of the scalar angle.
         ...(rotate && layer.quad ? { startCorners: corners, corners, handleIndex: handle?.index ?? 0 } : {}),
-        rect: rotate
-          ? rect
-          : {
-              x: layer.offset.x,
-              y: layer.offset.y,
-              w: Math.max(1, docPoint.x - layer.offset.x),
-              h: Math.max(1, docPoint.y - layer.offset.y),
-            },
+        // The box is the layer's own until the pointer travels: the press point
+        // alone is not a size, or one click outside the box would resize it
+        // (and a click above or left of the offset would collapse it to 1×1).
+        ...(rotate ? {} : { pendingPressClient: { x: event.clientX, y: event.clientY } }),
+        rect,
         startRotation: layer.rotation,
         rotation: layer.rotation,
       });
@@ -6523,8 +6685,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Screen distance, so hand shake stays a click at any zoom. Once the press
+      // becomes a drag it stays one, even if the pointer comes back.
+      if (!transformBoxPressIsDrag(interaction, event.clientX, event.clientY)) {
+        event.preventDefault();
+        return;
+      }
+
       setInteraction({
         ...interaction,
+        pendingPressClient: undefined,
         current: docPoint,
         rect: normalizedRect(interaction.start, docPoint, event.shiftKey, false),
       });
@@ -6574,7 +6744,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction({
         ...interaction,
         current: docPoint,
-        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
+        rect: interaction.type === 'shape'
+          ? shapeDragRect(toolOptions.shapeKind, interaction.start, docPoint, event.shiftKey, event.altKey)
+          : normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
       });
       event.preventDefault();
       return;
@@ -6798,6 +6970,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (convolve?.pointerId === event.pointerId) {
         bridge?.restoreLayer(convolve.backupId, convolve.layerId);
+        convolve.sourceSnapshot?.dispose();
         bridge?.disposeBackup(convolve.backupId);
         convolveRef.current = null;
       }
@@ -6917,8 +7090,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
       commitRotation(interaction);
     } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
-      if (rectHasArea(interaction.rect)) {
-        commitTransform(interaction.rect);
+      // A drag commits the box its last move previewed, so pressing or letting
+      // go of Shift between that move and the release cannot reshape it. A
+      // press still pending is a click and commits nothing, unless the release
+      // itself is past jitter: the browser skipped the last move, so the
+      // release supplies the endpoint.
+      const rect = !interaction.pendingPressClient
+        ? interaction.rect
+        : transformBoxPressIsDrag(interaction, event.clientX, event.clientY)
+          ? normalizedRect(interaction.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)), event.shiftKey, false)
+          : null;
+      if (rect && rectHasArea(rect)) {
+        commitTransform(rect);
       } else {
         setInteraction(null);
       }

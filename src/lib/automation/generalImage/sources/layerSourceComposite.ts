@@ -7,7 +7,9 @@ import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/a
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
-import { SourceUnavailableError } from './types';
+import { clampCropToMatte, SourceUnavailableError } from './types';
+import { fillMatchRing } from './fillSource';
+import { runDeviceDonorInpaint } from './inpaintSource';
 import { fillNativeRailExtrusion } from './railExtrusion';
 import { continueSeam } from './seamContinuation';
 import { backgroundLayerParameters } from './opSource';
@@ -112,6 +114,8 @@ export async function renderLayerSource(
     if (!alpha.some(Boolean)) throw new SourceUnavailableError('source:generative', 'The paid patch has no permitted pixels.');
   }
   let nativeReplay: StandardLayerEdgeReplay | undefined;
+  const matchRing = 'fill' in source && source.fill === 'match-ring';
+  const deviceDonor = 'inpaint' in source && source.inpaint === 'donor';
   if (treatment && matte.edge && !nativeRepair) {
     const open = matte.edge === 'open';
     const { band } = matte;
@@ -120,7 +124,11 @@ export async function renderLayerSource(
     const recoloring = 'op' in source && source.op === 'recolor-surface';
     if (!edge.fitted.some(Boolean)) {
       patch = await runSource(source, crop, alpha, matte.band, stage);
-      nativeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
+      nativeReplay = matchRing && patch.matchRingReplay
+        ? { kind: 'match-ring' }
+        : deviceDonor && patch.deviceDonorReplay
+          ? { kind: 'device-donor' }
+          : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
     } else {
       const solverAlpha = new Uint8Array(alpha.length);
       const outer = repairing && open ? new Uint8Array(alpha.length) : null;
@@ -163,8 +171,12 @@ export async function renderLayerSource(
       if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
         throw new RangeError('Edge Source returned a patch on a different grid.');
       }
-      nativeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
-        ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
+      nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
+        ? { kind: 'match-ring' }
+        : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
+          ? { kind: 'device-donor' }
+          : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
+              ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
       const output = fallback.data.slice();
       const previewAlpha = alpha.slice();
       for (let i = 0; i < alpha.length; i++) {
@@ -213,6 +225,15 @@ export async function renderLayerSource(
     if ('op' in source && (source.op === 'replace-background' || source.op === 'cutout-background')) {
       nativeReplay = { kind: 'background', source, bounded: matte.edge === 'bounded' };
     }
+    if ('asset' in source && patch.surfaceAsset) {
+      nativeReplay = { kind: 'surface-asset', ...patch.surfaceAsset };
+    }
+    if ('fill' in source && source.fill === 'match-ring' && patch.matchRingReplay) {
+      nativeReplay = { kind: 'match-ring' };
+    }
+    if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
+      nativeReplay = { kind: 'device-donor' };
+    }
   }
 
   const composited = compositeDetailTransferPatch({
@@ -248,4 +269,98 @@ export async function renderLayerSource(
   return { raster: composited.raster, changedPixels, patch: { ...crop, data }, alpha: writes,
     nativeReplay: { kind: 'silhouette', ...isolation, alpha: matte.alpha, coverage, protection: matte.silhouetteProtection,
       fallback: { patch, alpha, replay: nativeReplay } } };
+}
+
+/** Replays on-device `fill: 'match-ring'` or `inpaint: 'donor'` natively with the same edge fit as `renderLayerSource`. */
+export function renderNativeMatchRing(
+  crop: RgbCrop,
+  matte: Pick<ResolvedMatte, 'roi' | 'alpha' | 'band' | 'edge'>,
+  destination: Raster,
+  detail: DetailTransferMode,
+  kind: 'match-ring' | 'device-donor' = 'match-ring',
+): Raster {
+  const { width, height } = crop;
+  const runFill = (fillAlpha: Uint8Array, ring: Uint8Array) => {
+    const produced = kind === 'device-donor'
+      ? runDeviceDonorInpaint(crop, fillAlpha, ring, destination)
+      : fillMatchRing(crop, fillAlpha, ring);
+    return clampCropToMatte(crop, produced, fillAlpha, { preserveAlpha: true, linearBlend: true });
+  };
+  let patch: RgbCrop;
+  let alpha = matte.alpha;
+  if (matte.edge) {
+    const open = matte.edge === 'open';
+    const { band } = matte;
+    const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
+    if (!edge.fitted.some(Boolean)) {
+      patch = runFill(alpha, band);
+    } else {
+      const solverAlpha = new Uint8Array(alpha.length);
+      const outer = open ? new Uint8Array(alpha.length) : null;
+      for (let i = 0; i < alpha.length; i++) {
+        const prior = alpha[i]!;
+        const fraction = edge.fraction[i]!;
+        if (outer && !prior && fraction) outer[i] = 255;
+        solverAlpha[i] = prior;
+      }
+      const grewHole = Boolean(outer?.some(Boolean));
+      if (grewHole) {
+        const tail = computeRing(outer!, width, height, 1);
+        for (let i = 0; i < alpha.length; i++) {
+          if (band[i] && (outer![i] || tail[i])) solverAlpha[i] = 255;
+        }
+      }
+      const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : band;
+      let raw: RgbCrop | null = null;
+      try {
+        raw = runFill(solverAlpha, ring);
+      } catch (error) {
+        if (!(error instanceof SourceUnavailableError) || !grewHole) throw error;
+      }
+      if (!raw) {
+        patch = runFill(alpha, band);
+      } else {
+        let fallback = raw;
+        if (grewHole) {
+          try {
+            fallback = runFill(alpha, band);
+          } catch (error) {
+            if (!(error instanceof SourceUnavailableError)) throw error;
+          }
+        }
+        const output = fallback.data.slice();
+        const previewAlpha = alpha.slice();
+        for (let i = 0; i < alpha.length; i++) {
+          const prior = alpha[i]!;
+          const fraction = edge.fraction[i]!;
+          if (!edge.fitted[i] || prior) continue;
+          if (!fraction) {
+            previewAlpha[i] = 0;
+            continue;
+          }
+          const offset = i * 4;
+          if (edge.separated[i]) {
+            compositeMatteEdge(crop.data, edge.foreground.data, raw.data, output, offset, fraction / 255);
+          } else {
+            output.set(raw.data.subarray(offset, offset + 4), offset);
+          }
+          previewAlpha[i] = 255;
+        }
+        alpha = previewAlpha;
+        patch = { ...raw, data: output };
+      }
+    }
+  } else {
+    patch = runFill(alpha, matte.band);
+  }
+  return compositeDetailTransferPatch({
+    destination,
+    roi: matte.roi,
+    alpha,
+    band: matte.band,
+    patch,
+    workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
+    detail,
+    inwardFeatherPx: 0,
+  }).raster;
 }

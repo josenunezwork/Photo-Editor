@@ -3,7 +3,8 @@
 from zlib import crc32
 
 import numpy as np
-from scipy import fft, ndimage, signal, spatial
+from scipy import fft, ndimage, signal, sparse, spatial
+from scipy.sparse.linalg import spsolve
 
 _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
 _MEASURED_REMOVAL_VENT_GUARD = False
@@ -262,6 +263,359 @@ def _removal_has_periodic_vent_pattern(rgb, mask):
     return False
 
 
+def _removal_rgb_to_lab_u8(rgb_u8):
+    helper = globals().get("_uot_rgb_to_lab_u8")
+    if callable(helper):
+        return helper(rgb_u8)
+    s = rgb_u8.astype(np.float32) / 255.0
+    lin = np.where(s <= 0.04045, s / 12.92, ((s + 0.055) / 1.055) ** 2.4)
+    r, g, b = lin[..., 0], lin[..., 1], lin[..., 2]
+    t0, k = np.float32(216.0 / 24389.0), np.float32(24389.0 / 27.0)
+    f = lambda v: np.where(v > t0, np.cbrt(v), (k * v + 16.0) / 116.0)
+    fx = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047)
+    fy = f(0.2126729 * r + 0.7151522 * g + 0.0721750 * b)
+    fz = f((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883)
+    return 116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)
+
+
+def _removal_preclean_ink_chroma_cone(source, mask):
+    """Strip 18-degree ink-cone chroma bleed in the 1..5 px exterior collar on a read-only copy."""
+    opaque = source[..., 3] >= 240
+    dist = ndimage.distance_transform_edt(~mask)
+    outer = (dist > 6.0) & (dist <= 24.0) & opaque
+    if int(outer.sum()) < 24:
+        return source, 0
+    core = ndimage.binary_erosion(mask, iterations=1) & opaque
+    if int(core.sum()) < 8:
+        core = mask & opaque
+    if int(core.sum()) < 8:
+        return source, 0
+
+    _, a_ch, b_ch = _removal_rgb_to_lab_u8(source[..., :3])
+    a_bg = float(np.median(a_ch[outer]))
+    b_bg = float(np.median(b_ch[outer]))
+    da_core = a_ch[core] - a_bg
+    db_core = b_ch[core] - b_bg
+    c_core = np.hypot(da_core, db_core)
+    sel = c_core >= max(12.0, float(np.percentile(c_core, 55)))
+    if int(sel.sum()) < 8:
+        return source, 0
+    da_ink = float(np.median(da_core[sel]))
+    db_ink = float(np.median(db_core[sel]))
+    mag_ink = float(np.hypot(da_ink, db_ink))
+    if mag_ink < 14.0:
+        return source, 0
+    ua, ub = da_ink / mag_ink, db_ink / mag_ink
+
+    proj_outer = (a_ch[outer] - a_bg) * ua + (b_ch[outer] - b_bg) * ub
+    ring_p99 = float(np.percentile(proj_outer, 99))
+    collar = (dist > 0.0) & (dist <= 5.0) & opaque
+    if not np.any(collar):
+        return source, 0
+    cy, cx = np.nonzero(collar)
+    da_c = a_ch[cy, cx] - a_bg
+    db_c = b_ch[cy, cx] - b_bg
+    proj_c = da_c * ua + db_c * ub
+    perp_c = np.abs(-da_c * ub + db_c * ua)
+    # 18-degree half-angle cone: tan(18 deg) = 0.3249.
+    in_cone = (proj_c > max(10.0, ring_p99 + 8.0)) & (perp_c <= 0.325 * proj_c)
+    if not np.any(in_cone):
+        return source, 0
+
+    rgb_f = source[..., :3].astype(np.float32)
+    c_bg = np.median(rgb_f[outer], axis=0)
+    c_ink = np.median(rgb_f[core][sel], axis=0)
+    # Project strictly in the zero-mean chroma subspace so luminance edges stay invariant.
+    d_chr = (c_ink - c_bg) - float((c_ink - c_bg).mean())
+    n_chr = float(np.linalg.norm(d_chr))
+    if n_chr < 10.0:
+        return source, 0
+    u_chr = d_chr / n_chr
+    clean_cap = float(np.percentile((rgb_f[outer] - c_bg[None, :]) @ u_chr, 95))
+    fy, fx = cy[in_cone], cx[in_cone]
+    col_rgb = rgb_f[fy, fx]
+    excess = np.maximum(0.0, ((col_rgb - c_bg[None, :]) @ u_chr) - clean_cap)
+    active = excess > 0.5
+    if not np.any(active):
+        return source, 0
+    work = source.copy()
+    cleaned = np.clip(np.rint(col_rgb[active] - excess[active, None] * u_chr[None, :]), 0, 255).astype(np.uint8)
+    work[fy[active], fx[active], :3] = cleaned
+    return work, int(active.sum())
+
+
+def _removal_verified_periodic_donor(source, mask):
+    """Exterior-ring verified translational/periodic donor solver when donor_inpaint is not in globals."""
+    rgba = np.asarray(source, dtype=np.uint8)
+    h, w = mask.shape
+    opaque = rgba[..., 3] >= 240
+    mask_bool = mask & opaque
+    invalid = mask_bool | ~opaque
+    output = rgba.copy()
+    empty = {
+        "pixels": output,
+        "measurements": {
+            "donorApplied": 0, "donorVerified": 0, "donorPeriodic": 0,
+            "donorShiftX": 0.0, "donorShiftY": 0.0, "donorRingMae": 255.0, "donorRingGradMae": 255.0,
+        },
+    }
+    if not np.any(mask_bool):
+        return empty
+    ys_m, xs_m = np.nonzero(mask_bool)
+    my0, my1 = int(ys_m.min()), int(ys_m.max()) + 1
+    mx0, mx1 = int(xs_m.min()), int(xs_m.max()) + 1
+    mh, mw = my1 - my0, mx1 - mx0
+    rw = max(8, min(max(16, min(48, int(round(max(mh, mw) * 0.75)))), max(8, min(h - mh, w - mw) // 2 + 12)))
+    ty0, ty1 = max(0, my0 - rw), min(h, my1 + rw)
+    tx0, tx1 = max(0, mx0 - rw), min(w, mx1 + rw)
+
+    dist_out = ndimage.distance_transform_edt(~mask_bool)
+    ring = (dist_out > 1.0) & (dist_out <= float(rw)) & opaque
+    if int(ring.sum()) < 24:
+        ring = (dist_out > 0.0) & (dist_out <= float(max(rw, 16))) & opaque
+    ring_ys, ring_xs = np.nonzero(ring)
+    if ring_ys.size < 12:
+        return empty
+    inner_rw = min(rw, 16)
+    inner_ring = (dist_out > 1.0) & (dist_out <= float(inner_rw)) & opaque
+    if int(inner_ring.sum()) < 24:
+        inner_ring = ring
+
+    rgb_f = rgba[..., :3].astype(np.float32)
+    sigma_hp = float(max(3.5, min(8.0, min(mh, mw) * 0.18)))
+    low_f = np.stack([ndimage.gaussian_filter(rgb_f[..., c], sigma=sigma_hp) for c in range(3)], axis=-1)
+    high_f = rgb_f - low_f
+    luma = 0.2126 * rgb_f[..., 0] + 0.7152 * rgb_f[..., 1] + 0.0722 * rgb_f[..., 2]
+    gx_f = (ndimage.sobel(luma, axis=1) / 8.0).astype(np.float32)
+    gy_f = (ndimage.sobel(luma, axis=0) / 8.0).astype(np.float32)
+
+    w_ring = np.where(ring[ty0:ty1, tx0:tx1], 1.0 / (1.0 + 0.12 * dist_out[ty0:ty1, tx0:tx1]), 0.0).astype(np.float64)
+    w_sum = float(w_ring.sum())
+    if w_sum <= 1e-6:
+        return empty
+    pad_s = max(12, min(28, min(h, w) // 3))
+    valid_img = np.pad((~invalid).astype(np.float64), ((pad_s, pad_s), (pad_s, pad_s)), mode="constant")
+    corr = lambda im, ker: signal.fftconvolve(im, ker[::-1, ::-1], mode="valid")
+    valid_w = corr(valid_img, w_ring)
+    ssd = np.zeros_like(valid_w)
+    for feat, wt in ((high_f, 1.0), (low_f, 0.18)):
+        for c in range(3):
+            raw_c = feat[..., c].astype(np.float64)
+            tpl_c = raw_c[ty0:ty1, tx0:tx1]
+            img_c = np.pad(raw_c, ((pad_s, pad_s), (pad_s, pad_s)), mode="constant") * valid_img
+            ssd += wt * np.maximum(0.0, corr(img_c * img_c, w_ring) - 2.0 * corr(img_c, w_ring * tpl_c) + corr(valid_img, w_ring * tpl_c * tpl_c))
+    for g_raw in (gx_f, gy_f):
+        g64 = g_raw.astype(np.float64)
+        tpl_g = g64[ty0:ty1, tx0:tx1]
+        img_g = np.pad(g64, ((pad_s, pad_s), (pad_s, pad_s)), mode="constant") * valid_img
+        ssd += 0.45 * np.maximum(0.0, corr(img_g * img_g, w_ring) - 2.0 * corr(img_g, w_ring * tpl_g) + corr(valid_img, w_ring * tpl_g * tpl_g))
+    score_map = np.sqrt(np.maximum(0.0, ssd / np.maximum(1e-6, 3.0 * valid_w)))
+
+    invalid_pad = np.pad(invalid.astype(np.float32), ((pad_s, pad_s), (pad_s, pad_s)), mode="constant", constant_values=1.0)
+    overlap = corr(invalid_pad, mask_bool[ty0:ty1, tx0:tx1].astype(np.float32))
+    oy, ox = ty0 + pad_s, tx0 + pad_s
+    ring_rgb = rgb_f[ring_ys, ring_xs].astype(np.float64)
+    ring_gx = gx_f[ring_ys, ring_xs].astype(np.float64)
+    ring_gy = gy_f[ring_ys, ring_xs].astype(np.float64)
+
+    def sample_rgb(ys, xs, dy, dx):
+        sy = np.clip(ys.astype(np.float64) + dy, 0.0, h - 1.0001)
+        sx = np.clip(xs.astype(np.float64) + dx, 0.0, w - 1.0001)
+        y0, x0 = np.floor(sy).astype(np.int32), np.floor(sx).astype(np.int32)
+        y1, x1 = np.minimum(h - 1, y0 + 1), np.minimum(w - 1, x0 + 1)
+        ty, tx = (sy - y0)[:, None], (sx - x0)[:, None]
+        return ((rgb_f[y0, x0] * (1.0 - tx) + rgb_f[y0, x1] * tx) * (1.0 - ty)
+                + (rgb_f[y1, x0] * (1.0 - tx) + rgb_f[y1, x1] * tx) * ty)
+
+    def eval_shift(dy, dx):
+        sy, sx = np.rint(ring_ys + dy).astype(np.int32), np.rint(ring_xs + dx).astype(np.int32)
+        ok = (sy >= 0) & (sy < h) & (sx >= 0) & (sx < w)
+        idx = np.flatnonzero(ok)
+        use = idx[~invalid[sy[idx], sx[idx]]]
+        if use.size < max(12, ring_ys.size // 4):
+            return 1e9, 1e9, 1e9
+        diffs = ring_rgb[use] - sample_rgb(ring_ys[use], ring_xs[use], dy, dx)
+        med = np.clip(np.median(diffs, axis=0), -42.0, 42.0)
+        rmae = float(np.mean(np.abs(diffs - med[None, :])))
+        gmae = float(np.mean(np.abs(ring_gx[use] - gx_f[sy[use], sx[use]]) + np.abs(ring_gy[use] - gy_f[sy[use], sx[use]]))) * 0.5
+        return rmae + 0.70 * gmae + 0.08 * float(np.mean(np.abs(med))), rmae, gmae
+
+    def top_minima(valid_map, min_sep):
+        work = np.where(valid_map, score_map, np.inf)
+        out = []
+        sh, sw = work.shape
+        for _ in range(16):
+            fi = int(np.argmin(work))
+            v = float(work.ravel()[fi])
+            if not np.isfinite(v):
+                break
+            iy, ix = divmod(fi, sw)
+            out.append((iy - oy, ix - ox))
+            work[max(0, iy - min_sep):min(sh, iy + min_sep + 1), max(0, ix - min_sep):min(sw, ix + min_sep + 1)] = np.inf
+        return out
+
+    def harmonic_fill(donor_crop, target_crop, mask_crop, ring_crop):
+        ch, cw = mask_crop.shape
+        my, mx = np.nonzero(mask_crop)
+        nm = my.size
+        ry, rx = np.nonzero(ring_crop & ~mask_crop)
+        med = np.median(target_crop[ry, rx] - donor_crop[ry, rx], axis=0) if ry.size >= 8 else np.zeros(3)
+        if nm > 90_000:
+            out_c = target_crop.copy()
+            out_c[my, mx] = np.clip(donor_crop[my, mx] + med[None, :], 0.0, 255.0)
+            return out_c
+        idx_map = np.full((ch, cw), -1, dtype=np.int32)
+        idx_map[my, mx] = np.arange(nm, dtype=np.int32)
+        lam = 0.02
+        rows, cols, vals = [], [], []
+        rhs = np.broadcast_to(med * lam, (nm, 3)).copy()
+        diag = np.full(nm, lam, dtype=np.float64)
+        lo, hi = med - 22.0, med + 22.0
+        for d_y, d_x in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            ny, nx = my + d_y, mx + d_x
+            inb = (ny >= 0) & (ny < ch) & (nx >= 0) & (nx < cw)
+            si = np.flatnonzero(inb)
+            nbr = idx_map[ny[si], nx[si]]
+            is_i = nbr >= 0
+            diag[si[is_i]] += 1.0
+            rows.append(si[is_i]); cols.append(nbr[is_i]); vals.append(np.full(int(is_i.sum()), -1.0))
+            if np.any(~is_i):
+                bs = si[~is_i]
+                diff = np.clip(target_crop[ny[bs], nx[bs]] - donor_crop[ny[bs], nx[bs]], lo[None, :], hi[None, :])
+                diag[bs] += 1.0
+                rhs[bs] += diff
+        mat = sparse.csc_matrix((np.concatenate([diag, *vals]), (np.concatenate([np.arange(nm), *rows]), np.concatenate([np.arange(nm), *cols]))), shape=(nm, nm))
+        out_c = target_crop.copy()
+        for c in range(3):
+            out_c[my, mx, c] = np.clip(donor_crop[my, mx, c] + spsolve(mat, rhs[:, c]), 0.0, 255.0)
+        return out_c
+
+    pad_c = max(4, min(14, inner_rw))
+    cy0, cy1 = max(0, my0 - pad_c), min(h, my1 + pad_c)
+    cx0, cx1 = max(0, mx0 - pad_c), min(w, mx1 + pad_c)
+    mask_crop = mask_bool[cy0:cy1, cx0:cx1]
+    ring_crop = inner_ring[cy0:cy1, cx0:cx1]
+    target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
+
+    # 1. Try disjoint single-shift verified donor with 0.25 px phase refinement.
+    valid_single = (overlap < 0.25) & (valid_w >= 0.25 * w_sum)
+    if 0 <= oy < valid_single.shape[0] and 0 <= ox < valid_single.shape[1]:
+        valid_single[oy, ox] = False
+    best_s = (1e9, 1e9, 1e9, 0.0, 0.0)
+    for dy0, dx0 in top_minima(valid_single, max(10, min(mh, mw) // 4)):
+        m0 = eval_shift(float(dy0), float(dx0))
+        if m0[0] < best_s[0]:
+            best_s = (m0[0], m0[1], m0[2], float(dy0), float(dx0))
+    if best_s[0] < 1e8:
+        b_sc, b_rm, b_gm, b_dy, b_dx = best_s
+        for sdy in (-0.5, -0.25, 0.0, 0.25, 0.5):
+            for sdx in (-0.5, -0.25, 0.0, 0.25, 0.5):
+                if sdy == 0.0 and sdx == 0.0:
+                    continue
+                cy_t, cx_t = ys_m + b_dy + sdy, xs_m + b_dx + sdx
+                if np.any((cy_t < 0) | (cx_t < 0) | (cy_t > h - 1) | (cx_t > w - 1)):
+                    continue
+                y0t, y1t = np.floor(cy_t).astype(int), np.ceil(cy_t).astype(int)
+                x0t, x1t = np.floor(cx_t).astype(int), np.ceil(cx_t).astype(int)
+                if np.any(invalid[y0t, x0t] | invalid[y0t, x1t] | invalid[y1t, x0t] | invalid[y1t, x1t]):
+                    continue
+                ms = eval_shift(b_dy + sdy, b_dx + sdx)
+                if ms[0] < b_sc:
+                    b_sc, b_rm, b_gm, b_dy, b_dx = ms[0], ms[1], ms[2], b_dy + sdy, b_dx + sdx
+        if b_rm <= 18.0 and b_gm <= 12.0:
+            cys, cxs = np.mgrid[cy0:cy1, cx0:cx1]
+            donor_crop = sample_rgb(cys.ravel(), cxs.ravel(), b_dy, b_dx).reshape(target_crop.shape)
+            blended = harmonic_fill(donor_crop, target_crop, mask_crop, ring_crop)
+            output[cy0:cy1, cx0:cx1, :3][mask_crop] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)[mask_crop]
+            return {
+                "pixels": output,
+                "measurements": {
+                    "donorApplied": 1, "donorVerified": 1, "donorPeriodic": 0,
+                    "donorShiftX": round(b_dx, 3), "donorShiftY": round(b_dy, 3),
+                    "donorRingMae": round(b_rm, 3), "donorRingGradMae": round(b_gm, 3),
+                },
+            }
+
+    # 2. Bidirectional phase-verified causal periodic propagation fallback.
+    py_g, px_g = np.mgrid[0:score_map.shape[0], 0:score_map.shape[1]]
+    valid_per = (np.hypot(py_g - oy, px_g - ox) >= 4.0) & (valid_w >= 0.25 * w_sum)
+    best_p = (1e9, 1e9, 1e9, 0, 0)
+    for dy_p, dx_p in top_minima(valid_per, 10):
+        mp = eval_shift(float(dy_p), float(dx_p))
+        if mp[0] < best_p[0]:
+            best_p = (mp[0], mp[1], mp[2], dy_p, dx_p)
+    _, p_rm, p_gm, dy_p, dx_p = best_p
+    if p_rm <= 18.0 and p_gm <= 12.0:
+        mask_idx = ys_m * w + xs_m
+        def trace(sdy, sdx):
+            ny, nx = ys_m + sdy, xs_m + sdx
+            inb = (ny >= 0) & (ny < h) & (nx >= 0) & (nx < w)
+            links = np.arange(h * w + 1, dtype=np.int32)
+            links[:-1][invalid.ravel()] = -1
+            links[-1] = -1
+            links[mask_idx] = np.where(inb, ny * w + nx, -1)
+            while True:
+                prev = links[mask_idx]
+                nxt = links[prev]
+                if np.array_equal(nxt, prev):
+                    return nxt
+                links[mask_idx] = nxt
+        fwd, bwd = trace(dy_p, dx_p), trace(-dy_p, -dx_p)
+        if not (np.any(fwd < 0) or np.any(bwd < 0)):
+            flat = rgb_f.reshape(-1, 3)
+            blocked = invalid.ravel()
+            def agrees(a_i, b_i):
+                d = flat[a_i] - flat[b_i]
+                d -= np.clip(np.median(d, axis=0), -42.0, 42.0)
+                return bool(np.all(np.abs(d).mean(axis=1) <= 18.0))
+            ok = agrees(fwd, bwd)
+            for origins, step in ((fwd, 1), (bwd, -1)):
+                if not ok:
+                    break
+                anchors = np.unique(origins)
+                minimum = max(24, (anchors.size + 3) // 4)
+                ay, ax = np.divmod(anchors, w)
+                ay, ax = ay + step * dy_p, ax + step * dx_p
+                inb = (ay >= 0) & (ay < h) & (ax >= 0) & (ax < w)
+                use = np.flatnonzero(inb)
+                sh_i = ay[use] * w + ax[use]
+                orig = ~blocked[sh_i]
+                if np.count_nonzero(orig) < minimum or not agrees(anchors[use[orig]], sh_i[orig]):
+                    ok = False
+            if ok:
+                use_f = np.abs(fwd - mask_idx) <= np.abs(bwd - mask_idx)
+                origins = np.where(use_f, fwd, bwd)
+                donor_crop = target_crop.copy()
+                donor_crop[mask_crop] = flat[origins]
+                blended = harmonic_fill(donor_crop, target_crop, mask_crop, ring_crop)
+                output[cy0:cy1, cx0:cx1, :3][mask_crop] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)[mask_crop]
+                return {
+                    "pixels": output,
+                    "measurements": {
+                        "donorApplied": 1, "donorVerified": 1, "donorPeriodic": 1,
+                        "donorShiftX": float(dx_p), "donorShiftY": float(dy_p),
+                        "donorRingMae": round(p_rm, 3), "donorRingGradMae": round(p_gm, 3),
+                    },
+                }
+    return empty
+
+
+def _removal_delegate_periodic_vent(source, mask, output, measurements):
+    """Pre-clean collar ink chroma cone and delegate periodic vent/louver fills to verified donor_inpaint."""
+    measurements["ventGuardTriggered"] = 1
+    work_source, precleaned = _removal_preclean_ink_chroma_cone(source, mask)
+    measurements["chromaPrecleanPixels"] = precleaned
+    donor_fn = globals().get("donor_inpaint")
+    res = donor_fn(work_source, mask, require_verified=True) if callable(donor_fn) else _removal_verified_periodic_donor(work_source, mask)
+    dm = res["measurements"]
+    if dm.get("donorApplied") == 1 and dm.get("donorVerified", 0) == 1:
+        output[mask, :3] = res["pixels"][mask, :3]
+        measurements.update(dm, removalMethod=3, ventDonorDelegated=1)
+        return True
+    measurements["ventDonorDelegated"] = 0
+    return False
+
+
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -302,7 +656,8 @@ def edit(images, context):
                 return finish("No mark found to remove.")
             # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank when the guard is enabled.
             if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
-                measurements["ventGuardTriggered"] = 1
+                if _removal_delegate_periodic_vent(source, mask, output, measurements):
+                    return finish("Reconstructed repeating vent or louver pattern via verified periodic donor.")
                 return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
             patched, shaded = _removal_surface_faithful_fill(
                 rgb, mask, uniform_ring, fill_med, directional_grain=_removal_directional_grain
@@ -341,11 +696,12 @@ def edit(images, context):
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
 
+    if opaque and _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):
+        if _removal_delegate_periodic_vent(source, mask, output, measurements):
+            return finish("Reconstructed repeating vent or louver pattern via verified periodic donor.")
+        return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
     inpaint = globals().get("inpaint_local_region")
     if opaque and _MEASURED_REMOVAL_INPAINT_QUALIFIED and callable(inpaint):
-        if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):
-            measurements["ventGuardTriggered"] = 1
-            return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
         result = inpaint(source, mask)
         output[mask, :3] = result["pixels"][mask, :3]
         measurements.update(result["measurements"], removalMethod=3)

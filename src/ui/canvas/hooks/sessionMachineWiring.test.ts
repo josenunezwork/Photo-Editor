@@ -81,7 +81,17 @@ function factoryRegion(): string {
 }
 
 function scopedRasterHelperRegion(): string {
-  return sliceRequired(source, 'function applyScopedRasterFrame', 'interface CloneBeginPorts');
+  return sliceRequired(source, 'export function applyCloneFrame', 'interface CloneBeginPorts');
+}
+
+/** Smudge's and Blur/Sharpen's frame flushes and async history commits. */
+function rasterFrameFlushHelperRegion(): string {
+  return sliceRequired(source, 'function flushSmudgeSession', 'function brushOptionsForRasterEffect');
+}
+
+/** The Blur/Sharpen frame and history helpers that left the machine definition. */
+function convolveFrameHelperRegion(): string {
+  return sliceRequired(source, 'function flushConvolveSession', 'function brushOptionsForRasterEffect');
 }
 
 function rasterBrushOptionsHelperRegion(): string {
@@ -243,6 +253,9 @@ describe('raster session-machine behavior wiring', () => {
 
   it('materially shrinks the four parameterizations without hiding extracted behavior helpers', () => {
     const names = ['Clone', 'Convolve', 'Smudge', 'Liquify'] as const;
+    // Blur/Sharpen's frame flush, written-tile history and async commit are
+    // per-tool behavior like Smudge's `flushSmudgeSession`, which these regions
+    // never counted either; the shared machinery stays measured below.
     const currentLines = names.reduce(
       (total, name) => total + physicalLineSpan(machineDefinitionRegion(name)) + physicalLineSpan(machineAdapterRegion(name)),
       physicalLineSpan(scopedRasterHelperRegion())
@@ -253,7 +266,10 @@ describe('raster session-machine behavior wiring', () => {
     // that new behavior explicitly rather than treating it as duplicated Clone
     // machinery; the original refactor must still save at least 30 lines.
     const healingEntry = sliceRequired(phaseRegion('Clone', 'begin'), "if (mode === 'heal')", 'return cloneSessionMachine.begin');
-    const existingMachineLines = currentLines - physicalLineSpan(healingEntry);
+    // Liquify's footprint tile history is new behavior as well: it replaced a
+    // one-line full-snapshot plan, so it still counts as that one line.
+    const liquifyFootprintHistory = sliceRequired(machineDefinitionRegion('Liquify'), '// The warp copies every texel', '\n});');
+    const existingMachineLines = currentLines - physicalLineSpan(healingEntry) - physicalLineSpan(liquifyFootprintHistory);
     // Clone now owns GPU source retention and first-frame regional sampling.
     // Include that added behavior in the coordinator's measured line budget.
     expect(existingMachineLines).toBeLessThanOrEqual(540);
@@ -312,14 +328,14 @@ describe('raster session-machine behavior wiring', () => {
     ['Clone', 'continue', '[applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
     ['Clone', 'finish', '[applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
     ['Convolve', 'begin', '[applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
-    ['Convolve', 'continue', '[applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]'],
-    ['Convolve', 'finish', '[applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
+    ['Convolve', 'continue', '[applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.brushSmoothing]'],
+    ['Convolve', 'finish', '[applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget]'],
     ['Smudge', 'begin', '[applyImageReplaceScoped, compositorRef, copyTarget, getDrawableTarget, smudgeOptions, smudgeRef]'],
     ['Smudge', 'continue', '[applyImageReplaceScoped, getDrawableTarget, smudgeOptions, smudgeRef, toolOptions.brushSmoothing]'],
     ['Smudge', 'finish', '[applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]'],
     ['Liquify', 'begin', '[applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef]'],
     ['Liquify', 'continue', '[applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef]'],
-    ['Liquify', 'finish', '[commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget]'],
+    ['Liquify', 'finish', '[commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, liquifyRef, planTileHistory, restoreTarget]'],
   ] as const)('keeps the %s %s callback dependency surface', (name, phase, dependencies) => {
     expect(phaseRegion(name, phase)).toContain(dependencies);
   });
@@ -390,7 +406,7 @@ describe('raster session-machine behavior wiring', () => {
 
   it('preserves Convolve scoped replacement, fallback accounting, and dynamic label', () => {
     const convolve = machineRegion('Convolve');
-    const convolveImplementation = `${scopedRasterHelperRegion()}\n${convolve}`;
+    const convolveImplementation = `${convolveFrameHelperRegion()}\n${convolve}`;
 
     for (const token of [
       'readLayerPixelsSrgb',
@@ -400,7 +416,7 @@ describe('raster session-machine behavior wiring', () => {
       "kind: 'smoothed'",
       "continueExtent: 'identity'",
       "'Blur stroke' : 'Sharpen stroke'",
-      'regionTileRects',
+      'convolveWrittenTileRects(session)',
       '{ consumesFreshCanvas: true }',
     ]) {
       expect(convolveImplementation).toContain(token);
@@ -411,7 +427,7 @@ describe('raster session-machine behavior wiring', () => {
 
   it('preserves Smudge pickup updates, dirty footprint, and fixed label', () => {
     const smudge = machineRegion('Smudge');
-    const smudgeImplementation = `${scopedRasterHelperRegion()}\n${smudge}`;
+    const smudgeImplementation = `${rasterFrameFlushHelperRegion()}\n${smudge}`;
 
     for (const token of [
       'readLayerPixelsSrgb',
@@ -432,7 +448,7 @@ describe('raster session-machine behavior wiring', () => {
     expect(smudge).not.toContain('filterTileRectsByCoverage');
   });
 
-  it('preserves Liquify stale-backup cleanup, dimensional fence, warp, and full history', () => {
+  it('preserves Liquify stale-backup cleanup, dimensional fence, warp, and footprint tile history', () => {
     const liquify = machineRegion('Liquify');
     const liquifyImplementation = `${factoryRegion()}\n${liquify}`;
 
@@ -448,10 +464,14 @@ describe('raster session-machine behavior wiring', () => {
       'target.height !== session.height',
       "kind: 'direct'",
       "'Liquify'",
+      'liquifyFieldPixelBounds(session.field, target.width, target.height)',
+      "if (!footprint) return { kind: 'discard' }",
+      'ports.planTileHistory(target, session.backupId, regionTileRects(footprint, target.width, target.height))',
     ]) {
       expect(liquifyImplementation).toContain(token);
     }
     expectFinalId(liquify, 'liquify-final');
+    // A footprint too large for tiles still falls back to the full snapshot.
     expect(liquifyImplementation).toContain('fullLayerHistoryBytes');
     expect(liquify).not.toContain('{ consumesFreshCanvas: true }');
   });

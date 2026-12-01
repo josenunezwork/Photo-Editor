@@ -407,6 +407,7 @@ import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats'
 import {
   clampRectToDocument,
   layerRect,
+  normalizedRect,
   rectHasArea,
   transformCorners,
   transformEdgeMidpoints,
@@ -4351,7 +4352,10 @@ export function CanvasView() {
         context.lineWidth = 1;
         context.strokeStyle = '#5a98ff';
         strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
-        drawRectMeasurement(interaction.rect);
+        // A line's drag box is signed so the line keeps its direction; the
+        // readout measures the box it spans.
+        const box = interaction.rect;
+        drawRectMeasurement(normalizedRect({ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }, false, false));
       } else if (interaction?.type === 'pen') {
         const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
 

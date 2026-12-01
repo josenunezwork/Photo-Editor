@@ -14,6 +14,7 @@ import type { PointShape, RectShape, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
+import type { ConvolveMode } from '@/tools/paint/convolve';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
 import type { LiquifyField } from '@/tools/paint/liquify';
@@ -123,6 +124,21 @@ export interface CloneSession {
   wholeDrawableRewrite?: boolean;
 }
 
+/**
+ * Display-frame coalescing for a CPU raster gesture (Blur/Sharpen, Smudge): the
+ * first frame uploads at once, later samples queue one flush for the next
+ * display frame, and release settles it synchronously.
+ */
+export interface RasterFrameFlush {
+  flushedOnce: boolean;
+  pendingFrameFlush: boolean;
+  dirtyRef: { current: boolean };
+  scheduleFrameFlush?: (flush: () => void) => void;
+  presentNow?: () => void;
+  pendingAsyncCommitRef?: { current: { settleSync: () => void; cancel: () => void } | null };
+  isActive: () => boolean;
+}
+
 export interface ConvolveSession {
   pointerId: number;
   layerId: string;
@@ -130,10 +146,34 @@ export interface ConvolveSession {
   height: number;
   backupId: string;
   stroke: BrushStroke;
+  /**
+   * Fixed at press: frames convolve only the pixels whose coverage changed, so a
+   * mode or rate read per frame would leave one stroke in two styles.
+   */
+  mode: ConvolveMode;
+  rate: number;
+  /**
+   * Stroke-start pixels read from the backup on demand, so a press never reads
+   * the whole photo back. Absent when the compositor cannot provide one; then
+   * `sourcePixels` holds a whole-layer readback instead of an empty buffer.
+   */
+  sourceSnapshot?: ReturnType<Compositor['createRasterStrokeSource']>;
+  /** Tile cache over `sourceSnapshot`, created by the first frame and dropped with the session. */
+  sourceTileCache?: CloneSourceTileCache;
   sourcePixels: PixelBuffer;
-  outputPixels: Uint8Array;
+  /** Rect-packed output and coverage reused across frames; grown, never shrunk. */
+  frameBuffer?: Uint8Array;
+  coverageBuffer?: Float32Array;
+  /**
+   * Keys of the history tiles (`RASTER_HISTORY_TILE_SIZE` grid, row-major) the
+   * frames wrote. Frames upload only the pixels whose coverage changed, so
+   * these tiles, not every tile under the stroke's bounding box, hold all of
+   * the gesture's changes.
+   */
+  writtenTiles: Set<number>;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  frameFlush?: RasterFrameFlush | null;
   /**
    * True once any frame of this gesture had to rewrite the whole drawable from
    * its 8-bit buffer because the region seam was unavailable. Out-of-stroke
@@ -153,15 +193,7 @@ export interface SmudgeSession {
   sourceSnapshot?: ReturnType<Compositor['createRasterStrokeSource']>;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
-  frameFlush?: {
-    flushedOnce: boolean;
-    pendingFrameFlush: boolean;
-    dirtyRef: { current: boolean };
-    scheduleFrameFlush?: (flush: () => void) => void;
-    presentNow?: () => void;
-    pendingAsyncCommitRef?: { current: { settleSync: () => void; cancel: () => void } | null };
-    isActive: () => boolean;
-  } | null;
+  frameFlush?: RasterFrameFlush | null;
   /** See {@link ConvolveSession.wholeDrawableRewrite}. */
   wholeDrawableRewrite?: boolean;
 }
@@ -252,6 +284,12 @@ export interface TransformInteraction {
   corners?: TransformCorners;
   /** Which corner or edge the drag grabbed. */
   handleIndex?: number;
+  /**
+   * Box-scale presses only: the press in client pixels, kept until the pointer
+   * travels past click jitter. While it is set the press is still a click and
+   * `rect` is the layer's own box, so releasing or pressing Enter changes nothing.
+   */
+  pendingPressClient?: LocalPoint;
 }
 
 /*
@@ -300,7 +338,9 @@ interface GradientInteraction {
 /**
  * One Shape-tool drag. Geometry is document-space (a fresh vector layer is
  * document-sized with an identity transform), so
- * `rect` is both the on-screen preview and the committed shape box.
+ * `rect` is both the on-screen preview and the committed shape box. It comes
+ * from `shapeDragRect`: normalized for closed kinds, signed for a line so the
+ * line runs from the press point to the pointer.
  */
 export interface ShapeInteraction {
   type: 'shape';

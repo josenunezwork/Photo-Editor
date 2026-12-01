@@ -12,6 +12,18 @@ import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
+/**
+ * A canvas press hands the canvas the keyboard without the keyboard focus ring.
+ * The person used the pointer, and the `#canvas-workspace:focus-visible` frame
+ * is for Skip to canvas and Esc in Ask. Chromium otherwise carries
+ * :focus-visible over from the text field the press left. lib.dom does not list
+ * `focusVisible` yet, so this widened constant passes it through.
+ */
+export const CANVAS_PRESS_FOCUS: FocusOptions & { readonly focusVisible: false } = {
+  preventScroll: true,
+  focusVisible: false,
+};
+
 export interface StraightPaintPreview {
   anchor: LocalPoint | null;
   endpoint: LocalPoint | null;
@@ -127,7 +139,7 @@ export function useStraightPaintGesture(ports: {
       || !Number.isFinite(point.y) || event.currentTarget !== containerRef.current) { retire(); return null; }
     // Paint owns keyboard modifiers only after native intake has settled any
     // inline text draft. Focus without scrolling before sampling live ownership.
-    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.focus(CANVAS_PRESS_FOCUS);
     live = useEditorStore.getState();
     const layer = activeLayerOf(live.document);
     if (!live.document || !live.resourceBridge || !layer || !basicPaint(live.activeTool)) { retire(); return null; }
