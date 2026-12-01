@@ -8,7 +8,7 @@ import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
-vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
+vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
   subscribe: () => () => undefined,
   get: () => absent,
   discover: vi.fn(async () => {}), connect: vi.fn(async () => {}),
@@ -100,6 +100,7 @@ const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boole
   ['checking', { phase: 'checking', worker: null }, false, []],
   ['absent', { phase: 'absent', worker: null }, false, [COPY.showSetup]],
   ['origin-refused', { phase: 'origin-refused', worker: null }, false, [COPY.copyRestart, COPY.checkAgain]],
+  ['proof-required', { phase: 'proof-required', worker: null }, false, []],
   ['found', { phase: 'found', worker: null }, false, [COPY.connect]],
   ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.showSetup]],
   ['runtime-unavailable', { phase: 'connected', worker: { ...candidateFixtureStatus, runtime: 'unavailable' } }, false, [COPY.showSetup]],

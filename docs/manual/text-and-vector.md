@@ -357,8 +357,8 @@ Saved Type** to reveal its exact chip without applying it.
 
 Duplicate names are disambiguated automatically: saving a second `Headline Type` produces
 `Headline Type 2`, then `Headline Type 3`, and so on. The dialog requires a non-empty name.
-**Retry Save** preserves the original candidate identity and name. If a result is unconfirmed,
-refreshing starts a new candidate and warns that the earlier save may already exist.
+**Retry Save** preserves the original pending save’s identity and name. If a result is unconfirmed,
+refreshing starts a new save and warns that the earlier save may already exist.
 
 Custom styles appear with an accent border and an `×` delete button. Deleting asks for
 confirmation:

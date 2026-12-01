@@ -27,6 +27,7 @@ import { healRegion } from '@/tools/paint/heal';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { CloneSession } from '@/ui/canvas/hooks/interactionTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
@@ -190,7 +191,8 @@ export function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): 
       buffer.fill(0);
       return buffer.subarray(0, bytes);
     }
-    const pixels = session.sourceSnapshot.readRegion(sourceRect);
+    session.sourceTileCache ??= createCloneSourceTileCache(session.sourceSnapshot);
+    const pixels = session.sourceTileCache.readRegion(sourceRect);
     if (!pixels) throw new Error('Could not read the Clone source region.');
     source = pixels;
     origin = sourceRect;

@@ -143,6 +143,74 @@ function samePigment(colour: number | undefined, pigment: number): boolean {
   return [0, 8, 16].every(shift => Math.abs(((colour >> shift) & 255) - ((pigment >> shift) & 255)) <= 1);
 }
 
+/** Dilation supplies context around an ink outline. Coherent chromatic detail needs its own write evidence. */
+export function limitChromaticMarkFringe(
+  data: Uint8Array, core: Uint8Array, alpha: Uint8Array, width: number, height: number, envelope = alpha,
+): boolean {
+  const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
+  const outlines = new Map<number, ReturnType<typeof outlineEvidence>>();
+  const supported = new Map<number, number[]>();
+  const blocked: number[] = [];
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i] || core[i]) continue;
+    const offset = i * 4;
+    const r = data[offset]!, g = data[offset + 1]!, b = data[offset + 2]!;
+    const colour = opaqueColour(data, offset);
+    if (colour < 0 || Math.max(r, g, b) - Math.min(r, g, b) < 24) continue;
+    const x = i % width, y = Math.floor(i / width);
+    for (const [dx, dy] of CARDINAL_DIRECTIONS) {
+      const anchor = index(x - dx, y - dy);
+      if (!core[anchor]) continue;
+      const prior = anchor * 4;
+      const pigment = opaqueColour(data, prior);
+      if (pigment === colour) {
+        const outward = index(x + dx, y + dy);
+        if (!core[outward] && samePigment(opaqueColour(data, outward * 4), pigment)) {
+          blocked.push(i);
+          break;
+        }
+        let outline = outlines.get(pigment);
+        if (!outline) {
+          outline = outlineEvidence(core, Int32Array.from(core, (_, j) => opaqueColour(data, j * 4)), pigment, width, height);
+          outlines.set(pigment, outline);
+          supported.set(pigment, []);
+        }
+        if (outline.supports(i)) supported.get(pigment)!.push(i);
+        else blocked.push(i);
+        break;
+      }
+      // Opposing hue must meet the ink and persist through the full context margin.
+      // A shadow or antialiased transition inside that margin cannot establish another feature.
+      const ar = data[prior]!, ag = data[prior + 1]!, ab = data[prior + 2]!;
+      if (pigment < 0 || (r - g) * (ar - ag) + (g - b) * (ag - ab) + (b - r) * (ab - ar) >= 0) continue;
+      let step = 1;
+      let outward = index(x + dx, y + dy);
+      while (outward >= 0 && envelope[outward] && opaqueColour(data, outward * 4) === colour) {
+        step++;
+        outward = index(x + step * dx, y + step * dy);
+      }
+      if (outward < 0 || step < 2 || envelope[outward] || opaqueColour(data, outward * 4) !== colour) continue;
+      blocked.push(i);
+      break;
+    }
+  }
+  for (const [pigment, additions] of supported) {
+    if (additions.length > outlines.get(pigment)!.perimeter / 8) blocked.push(...additions);
+  }
+  if (blocked.length === 0) return false;
+  for (const i of blocked) alpha[i] = 0;
+  for (let head = 0; head < blocked.length; head++) {
+    const i = blocked[head]!;
+    const colour = opaqueColour(data, i * 4);
+    visitNeighbours(i, width, height, neighbour => {
+      if (!alpha[neighbour] || core[neighbour] || !samePigment(opaqueColour(data, neighbour * 4), colour)) return;
+      alpha[neighbour] = 0;
+      blocked.push(neighbour);
+    });
+  }
+  return true;
+}
+
 /** Recover solid pigment immediately next to actual writes seeded by grounded mark evidence. */
 export function measureMarkCollar(
   footprint: MarkWriteFootprint, core: Uint8Array, admitted: Uint8Array,
