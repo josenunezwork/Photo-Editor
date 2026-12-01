@@ -38,6 +38,7 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
+import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { Component, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
@@ -3016,6 +3017,7 @@ export function CanvasView() {
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         disposeBackup: (backupId) => compositor.disposeBackupResource(backupId),
+        layerMaskMatchesAlpha8: (layerId, width, height, alpha8) => compositor.layerMaskMatchesAlpha8(layerId, width, height, alpha8),
         captureDrawableTiles: (layerId, kind, sourceId, rects, options) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects, options),
         captureDrawableTilePair: (layerId, kind, beforeId, afterId, rects, options) =>
           compositor.captureDrawableTilePair(layerId, kind, beforeId, afterId, rects, options),
@@ -9799,6 +9801,14 @@ export function CanvasView() {
     tabOperationBusyRef,
   });
   const canvasInteractionHandlers = useCanvasInteraction({
+    askSpotPointActive,
+    markAskSpot: point => {
+      const renderer = compositorRef.current;
+      return markAskSpot(point, renderer ? {
+        renderer, preview: previewTransientDocument,
+        awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
+      } : null);
+    },
     straightPaintGesture: straightPaintGesture.gesture,
     zoomRegionGesture: zoomRegionGesture.gesture,
     activeEditTarget,

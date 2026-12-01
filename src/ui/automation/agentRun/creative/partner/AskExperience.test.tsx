@@ -1,4 +1,7 @@
 import { useLibraryStore } from '@/state/libraryStore';
+import { useEditorStore } from '@/state/editorStore';
+import { addLayer, createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -858,6 +861,28 @@ describe('Ask after a request (UX10)', () => {
     expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
   });
 
+  it('answers a spot request with marking instructions when the local handoff is available', () => {
+    const store = useEditorStore.getState;
+    const size = { width: 100, height: 100 };
+    store().setDocument(addLayer(createDocument({ name: 'Photo', ...size }), createRasterLayer({ name: 'Photo', ...size })));
+    const commands = [{ id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true,
+      run: () => store().setActiveTool('heal') }];
+    const onOpenEngine = vi.fn();
+    try {
+      render(<AskExperience {...props({
+        view: creativeAssignmentViewFixtureV1({ currentDraft: null, refusal: 'unsupported', execution: 'idle' }),
+        messages: [{ id: 'spot-1', role: 'user', text: 'Heal these small dust spots' }],
+        editorCommands: commands, getEditorCommands: () => commands, onOpenEngine,
+      })} />);
+      expect(screen.getByText(ASK_COPY.clickSpot)).toBeTruthy();
+      expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
+      expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    } finally {
+      cleanup();
+      store().setDocument(null);
+    }
+  });
+
   it('asks for a revision and offers no engine even when one is available', () => {
     const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
     const onReply = vi.fn();
@@ -1573,20 +1598,10 @@ it('shows the same guarded Undo when returning to a kept photo before its next s
   expect(onUndo).toHaveBeenCalledOnce();
 });
 
-it('keeps engine candidate count in More Options and out of the request composer', () => {
-  const mounted = render(<AskExperience {...props()} />);
-  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-  const group = within(options).getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel });
-  expect(group.closest('form')).toBeNull();
-  expect(group.querySelectorAll('button')).toHaveLength(2);
-  expect(options.open).toBe(false);
-  mounted.rerender(<AskExperience {...props({ view: noSource() })} />);
+it('offers engine setup without advertising a multi-image request', () => {
+  render(<AskExperience {...props()} />);
+  expect(screen.getByText(ASK_COPY.moreOptions)).toBeTruthy();
   expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
-  vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
-  try {
-    mounted.rerender(<AskExperience {...props()} />);
-    expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
-  } finally { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); }
 });
 
 it('mounts engine setup only while More Options is open', () => {

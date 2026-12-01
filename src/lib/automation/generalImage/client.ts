@@ -55,14 +55,17 @@ import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
-import { SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from './spendLedgerProtocol';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
+import { parseGeneralImageWorkerSpendCaps, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE, type GeneralImageWorkerSpendCaps } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 export { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from './errors';
 
 const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
+const MAX_BUSY_RETRIES = 6;
+const REQUEST_ID_HEADER = 'X-Gimpshop-Request-Id';
+class LayerSourceTransportError extends Error {}
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
 
@@ -80,13 +83,32 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 function createTransport(pairingUri: string, onTransportFailure?: () => void) {
-  async function connectedFetch(url: string, init: RequestInit): Promise<Response> {
-    try { return await fetch(url, init); }
-    catch (error) { if (!init.signal?.aborted || init.signal.reason?.name === 'TimeoutError') onTransportFailure?.(); throw error; }
+  let requestReceiptsSupported = false;
+  const taskRequestIds = new Map<string, string>();
+  function correlationHeaders(body: unknown): Record<string, string> {
+    if (!requestReceiptsSupported || !isExactDataRecord(body) || typeof body.taskId !== 'string') return {};
+    const existing = taskRequestIds.get(body.taskId);
+    if (existing) return { [REQUEST_ID_HEADER]: existing };
+    const id = globalThis.crypto.randomUUID();
+    if (taskRequestIds.size >= 64) taskRequestIds.delete(taskRequestIds.keys().next().value!);
+    taskRequestIds.set(body.taskId, id);
+    return { [REQUEST_ID_HEADER]: id };
   }
-  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal) {
+  async function connectedFetch(url: string, init: RequestInit, requestLocal = false): Promise<Response> {
+    try { return await fetch(url, init); }
+    catch (error) {
+      if (requestLocal && !init.signal?.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
+      if (!requestLocal && (!init.signal?.aborted || init.signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
+      throw error;
+    }
+  }
+  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal, requestLocal = false) {
     try { return await reader.read(); }
-    catch (error) { if (!signal.aborted || signal.reason?.name === 'TimeoutError') onTransportFailure?.(); throw error; }
+    catch (error) {
+      if (requestLocal && !signal.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
+      if (!requestLocal && (!signal.aborted || signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
+      throw error;
+    }
   }
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   let binaryTransport = false;
@@ -177,11 +199,12 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     maxBytes: number,
     requestSignal: AbortSignal,
+    requestLocal = false,
   ): Promise<unknown> {
     const chunks: Uint8Array[] = [];
     let size = 0;
     for (;;) {
-      const part = await readPart(reader, requestSignal);
+      const part = await readPart(reader, requestSignal, requestLocal);
       if (part.done) break;
       size += part.value.byteLength;
       if (size > maxBytes) throw new Error('The image worker response exceeds the limit.');
@@ -214,6 +237,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     return decodeImagePacket(packetBytes, fallbackResponseCache);
   }
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>, acceptProfile?: string): Promise<unknown> {
+    const requestLocal = path === 'layer-source' && requestReceiptsSupported;
     const packetInput = body !== null && binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = body === null ? null : packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
@@ -221,6 +245,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     const headers = {
       Authorization: `Bearer ${pairing!.token}`,
+      ...correlationHeaders(body),
       ...(payload === null ? {} : { 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json' }),
       ...(acceptProfile || packet && !onEvent
         ? { Accept: [packet && IMAGE_PACKET_TYPE, acceptProfile, 'application/json'].filter(Boolean).join(', ') } : {}),
@@ -230,7 +255,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         method: payload === null ? 'GET' : 'POST',
         headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: requestSignal,
-      });
+      }, requestLocal);
       if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true;
       const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
       const binaryResponse = response.ok && contentType.startsWith(IMAGE_PACKET_TYPE);
@@ -243,14 +268,14 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       let value: unknown;
       if (binaryResponse) {
         try {
-          value = await readBinaryResponseChecked(reader, maxResponseBytes, requestSignal);
+          value = await readBinaryResponseChecked(reader, maxResponseBytes, requestSignal, requestLocal);
         } finally { await reader.cancel().catch(() => undefined); }
       } else {
         const decoder = new TextDecoder('utf-8', { fatal: true });
         let size = 0; let content = '';
         try {
           for (;;) {
-            const part = await readPart(reader, requestSignal);
+            const part = await readPart(reader, requestSignal, requestLocal);
             if (part.done) break;
             size += part.value.byteLength;
             if (size > maxResponseBytes) throw new Error('The image worker response exceeds the limit.');
@@ -284,7 +309,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         continue;
       }
       // Authoring confirmation is single-use, and the receipt view owns its polling schedule.
-      if (path !== PROJECT_METHOD_AUTHORING.path && !path.startsWith(AUTHORING_RECEIPT_PATH)
+      if (attempt < MAX_BUSY_RETRIES && path !== PROJECT_METHOD_AUTHORING.path && !path.startsWith(AUTHORING_RECEIPT_PATH)
         && path !== PROJECT_CAPABILITY_AUTHORING.path && !path.startsWith(CAPABILITY_AUTHORING_RECEIPT_PATH)
         && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
@@ -298,10 +323,12 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     maxBytes: number,
     requestSignal: AbortSignal,
+    requestLocal = false,
   ): Promise<unknown> {
     try {
-      return await readBinaryPacketBody(reader, maxBytes, requestSignal);
+      return await readBinaryPacketBody(reader, maxBytes, requestSignal, requestLocal);
     } catch (error) {
+      if (error instanceof LayerSourceTransportError) throw error;
       if (error instanceof Error && error.message === 'The image worker response exceeds the limit.') throw error;
       if (requestSignal.aborted) throw error;
       throw new Error('The image worker returned an invalid response.');
@@ -316,6 +343,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(LONG_REQUEST_TIMEOUT_MS)]);
     const headers = {
       Authorization: `Bearer ${pairing!.token}`,
+      ...correlationHeaders(body),
       'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json',
       Accept: packet ? `${IMAGE_PACKET_TYPE}, application/x-ndjson, application/json` : 'application/x-ndjson, application/json',
     };
@@ -364,7 +392,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
           if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
           continue;
         }
-        if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
+        if (attempt < MAX_BUSY_RETRIES && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
           const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
           await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
           continue;
@@ -423,7 +451,11 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     if (value === null) throw new Error(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
     return value;
   }
-  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure, response => { if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true; rememberRasters(response); }) };
+  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure, response => {
+    if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true;
+    requestReceiptsSupported = response.headers.has(REQUEST_ID_HEADER);
+    rememberRasters(response);
+  }) };
 }
 
 export function createProjectMethodAuthoringClient(pairingAddress: string) {
@@ -494,6 +526,21 @@ export function createProjectCapabilityAuthoringClient(pairingAddress: string) {
         throw new Error('The engine returned an invalid step authoring receipt.');
       }
       return result;
+    },
+  };
+}
+
+export function createGeneralImageWorkerCapsClient(pairingUri: string) {
+  const { request, admitted, sendable } = createTransport(pairingUri);
+  return {
+    async read(signal: AbortSignal) {
+      return admitted(parseGeneralImageWorkerSpendCaps(await request('spend/caps', null, signal)));
+    },
+    async save(caps: GeneralImageWorkerSpendCaps, signal: AbortSignal) {
+      const sent = sendable(parseGeneralImageWorkerSpendCaps(caps));
+      const saved = admitted(parseGeneralImageWorkerSpendCaps(await request('spend/caps', sent, signal)));
+      if (saved.sessionMicros !== sent.sessionMicros || saved.dailyMicros !== sent.dailyMicros) throw new Error('The image worker returned different spending limits.');
+      return saved;
     },
   };
 }
@@ -579,7 +626,13 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     async experiment(input, signal) { if (input.localRepairInput !== undefined || input.currentRegionInput !== undefined) sendable(parseGeneralImageExperimentRequest(input)); const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
     async runLayerSource(input, signal) {
       const sent = sendable(parseGeneralImageLayerSourceRequest(input));
-      return admitted(parseGeneralImageLayerSourceResult(await request('layer-source', sent, signal)));
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(GENERAL_IMAGE_LIMITS.taskTimeoutMs)]);
+      const execute = () => request('layer-source', sent, deadline, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      const result = await execute().catch(error => {
+        if (!(error instanceof LayerSourceTransportError) || deadline.aborted) throw error;
+        return execute();
+      });
+      return admitted(parseGeneralImageLayerSourceResult(result));
     },
     async sceneSamQuery(input, signal) {
       const sent = sendable(parseGeneralImageSceneSamRequest(input));
@@ -588,7 +641,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     async imageEdit(input, signal, onPartial) {
       const sent = input.framedInput === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
-        && input.approvedReferenceDigests === undefined ? input : parseGeneralImageServiceRequest(input);
+        && input.approvedReferenceDigests === undefined && input.cropOnly === undefined && input.quality === undefined ? input : parseGeneralImageServiceRequest(input);
       if (!sent) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-request');
       const features = [GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,
         ...(sent.reference ? [GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA] : []),

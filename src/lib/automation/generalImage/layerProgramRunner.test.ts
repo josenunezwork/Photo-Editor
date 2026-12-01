@@ -2,6 +2,7 @@ import { downsampleWholePhotoRgba } from './wholePhotoScale';
 import { adaptResolveMatteForRunner, measureLayerProgramExecution } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { parseLayerProgram } from './layerProgramContract';
 import {
   applyLayerReframe,
@@ -15,7 +16,8 @@ import {
 } from './layerProgramRunner';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
-import { measureFrameMarginsCheck } from './measuredVerification';
+import { evaluateProgramMeasuredChecks, measureFrameMarginsCheck, REFRAME_LAYER_ID } from './measuredVerification';
+import { generalImageFramePreviewSize } from './framing';
 import {
   createSteerEpochFence,
   diffLayerPrograms,
@@ -38,6 +40,7 @@ import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
 import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
 import { registerMarkCollar } from './markCollarRepair';
+import { registerPaidMarkSource } from './paidMarkFootprint';
 
 function makePhoto(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -257,6 +260,73 @@ const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
 };
 
 describe('LayerProgram runner, cache, and slider steering', () => {
+  it.each([
+    { label: 'frame', reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: 0, marginPixels: null, padding: 'auto' }, previewSize: { width: 120, height: 80 }, expected: { width: 241, height: 163 } },
+    { label: 'square frame', reframe: { kind: 'frame', width: 0, height: 0, square: true, margin: 0, marginPixels: null, padding: 'auto' }, previewSize: { width: 241, height: 241 }, expected: { width: 241, height: 241 } },
+    { label: 'straighten', reframe: { kind: 'straighten', width: 0, height: 0, rotationDegrees: 1 }, previewSize: { width: 120, height: 80 }, expected: { width: 241, height: 163 } },
+    { label: 'straighten with width', reframe: { kind: 'straighten', width: 202, height: 0, rotationDegrees: 1 }, previewSize: { width: 202, height: 163 }, expected: { width: 202, height: 163 } },
+  ] as const)('verifies and retains the native requested size for implicit $label', ({ reframe, previewSize, expected }) => {
+    const source = makePhoto(120, 80);
+    const nativeRaster = makePhoto(241, 163);
+    const program: LayerProgram = {
+      programId: 'implicit-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], post: [], reframe, intent: [], queries: [], attempts: [],
+    };
+    const preview = applyLayerReframe(source, reframe, null, 'preview', nativeRaster);
+    const requestedSize = preview.frame?.requestedSize;
+    const measure = (after: Raster, requestedOutputSize = requestedSize) =>
+      evaluateProgramMeasuredChecks({ program, before: source, after, requestedOutputSize, nativeSourceSize: nativeRaster });
+    expect(measure(preview.raster).passedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
+    expect(measure(preview.raster, { width: expected.width - 1, height: expected.height }).failedCheckIds)
+      .toContain(`${REFRAME_LAYER_ID}:output-size`);
+    expect(requestedSize).toEqual(expected);
+    expect(preview.frame?.transform.output).toEqual(previewSize);
+    const publication = renderLayerProgramPublication(nativeRaster, [{ kind: 'frame', frame: preview.frame! }]);
+    expect({ width: publication.after.width, height: publication.after.height }).toEqual(expected);
+  });
+
+  it('uses the full long edge when squaring an unscaled wide photo', () => {
+    const photo = makePhoto(800, 400);
+    const { frame, raster } = applyLayerReframe(photo, {
+      kind: 'frame', width: 0, height: 0, square: true, margin: null, marginPixels: null, padding: 'auto',
+    }, null, 'preview');
+    expect(frame?.requestedSize).toEqual({ width: 800, height: 800 });
+    expect(frame?.transform.scale).toBeCloseTo(0.85, 6);
+    expect(raster).toMatchObject({ width: 800, height: 800 });
+  });
+
+  it('bounds an implicit preview when the source grid itself exceeds the preview budget', () => {
+    const photo = makePhoto(2400, 1800);
+    const { raster } = applyLayerReframe(photo, {
+      kind: 'frame', width: 0, height: 0, square: false, margin: 0, marginPixels: null, padding: 'auto',
+    }, null, 'preview');
+    expect(raster).toMatchObject(generalImageFramePreviewSize(photo)!);
+    expect(raster.width).toBeLessThan(photo.width);
+  });
+
+  it('keeps cached implicit and explicitly sized previews on their own grids', async () => {
+    const workingSource = makePhoto(120, 80);
+    const atlas = { ...makeTestAtlas(workingSource, {}), nativeSize: { width: 241, height: 163 } };
+    const implicit = { kind: 'frame', width: 0, height: 0, square: false, margin: 0, marginPixels: null, padding: 'auto' } as const;
+    const program: LayerProgram = {
+      programId: 'frame-cache', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], post: [], reframe: implicit, intent: [], queries: [], attempts: [],
+    };
+    const cache = createLayerRenderCache();
+    const execute = (reframe: LayerProgram['reframe']) => executeLayerProgram({
+      program: { ...program, reframe }, atlas, workingSource, cache, target: 'preview', runSource, resolveMatte: resolveTestMatte,
+    });
+    const working = await execute(implicit);
+    const explicit = await execute({ ...implicit, ...atlas.nativeSize });
+    const cached = await execute(implicit);
+    expect(working.raster).toEqual(workingSource);
+    expect(explicit.raster).toMatchObject(atlas.nativeSize);
+    expect(explicit.reframeFrame?.transform.output).toEqual(atlas.nativeSize);
+    expect(cached.reframeFromCache).toBe(true);
+    expect(cached.raster).toEqual(working.raster);
+    expect(cached.reframeFrame).toEqual(working.reframeFrame);
+  });
+
   it.each([
     { width: 400, height: 200, margin: 0.1, marginPixels: null, expected: 20 },
     { width: 400, height: 200, margin: null, marginPixels: 20, expected: 20 },
@@ -1053,4 +1123,101 @@ it('clips the editable adjustment mask again on the native grid', async () => {
   expect(layer?.kind).toBe('adjust');
   if (layer?.kind !== 'adjust') throw new Error('Missing editable adjustment');
   expect(layer.adjustment.mask?.slice(32 * native.width + 23, 32 * native.width + 26)).toEqual(Uint8Array.of(0, 0, 255));
+});
+
+it('samples outside a spatial adjustment ROI in preview and native Keep without changing protected pixels', async () => {
+  const working = makePhoto(96, 80);
+  const native = makePhoto(193, 161);
+  const mark = { x: 27, y: 1, width: 26, height: 42 };
+  // Contrast beyond the runner's matte padding must still affect the blurred result.
+  for (const [source, stripWidth] of [[working, 14], [native, 28]] as const) {
+    for (let y = 0; y < source.height; y += 1) {
+      const row = y * source.width;
+      source.data.fill(255, row * 4, (row + stripWidth) * 4);
+    }
+  }
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(working, { mark }),
+    nativeSize: native,
+    getWriteScope: () => (grid, roi) => Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+      roi.x + i % roi.width > (grid === 'working' ? 27 : 55) ? 255 : 0),
+  };
+  const node = { type: 'gaussian-blur', params: { stdDevX: 18, stdDevY: 1.1 } } as const;
+  const program: LayerProgram = {
+    programId: 'spatial-adjustment-scope', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    intent: [], queries: [], post: [], reframe: null, attempts: [],
+    pre: [{ id: 'blur', kind: 'adjust', where: { part: 'mark' }, node }],
+  };
+  const preview = await executeLayerProgram({
+    atlas, program, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+    resolveMatte: adaptResolveMatteForRunner(), runSource,
+  });
+  const steps = buildLayerProgramOperationRaster(preview).programSteps!;
+  const publication = renderLayerProgramPublication(native, steps);
+  const [keptLayer] = publication.layers;
+  if (keptLayer?.kind !== 'adjust' || !keptLayer.adjustment.mask) throw new Error('Missing native adjustment mask');
+
+  const matrices = [
+    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 27 },
+    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 55 },
+  ];
+  const fullFrameDeltas: number[] = [];
+  for (const { source, result, matte, neighbour } of matrices) {
+    const fullFrame = { x: 0, y: 0, width: source.width, height: source.height };
+    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node);
+    expect(result.data).not.toEqual(source.data);
+    expect(matte[10 * source.width + neighbour]).toBe(0);
+    expect(matte[10 * source.width + neighbour + 1]).toBeGreaterThan(0);
+    expect(measureOutsideMatteMaxDelta(source, result, fullFrame, matte)).toBe(0);
+    fullFrameDeltas.push(measureOutsideMatteMaxDelta(reference, result, fullFrame, new Uint8Array(matte.length)));
+  }
+  expect(fullFrameDeltas).toEqual([0, 0]);
+});
+
+it('keeps a paid source-reverted cell unchanged at native size on fresh and cached previews', async () => {
+  const working = makePhoto(16, 16);
+  const native = makePhoto(32, 32);
+  const roi = { x: 0, y: 0, width: 16, height: 16 };
+  const alpha = new Uint8Array(16 * 16).fill(255);
+  const source = { generative: { prompt: 'Remove the mark.', refs: [] } } as const;
+  registerPaidMarkSource(source, { roi, alpha });
+  const program: LayerProgram = {
+    programId: 'paid-revert', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source, detail: 'none' }],
+    post: [], reframe: null, intent: [], queries: [], attempts: [],
+  };
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(working, { mark: roi }),
+    nativeSize: native,
+    getMask(_ref, grid, crop) {
+      const size = crop ?? (grid === 'working' ? working : native);
+      return new Uint8Array(size.width * size.height).fill(255);
+    },
+  };
+  const cache = createLayerRenderCache();
+  const producer = vi.fn<RunSourceFn>((_source, crop) => {
+    const data = crop.data.slice();
+    for (let i = 0; i < data.length; i += 4) {
+      if (i / 4 === 8 * 16 + 8) continue;
+      data.set([220, 220, 220, 255], i);
+    }
+    return { ...crop, data };
+  });
+  const preview = () => executeLayerProgram({
+    program, atlas, workingSource: working, target: 'preview', resolveMatte: adaptResolveMatteForRunner(),
+    cache, runSource: producer,
+  });
+  for (let run = 0; run < 2; run++) {
+    const execution = await preview();
+    expect(execution.retainedPatches).toHaveLength(1);
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!).after;
+    for (const y of [16, 17]) for (const x of [16, 17]) {
+      const offset = (y * 32 + x) * 4;
+      expect(kept.data.slice(offset, offset + 4)).toEqual(native.data.slice(offset, offset + 4));
+    }
+    expect(kept.data[(16 * 32 + 8) * 4]).toBe(220);
+    expect(execution.retainedPatches[0]!.alpha[8 * 16 + 8]).toBe(0);
+    expect(execution.retainedPatches[0]!.alpha[8 * 16 + 7]).toBe(255);
+  }
+  expect(producer).toHaveBeenCalledTimes(1);
 });

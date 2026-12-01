@@ -8,6 +8,7 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
 import { limitWriteAlpha } from './matteWriteScope';
+import { limitChromaticMarkFringe } from './markCollarRepair';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
@@ -71,8 +72,10 @@ import {
   extractDetachedMarginMarks,
   extractInteriorHolesMask,
   extractSurroundContrastMarkMask,
+  isolatedSourceProductMask,
   maskBoundingBox,
   measureSceneGeometry,
+  mergeWholeProductMasks,
   normalizedBoxToPixelBox,
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
@@ -96,6 +99,8 @@ const ALIAS_MARK_PROTECTED_KINDS: ReadonlySet<ScenePartKind> = new Set([
   'logo', 'label', 'hardware', 'glass-pane', 'product-subpart', 'person',
 ]);
 const PRINTED_PRODUCT_LABEL = /\b(?:printed\s+(?:product\s+)?(?:brand(?:ing)?|labels?|logos?)|product\s+(?:branding|labels?|logos?)|brand\s+print)\b/i;
+const WHOLE_PRODUCT_NOUN = /^(?:(?:whole|entire)\s+\S.*|[\p{L}\p{N} -]+\s(?:unit|assembly))$/iu;
+const PART_OR_GROUP_NOUN = /\bof\b|\b(?:badge|caption|decal|door|drawer|handle|label|logo|mark|pane|panel|sticker|text|watermark)s?$/i;
 const CORNER_SPECK_MIN_DIFF = 4;
 const CORNER_SPECK_MAX_DIFF = 28;
 const CORNER_SPECK_MIN_PEAK = 10;
@@ -821,6 +826,19 @@ class SceneModelImpl implements SceneModel {
     return merged;
   }
 
+  private overlayWritePermission(permission?: Uint8Array | null): Uint8Array | undefined {
+    const { width, height } = this.workingSize;
+    let allowed = permission ?? undefined;
+    for (const part of this.parts.values()) {
+      if (part.name === 'text:overlay' || !ALIAS_MARK_PROTECTED_KINDS.has(part.kind)) continue;
+      const protectedAlpha = part.mask.resolveWorkingMask();
+      if (!protectedAlpha.some(Boolean)) continue;
+      if (allowed === permission || !allowed) allowed = allowed?.slice() ?? new Uint8Array(width * height).fill(255);
+      for (let i = 0; i < allowed.length; i++) if (protectedAlpha[i]) allowed[i] = 0;
+    }
+    return allowed;
+  }
+
   private combineWriteScopes(first?: MatteWriteScope, second?: MatteWriteScope): MatteWriteScope | undefined {
     if (!first || !second) return first ?? second;
     return (grid, roi, size, softEdges) => limitWriteAlpha(first(grid, roi, size, softEdges), second(grid, roi, size, softEdges));
@@ -879,7 +897,7 @@ class SceneModelImpl implements SceneModel {
 
       case 'overlay-text': {
         activeSignal.throwIfAborted();
-        const permission = query.permissionMask ?? null;
+        const permission = this.overlayWritePermission(query.permissionMask) ?? null;
         const old = this.overlayPermission;
         if (this.overlayQueryKey === key && (old === permission || (old && permission && old.length === permission.length
           && old.every((value, index) => value === permission[index])))) {
@@ -903,8 +921,8 @@ class SceneModelImpl implements SceneModel {
         // Keep the confirmed stroke where it joins the detected ink without changing the detector's collar.
         const joinsInk = measured && segmented && !best?.alreadyGrown
           && segmented.some((value, i) => value >= 128 && measured.core[i]! >= 128);
-        const mergeInk = (alpha: Uint8Array) => joinsInk
-          ? alpha.map((value, i) => Math.max(value, segmented[i]!)) : alpha;
+        if (joinsInk) limitChromaticMarkFringe(this.source.data, measured.core, segmented, width, height, measured.alpha);
+        const mergeInk = (alpha: Uint8Array) => joinsInk ? alpha.map((value, i) => Math.max(value, segmented[i]!)) : alpha;
         let part = measured && this.makePartFromWorkingAlpha({
           name: 'text:overlay', kind: 'text', label: `${colour} overlay text strokes`, tier: 1,
           alpha: mergeInk(measured.alpha), markCore: mergeInk(measured.core), confidence: 0.92, scoreKind: 'classical',
@@ -1907,6 +1925,26 @@ class SceneModelImpl implements SceneModel {
               && (top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25);
             const disambiguatedByScore = top.score > second.score + 0.08;
             if (!disambiguatedByNear && !disambiguatedByScore) {
+              if (!nearBox && !withinPart && scored.length <= 6 && !this.frameFacts?.refractiveTrimap
+                && WHOLE_PRODUCT_NOUN.test(query.noun.trim())
+                && !PART_OR_GROUP_NOUN.test(query.noun.trim())
+                && !attributes.count && !attributes.row && !attributes.col && !attributes.item && !attributes.pick
+                && !attributes.size && !attributes.horizontal && !attributes.vertical && !attributes.center) {
+                const product = this.parts.get('product');
+                const silhouette = this.frameFacts && product?.tier === 0
+                  ? product.mask.resolveWorkingMask()
+                  : isolatedSourceProductMask(this.source);
+                const alpha = silhouette
+                  && mergeWholeProductMasks(scored.map(entry => entry.alpha), silhouette, this.workingSize.width);
+                if (alpha) {
+                  const merged = makePart({
+                    name: id, kind: 'custom', label: query.noun, tier: 1, alpha,
+                    confidence: Math.min(...scored.map(entry => entry.score)), scoreKind: top.raw.scoreKind,
+                    provenance: 'tier1-sam', alreadyGrown: true, writeScope: this.makeWriteScope(undefined, null, alpha),
+                  });
+                  if (merged) return bind([merged]);
+                }
+              }
               const candParts: ScenePart[] = [];
               for (let i = 0; i < Math.min(scored.length, 4); i++) {
                 const entry = scored[i]!;
@@ -2033,7 +2071,8 @@ class SceneModelImpl implements SceneModel {
         permMask = boxToWorkingMask(nearBox, this.workingSize);
       }
       const measured = overlayStrokeFootprint(
-        this.source.data, this.workingSize.width, this.workingSize.height, overlayColour, undefined, permMask,
+        this.source.data, this.workingSize.width, this.workingSize.height, overlayColour, undefined,
+        this.overlayWritePermission(permMask),
       );
       if (measured && measured.alpha.some(v => v > 0)) {
         const part = makePart({
@@ -2137,7 +2176,7 @@ class SceneModelImpl implements SceneModel {
 
   // ── Executor & PartAtlas API ──────────────────────────────────────────────
 
-  toPartAtlas(sourceNative?: RgbaImage): PartAtlas {
+  toPartAtlas(sourceNative?: RgbaImage, nativeSilhouetteSize = this.nativeSize): PartAtlas {
     const workingSize = this.workingSize;
     const nativeSize = this.nativeSize;
     return Object.freeze({
@@ -2171,6 +2210,31 @@ class SceneModelImpl implements SceneModel {
         }
         const mask = part.mask.resolveNativeMask(sourceNative);
         return part.writeScope ? limitWriteAlpha(mask, part.writeScope(grid, { x: 0, y: 0, ...nativeSize }, nativeSize, true)) : mask;
+      },
+      nativeSilhouetteSize,
+      getNativeSilhouette: (ref: PartRef, roi = { x: 0, y: 0, ...nativeSilhouetteSize }): Uint8Array | null => {
+        const part = this.resolvePartByRef(ref);
+        if (!part) return null;
+        const working = part.mask.resolveWorkingMask();
+        const native = sameFrameSize(nativeSilhouetteSize, nativeSize) ? part.mask.nativeRoi : null;
+        const alpha = new Uint8Array(roi.width * roi.height);
+        // Pixel centres retain the working contour without turning the interpolation fringe into subject pixels.
+        for (let y = 0; y < roi.height; y++) {
+          const ny = roi.y + y;
+          if (ny < 0 || ny >= nativeSilhouetteSize.height) continue;
+          const wy = Math.floor((ny + 0.5) * workingSize.height / nativeSilhouetteSize.height);
+          for (let x = 0; x < roi.width; x++) {
+            const nx = roi.x + x;
+            if (nx < 0 || nx >= nativeSilhouetteSize.width) continue;
+            const wx = Math.floor((nx + 0.5) * workingSize.width / nativeSilhouetteSize.width);
+            const value = native && nx >= native.box.x && nx < native.box.x + native.box.width
+              && ny >= native.box.y && ny < native.box.y + native.box.height
+              ? native.alpha[(ny - native.box.y) * native.box.width + nx - native.box.x]
+              : working[wy * workingSize.width + wx];
+            if (value) alpha[y * roi.width + x] = 255;
+          }
+        }
+        return part.writeScope ? limitWriteAlpha(alpha, part.writeScope('native-roi', roi, nativeSilhouetteSize, true)) : alpha;
       },
       getWriteScope: (ref: PartRef) => this.resolvePartByRef(ref)?.writeScope,
       getMarkCore: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {

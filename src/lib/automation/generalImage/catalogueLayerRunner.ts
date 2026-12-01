@@ -22,7 +22,7 @@ import type {
   Source,
   Verdict,
 } from './layerProgramTypes';
-import { createLayerProgramRenderer, createLayerRenderCache } from './layerProgramRunner';
+import { createLayerProgramRenderer, createLayerRenderCache, planLayerReframeFrame } from './layerProgramRunner';
 import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
 import { runSourceWithContext } from './sources/runSource';
 import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
@@ -34,6 +34,8 @@ import {
   findBrandMark,
   type BrandMarkSet,
 } from './methodBrandMarks';
+import { GENERAL_IMAGE_LIMITS } from './types';
+import { localMethodWorkingSource, SUBJECT_MATTE_ADMISSION, subjectMaskOverlap } from './methodLocalSubject';
 import type { MethodEscalationPlan } from './methodEscalation';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel } from './sceneModelBuilder';
@@ -48,6 +50,7 @@ import {
   planCatalogueOutlierEscalation,
   summarizeCatalogueSet,
 } from './catalogueSetSummary';
+import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import type {
   CatalogueOutlier,
   CataloguePhotoRunResult,
@@ -165,7 +168,7 @@ async function runCatalogueSource(
   if ('generative' in source) {
     throw new Error('Device-local catalogue runner refuses generative sources.');
   }
-  return await runSourceWithContext(source, rgbCrop, alpha, ring, resolveAsset ? { resolveAsset } : {});
+  return await runSourceWithContext(source, rgbCrop, alpha, ring, { resolveAsset, catalogueRevision: ROLE_PROGRAM_SCHEMA });
 }
 
 function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array {
@@ -187,12 +190,16 @@ export function buildCataloguePartAtlas(
   options?: {
     readonly learnedMarkMask?: Uint8Array | null;
     readonly subjectMask?: Uint8Array | null;
+    readonly strictSubject?: boolean;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
     readonly replacementAsset?: RoleProgramReplacementAsset;
+    readonly workingEdge?: number;
   },
 ): PartAtlas {
-  const pixels = encodeGeneralImagePixels(source.width, source.height, source.data);
+  const analysis = options?.workingEdge === undefined ? source
+    : localMethodWorkingSource({ width: source.width, height: source.height, rgba: source.data }, options.workingEdge);
+  const pixels = encodeGeneralImagePixels(analysis.width, analysis.height, analysis.data);
   const scene = pixels
     ? buildTier0SceneModel({
         pixels,
@@ -213,7 +220,9 @@ export function buildCataloguePartAtlas(
     const productPart = scene.getPart('product') ?? scene.getPartsByKind('product')[0] ?? null;
     const productMask = productPart ? scene.resolvePartMask(productPart.name, size) : null;
     if (productMask) {
-      const reliable = !productPart?.unreliable && (productPart?.confidence ?? 0) >= 0.45;
+      // Scene grounding can recover a product part even when subject admission withheld its matte.
+      const reliable = !productPart?.unreliable && (productPart?.confidence ?? 0) >= 0.45
+        && (!options?.strictSubject || scene.getFrameFacts() !== null);
       masks.set('subject', { mask: productMask, reliable });
     }
     const backdropPart = scene.getPart('backdrop') ?? scene.getPartsByKind('backdrop')[0] ?? null;
@@ -270,10 +279,14 @@ export function buildCataloguePartAtlas(
 
   if (options?.subjectMask && options.subjectMask.length === n) {
     const subject = options.subjectMask.slice();
+    const detected = masks.get('subject');
+    // A supplied matte can have the right dimensions and still cut across the product.
+    const reliable = !options.strictSubject || (detected?.reliable === true
+      && subjectMaskOverlap(subject, detected.mask).iou >= SUBJECT_MATTE_ADMISSION.minimumClassicalOverlap);
     const backdrop = new Uint8Array(n);
     for (let i = 0; i < n; i++) backdrop[i] = 255 - subject[i]!;
-    masks.set('subject', { mask: subject, reliable: true });
-    masks.set('backdrop', { mask: backdrop, reliable: true });
+    masks.set('subject', { mask: subject, reliable });
+    masks.set('backdrop', { mask: backdrop, reliable });
   }
   if (options?.learnedMarkMask && options.learnedMarkMask.length === n) {
     masks.set('learned-brand-marks', { mask: options.learnedMarkMask, reliable: true });
@@ -370,6 +383,7 @@ export function createFallbackCataloguePorts(
     const runner = createLayerProgramRenderer({
       workingSource: sourceRaster,
       nativeSource: sourceRaster,
+      catalogueRevision: ROLE_PROGRAM_SCHEMA,
       resolveMatte,
       runSource: (source, rgbCrop, alpha, ring) =>
         runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset),
@@ -479,6 +493,7 @@ export interface RunRoleProgramPhotoInput {
   readonly subjectMask?: Uint8Array | null;
   readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
   readonly personMask?: Uint8Array | null;
+  readonly strictProjectMethod?: boolean;
 }
 
 /**
@@ -496,8 +511,25 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     capabilityMasks: input.capabilityMasks,
     personMask: input.personMask,
     replacementAsset: input.template.replacementAsset,
+    ...(input.strictProjectMethod ? { strictSubject: true } : {}),
+    ...(input.strictProjectMethod && input.source.width * input.source.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}),
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
+  const personMask = atlas.getMask({ part: 'person' }, 'working');
+  const personDetected = personMask !== null && personMask.some(v => v >= (input.strictProjectMethod ? 1 : 128));
+  // Resolve the implicit protection term even when the device atlas contains no person evidence.
+  if (input.strictProjectMethod && personMask === null) {
+    const getMask = atlas.getMask.bind(atlas);
+    const isReliable = atlas.isReliable.bind(atlas);
+    const implicitPerson = (ref: PartRef) => 'part' in ref && ref.part === 'person';
+    Object.assign(atlas, {
+      getMask: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
+        const size = roi ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize);
+        return implicitPerson(ref) ? new Uint8Array(size.width * size.height) : getMask(ref, grid, roi);
+      },
+      isReliable: (ref: PartRef) => implicitPerson(ref) || isReliable(ref),
+    });
+  }
   const subjectMask = atlas.getMask({ part: 'subject' }, 'working');
   const photoExposureLog2 = measureSourceExposureLog2(input.source, subjectMask);
 
@@ -508,14 +540,32 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     setSummary: input.setSummary,
     photoExposureLog2,
     parameters: input.parameters,
+    ...(input.strictProjectMethod ? { strictRoleBinding: true as const } : {}),
+    ...(input.strictProjectMethod && input.template.reframe?.width === 0 ? { bindRememberedGeometry: true as const } : {}),
   });
 
-  const personMask = atlas.getMask({ part: 'person' }, 'working');
-  const personDetected = personMask !== null && personMask.some(v => v >= 128);
   const cornerMarksDetected = atlas.listParts().filter(id =>
     id === 'corner-marks' || id.startsWith('corner-mark') || id === 'learned-brand-marks').length;
 
   const doubts: Doubt[] = [];
+  let strictFrameScale: number | null = null;
+  if (input.strictProjectMethod && !personDetected && compiled.program.reframe) {
+    const reframe = compiled.program.reframe;
+    const subject = reframe.kind === 'frame' && reframe.subject
+      ? ports.resolveMatte(reframe.subject, undefined, atlas, 'native-roi') : null;
+    const frame = planLayerReframeFrame(input.source, reframe, subject, 'native-keep', atlas.nativeSize);
+    strictFrameScale = frame?.transform.scale ?? null;
+    const maximum = input.template.reframe?.kind === 'frame' ? input.template.reframe.maxEnlargement : undefined;
+    if (!frame || (reframe.kind === 'frame' && (!subject?.reliable || !subject.alpha.some(value => value >= 128)))) {
+      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null, from: 'measured',
+        gating: true, note: 'The saved frame could not be safely located on this photo.' });
+    } else if (frame.transform.scale > (maximum ?? input.template.policies.maxEnlargement ?? 4)
+      || (reframe.kind === 'upscale' && Math.max(frame.transform.output.width / atlas.nativeSize.width,
+        frame.transform.output.height / atlas.nativeSize.height) > (input.template.policies.maxEnlargement ?? 4))) {
+      doubts.push({ layerId: 'enlargement-limit', primitive: 'composition', about: 'what', box: null, from: 'measured',
+        gating: true, note: 'The saved edit needs more enlargement than allowed.' });
+    }
+  }
   for (const missing of compiled.missingRequiredRoles) {
     doubts.push({
       layerId: 'compile',
@@ -526,6 +576,19 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       gating: true,
       note: `Required role "${missing}" could not be grounded on this photo.`,
     });
+  }
+  if (input.strictProjectMethod) {
+    const unavailable = [...(compiled.ambiguousRoles ?? []), ...(compiled.incompatibleParameters ?? []),
+      ...compiled.skippedOptionalLayerIds];
+    for (const layer of personDetected ? [] : [...compiled.program.pre, ...compiled.program.post]) {
+      const matte = ports.resolveMatte(layer.where, layer.protect, atlas, 'native-roi');
+      if (!matte.reliable || !matte.alpha.some(value => value > 0)) unavailable.push(layer.id);
+      if (compiled.boundRoles['brand-mark-slot'] === 'full-frame') unavailable.push('brand-mark-slot');
+    }
+    for (const item of new Set(unavailable)) {
+      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null,
+        from: 'measured', gating: true, note: `The saved edit cannot be safely bound to "${item}" on this photo.` });
+    }
   }
   for (const deg of compiled.degradations) {
     doubts.push({
@@ -557,6 +620,8 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       gating: true,
       note: 'Person detected; fail-closed protection prevented automatic catalogue editing.',
     });
+  } else if (input.strictProjectMethod && (doubts.some(doubt => doubt.gating) || compiled.degradations.length > 0)) {
+    rendered = input.source;
   } else {
     rendered = await ports.render(compiled.program, atlas, cache, target);
   }
@@ -576,7 +641,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     outsideMatteMaxDelta,
     cornerMarksDetected,
     personDetected,
-    enlargementScale: computeEnlargementScale(input.template, atlas),
+    enlargementScale: input.strictProjectMethod ? strictFrameScale : computeEnlargementScale(input.template, atlas),
   });
 
   const hasGating = doubts.some(doubt => doubt.gating);
@@ -621,10 +686,10 @@ export interface RunRoleProgramCatalogueInput {
   readonly perPhotoCapMicros?: number | null;
 }
 
-export interface RunRoleProgramCatalogueResult {
+export interface RunRoleProgramCatalogueResult<Photo = CataloguePhotoRunResult> {
   readonly templateDigest: string;
   readonly summary: CatalogueSetSummary;
-  readonly photos: readonly CataloguePhotoRunResult[];
+  readonly photos: readonly Photo[];
   readonly outliers: readonly CatalogueOutlier[];
   readonly escalationPlan: MethodEscalationPlan | null;
   readonly tokensUsed: 0;
@@ -632,41 +697,43 @@ export interface RunRoleProgramCatalogueResult {
   readonly spendMicros: 0;
 }
 
-/**
- * Runs a whole catalogue of photos through one role-bound `RoleProgram` at 0 LLM tokens per photo:
- * 1. Set-level preparation (shared corner mark learning + pre-pass tone summary)
- * 2. Per-photo compilation + rendering + host-derived checks
- * 3. Set summary + measurement-driven outlier detection + cap-bounded escalation plan ($0 spent)
- */
-export async function runRoleProgramCatalogue(
-  input: RunRoleProgramCatalogueInput,
-): Promise<RunRoleProgramCatalogueResult> {
-  const ports = input.ports ?? createFallbackCataloguePorts('browser-only');
-  const cache = input.cache ?? new InMemoryLayerRenderCache();
-  const templateDigest = await digestRoleProgram(input.template);
+export interface RoleProgramCatalogueContext {
+  readonly templateDigest: string;
+  readonly markSet: BrandMarkSet | null;
+  readonly preSetSummary?: CatalogueSetSummary;
+}
 
+export async function prepareRoleProgramCatalogue(
+  input: Pick<RunRoleProgramCatalogueInput, 'template' | 'learnBrandMarks'>,
+  ports: LayerProgramCataloguePorts,
+  photoCount: number,
+  photos: () => AsyncIterable<CataloguePhotoInput> | Iterable<CataloguePhotoInput>,
+): Promise<RoleProgramCatalogueContext> {
+  const templateDigest = await digestRoleProgram(input.template);
   // Pass 1: optional set-level corner mark learning across >= 3 photos (purely on-device, 0 tokens).
   let markSet: BrandMarkSet | null = null;
   const shouldLearnMarks = input.learnBrandMarks !== false
     && (input.template.policies.logos === 'remove' || input.template.policies.logos === 'replace')
-    && input.photos.length >= 3;
+    && photoCount >= 3;
   if (shouldLearnMarks) {
     const learner = createBrandMarkLearner({ maxEdge: null });
-    for (const photo of input.photos) {
+    let learnedPhotos = 0;
+    for await (const photo of photos()) {
+      learnedPhotos++;
       learner.add(downscaleForBrandMarkLearning({
         width: photo.source.width,
         height: photo.source.height,
         rgba: photo.source.data,
       }));
     }
-    markSet = learner.finish();
+    if (learnedPhotos >= 3) markSet = learner.finish();
   }
 
   // Optional pre-pass set median exposure when toneSync === 'set-median'.
   let preSetSummary: CatalogueSetSummary | undefined;
-  if (input.template.policies.toneSync === 'set-median' && input.photos.length >= 3) {
+  if (input.template.policies.toneSync === 'set-median' && photoCount >= 3) {
     const preExposures: number[] = [];
-    for (const photo of input.photos) {
+    for await (const photo of photos()) {
       const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
       const atlas = await ports.buildAtlas(photo.source, sha, {
         subjectMask: photo.subjectMask,
@@ -709,28 +776,32 @@ export async function runRoleProgramCatalogue(
     }
   }
 
-  // Pass 2: compile and render each photo at 0 tokens per photo.
-  const initialResults: CataloguePhotoRunResult[] = [];
-  for (const photo of input.photos) {
-    const learnedMarkMask = learnedMarkMaskForPhoto(photo.source, markSet);
-    initialResults.push(await runRoleProgramPhoto({
-      photoId: photo.photoId,
-      source: photo.source,
-      sourceSha256: photo.sourceSha256,
-      template: input.template,
-      ports,
-      cache,
-      target: input.target,
-      setSummary: preSetSummary,
-      parameters: input.parameters,
-      learnedMarkMask,
-      subjectMask: photo.subjectMask,
-      capabilityMasks: photo.capabilityMasks,
-      personMask: photo.personMask,
-    }));
-  }
+  return { templateDigest, markSet, preSetSummary };
+}
 
-  // Pass 3: compute set summary and escalate outliers strictly on the run's own measurements.
+export function renderRoleProgramCataloguePhoto(
+  input: Pick<RunRoleProgramCatalogueInput, 'template' | 'target' | 'parameters'>,
+  context: RoleProgramCatalogueContext,
+  photo: CataloguePhotoInput,
+  ports: LayerProgramCataloguePorts,
+  cache: LayerRenderCache,
+): Promise<CataloguePhotoRunResult> {
+  return runRoleProgramPhoto({
+    photoId: photo.photoId, source: photo.source, sourceSha256: photo.sourceSha256,
+    template: input.template, ports, cache, target: input.target, setSummary: context.preSetSummary,
+    parameters: input.parameters, learnedMarkMask: learnedMarkMaskForPhoto(photo.source, context.markSet),
+    subjectMask: photo.subjectMask, capabilityMasks: photo.capabilityMasks, personMask: photo.personMask,
+  });
+}
+
+type CataloguePhotoEvidence = Pick<CataloguePhotoRunResult, 'photoId' | 'sourceSha256' | 'measurement' | 'verdict' | 'outlier'>;
+
+export function summarizeRoleProgramCatalogue<Photo extends CataloguePhotoEvidence>(
+  input: Pick<RunRoleProgramCatalogueInput, 'template' | 'perPhotoCapMicros'>,
+  context: RoleProgramCatalogueContext,
+  initialResults: readonly Photo[],
+): RunRoleProgramCatalogueResult<Photo> {
+  const { templateDigest, markSet } = context;
   const targetReframe = input.template.reframe?.kind === 'frame'
     ? {
         width: input.template.reframe.width,
@@ -753,7 +824,7 @@ export async function runRoleProgramCatalogue(
   });
   const outlierByPhotoId = new Map(outliers.map(outlier => [outlier.photoId, outlier]));
 
-  const finalizedPhotos: CataloguePhotoRunResult[] = initialResults.map(item => {
+  const finalizedPhotos: Photo[] = initialResults.map(item => {
     const outlier = outlierByPhotoId.get(item.photoId) ?? null;
     if (!outlier) return item;
     const nextState: Verdict['state'] = outlier.severity === 'escalate'
@@ -790,4 +861,16 @@ export async function runRoleProgramCatalogue(
     providerCalls: 0,
     spendMicros: 0,
   };
+}
+
+/** Apply set preparation, per-photo rendering, and final outlier checks in the same order as the CLI. */
+export async function runRoleProgramCatalogue(
+  input: RunRoleProgramCatalogueInput,
+): Promise<RunRoleProgramCatalogueResult> {
+  const ports = input.ports ?? createFallbackCataloguePorts('browser-only');
+  const cache = input.cache ?? new InMemoryLayerRenderCache();
+  const context = await prepareRoleProgramCatalogue(input, ports, input.photos.length, () => input.photos);
+  const rendered: CataloguePhotoRunResult[] = [];
+  for (const photo of input.photos) rendered.push(await renderRoleProgramCataloguePhoto(input, context, photo, ports, cache));
+  return summarizeRoleProgramCatalogue(input, context, rendered);
 }

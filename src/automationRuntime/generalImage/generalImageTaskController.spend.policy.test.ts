@@ -177,7 +177,8 @@ function makeTaskFixture(options: Readonly<{
     createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
   });
   if (options.pace) controller.setPace(options.pace);
-  const start = () => controller.start({
+  const start = (candidateCount: 1 | 3 = 1) => controller.start({
+    candidateCount,
     goal: 'Make what you see through the locker glass look real.',
     assets: [sourceAsset, personMask],
     areaEdit: true,
@@ -190,6 +191,23 @@ function makeTaskFixture(options: Readonly<{
   });
   return { controller, worker, canvas, start };
 }
+
+it('caps a legacy three-option input at the single-turn paid image limit', async () => {
+  const f = makeTaskFixture({ criticVerdict: 'accept' });
+  const observed = new Set<number>();
+  const dispose = f.controller.subscribe(() => {
+    const count = f.controller.getSnapshot().pendingPaidTurn?.remainingImages;
+    if (count !== undefined) observed.add(count);
+  });
+  try {
+    await f.start(3);
+    expect(Math.max(...observed)).toBe(1);
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+    f.controller.dispose();
+  }
+});
 
 describe('one paid draft per Start policy (no automatic paid repair loop)', () => {
   it.each(['accept', 'revise', 'reject', 'uncertain'] as const)(
@@ -2031,8 +2049,8 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     }
   });
 
-  it('retries once after an estimated no-image failure when allowance covers the second hold, and never retries post-image or usage-bearing failures', async () => {
-    // 1. $3.00 allowance minus $0.0336 leaves $2.9664 >= $1.50 -> retries once and succeeds.
+  it('keeps a settled no-image failure terminal even when the allowance covers a second hold', async () => {
+    // The remaining allowance covers a new hold, but only an explicit action may use it.
     {
       const f = makeTaskFixture({ criticVerdict: 'accept' });
       let calls = 0;
@@ -2060,9 +2078,10 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
           maxImageCostMicros: 3_000_000,
           maxModelCostMicros: 5_000_000,
         });
-        expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
-        expect(f.controller.getSnapshot().phase).toBe('ready');
-        expect(f.controller.getSnapshot().imageCostMicros).toBe(33_600 + 47_000);
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+        expect(f.controller.getSnapshot().imageCostMicros).toBe(33_600);
+        expect(f.controller.getSnapshot().imageReceipts).toEqual([estimatedNoImage().receipt]);
+        expect(f.controller.getSnapshot().journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(false);
       } finally {
         f.controller.dispose();
       }
@@ -2262,4 +2281,47 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       }
     }
   });
+});
+
+it.each([false, true])('keeps paid disclosure in the task receipt after ledger sync (failure=%s)', async failure => {
+  const f = makeTaskFixture({ criticVerdict: 'accept' });
+  const assignmentId = 'disclosure-assignment', taskId = 'disclosure-task';
+  const maxCostMicros = 250_000, chargedMicros = failure ? 0 : 47_000;
+  const disclosure = { scope: 'crop' as const, cropRect: { x: 3, y: 7, width: 72, height: 90 }, referenceCount: 0, outboundBytes: 21_345 };
+  const receipt = { chargedMicros, costStatus: 'reported' as const, reservedMicros: maxCostMicros, disclosure };
+  const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async () => {
+    if (failure) throw new GeneralImageImageServiceError('invalid', 'sent', undefined, undefined, receipt);
+    return { pixels: editedPixels(15), measurements: {}, summary: 'Edited.', ...receipt };
+  });
+  let view = { ...f.controller.getSnapshot(), assignmentId, taskId };
+  const spend = createGeneralImageSpendLedger({ ...f.worker, imageEdit }, {
+    view: () => view,
+    set: partial => { view = { ...view, ...partial, assignmentId, taskId }; },
+    disposed: () => false,
+    hasSharedAllowance: () => false,
+    now: Date.now,
+    journal: vi.fn(),
+  });
+  try {
+    spend.startAssignment(maxCostMicros, false, 1);
+    const dispatched = spend.dispatchImageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, prompt: 'Remove the mark.',
+      source: sourceAsset, mask: personMask, maxCostMicros, cropOnly: true, quality: 'low',
+    }, {
+      signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels,
+    });
+    if (failure) await expect(dispatched).rejects.toMatchObject({ sourceKind: 'source:generative' });
+    else await expect(dispatched).resolves.toEqual(editedPixels(15));
+    expect(imageEdit).toHaveBeenCalledOnce();
+    expect(view.imageReceipts).toEqual([receipt]);
+    spend.applyWorkerLedger({
+      assignmentId, allowanceMicros: maxCostMicros, settledMicros: chargedMicros, heldMicros: 0,
+      unconfirmedMicros: 0, remainingMicros: maxCostMicros - chargedMicros, unmatched: [],
+      calls: [{ reservationId: 'disclosed', assignmentId, taskId, status: 'settled', heldAt: 100, estimated: false, ...receipt }],
+    });
+    expect(view.imageReceipts).toEqual([receipt]);
+  } finally {
+    spend.dispose();
+    f.controller.dispose();
+  }
 });

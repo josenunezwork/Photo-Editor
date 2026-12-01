@@ -1,3 +1,4 @@
+import { compositeProductPreviewCrop, getCompositeProductPreview, projectCompositePreviewMask, restoreCompositeProduct, type CompositeProductInterior } from '@/lib/automation/generalImage/compositeProductProtection';
 import { observeHistoryCommandUndo } from '@/state/history';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { isIdentityGeneralImageFrameTransform, sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
@@ -148,6 +149,7 @@ type ScaledCaptureRecord = {
 type CachedScaledChangePlan = PrecomputedWorkingChangePlan & {
   denseCandidate: Uint8Array | null;
   readonly rgbaBase64: string | null;
+  readonly product?: CompositeProductInterior;
   readonly previewRgba: Uint8Array;
   pngBytes: Uint8Array | null;
 };
@@ -294,7 +296,13 @@ export function renderGeneralImageAreaPreviewPatch(
     pixels.height,
   );
   if (composite.outsideFeatherMaxDelta !== 0) return null;
-  const rgba = composite.compositedCropRgba;
+  const size = area.plan.cropRect;
+  const product = compositeProductPreviewCrop(pixels, size, { x: 0, y: 0, width: size.width, height: size.height });
+  const rgba = product ? restoreCompositeProduct(
+    { width: size.width, height: size.height, data: area.cropOriginalRgba },
+    { width: size.width, height: size.height, data: composite.compositedCropRgba },
+    product,
+  ).data : composite.compositedCropRgba;
   if (overlay) {
     let eligible = true;
     for (let index = 0; index < rgba.length; index += 4) {
@@ -326,8 +334,9 @@ export function renderGeneralImageScaledPreview(
   const decoded = decodeGeneralImagePixels(pixels);
   if (!decoded) return null;
   const dense = denseAreaCandidateBytes(decoded, scaled.requestSourceRgba, form);
+  const product = getCompositeProductPreview(pixels);
   const cached = scaledChangePlans.get(binding);
-  if (cached && ((form === 'replacement' && cached.rgbaBase64 === pixels.rgbaBase64) || (cached.denseCandidate !== null && sameRgbaBytesFast(cached.denseCandidate, dense)))) {
+  if (cached && cached.product === product && ((form === 'replacement' && cached.rgbaBase64 === pixels.rgbaBase64) || (cached.denseCandidate !== null && sameRgbaBytesFast(cached.denseCandidate, dense)))) {
     return Object.freeze({
       plan: scaled.plan,
       previewRgba: cached.previewRgba,
@@ -353,6 +362,7 @@ export function renderGeneralImageScaledPreview(
     pixels.width,
     pixels.height,
     true,
+    product && projectCompositePreviewMask(product, { width: scaled.previewWidth, height: scaled.previewHeight }),
   );
   if (!rendered) return null;
   scaledChangePlans.set(
@@ -360,6 +370,7 @@ export function renderGeneralImageScaledPreview(
     {
       denseCandidate: dense.slice(),
       rgbaBase64: form === 'replacement' ? pixels.rgbaBase64 : null,
+      ...(product ? { product } : {}),
       previewRgba: rendered.previewRgba,
       pngBytes: null,
       changeWeights: rendered.changePlan.changeWeights,
@@ -388,7 +399,10 @@ export async function renderGeneralImageNativePreviewPngAsync(
   const original = await scaled.readOriginal(rect);
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
-  return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels, documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+  const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
+  const product = compositeProductPreviewCrop(pixels, size, rect);
+  return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
+    documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
 }
 
 /** The pair reads one native source region and applies the same reconstruction as Keep, with no History command. */
@@ -405,8 +419,10 @@ export async function renderGeneralImageInspectionPair(
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
   const before = await preparePixelsInWorker({ kind: 'png', width: rect.width, height: rect.height, rgba: original.slice() });
+  const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
+  const product = compositeProductPreviewCrop(pixels, size, rect);
   const after = await preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
-    documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+    documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
   return before && after && scaled.isCurrent() ? { before, after } : null;
 }
 
@@ -415,6 +431,7 @@ const pendingScaledPreviews = new WeakMap<GeneralImageSourceBinding, {
   height: number;
   rgbaBase64: string;
   encodePng: boolean;
+  product?: CompositeProductInterior;
   result: Promise<import('@/lib/automation/generalImage/pixelPreparation').ScaledPreviewPreparation | null>;
 }>();
 
@@ -427,17 +444,19 @@ export async function renderGeneralImageScaledPreviewAsync(
   if (!canPreparePixelsInWorker()) return renderGeneralImageScaledPreview(binding, pixels);
   const scaled = scaledCaptures.get(binding);
   if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight || !isValidGeneralImagePixels(pixels)) return null;
+  const product = getCompositeProductPreview(pixels);
   const cached = scaledChangePlans.get(binding);
-  if (cached && cached.rgbaBase64 === pixels.rgbaBase64) {
+  if (cached && cached.rgbaBase64 === pixels.rgbaBase64 && cached.product === product) {
     return { previewRgba: cached.previewRgba, width: scaled.previewWidth, height: scaled.previewHeight };
   }
   let pending = pendingScaledPreviews.get(binding);
-  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64) {
+  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64 || pending.product !== product) {
     const candidateSnapshot = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 };
     pending = {
       width: pixels.width,
       height: pixels.height,
       rgbaBase64: pixels.rgbaBase64,
+      ...(product ? { product } : {}),
       encodePng: false,
       result: preparePixelsInWorker({
         kind: 'scaled',
@@ -449,6 +468,7 @@ export async function renderGeneralImageScaledPreviewAsync(
         candidate: candidateSnapshot,
         requestWidth: pixels.width,
         requestHeight: pixels.height,
+        ...(product ? { protectedAlpha: projectCompositePreviewMask(product, { width: scaled.previewWidth, height: scaled.previewHeight }) } : {}),
       }),
     };
     pendingScaledPreviews.set(binding, pending);
@@ -458,6 +478,7 @@ export async function renderGeneralImageScaledPreviewAsync(
   scaledChangePlans.set(binding, {
     denseCandidate: null,
     rgbaBase64: pixels.rgbaBase64,
+    ...(product ? { product } : {}),
     previewRgba: rendered.previewRgba,
     pngBytes: rendered.pngBytes ?? null,
     changeWeights: rendered.changePlan.changeWeights,
@@ -482,20 +503,22 @@ export async function renderGeneralImageScaledPreviewPngAsync(
   }
   const scaled = scaledCaptures.get(binding);
   if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight || !isValidGeneralImagePixels(pixels)) return null;
+  const product = getCompositeProductPreview(pixels);
   const cached = scaledChangePlans.get(binding);
-  if (cached && cached.rgbaBase64 === pixels.rgbaBase64) {
+  if (cached && cached.rgbaBase64 === pixels.rgbaBase64 && cached.product === product) {
     if (cached.pngBytes) return cached.pngBytes;
     const pngBytes = await encodeGeneralImagePng(scaled.previewWidth, scaled.previewHeight, cached.previewRgba);
     cached.pngBytes = pngBytes;
     return pngBytes;
   }
   let pending = pendingScaledPreviews.get(binding);
-  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64 || !pending.encodePng) {
+  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64 || pending.product !== product || !pending.encodePng) {
     const candidateSnapshot = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 };
     pending = {
       width: pixels.width,
       height: pixels.height,
       rgbaBase64: pixels.rgbaBase64,
+      ...(product ? { product } : {}),
       encodePng: true,
       result: preparePixelsInWorker({
         kind: 'scaled',
@@ -507,6 +530,7 @@ export async function renderGeneralImageScaledPreviewPngAsync(
         candidate: candidateSnapshot,
         requestWidth: pixels.width,
         requestHeight: pixels.height,
+        ...(product ? { protectedAlpha: projectCompositePreviewMask(product, { width: scaled.previewWidth, height: scaled.previewHeight }) } : {}),
         encodePng: true,
       }),
     };
@@ -518,6 +542,7 @@ export async function renderGeneralImageScaledPreviewPngAsync(
   scaledChangePlans.set(binding, {
     denseCandidate: null,
     rgbaBase64: pixels.rgbaBase64,
+    ...(product ? { product } : {}),
     previewRgba: rendered.previewRgba,
     pngBytes,
     changeWeights: rendered.changePlan.changeWeights,
@@ -525,6 +550,13 @@ export async function renderGeneralImageScaledPreviewPngAsync(
     activeWorkingBounds: rendered.changePlan.activeWorkingBounds,
   });
   return pngBytes;
+}
+
+const KEEP_SOURCE_STRIP_BYTES = 8 * 1024 * 1024;
+
+/** Rows per full-width strip when Keep reads the native composite. */
+function keepSourceStripRows(width: number): number {
+  return Math.max(1, Math.floor(KEEP_SOURCE_STRIP_BYTES / (Math.max(1, width) * 4)));
 }
 
 function createDocumentRectReaderAsync(compositor: Compositor, document: Document, signal: AbortSignal) {
@@ -1170,6 +1202,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       return {
         alpha: projectWriteScope(canonicalRegion.alpha8, canonicalRegion, canonicalRegion, cropRect),
         size: { width: cropRect.width, height: cropRect.height },
+        nativeRect: cropRect,
       };
     },
     // ── 4. Source Capture ─────────────────────────────────────────────────────
@@ -1850,7 +1883,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           try {
             const native = new Uint8Array(checkedRgba8BufferByteLength(fullWidth, fullHeight));
             const read = createDocumentRectReaderAsync(compositor, target, signal);
-            const rows = Math.max(1, Math.floor(262_144 / fullWidth));
+            // Each strip waits for its own GPU fence (a 4 ms timer floor), so 1 MiB strips cost
+            // ~95 round trips on 24 MP. 8 MiB strips, as in readTextureSrgbAsync, read the same bytes.
+            const rows = keepSourceStripRows(fullWidth);
             for (let y = 0; y < fullHeight; y += rows) {
               const strip = await read({ x: 0, y, width: fullWidth, height: Math.min(rows, fullHeight - y) });
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
@@ -1859,7 +1894,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             }
             const source = { width: fullWidth, height: fullHeight, data: native };
             if (programSteps) {
-              const { renderLayerProgramPublication } = await import('@/lib/automation/generalImage/layerProgramKeep');
+              const { renderNativeLayerProgramPublication } = await import('@/lib/automation/generalImage/layerProgramKeep');
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
               const rect = area?.plan.cropRect ?? { x: 0, y: 0, width: fullWidth, height: fullHeight };
               const programSource = area
@@ -1874,7 +1909,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 }
                 permission = cropped;
               }
-              programPublication = renderLayerProgramPublication(programSource, programSteps, permission);
+              programPublication = await renderNativeLayerProgramPublication(programSource, programSteps, signal, permission,
+                frameKeep.operationRaster?.productInterior);
+              if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              if (!sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())) return Object.freeze({ status: 'stale' as const });
               if (activeCanonicalRegion) {
                 pixelLockVerdict = verifyDocumentPixelsAgainstCanonicalRegion({
                   canonicalRegion: activeCanonicalRegion, rect,
@@ -2372,6 +2410,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const addedLayers = isAdjustmentsOnlyKeep
           ? stagedLayers.map(item => item.layer)
           : [rasterLayer, ...stagedLayers.map(item => item.layer)];
+        if (addedLayers.length === 0) return Object.freeze({ status: 'invalid' as const });
         const primaryLayer = addedLayers[addedLayers.length - 1]!;
         const hasAdjustmentMasks = stagedLayers.some(item => item.layer.hasMask);
 
@@ -2396,6 +2435,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft) + selectionGrowth,
           historyBytes: historyBefore.estimatedMemoryBytes,
           additionalCommandHistoryBytes: candidate.byteLength + retainedMaskBytes + retainedPatchBytes,
+          // History and the document share the live selection mask: charge it once.
+          history: historyBefore,
+          afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted) return Object.freeze({ status: 'failed' as const });
         if (geometry && metadataSource) {
@@ -2701,6 +2743,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
           historyBytes: current.history.estimatedMemoryBytes,
           additionalCommandHistoryBytes: historyBytes,
+          history: current.history,
+          afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted || !generalImageSignalIsLive(signal)) return null;
         if (!installCompositionResources(bridge, layers)) return null;
@@ -2937,6 +2981,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const admission = admitPredictedDocumentByteGrowth({
           beforeDocument: target, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
           historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: compositionLayerBytes(layers),
+          history, afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted) return null;
         const prepared = native ? prepareGeneralImageNativeAdjustmentResources(target, draft, layers, hideOriginalRoots,

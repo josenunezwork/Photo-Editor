@@ -19,6 +19,7 @@ import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectM
 import { handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { serializeProjectLookFile } from './projectMethodShare';
+import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -88,7 +89,7 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
   return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds'>) {
+function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
 
@@ -1144,4 +1145,14 @@ it('leaves Review Results disabled with a retry when the ledger read fails inste
   } finally {
     listItemsSpy.mockRestore();
   }
+});
+
+
+it('opens a focused local repeat instead of the studio sample workflow after Keep', async () => {
+  const { project } = await catalogue();
+  mount({ project, selectedIds: [], repeatGoal: 'Reduce subject exposure.' });
+  const dialog = await screen.findByRole('dialog', { name: ROLE_COPY.heading });
+  expect(within(dialog).getByText(ROLE_COPY.noMatch)).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: COPY.continue })).toBeNull();
+  expect(within(dialog).getByRole('button', { name: ROLE_COPY.openQueue })).toBeTruthy();
 });

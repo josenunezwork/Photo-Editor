@@ -1,3 +1,4 @@
+import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
@@ -9,16 +10,18 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLen
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { runWorkerRaster } from './computePool';
-import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, pasteGeminiFocusWindow, pasteGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
-import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
-import { guardGenerativeDetail } from './localDetailGuard';
+import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { capPaidCarrierMeasurements, composePaidCarrierResult } from './composePaidCarrierResult';
+import { paidPatchPrompt } from './paidPatchPrompt';
+import { requestTargetRects } from './targetBoxes';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import type { GeneralImageImageService } from './mixedBackend';
 import { boundedOpenAIJson } from './openAIResponseBody';
 import { attachAdapterBatchSettlementEvidence, attachAdapterSettlementEvidence, splitQuoteMicros, type AdapterSettlementEvidence } from './paidImageCall';
+import { auditsImageEscalation, IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 
-const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
+const OPENAI_IMAGES_EDITS_ENDPOINT = IMAGE_ESCALATION_RECIPIENTS.openai;
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v5' as const;
 const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;
 const OPENAI_PARTIAL_IMAGE_COUNT = 2;
@@ -127,18 +130,20 @@ const OPENAI_FOCUS_CARRIERS: readonly Readonly<{ width: number; height: number }
   { width: 1024, height: 1536 },
 ]);
 
-/** Selects the highest-gain OpenAI focus-window crop (1024x1024, 1536x1024, or 1024x1536) when a masked edit benefits >= 1.25x. */
+/** Uses the smallest native-resolution carrier for a crop-only request. */
 export function planOpenAIFocusWindow(
   localMask: Uint8Array | null,
   sourceWidth: number,
   sourceHeight: number,
   fullGeometry: Readonly<{ width: number; height: number }>,
+  cropOnly = false,
 ): GeminiFocusWindow | null {
   if (!localMask) return null;
   let best: { focus: GeminiFocusWindow; scale: number } | null = null;
   for (const carrier of OPENAI_FOCUS_CARRIERS) {
-    const focus = planGeminiFocusWindow(localMask, sourceWidth, sourceHeight, carrier.width, carrier.height, fullGeometry);
+    const focus = planGeminiFocusWindow(localMask, sourceWidth, sourceHeight, carrier.width, carrier.height, fullGeometry, cropOnly);
     if (!focus) continue;
+    if (cropOnly) return focus;
     const scale = Math.min(focus.mapping.scaleX, focus.mapping.scaleY);
     if (!best || scale > best.scale + 1e-6 || (Math.abs(scale - best.scale) <= 1e-6 && carrier.width * carrier.height < best.focus.mapping.carrierWidth * best.focus.mapping.carrierHeight)) {
       best = { focus, scale };
@@ -186,68 +191,6 @@ export function cropAndRestore(candidate: Uint8Array, source: Uint8Array, localM
   return result;
 }
 
-/** Reject missing source coverage and two-colour neutral checker patterns along any source-frame edge before alpha restoration. */
-function assertSourceFrame(candidate: Uint8Array, source: Uint8Array, width: number, height: number, geometry: ImageEditGeometry): void {
-  const pixel = (x: number, y: number) => ((y + geometry.y) * geometry.width + x + geometry.x) * 4;
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    if (source[(y * width + x) * 4 + 3] === 255 && candidate[pixel(x, y) + 3] !== 255) throw new ImageServiceFailure('invalid', 'sent', 'The image result left transparent gaps inside the photograph.');
-  }
-  if (width >= 32 && height >= 32) {
-    const uniformPair = (horizontal: boolean): boolean => {
-      const length = horizontal ? width : height, extent = horizontal ? height : width;
-      const first = pixel(0, 0);
-      let sourceDifference = 0;
-      for (let side = 0; side < 2; side++) for (let inset = 0; inset < 2; inset++) for (let i = 0; i < length; i++) {
-        const across = side ? extent - 1 - inset : inset, x = horizontal ? i : across, y = horizontal ? across : i;
-        const at = pixel(x, y), original = (y * width + x) * 4;
-        for (let c = 0; c < 3; c++) {
-          if (Math.abs(candidate[at + c]! - candidate[first + c]!) > 1) return false;
-          sourceDifference += Math.abs(source[original + c]! - candidate[at + c]!);
-        }
-      }
-      if (sourceDifference / (length * 12) <= 8) return false;
-      // A bar ends at a full-width discontinuity; a plain backdrop ends first at the object's silhouette.
-      for (let inset = 2; inset < Math.min(256, extent / 4); inset++) {
-        for (let side = 0; side < 2; side++) {
-          const across = side ? extent - 1 - inset : inset;
-          let changed = 0;
-          for (let i = 0; i < length; i++) {
-            const at = horizontal ? pixel(i, across) : pixel(across, i);
-            if (Math.max(Math.abs(candidate[at]! - candidate[first]!), Math.abs(candidate[at + 1]! - candidate[first + 1]!), Math.abs(candidate[at + 2]! - candidate[first + 2]!)) > 4) changed++;
-          }
-          if (changed) return changed > length * 0.8;
-        }
-      }
-      return false;
-    };
-    if (uniformPair(true) || uniformPair(false)) throw new ImageServiceFailure('invalid', 'sent', 'The image result contains letterboxing inside the photograph.');
-  }
-  const checkerLine = (length: number, read: (i: number) => number): boolean => {
-    let neutral = 0, transitions = 0, previous = -1;
-    const levels = new Map<number, number>();
-    for (let i = 0; i < length; i++) {
-      const at = read(i), r = candidate[at]!, g = candidate[at + 1]!, b = candidate[at + 2]!;
-      if (Math.max(r, g, b) - Math.min(r, g, b) > 3 || r < 100) { previous = -1; continue; }
-      neutral++;
-      const level = Math.round((r + g + b) / 3 / 4);
-      levels.set(level, (levels.get(level) ?? 0) + 1);
-      if (previous >= 0 && Math.abs(previous - level) >= 2) transitions++;
-      previous = level;
-    }
-    const peaks = [...levels.entries()].sort((a, b) => b[1] - a[1]);
-    return neutral > length * 0.85 && transitions >= 4 && transitions < length / 2
-      && peaks.length >= 2 && peaks[0]![1] + peaks[1]![1] > length * 0.8 && Math.abs(peaks[0]![0] - peaks[1]![0]) >= 2;
-  };
-  // Check several inset lines too: a provider can bake an opaque checker inside its own white outer frame.
-  const depth = Math.min(32, Math.max(1, Math.floor(Math.min(width, height) * 0.03)));
-  for (let inset = 0; inset < depth; inset++) {
-    if (checkerLine(width, x => pixel(x, inset)) || checkerLine(width, x => pixel(x, height - 1 - inset))
-      || checkerLine(height, y => pixel(inset, y)) || checkerLine(height, y => pixel(width - 1 - inset, y))) {
-      throw new ImageServiceFailure('invalid', 'sent', 'The image result contains a checkerboard border inside the photograph.');
-    }
-  }
-}
-
 export interface GeneralImageImageServiceConfiguration {
   readonly maxCostMicrosPerCall: number;
   readonly model?: string;
@@ -277,33 +220,42 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       throw new ImageServiceFailure('input', 'notSent', 'Approved reference sharing is not admitted on this image service.');
     }
     if (overCapTasks.has(request.taskId)) throw new ImageServiceFailure('billing', 'notSent', 'The provider charged more than your cap. Further paid images are stopped for this run.', undefined, 'allowance-insufficient');
+    if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
+      || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null
+        || request.reference !== undefined || request.approvedReference !== undefined
+        || request.approvedReferences !== undefined || request.approvedReferenceDigests !== undefined))) {
+      throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
+    }
     const configuredCap = options.maxCostMicrosPerCall;
     if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
-    const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes } =
+    const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes } =
       await runWorkerRaster(signal, () => {
         const geometry = imageEditGeometry(request.source.width, request.source.height);
         const sourcePixels = decodeGeneralImagePixels(request.source);
         const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
         if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.', undefined, 'invalid-input');
-        const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry) : null;
+        const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry, request.cropOnly) : null;
+        if (request.cropOnly && !focus) {
+          throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
+        }
         const carrierWidth = focus ? focus.mapping.carrierWidth : geometry.width;
         const carrierHeight = focus ? focus.mapping.carrierHeight : geometry.height;
         const windowSource = focus ? cropGeminiFocusWindow(sourcePixels, focus) : null;
         const windowMask = focus && localMask ? cropGeminiFocusWindow(localMask, focus) : null;
         const uploadSource = focus && windowSource ? prepareGeminiFullFrame(windowSource, focus.mapping) : paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
         const uploadMask = localMask === null ? null : focus && windowMask ? externalFocusMask(windowMask, focus) : externalMask(localMask, request.source.width, request.source.height, geometry);
-        const requestedQuality = focus ? 'high' as const : 'auto' as const;
+        const requestedQuality = localMask === null ? 'auto' as const : request.quality ?? 'high' as const;
         // OpenAI /v1/images/edits SSE partial streaming applies to single-image calls; native n=3 requests use batch JSON.
         const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
         const form = new FormData();
         form.set('model', model);
-        form.set('prompt', focus
+        form.set('prompt', request.cropOnly ? paidPatchPrompt(request.prompt) : focus
           ? `This image is a magnified crop of a larger photo that continues past every edge. Keep exact framing, object positions, scale and perspective; do not invent new framing, borders, edges, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`
           : `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
         form.set('n', String(count));
         form.set('output_format', 'png');
         form.set('size', carrierWidth + 'x' + carrierHeight);
-        if (focus) form.set('quality', 'high');
+        if (requestedQuality !== 'auto') form.set('quality', requestedQuality);
         if (streamPartials) {
           form.set('stream', 'true');
           form.set('partial_images', String(OPENAI_PARTIAL_IMAGE_COUNT));
@@ -316,9 +268,42 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         }
         // The Images API applies the mask to the first image, so append references after the source.
         const referenceSizes = appendApprovedReferences(form, request);
-        return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes };
+        const providerImageBytes = [...form.getAll('image[]'), form.get('mask')]
+          .reduce<number>((total, entry) => total + (entry instanceof Blob ? entry.size : 0), 0);
+        return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    const width = request.source.width;
+    const height = request.source.height;
+    const target = focus && windowSource && windowMask
+      ? { source: windowSource, mask: windowMask, width: focus.width, height: focus.height }
+      : { source: sourcePixels, mask: localMask, width, height };
+    const compose = (candidate: Uint8Array) => {
+      if (!focus) assertSourceFrame(candidate, sourcePixels, width, height, geometry);
+      const mapping = focus?.mapping ?? null;
+      const transported = mapping ? prepareGeminiFullFrame(target.source, mapping) : null;
+      const registrationReference = transported && mapping ? mapGeminiFullFrame(transported, mapping) : null;
+      try {
+        if (request.cropOnly && transported) assertSourceFrame(candidate, transported, carrierWidth, carrierHeight, { width: carrierWidth, x: 0, y: 0 });
+        const registration = target.mask !== null ? registerGeminiCarrierFrame({
+          candidate, candidateWidth: carrierWidth, candidateHeight: carrierHeight,
+          reference: registrationReference ?? target.source, mask: target.mask,
+          targetWidth: target.width, targetHeight: target.height, mapping,
+          padX: geometry.x, padY: geometry.y, requireFarAgreement: request.cropOnly,
+        }) : null;
+        const frame = registration?.pixels ?? cropAndRestore(candidate, sourcePixels, null, width, height, geometry);
+        return composePaidCarrierResult({
+          frame, source: sourcePixels, mask: localMask, width, height, target, focus,
+          fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, regionalPatch: request.cropOnly,
+          registrationReference, carrierRegistration: registration,
+          checkpoint: () => signal.throwIfAborted(),
+        });
+      } finally {
+        transported?.fill(0);
+        registrationReference?.fill(0);
+        candidate.fill(0);
+      }
+    };
     const carrierBox = { width: carrierWidth, height: carrierHeight };
     const prompt = String(form.get('prompt'));
     const imageSizes = [carrierBox, ...(uploadMask === null ? [] : [carrierBox]), ...referenceSizes];
@@ -326,16 +311,22 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     if (inputTokens === null) throw new ImageServiceFailure('input', 'notSent', 'This image model has no reviewed image-input pre-check. No image was sent and no generation was charged.', undefined, 'price-unavailable');
     const totalBound = openAIImageCostBound({ model, width: carrierWidth, height: carrierHeight, quality: requestedQuality, count, inputTokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0, textInputTokens: openAIImageTextTokenEstimate(prompt) });
     if (totalBound === null) throw new ImageServiceFailure('input', 'notSent', 'This image model or request has no reviewed price bound.', undefined, 'price-unavailable');
+    const disclosure = {
+      scope: focus ? 'crop' as const : 'full-frame' as const,
+      ...(focus ? { cropRect: { x: focus.x, y: focus.y, width: focus.width, height: focus.height } } : {}),
+      referenceCount: referenceSizes.length,
+      outboundBytes: [...form.values()].reduce((sum, entry) => sum + (typeof entry === 'string' ? Buffer.byteLength(entry) : entry.size), 0),
+    };
     const pricingBasis = openAIImagePricingBasis(model);
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
     // The input price pre-check uses a heuristic. Keep the admitted ceiling if the direct API omits valid usage.
-    const quotes = splitQuoteMicros(options.allowApprovedReferences ? reservedMicros * count : totalBound, count);
+    const quotes = splitQuoteMicros(options.allowApprovedReferences && !request.cropOnly ? reservedMicros * count : totalBound, count);
     let usage: ReturnType<typeof openAIImageUsage> = null;
     let actual: number | null = null;
     let invalidUsage = false;
-    let receipts: readonly GeneralImageImageReceipt[] = quotes.map(quote => ({ chargedMicros: quote, costStatus: 'upper-bound', reservedMicros }));
-    const buildEvidences = (): readonly AdapterSettlementEvidence[] =>
+    let receipts: readonly GeneralImageImageReceipt[] = quotes.map(quote => ({ chargedMicros: quote, costStatus: 'upper-bound', reservedMicros, disclosure }));
+    const buildEvidences = (noImage = false): readonly AdapterSettlementEvidence[] =>
       quotes.map((quoteMicros, ordinal) => ({
         quoteMicros,
         ...(actual !== null && usage !== null
@@ -347,11 +338,13 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
                 usage,
               },
             }
-          : { invalidUsageFlag: invalidUsage }),
+          : { invalidUsageFlag: invalidUsage, ...(noImage ? { noChargeReported: true } : {}) }),
       }));
-    const receiveUsage = (value: unknown, partialImages: number): void => {
+    const noChargeReceipt = (): GeneralImageImageReceipt =>
+      ({ chargedMicros: 0, costStatus: 'reported', usageStatus: 'no-charge-reported', reservedMicros, disclosure });
+    const receiveUsage = (value: unknown, partialImages: number, failed = false): void => {
       const sawUsage = value !== undefined;
-      usage = openAIImageUsage(value, { width: carrierWidth, height: carrierHeight, count, partialImages, model });
+      usage = openAIImageUsage(value, failed ? undefined : { width: carrierWidth, height: carrierHeight, count, partialImages, model });
       actual = usage ? openAIImageActualCost(model, usage) : null;
       invalidUsage = sawUsage && actual === null;
       if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
@@ -359,17 +352,33 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         chargedMicros: actual === null ? quote : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0),
         costStatus: actual === null ? 'upper-bound' : 'actual',
         reservedMicros,
+        disclosure,
         ...(actual !== null && usage ? { usage, ...(pricingBasis ? { pricingBasis } : {}) } : {}),
       }));
     };
     // Give the edit socket's disconnect a turn before starting a billable POST after synchronous raster work.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
+    let body: FormData | Blob = form;
+    if (auditsImageEscalation()) {
+      // Serialize once so the receipt counts the same multipart bytes and boundary fetch will use.
+      const encoded = new Request(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', body: form });
+      try { body = await encoded.blob(); }
+      catch { throw new ImageServiceFailure('input', 'notSent'); }
+      headers['Content-Type'] = body.type;
+      await recordImageEscalation({
+        recipient: OPENAI_IMAGES_EDITS_ENDPOINT, model, executionRevision: descriptor.executionRevision, requestBytes: body.size,
+        crop: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height }
+          : { x: 0, y: 0, width: request.source.width, height: request.source.height },
+        quotedMicros: quotes.reduce((total, quote) => total + quote, 0),
+      }, signal);
+    }
     const upstreamAbort = new AbortController();
-    const upstreamTimer = setTimeout(() => upstreamAbort.abort(), options.requestTimeoutMs ?? 300_000);
+    const upstreamTimer = setTimeout(() => upstreamAbort.abort(), Math.min(options.requestTimeoutMs ?? 300_000, request.cropOnly ? 90_000 : Infinity));
     upstreamTimer.unref?.();
     let response: Response;
-    try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal: upstreamAbort.signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
+    try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal: upstreamAbort.signal, headers, body }); }
     catch { clearTimeout(upstreamTimer); throw new ImageServiceFailure('unknown', 'unknown'); }
     if (!response.ok) {
       let errPayload: unknown = null;
@@ -377,20 +386,22 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       finally { clearTimeout(upstreamTimer); }
       const error = isRecord(errPayload) && isRecord(errPayload.error) ? errPayload.error : null;
       const rawErrUsage = isRecord(errPayload) ? errPayload.usage ?? error?.usage : undefined;
-      if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, 0);
+      if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, 0, true);
       const baseFailure = imageFailureForStatus(response.status);
-      const evidences = buildEvidences();
+      const errorReceipts = actual === null ? quotes.map(noChargeReceipt) : receipts;
+      const evidences = buildEvidences(true);
       const code = error?.code;
       const billingRefusal = response.status === 429 && typeof code === 'string' && OPENAI_BILLING_CODES.has(code);
       const quotaRefusal = response.status === 429 && !billingRefusal && (code === 'organization_usage_limit_exceeded' || code === 'insufficient_quota' || error?.type === 'insufficient_quota');
       const kind = billingRefusal ? 'billing' : [400, 403, 422].includes(response.status) && isModerationError(error) ? 'content' : baseFailure.kind;
       const reason = response.status === 429 && !billingRefusal && !quotaRefusal || response.status >= 500 ? 'upstream-temporary' : undefined;
-      const failure = new ImageServiceFailure(kind, 'sent', baseFailure.message, undefined, reason, receipts[0], receipts);
+      const failure = new ImageServiceFailure(kind, 'sent', baseFailure.message, undefined, reason, errorReceipts[0], errorReceipts);
       if (quotaRefusal) markImageQuotaRefusal(failure);
       attachAdapterSettlementEvidence(failure, evidences[0]!);
       attachAdapterBatchSettlementEvidence(failure, evidences);
       throw failure;
     }
+    let hasProviderImage = false;
     try {
       let rawImages: readonly (Uint8Array | null)[];
       const isEventStream = streamPartials && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
@@ -428,6 +439,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           }
           if (event.type === 'image_edit.partial_image') {
             if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || !validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
+            hasProviderImage = true;
             emittedPartials.add(event.partial_image_index);
             if (event.partial_image_index <= lastPartialIndex) return;
             const partialBytes = providerPngBytes(event.b64_json, carrierWidth, carrierHeight);
@@ -435,16 +447,8 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
             try {
               const partialPixels = await runWorkerRaster(signal, async () => {
                 const partialDecoded = await decodePngPixels(partialBytes);
-                const partialRgba = focus && windowSource && windowMask
-                  ? (() => {
-                      const mapped = mapGeminiFullFrame(partialDecoded.data, focus.mapping);
-                      const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
-                      mapped.fill(0);
-                      const restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
-                      return pasteGeminiFocusWindow(restored.pixels, sourcePixels, localMask!, focus);
-                    })()
-                  : restoreGenerativeDetail(sourcePixels, cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt), { prompt: request.prompt }).pixels;
-                return encodeGeneralImagePixels(request.source.width, request.source.height, partialRgba);
+                const composed = compose(partialDecoded.data);
+                return encodeGeneralImagePixels(width, height, composed.pixels);
               });
               if (partialPixels && !signal.aborted) {
                 lastPartialIndex = event.partial_image_index;
@@ -487,6 +491,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           : null);
       }
       if (signal.aborted) {
+        hasProviderImage ||= rawImages.some(image => image !== null);
         const evidences = buildEvidences();
         const failure = new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipts[0], receipts);
         attachAdapterSettlementEvidence(failure, evidences[0]!);
@@ -494,45 +499,39 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         throw failure;
       }
       const evidences = buildEvidences();
-      return await Promise.all(rawImages.map((imageBytes, ordinal) => runWorkerRaster(upstreamAbort.signal, async (): Promise<GeneralImageServiceResult> => {
+      const processed = await Promise.allSettled(rawImages.map((imageBytes, ordinal) => runWorkerRaster(upstreamAbort.signal, async (): Promise<GeneralImageServiceResult> => {
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
-        // Every carrier re-renders through the model; structurally unedited areas regain source detail.
-        let restored: ReturnType<typeof restoreGenerativeDetail>;
-        let guarded: ReturnType<typeof guardGenerativeDetail>;
-        let finalPixels: Uint8Array;
-        if (focus && windowSource && windowMask) {
-          const mapped = mapGeminiFullFrame(decoded.data, focus.mapping);
-          const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
-          mapped.fill(0);
-          restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
-          guarded = guardGenerativeDetail(windowSource, restored.pixels, focus.width, focus.height, { prompt: request.prompt, mask: windowMask });
-          finalPixels = pasteGeminiFocusWindow(guarded.pixels, sourcePixels, localMask!, focus);
-        } else {
-          restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
-          guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height, { prompt: request.prompt, mask: localMask });
-          finalPixels = guarded.pixels;
-        }
-        const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, finalPixels);
+        hasProviderImage = true;
+        const composed = compose(decoded.data);
+        const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-        const baseMeasurements = { ...(focus ? geminiFocusWindowMeasurements(focus) : {}), ...restored.measurements, ...guarded.measurements };
+        const baseMeasurements = capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...composed.measurements }, usage && actual !== null ? 30 : 32);
         const result: GeneralImageServiceResult = {
           pixels,
-          summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: baseMeasurements, ...receipts[ordinal]!,
+          summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
+          measurements: baseMeasurements, ...receipts[ordinal]!,
           // Native n results share request-level usage; cost is allocated evenly with the remainder in the first arms.
           ...(usage && actual !== null ? { usage, measurements: { ...baseMeasurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
         };
         return attachAdapterSettlementEvidence(result, evidences[ordinal]!);
       })));
+      return processed.map(result => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+      });
     } catch (error) {
       const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('invalid', 'sent');
-      const evidences = buildEvidences();
-      const wrapped = new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, receipts[0], receipts);
+      const evidences = buildEvidences(!hasProviderImage);
+      const failureReceipts = actual === null && !hasProviderImage ? quotes.map(noChargeReceipt) : receipts;
+      const wrapped = new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, failureReceipts[0], failureReceipts);
       attachAdapterSettlementEvidence(wrapped, evidences[0]!);
       attachAdapterBatchSettlementEvidence(wrapped, evidences);
       throw wrapped;
     } finally {
       clearTimeout(upstreamTimer);
+      windowSource?.fill(0);
+      windowMask?.fill(0);
     }
   }
   return {

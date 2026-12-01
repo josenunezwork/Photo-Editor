@@ -69,7 +69,13 @@ interface OfflineObservation {
   reply(reply: GeneralImageExperimentOutcome): GeneralImageExperimentOutcome;
 }
 
-export function startOfflineRunner(image: string, dockerContext: string, memory = '512m', observation?: OfflineObservation) {
+export function identityWorkerReplyKey(image: string, packedRequest: string) {
+  return createHash('sha256').update(image).update('\0').update(packedRequest).digest('hex');
+}
+
+export function startOfflineRunner(image: string, dockerContext: string, memory = '512m', options?: string | OfflineObservation) {
+  const replyCache = typeof options === 'string' ? options : undefined;
+  const observation = typeof options === 'object' ? options : undefined;
   const process = spawn('docker', [
     '--context', dockerContext, 'run', '--pull', 'never', '--rm', '-i', '--network', 'none',
     '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -90,6 +96,8 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
     }
   };
   const replies = createInterface({ input: process.stdout })[Symbol.asyncIterator]();
+  let executions = 0;
+  let reused = 0;
   const runner: GeneralImageComputeRunner = {
     qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
       imageId: image,
@@ -102,15 +110,29 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) throw new Error('Worker program exceeds the character limit.');
       assertHealthy();
+      const packedRequest = JSON.stringify({
+        ...request, ...observation?.request(request, prepared.program.length), program: prepared.program,
+      });
+      const saved = replyCache && join(replyCache, identityWorkerReplyKey(image, packedRequest));
+      if (saved) {
+        const hit = await readFile(saved, 'utf8').catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        });
+        if (hit !== null) {
+          reused++;
+          return JSON.parse(hit) as GeneralImageExperimentOutcome;
+        }
+      }
+      executions++;
       await new Promise<void>((resolveWrite, reject) => {
-        process.stdin.write(JSON.stringify({
-          ...request, ...observation?.request(request, prepared.program.length), program: prepared.program,
-        }) + '\n',
+        process.stdin.write(packedRequest + '\n',
           error => error ? reject(error) : resolveWrite());
       });
       const reply = await replies.next();
       if (reply.done) throw new Error('The offline sandbox exited during an experiment.');
       const outcome = JSON.parse(reply.value) as GeneralImageExperimentOutcome;
+      if (saved && outcome.kind !== 'refused') await writeFile(saved, reply.value, { flag: 'wx' });
       return observation ? observation.reply(outcome) : outcome;
     },
   };
@@ -121,6 +143,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       process.stdin.end();
       const [code, signal] = await completed;
       if (code !== 0 || stdinFailure) throw new Error(`Offline sandbox exited with ${code ?? signal}.`, { cause: stdinFailure });
+      if (replyCache) console.log(`Sandbox requests: ${executions} executed, ${reused} matched a saved reply.`);
     },
   };
 }
@@ -272,14 +295,15 @@ type SegmentTools = SceneModelTools & {
   }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
 };
 
-export async function groundCase(item: RehearsalCase, path: string, mode: RemovalGroundingMode, sourcePath = join(path, 'marked.png')) {
+export async function groundCase(item: RehearsalCase, path: string, mode: RemovalGroundingMode,
+  sourcePath = join(path, 'marked.png'), limitRetainedGrid = false) {
   const physicsV2 = item.id.startsWith('v2-');
   const native = await readImageRgba(physicsV2 ? await developmentPath(sourcePath) : sourcePath);
   if (physicsV2 && mode.kind === 'fixture') {
     await developmentPath(join(mode.directory, `${item.id}.json.gz`), !!mode.native);
     if (mode.native) await developmentPath(join(mode.directory, `${item.id}.json.gz.tmp`), true);
   }
-  const working = rehearsalWorkingRaster(native, item.group === 'native');
+  const working = rehearsalWorkingRaster(native, item.group === 'native' || (limitRetainedGrid && item.group === 'retained'));
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);
   if (!pixels) throw new Error(`Invalid working raster for ${item.id}.`);
   const near = editSeed(item, native, working);
@@ -362,8 +386,10 @@ export interface RemovalIdentity {
   routedRgbaSha256?: string;
   nativeKeepSha256?: string;
   nativeWriteAlphaSha256?: string;
+  workingWriteAlphaSha256?: string;
   removalMethod?: string;
   workerRemovalMethod?: number;
+  candidateDraftsSha256?: string;
   outcome: string;
 }
 
@@ -382,8 +408,16 @@ export function rehearsalRasterDigest(raster: Raster) {
   return createHash('sha256').update(`${raster.width}x${raster.height}:`).update(raster.data).digest('hex');
 }
 
+export interface CompetitionIdentityTrace {
+  readonly concurrency: number;
+  calls: number;
+  peak: number;
+  gridPixels?: number;
+}
+
 interface IdentityCapture {
   readonly sourcePath?: string;
+  readonly competition?: CompetitionIdentityTrace;
   result?: RemovalIdentity;
 }
 
@@ -395,13 +429,26 @@ export interface RehearsalObservation {
     scope: MatteWriteScope | undefined) => void;
 }
 
+// Bound working-grid solver work while keeping coverage of broad masks through the local fallback.
+const LANDING_WORKER_MATTE_PIXELS = 128 * 128;
+
+export function landingUsesRemovalWorker(size: Pick<PixelRect, 'width' | 'height'>, nativeKeep: boolean) {
+  return nativeKeep || size.width * size.height <= LANDING_WORKER_MATTE_PIXELS;
+}
+
 export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: RemovalGroundingMode,
-  identity?: IdentityCapture, observation?: RehearsalObservation) {
+  identity?: IdentityCapture, options: number | RehearsalObservation = 300_000, landing?: { readonly nativeKeep: boolean }) {
+  const observation = typeof options === 'object' ? options : undefined;
+  const competitionTimeoutMs = typeof options === 'number' ? options : 300_000;
   const start = performance.now();
   const physicsV2 = item.id.startsWith('v2-');
   if (physicsV2) await developmentPath(path);
   const { native, working, pixels, scene, near, grounded } = observation?.ground
-    ?? await groundCase(item, path, mode, identity?.sourcePath);
+    ?? await groundCase(item, path, mode, identity?.sourcePath, !!landing);
+  if (landing?.nativeKeep && (native.width * native.height !== 16_000_000 || native === working)) {
+    throw new Error(`Landing case ${item.id} requires a 16 MP source and a separate working grid.`);
+  }
+  const keepGrid = landing && !landing.nativeKeep ? working : native;
   if (identity) identity.result = { inputRgbaSha256: rehearsalRasterDigest(native), sceneDigest: sceneDigest(scene), outcome: 'no-winner' };
   const failed = (reason: string): Record<string, Attempt> => {
     if (identity?.result) identity.result.outcome = reason;
@@ -414,8 +461,8 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     id: 'remove-planted-mark',
     kind: 'patch',
     where: { part: 'planted-mark' },
-    source: { op: 'remove-mark', params: { ...near, inpaintQualified: true, ventGuard: false } },
-    detail: item.group === 'native' ? 'preserve-hf' : 'none',
+    source: { op: 'remove-mark', params: { ...near, inpaintQualified: !landing, ventGuard: false } },
+    detail: item.group === 'native' && (!landing || landing.nativeKeep) ? 'preserve-hf' : 'none',
   };
   const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
   const intent = 'Remove the mark.';
@@ -424,18 +471,29 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   const scope = matte.writeScope ?? legacyScope;
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
+  const landingWorker = landing && landingUsesRemovalWorker(matte.roi, landing.nativeKeep);
   if (identity?.result) {
-    identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, native));
+    identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, keepGrid));
   } else if (!physicsV2 && !observation) {
     await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
   }
   let workerRemovalMethod: number | undefined;
+  let active = 0;
+  const trace = identity?.competition;
   const measuredWorker: GeneralImageWorkerPort = identity ? {
     ...worker,
     async runLayerSource(request, signal) {
-      const result = await worker.runLayerSource!(request, signal);
-      if (request.kind === 'remove-mark' && result.kind === 'pixels') workerRemovalMethod = result.measurements.removalMethod;
-      return result;
+      if (trace) {
+        trace.calls++;
+        trace.peak = Math.max(trace.peak, ++active);
+      }
+      try {
+        const result = await worker.runLayerSource!(request, signal);
+        if (request.kind === 'remove-mark' && result.kind === 'pixels') workerRemovalMethod = result.measurements.removalMethod;
+        return result;
+      } finally {
+        if (trace) active--;
+      }
     },
   } : worker;
   const runSource = createGeneralImageProgramWorkerSources(measuredWorker, {
@@ -443,32 +501,50 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     workingBytes: working.data,
     nativeSize: native,
     assets: [],
-    layerSources: ['remove-mark', 'donor', 'lama'],
+    layerSources: !landing ? ['remove-mark', 'donor', 'lama'] : landingWorker ? ['remove-mark'] : [],
     sceneModel: scene,
     taskId: item.id,
     // The shared local sandbox can take longer on large, fragmented mattes under load.
-    signal: observation?.signal ?? AbortSignal.timeout(300_000),
+    signal: observation?.signal ?? AbortSignal.timeout(competitionTimeoutMs),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);
+  if (trace) trace.gridPixels = working.width * working.height;
+  const proposals = proposeLayerCandidates(layer, {
+    inpaintDonorAvailable: !landing, inpaintLamaAvailable: !landing, markRemovalAvailable: true,
+  });
   const competition = await runLayerCompetition({
+    ...(trace ? { sandboxConcurrency: trace.concurrency } : {}),
     layer, intent, baseRaster: working, matte, runSource,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
-    proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true }),
+    proposals: landing ? proposals.filter(proposal => proposal.id === `${layer.id}:baseline` || proposal.sourceKind === 'fill:match-ring') : proposals,
     sharePreviews: false,
   });
   if (!competition) return failed('The local removal sources returned no draft.');
   observation?.competition?.(competition, matte, scope);
   if (identity?.result) {
     const winner = competition.winner;
-    const replay = native === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
+    const replay = keepGrid === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
     const alpha = workingLimit ? winner.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : winner.alpha;
+    const writeDigest = rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, keepGrid));
     Object.assign(identity.result, {
       outcome: 'delivered',
       routedRgbaSha256: rehearsalRasterDigest(winner.raster),
-      nativeKeepSha256: rehearsalRasterDigest(replay?.result ?? winner.raster),
-      nativeWriteAlphaSha256: rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, native)),
+      ...(landing && !landing.nativeKeep ? { workingWriteAlphaSha256: writeDigest } : {
+        nativeKeepSha256: rehearsalRasterDigest(replay?.result ?? winner.raster), nativeWriteAlphaSha256: writeDigest,
+      }),
+      ...(trace ? {
+        candidateDraftsSha256: rehearsalSourceSha(Buffer.from(JSON.stringify({
+          candidates: competition.candidates.map(candidate => ({
+            proposal: candidate.proposal,
+            raster: rehearsalRasterDigest(candidate.raster),
+            patch: rehearsalRasterDigest(candidate.crop),
+            alpha: rehearsalSourceSha(candidate.alpha),
+          })),
+          refused: competition.refused,
+        }))),
+      } : {}),
       removalMethod: winner.proposal.sourceKind,
       workerRemovalMethod,
     });

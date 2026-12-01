@@ -22,7 +22,7 @@ import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/cl
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { exportFileNameDraft, saveTextFile, type ExportFormat } from '@/lib/export/encode';
+import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
@@ -102,7 +102,7 @@ import {
 } from '@/lib/shell/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
-import { openToneAdjustment } from '@/lib/shell/toneAdjustmentEntry';
+import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
@@ -738,6 +738,8 @@ export function MenuBar() {
   const [casAspectRatio, setCasAspectRatio] = useState(1.6);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
+  // Until the person picks a format this session, each Export opens on the opened photo's own format.
+  const exportFormatChosenRef = useRef(false);
   const [exportQuality, setExportQuality] = useState(0.92);
   const [exportBackground, setExportBackground] = useState<'transparent' | 'white' | 'black'>('transparent');
   const [exportFileName, setExportFileName] = useState('Untitled.png');
@@ -1073,8 +1075,9 @@ export function MenuBar() {
               (effect) => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true,
             )),
       );
+      const offeredFormat = exportFormatChosenRef.current ? exportFormat : sourcePhotoExportFormat(currentDocument) ?? exportFormat;
       const nextFormat =
-        hasTransparentCutout && (exportFormat === 'jpeg' || exportFormat === 'bmp') ? 'png' : exportFormat;
+        hasTransparentCutout && (offeredFormat === 'jpeg' || offeredFormat === 'bmp') ? 'png' : offeredFormat;
       if (nextFormat !== exportFormat) {
         setExportFormat(nextFormat);
       }
@@ -2117,8 +2120,14 @@ export function MenuBar() {
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => {
       const binding = menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type));
       const item = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect, ...binding };
-      if (type !== 'levels' && type !== 'curves') return item;
-      return { ...item, managesFocusOnClose: true, onSelect: () => openToneAdjustment(binding.onSelect) };
+      if (type !== 'levels' && type !== 'curves' && type !== 'hue-saturation') return item;
+      // Same rule as Cmd+L / Cmd+M / Cmd+U: an untouched top effect of this kind is reopened, not stacked.
+      const reveal = type !== 'hue-saturation';
+      const onSelect = () => {
+        if (untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
+        openToneAdjustmentOfType(type, binding.onSelect, reveal);
+      };
+      return reveal ? { ...item, managesFocusOnClose: true, onSelect } : { ...item, onSelect };
     };
 
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
@@ -4022,6 +4031,7 @@ export function MenuBar() {
   };
 
   const changeExportFormat = (format: ExportFormat) => {
+    exportFormatChosenRef.current = true;
     setExportFormat(format);
     setExportFileName((current) => exportFileNameDraft(current, format));
   };

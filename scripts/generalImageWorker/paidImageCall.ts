@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
-import { parseGeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/imageReceipt';
+import { parseGeneralImageOutboundDisclosure, parseGeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/imageReceipt';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   parseGeneralImageSpendUsage,
@@ -43,6 +43,8 @@ export interface AdapterSettlementEvidence {
    * this error status is not billed (e.g. Google Gemini API billing docs for HTTP 400/500 errors).
    */
   readonly notBilledPerProviderDocs?: boolean;
+  /** A reply failed before yielding a usable provider image or valid usage. */
+  readonly noChargeReported?: boolean;
   /** Bounded, sanitized upstream failure reason captured on a not-billed error; never carries credentials or image bytes. */
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly reportedUsage?: Readonly<{
@@ -199,6 +201,7 @@ export function resolvePaidImageSettlement(input: Readonly<{
         failedWithoutImage?: boolean;
         failedNoImageEstimateMicros?: number;
         notBilledPerProviderDocs?: boolean;
+        noChargeReported?: boolean;
         upstreamFailure?: GeneralImageUpstreamFailureReason;
       }>;
   quoteMicros?: number;
@@ -207,6 +210,10 @@ export function resolvePaidImageSettlement(input: Readonly<{
   const { reported, quoteMicros, reservedMicros } = input;
   const fallbackMicros = resolvePricingFallback(reservedMicros, quoteMicros);
   if (reported.kind === 'none') {
+    if (reported.noChargeReported === true) {
+      return { chargedMicros: 0, costStatus: 'reported', estimated: false,
+        invalidUsageFlag: reported.invalidUsageFlag === true, usageStatus: 'no-charge-reported' };
+    }
     if (reported.failedWithoutImage === true && reported.invalidUsageFlag !== true) {
       if (reported.notBilledPerProviderDocs === true) {
         const upstreamFailure = reported.upstreamFailure
@@ -382,6 +389,7 @@ function buildSettlementInput(
         kind: 'none',
         invalidUsageFlag: evidence.invalidUsageFlag,
         usageStatus: evidence.usageStatus,
+        noChargeReported: fromFailure && evidence.noChargeReported === true,
         // Only failure paths can settle below the full quote; a call that returned an image never under-counts.
         ...(fromFailure && evidence.failedWithoutImage === true
           ? {
@@ -441,6 +449,7 @@ export function createPaidImageCallRunner(
   ): Promise<PaidImageCallOutcome> {
     const ledger = getLedger();
     const evidence = getAdapterSettlementEvidence(rawResult);
+    const disclosure = parseGeneralImageOutboundDisclosure(rawResult.disclosure);
     const validated = resolvePaidImageSettlement(
       buildSettlementInput(evidence, rawResult, reservedMicros, pricingMicros, false),
     );
@@ -450,6 +459,7 @@ export function createPaidImageCallRunner(
       reservedMicros,
       ...(validated.usage ? { usage: validated.usage } : {}),
       ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
+      ...(disclosure ? { disclosure } : {}),
       ...(validated.costStatus === 'actual' && evidence?.pricingBasis ? { pricingBasis: evidence.pricingBasis } : {}),
     });
     const record = await ledger.settle(
@@ -458,8 +468,10 @@ export function createPaidImageCallRunner(
         chargedMicros: validated.chargedMicros,
         costStatus: validated.costStatus,
         estimated: validated.estimated,
+        escalationOutcome: 'success',
         ...(validated.invalidUsageFlag ? { invalidUsageFlag: true } : {}),
         ...(validated.usage ? { usage: validated.usage } : {}),
+        ...(disclosure ? { disclosure } : {}),
         ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
       },
       assignmentId,
@@ -490,6 +502,7 @@ export function createPaidImageCallRunner(
     const ledger = getLedger();
     const evidence = overrideEvidence !== undefined ? overrideEvidence : getAdapterSettlementEvidence(failure);
     const failureReceipt = overrideReceipt ?? failure.receipt;
+    const disclosure = parseGeneralImageOutboundDisclosure(failureReceipt?.disclosure);
     if (failure.dispatch === 'notSent' && failureReceipt === undefined && !failure.receipts?.length && evidence === null) {
       await ledger.release(reservationId, 'notSent');
       callbacks?.onNotSent?.();
@@ -506,6 +519,7 @@ export function createPaidImageCallRunner(
         ...(validated.usage ? { usage: validated.usage } : {}),
         ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
         ...(validated.upstreamFailure ? { upstreamFailure: validated.upstreamFailure } : {}),
+        ...(disclosure ? { disclosure } : {}),
         ...(validated.costStatus === 'actual' && evidence?.pricingBasis ? { pricingBasis: evidence.pricingBasis } : {}),
       });
       const record = await ledger.settle(
@@ -514,8 +528,10 @@ export function createPaidImageCallRunner(
           chargedMicros: validated.chargedMicros,
           costStatus: validated.costStatus,
           estimated: validated.estimated,
+          escalationOutcome: 'failure',
           ...(validated.invalidUsageFlag ? { invalidUsageFlag: true } : {}),
           ...(validated.usage ? { usage: validated.usage } : {}),
+          ...(disclosure ? { disclosure } : {}),
           ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
           ...(validated.upstreamFailure ? { upstreamFailure: validated.upstreamFailure } : {}),
         },

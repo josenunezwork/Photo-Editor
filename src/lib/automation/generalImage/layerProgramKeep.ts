@@ -1,7 +1,9 @@
+import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
   issueGeneralImageFrameKeep,
   parseGeneralImageFrameTransform,
+  type GeneralImageRetainedFrame,
   type GeneralImageFrameKeep,
 } from './framing';
 import { generalImageFrameExtensionMask, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
@@ -18,6 +20,7 @@ import {
 import { copyLayerEdgeReplay } from './matteEdge';
 import { encodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
+import { renderLayerUpscaleRaster, replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
 
 export interface IssueLayerProgramFrameKeepInput {
   readonly binding: GeneralImageSourceBinding;
@@ -67,19 +70,26 @@ export function buildLayerProgramOperationRaster(
       ...(patch.nativeReplay ? { nativeReplay: copyLayerEdgeReplay(patch.nativeReplay) } : {}),
       ...(patch.nativeWriteLimit ? { nativeWriteLimit: patch.nativeWriteLimit } : {}),
       ...(patch.preserveAlpha ? { preserveAlpha: patch.preserveAlpha } : {}),
+      ...(patch.preserveCoverage ? { preserveCoverage: patch.preserveCoverage } : {}),
       ...(patch.excludeDetailMask ? { excludeDetailMask: patch.excludeDetailMask.slice() } : {}),
       ...(patch.nativeProtection ? { nativeProtection: patch.nativeProtection } : {}),
     }),
   })]));
-  const adjusted = new Map(execution.retainedAdjustments.map(adj => [adj.layerId, Object.freeze({
-    id: adj.layerId,
-    name: adj.name,
-    node: adj.node,
-    roi: adj.roi,
-    mask: adj.mask.slice(),
-    maskSize: Object.freeze({ ...adj.maskSize }),
-    ...(adj.nativeWriteLimit ? { nativeWriteLimit: adj.nativeWriteLimit } : {}),
-  })]));
+  const adjusted = new Map<string, GeneralImageRetainedMaskedAdjustment[]>();
+  for (const adj of execution.retainedAdjustments) {
+    const group = adjusted.get(adj.layerId) ?? [];
+    group.push(Object.freeze({
+      id: adj.id ?? adj.layerId,
+      name: adj.name,
+      node: adj.node,
+      ...(adj.curveSampling ? { curveSampling: adj.curveSampling } : {}),
+      roi: adj.roi,
+      mask: adj.mask.slice(),
+      maskSize: Object.freeze({ ...adj.maskSize }),
+      ...(adj.nativeWriteLimit ? { nativeWriteLimit: adj.nativeWriteLimit } : {}),
+    }));
+    adjusted.set(adj.layerId, group);
+  }
 
   const programSteps: GeneralImageRetainedLayerStep[] = [];
   const adjustments: GeneralImageRetainedMaskedAdjustment[] = [];
@@ -90,18 +100,19 @@ export function buildLayerProgramOperationRaster(
     const traces = execution.traces.filter(trace => trace.section === section);
     const layerIds = traces.length > 0
       ? traces.map(trace => trace.layerId)
-      : [...execution.retainedPatches, ...execution.retainedAdjustments]
-          .filter(layer => layer.section === section).map(layer => layer.layerId);
+      : [...new Set([...execution.retainedPatches, ...execution.retainedAdjustments]
+          .filter(layer => layer.section === section).map(layer => layer.layerId))];
     for (const id of layerIds) {
       const patch = patches.get(id);
       if (patch) programSteps.push(patch);
-      const adj = adjusted.get(id);
-      if (!adj || !adj.mask.some(value => value !== 0)) continue;
-      programSteps.push(Object.freeze({ kind: 'adjust', adjustment: adj }));
-      const frame = section === 'pre' ? execution.reframeFrame : null;
-      const mask = frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
-      if (mask.some(value => value !== 0)) {
-        adjustments.push(Object.freeze({ ...adj, mask, maskSize: frame?.transform.output ?? adj.maskSize }));
+      for (const adj of adjusted.get(id) ?? []) {
+        if (!adj.mask?.some(value => value !== 0)) continue;
+        programSteps.push(Object.freeze({ kind: 'adjust', adjustment: adj }));
+        const frame = section === 'pre' ? execution.reframeFrame : null;
+        const mask = frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
+        if (mask.some(value => value !== 0)) {
+          adjustments.push(Object.freeze({ ...adj, mask, maskSize: frame?.transform.output ?? adj.maskSize }));
+        }
       }
     }
   }
@@ -109,6 +120,7 @@ export function buildLayerProgramOperationRaster(
   return Object.freeze({
     steps: Object.freeze(programSteps.filter(step => step.kind !== 'adjust')),
     programSteps: Object.freeze(programSteps),
+    ...(execution.productInterior ? { productInterior: execution.productInterior } : {}),
     tone: Object.freeze([]),
     ...(adjustments.length > 0 ? { adjustments: Object.freeze(adjustments) } : {}),
   });
@@ -220,16 +232,21 @@ function patchLayers(before: RgbaImage, after: RgbaImage): readonly RetainedPubl
   return erase ? [at(erase, true), at(data, false)] : [at(data, false)];
 }
 
-/** Builds native raster resources and live adjustment layers in their original execution order. */
-export function renderLayerProgramPublication(
+type ModelFrame = Readonly<{ raster: RgbaImage; output: Size; frame: GeneralImageRetainedFrame }>;
+
+function* renderPublication(
   source: RgbaImage,
   steps: readonly GeneralImageRetainedLayerStep[],
   permission?: Uint8Array,
+  productInterior?: CompositeProductInterior,
 ) {
   const frame = steps.find(step => step.kind === 'frame')?.frame;
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
-  const frameRaster = (raster: RgbaImage) =>
-    frame && framedSize ? renderRetainedOperationFrame(raster, framedSize, frame) : raster;
+  function* frameRaster(raster: RgbaImage): Generator<ModelFrame, RgbaImage, RgbaImage> {
+    if (!frame || !framedSize) return raster;
+    if (!retainedLayerUpscale(frame)) return renderRetainedOperationFrame(raster, framedSize, frame);
+    return yield { raster, output: framedSize, frame };
+  }
   const retainedTransform = frame && framedSize ? retainedExpansionTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) =>
     retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(mask, retainedTransform, source, framedSize) : mask;
@@ -246,8 +263,8 @@ export function renderLayerProgramPublication(
   for (const step of steps) {
     if (step.kind === 'frame') {
       preReframe = current;
-      current = frameRaster(current);
-      base = base === preReframe ? current : frameRaster(base);
+      current = yield* frameRaster(current);
+      base = base === preReframe ? current : yield* frameRaster(base);
       postReframe = current;
       activePermission = permission ? frameMask(permission) : undefined;
       postPermission = activePermission && exterior ? activePermission.slice() : activePermission;
@@ -273,12 +290,51 @@ export function renderLayerProgramPublication(
         step.patch.frameExteriorOnly ? exterior : activePermission, false, postReframe ? frame : undefined);
       if (!hasAdjustment) base = current;
       else if (postReframe) layers.push(...patchLayers(before, current));
-      else layers.push(...patchLayers(frameRaster(before), frameRaster(current)));
+      else layers.push(...patchLayers(yield* frameRaster(before), yield* frameRaster(current)));
     }
+  }
+  if (productInterior) {
+    const restored = restoreCompositeProduct(source, current, productInterior);
+    if (hasAdjustment) layers.push(...patchLayers(current, restored));
+    else base = restored;
+    current = restored;
   }
   return {
     base, layers,
     sourceAfter: postReframe ? preReframe : current,
     postReframe, postPermission, after: current,
   };
+}
+
+/** Builds native raster resources and live adjustment layers in their original execution order. */
+export function renderLayerProgramPublication(
+  source: RgbaImage, steps: readonly GeneralImageRetainedLayerStep[], permission?: Uint8Array,
+  productInterior?: CompositeProductInterior,
+) {
+  const render = renderPublication(source, steps, permission, productInterior);
+  let step = render.next();
+  while (!step.done) {
+    const { raster, output, frame } = step.value;
+    step = render.next(renderRetainedOperationFrame(raster, output, frame));
+  }
+  return step.value;
+}
+
+/** Re-run the on-device model when native pre-frame pixels differ from the admitted preview. */
+export async function renderNativeLayerProgramPublication(
+  source: RgbaImage, steps: readonly GeneralImageRetainedLayerStep[], signal: AbortSignal, permission?: Uint8Array,
+  productInterior?: CompositeProductInterior,
+): Promise<ReturnType<typeof renderLayerProgramPublication>> {
+  signal.throwIfAborted();
+  const render = renderPublication(source, steps, permission, productInterior);
+  let step = render.next();
+  while (!step.done) {
+    const { raster, output, frame } = step.value;
+    const retained = retainedLayerUpscale(frame)!;
+    const result = replayLayerUpscale(frame, raster, output)
+      ?? await renderLayerUpscaleRaster(raster, output, retained.upscale, signal);
+    signal.throwIfAborted();
+    step = render.next(result);
+  }
+  return step.value;
 }

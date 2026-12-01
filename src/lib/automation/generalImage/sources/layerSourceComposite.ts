@@ -1,3 +1,4 @@
+import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/automation/generalImage/matteEdge';
@@ -64,6 +65,14 @@ export async function renderLayerSource(
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
+  const paidScope = paidMarkSourceScope(source);
+  if (paidScope) {
+    const { x, y } = crop.roi;
+    if (paidScope.roi.x !== x || paidScope.roi.y !== y || paidScope.roi.width !== width || paidScope.roi.height !== height) {
+      throw new SourceUnavailableError('source:generative', 'The paid patch no longer has the grounded write footprint.');
+    }
+    if (!alpha.some(Boolean)) throw new SourceUnavailableError('source:generative', 'The paid patch has no permitted pixels.');
+  }
   let nativeReplay: StandardLayerEdgeReplay | undefined;
   if (treatment && matte.edge) {
     const open = matte.edge === 'open';
@@ -105,6 +114,8 @@ export async function renderLayerSource(
       }
       let fallback = raw;
       if (needsFallback) {
+        // Growing a removal mask changes the solver's context. The original-mask patch
+        // supplies the interior in the preview and in native Keep.
         try {
           fallback = await runSource(source, crop, alpha, matte.band, stage);
         } catch (error) {

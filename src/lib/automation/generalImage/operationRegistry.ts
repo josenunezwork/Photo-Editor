@@ -3,6 +3,7 @@ import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from '@/lib/automation/agent/
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
+import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { generalImageFramePreviewSize } from './framing';
 import { generalImageUpscaleDimensions, generalImageUpscaleRefusal, UPSCALE_MODEL_SCALE } from './upscale';
 import {
@@ -18,6 +19,53 @@ export const GENERAL_IMAGE_OPERATION_PREVIEW_EDGE = 768;
 export const GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS = 3_200_000;
 export const GENERAL_IMAGE_OPERATION_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
 export const GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES = 15;
+
+export const SPOT_HEAL_MAX_POINTS = 12;
+
+export interface MarkedHealPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface SpotHealRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface MarkedSpotHealOperation {
+  readonly kind: 'heal-spots';
+  readonly points: readonly MarkedHealPoint[];
+  readonly exclude?: readonly SpotHealRect[];
+}
+
+/** Detached, caller-marked operation. It is outside the planner's operation registry and worker wire. */
+export function parseMarkedSpotHealOperation(value: unknown, size: Size): MarkedSpotHealOperation | null {
+  const operation = readExactDataRecord(value, { required: ['kind', 'points'], optional: ['exclude'] });
+  if (operation?.kind !== 'heal-spots') return null;
+  const rawPoints = readDenseDataArray(operation.points, SPOT_HEAL_MAX_POINTS);
+  const rawExclusions = operation.exclude === undefined ? [] : readDenseDataArray(operation.exclude, SPOT_HEAL_MAX_POINTS);
+  if (!rawPoints?.length || !rawExclusions) return null;
+  const isInt = (v: unknown, min: number, max: number): v is number =>
+    typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
+  const points: MarkedHealPoint[] = [];
+  for (const raw of rawPoints) {
+    const p = readExactDataRecord(raw, { required: ['x', 'y', 'radius'] });
+    if (!p || !isInt(p.x, 0, size.width - 1) || !isInt(p.y, 0, size.height - 1)
+      || !isInt(p.radius, 1, SPOT_HEAL_AUTOMATIC_MAX_RADIUS)) return null;
+    points.push({ x: p.x, y: p.y, radius: p.radius });
+  }
+  const exclude: SpotHealRect[] = [];
+  for (const raw of rawExclusions) {
+    const r = readExactDataRecord(raw, { required: ['x', 'y', 'w', 'h'] });
+    if (!r || !isInt(r.x, 0, size.width - 1) || !isInt(r.y, 0, size.height - 1)
+      || !isInt(r.w, 1, size.width - r.x) || !isInt(r.h, 1, size.height - r.y)) return null;
+    exclude.push({ x: r.x, y: r.y, w: r.w, h: r.h });
+  }
+  return { kind: 'heal-spots', points, ...(operation.exclude === undefined ? {} : { exclude }) };
+}
 
 type Parameter = Readonly<
   { type: 'integer' | 'number'; minimum: number; maximum: number }
@@ -141,7 +189,7 @@ export const GENERAL_IMAGE_OPERATIONS = {
       floorRight: regionCoordinate, floorBottom: regionCoordinate },
     measurements: ['edge-fringe', 'scene-cast', 'floor-only-shadow', 'outside-support-exact'],
     executor: 'local-worker', available: scene => scene.localSkills !== undefined && scene.localSkillSegmentation === true && !scene.logoReference,
-    description: 'Blend a single identifiable subject into its existing scene. Supply a tight subject box and a separate floor box on the 0–10000 source grid. Does not insert, move, replace, or relight objects.',
+    description: 'Ground a single identifiable subject with a contact shadow on the surrounding floor. Supply a tight subject box and a separate floor box on the 0–10000 source grid. Preserve the product interior exactly.',
   },
   'cutout-background': {
     parameters: { ...regionBox, mode: choice('solid', 'transparent'), ...rgb },
@@ -158,6 +206,16 @@ export const GENERAL_IMAGE_OPERATIONS = {
 } as const satisfies Record<string, OperationDefinition>;
 
 export type GeneralImageOperationKind = keyof typeof GENERAL_IMAGE_OPERATIONS;
+export const GENERAL_IMAGE_LAYER_OPERATIONS = {
+  ...GENERAL_IMAGE_OPERATIONS,
+  'match-reference-look': {
+    parameters: {},
+    measurements: ['tone-direction', 'alpha-preserved'],
+    executor: 'device',
+    available: (scene: GeneralImageOperationScene & { readonly toneReference?: true }) => scene.toneReference === true,
+    description: 'Match the single attached studio photo’s exposure, white balance and backdrop brightness using neutral anchors. Use a pre patch on whole-photo with params={} and detail="none", with reframe=null.',
+  },
+} as const satisfies Record<string, OperationDefinition>;
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
 export const GENERAL_IMAGE_MAX_OPERATIONS = kinds.filter(kind => !isGeneralImageLocalSkill(kind)).length;
 

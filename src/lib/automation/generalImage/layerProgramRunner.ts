@@ -1,3 +1,4 @@
+import { paidMarkSourceScope } from './paidMarkFootprint';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -5,17 +6,29 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import {
+  generalImageFrameMarginPixels,
+  generalImageFramePreviewSize,
+  layerPhotoReframeSize,
+  layerPhotoReframeUsesWorkingGrid,
+  parseGeneralImageFrameTransform,
+  planGeneralImageExpansion,
+  type GeneralImageRetainedFrame,
+} from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
 import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
+import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
+import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
@@ -90,6 +103,7 @@ export interface RetainedProgramPatchLayer {
   readonly alpha: Uint8Array;
   readonly markWrites?: Uint8Array;
   readonly preserveAlpha?: true;
+  readonly preserveCoverage?: true;
   readonly band: Uint8Array;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
@@ -101,6 +115,8 @@ export interface RetainedProgramPatchLayer {
 export interface RetainedProgramAdjustmentLayer {
   readonly section: 'pre' | 'post';
   readonly layerId: string;
+  readonly id?: string;
+  readonly curveSampling?: 'editor';
   readonly name: string;
   readonly node: AdjustmentNodeValue;
   readonly roi: PixelRect;
@@ -125,6 +141,7 @@ export interface LayerProgramExecutionResult {
   readonly postReframeRaster?: Raster | null;
   readonly retainedPatches: readonly RetainedProgramPatchLayer[];
   readonly retainedAdjustments: readonly RetainedProgramAdjustmentLayer[];
+  readonly productInterior?: CompositeProductInterior;
   readonly aborted: boolean;
 }
 
@@ -133,11 +150,13 @@ export interface LayerProgramRunnerDeps {
   readonly workingSource: Raster;
   /** Native-resolution source raster used for `target === 'native-keep'`; defaults to `workingSource`. */
   readonly nativeSource?: Raster;
+  readonly catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA;
   /** Local geometry executors can supply a source-bound reframe with a retained native recipe. */
   readonly executeReframe?: (
     source: Raster,
     reframe: ReframeSpec,
   ) => Promise<Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>>;
+  readonly upscaleReframe?: GeneralImageUpscaler;
   readonly retainedReframe?: (reframe: ReframeSpec) => GeneralImageRetainedFrame | undefined;
   /** Optional post-reframe atlas when `program.reframe !== null` and `program.post.length > 0`. */
   readonly postAtlas?: PartAtlas | ((reframed: Raster, target: RenderTarget) => PartAtlas);
@@ -145,11 +164,13 @@ export interface LayerProgramRunnerDeps {
   readonly resolveMatte: ResolveMatteFn;
   /** Plug-in pixel producer (`L1` production implementation or test double). */
   readonly runSource: RunSourceFn;
+  /** Reads the single captured reference only when a plan asks to match its lighting. */
+  readonly readToneReference?: () => Raster | null;
   readonly requireGenerativeProtection?: boolean;
   readonly goal?: string;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: Readonly<{ alpha: Uint8Array; size: Size; nativeRect?: PixelRect }> | null;
   /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
   readonly onPartialPreview?: LayerProgramPartialListener;
   /** Optional abort signal cancelling async source execution cleanly. */
@@ -264,6 +285,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly atlas: PartAtlas;
   readonly cache: LayerRenderCache;
   readonly target: RenderTarget;
+  readonly cacheOnly?: boolean;
 }
 
 function canonicalJson(value: unknown): string {
@@ -318,17 +340,19 @@ export function computeLayerHash(layer: Layer, matteDigest: string, target: Rend
   });
 }
 
-/** Stable cache key hash for one `ReframeSpec`, optional subject matte digest, and target grid. */
+/** Stable cache key for the resolved reframe, subject matte and preview grid choice. */
 export function computeReframeHash(
   reframe: ReframeSpec,
   subjectMatteDigest: string | null,
   target: RenderTarget,
+  workingGrid = false,
 ): string {
   return canonicalJson({
     v: 1,
     target,
     reframe,
     subjectMatteDigest,
+    ...(workingGrid ? { workingGrid } : {}),
   });
 }
 
@@ -341,8 +365,9 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
-  const copyEntry = ({ raster, patch, patchAlpha, nativeReplay }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+  const copyEntry = ({ raster, reframe, patch, patchAlpha, nativeReplay }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
     raster: copyRaster(raster),
+    ...(reframe ? { reframe } : {}),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
     ...(nativeReplay ? { nativeReplay: copyLayerEdgeReplay(nativeReplay) } : {}),
@@ -457,16 +482,12 @@ function planLayerSubjectFrame(
   reframe: Extract<ReframeSpec, { kind: 'frame' }>,
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
+  native: Size,
 ) {
   const sourceSize: Size = { width: source.width, height: source.height };
-  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
-    ? { width: reframe.width, height: reframe.height }
-    : reframe.square
-      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
-      : sourceSize;
-  const outputSize = target === 'preview'
-    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-    : requestedSize;
+  const requestedSize = layerPhotoReframeSize(reframe, native);
+  const outputSize = layerPhotoReframeOutput(reframe, sourceSize, requestedSize, target);
+  if (!outputSize) throw new Error('Could not plan subject frame for requested dimensions.');
 
   const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
   const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
@@ -541,6 +562,27 @@ function planLayerSubjectFrame(
   };
 }
 
+function layerPhotoReframeOutput(
+  reframe: Extract<ReframeSpec, { kind: 'frame' | 'straighten' }>, source: Size, requested: Size, target: RenderTarget,
+): Size | null {
+  const preview = generalImageFramePreviewSize(requested);
+  if (!preview) return null;
+  if (target === 'native-keep') return requested;
+  return layerPhotoReframeUsesWorkingGrid(reframe, source) ? source : preview;
+}
+
+function planLayerStraightenFrame(
+  source: Size, reframe: Extract<ReframeSpec, { kind: 'straighten' }>, target: RenderTarget, native: Size,
+): GeneralImageRetainedFrame | null {
+  const requestedSize = layerPhotoReframeSize(reframe, native);
+  const output = layerPhotoReframeOutput(reframe, source, requestedSize, target);
+  if (!output) return null;
+  const transform = planGeneralImageFrame(source, output,
+    { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
+    null, target === 'native-keep');
+  return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+}
+
 export function planLayerFrameExpansion(
   source: Size,
   native: Size,
@@ -568,7 +610,7 @@ function upscaleFrameSize(reframe: Extract<ReframeSpec, { kind: 'upscale' }>, na
   };
 }
 
-function planLayerReframeFrame(
+export function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
   subjectMatte: ResolvedMatte | null,
@@ -594,24 +636,10 @@ function planLayerReframeFrame(
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
   if (reframe.kind === 'straighten') {
-    const requestedSize: Size = {
-      width: reframe.width > 0 ? reframe.width : sourceSize.width,
-      height: reframe.height > 0 ? reframe.height : sourceSize.height,
-    };
-    const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-      : requestedSize;
-    const transform = planGeneralImageFrame(
-      sourceSize,
-      outputSize,
-      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
-      null,
-      target === 'native-keep',
-    );
-    return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+    return planLayerStraightenFrame(sourceSize, reframe, target, native);
   }
   return reframe.expand ? planLayerFrameExpansion(sourceSize, native, reframe, target)
-    : planLayerSubjectFrame(source, reframe, subjectMatte, target).frame;
+    : planLayerSubjectFrame(source, reframe, subjectMatte, target, native).frame;
 }
 
 function isGenerativePatch(layer: Layer): layer is Extract<Layer, { kind: 'patch' }> & { source: Extract<Source, { generative: unknown }> } {
@@ -630,8 +658,7 @@ function generativeDetailExclusion(
 }
 
 function hasCompositeGrounding(program: LayerProgram): boolean {
-  return [...program.pre, ...program.post].some(layer =>
-    layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'ground-composite');
+  return [...program.pre, ...program.post].some(isGroundCompositeLayer);
 }
 
 function generativeProtection(layer: Layer, atlas: PartAtlas, composite: boolean): MatteExpr | undefined {
@@ -743,28 +770,13 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'straighten') {
-    const requestedSize: Size = {
-      width: reframe.width > 0 ? reframe.width : sourceSize.width,
-      height: reframe.height > 0 ? reframe.height : sourceSize.height,
-    };
-    const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-      : requestedSize;
-    const rotation = reframe.rotationDegrees ?? 0;
-    const transform = planGeneralImageFrame(
-      sourceSize,
-      outputSize,
-      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation },
-      null,
-      target === 'native-keep',
-    );
-    if (!transform) {
-      throw new Error('Could not plan straighten transform for requested dimensions.');
-    }
-    const data = renderGeneralImageFrame(source, outputSize, transform, null);
+    const frame = planLayerStraightenFrame(sourceSize, reframe, target, native);
+    if (!frame) throw new Error('Could not plan straighten transform for requested dimensions.');
+    const { output } = frame.transform;
+    const data = renderGeneralImageFrame(source, output, frame.transform, null);
     return {
-      raster: { width: outputSize.width, height: outputSize.height, data },
-      frame: Object.freeze({ transform, requestedSize, subjectMask: null }),
+      raster: { ...output, data },
+      frame,
     };
   }
 
@@ -775,7 +787,7 @@ export function applyLayerReframe(
     const data = renderGeneralImageFrameExtension(source, output, frame.transform, frame.localRaster?.padding ?? null);
     return { raster: { ...output, data }, frame };
   }
-  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target);
+  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target, native);
   const data = resampleFramingRgba(source, layout, paddingRgb);
   return { raster: { ...layout.canvas, data }, frame };
 }
@@ -831,28 +843,32 @@ export function localRemovalTarget(program: LayerProgram, layer: Layer, atlas: P
   return undefined;
 }
 
-type SurfaceRange = Readonly<{ low: readonly number[]; high: readonly number[] }>;
+type SurfaceRange = Readonly<{ low: readonly number[]; high: readonly number[]; tolerance?: number }>;
 
-function matchesSurface(data: Uint8Array, offset: number, { low, high }: SurfaceRange): boolean {
+function matchesSurface(data: Uint8Array, offset: number, { low, high }: SurfaceRange, tolerance = 1): boolean {
   return data[offset + 3] === 255 && low.every((value, channel) => {
     const sample = data[offset + channel]!;
-    return sample >= value - 1 && sample <= high[channel]! + 1;
+    return sample >= value - tolerance && sample <= high[channel]! + tolerance;
   });
 }
 
 /** A nearly uniform surround identifies clean surface pixels inside a loose mark hull. */
-function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array): SurfaceRange | null {
+function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array, allowNarrowGaps: boolean): SurfaceRange | null {
   const boundary = computeRing(alpha, crop.width, crop.height, 1);
   const low = [255, 255, 255], high = [0, 0, 0];
+  const colours = new Map<number, number>();
+  let samples = 0;
   for (let i = 0; i < boundary.length; i++) {
     if (!boundary[i]) continue;
     const offset = i * 4;
     if (crop.data[offset + 3] !== 255) return null;
+    const colour = (crop.data[offset]! << 16) | (crop.data[offset + 1]! << 8) | crop.data[offset + 2]!;
+    colours.set(colour, (colours.get(colour) ?? 0) + 1);
+    samples++;
     for (let c = 0; c < 3; c++) {
       const value = crop.data[offset + c]!;
       low[c] = Math.min(low[c]!, value);
       high[c] = Math.max(high[c]!, value);
-      if (high[c]! - low[c]! > 2) return null;
     }
   }
   const surface = { low, high };
@@ -862,14 +878,23 @@ function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array): SurfaceRang
     interior++;
     if (matchesSurface(crop.data, i * 4, surface)) continuous++;
   }
-  return continuous * 2 > interior ? surface : null;
+  if (continuous * 2 > interior && high.every((value, c) => value - low[c]! <= 2)) return surface;
+  if (!allowNarrowGaps) return null;
+  // A narrow gap can have little area even when it exactly matches the surrounding paint.
+  for (const [colour, count] of colours) {
+    if (count < 12 || count * 4 < samples * 3) continue;
+    const rgb = [colour >>> 16, (colour >>> 8) & 255, colour & 255];
+    const exact = { low: rgb, high: rgb };
+    if (alpha.some((value, i) => value && matchesSurface(crop.data, i * 4, exact, 0))) return { ...exact, tolerance: 0 };
+  }
+  return null;
 }
 
 function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: Raster, surface: SurfaceRange): Uint8Array {
   return allowed.map((value, i) => {
     if (!value) return 0;
     const pixel = (roi.y + Math.floor(i / roi.width)) * raster.width + roi.x + i % roi.width;
-    return matchesSurface(raster.data, pixel * 4, surface) ? 0 : value;
+    return matchesSurface(raster.data, pixel * 4, surface, surface.tolerance) ? 0 : value;
   });
 }
 
@@ -879,10 +904,22 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
  */
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
+  if (program.reframe?.kind === 'upscale' && (input.userPermissionMask || input.writePermissionMask)) {
+    throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
+  }
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
-  const composite = hasCompositeGrounding(program);
+  const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
+  const product = grounding ? resolveCompositeProduct(atlas, grounding, [...program.pre, ...program.post], input.writePermissionMask) : null;
+  if (grounding && (!product || program.reframe)) {
+    throw new LayerSourceRefusedError(grounding.id, 'op:ground-composite', COPY.protectedContentUnresolved);
+  }
+  const protectedProduct = program.reframe ? null : product;
+  const productInterior = protectedProduct?.interior;
+  const sourceRoi = { x: 0, y: 0, width: source.width, height: source.height };
+  const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
+    ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
-  const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
+  const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
@@ -898,6 +935,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const emitStepPartial = (layerId: string, raster: Raster) => {
     const stepIndex = completedSteps;
     completedSteps += 1;
+    if (previewInterior) assertCompositeProductBytes(source.data, raster.data, previewInterior);
     if (target !== 'preview' || !input.onPartialPreview || isStale()) return;
     const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
     if (!encoded) return;
@@ -912,6 +950,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       },
       {
         expectedSize: { width: raster.width, height: raster.height },
+        productInterior,
         signal,
         isSteerEpochCurrent,
       },
@@ -929,19 +968,26 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     for (const layer of layers) {
       if (isStale()) return false;
+      if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'upscale') {
+        throw new SourceUnavailableError('op:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
+      }
 
       const generative = isGenerativePatch(layer);
+      const referenceTone = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look';
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
-      const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
+      const protection = generative ? generativeProtection(layer, sectionAtlas, Boolean(grounding)) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
       const measuredCollar = hasMeasuredMarkCollar(layer);
-      const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
+      const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
+      const removalSource = layer.kind === 'patch'
         && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op)));
+      const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
+        && removalSource;
       let matte = generative
         ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
         : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
       if (generative) {
-        const requireProtection = !extension && (composite || input.requireGenerativeProtection === true);
+        const requireProtection = !extension && (Boolean(grounding) || input.requireGenerativeProtection === true);
         const protectedMatte = protection
           ? clampGenerativeMatte(matte, resolveMatte(protection, undefined, sectionAtlas, matteGrid), size, requireProtection)
           : null;
@@ -959,37 +1005,65 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
         return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
       });
-      const permittedMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
+      if (paidScope && (paidScope.roi.x !== matte.roi.x || paidScope.roi.y !== matte.roi.y
+        || paidScope.roi.width !== matte.roi.width || paidScope.roi.height !== matte.roi.height)) {
+        throw new LayerSourceRefusedError(layer.id, 'source:generative', 'The paid patch no longer has the grounded write footprint.');
+      }
+      const permittedMatte = clampMatteToUserMask(paidScope ? { ...matte, alpha: paidScope.alpha } : matte, { width: current.width, height: current.height }, permission);
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
-      const markTarget = measuredCollar ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
-      const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
+      const markTarget = measuredCollar || paidScope ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
+      const preserveCoverage = removalSource || Boolean(markTarget) || measuredCollar;
+      const preserveAlpha = preserveCoverage || paidScope !== undefined;
+      const replayCoverage = {
+        ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
+        ...(preserveCoverage ? { preserveCoverage: true as const } : {}),
+      };
+      const scope = paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
+        : extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
-      const userScoped = scoped && collarUserScope
+      const previewSelection = target === 'preview' && markTarget && permission;
+      const userScoped = scoped && previewSelection
+        ? limitWriteAlpha(scoped, projectWriteScope(previewSelection.alpha, previewSelection.size, current, permittedMatte.roi)
+          .map(value => value === 255 ? 255 : 0))
+        : scoped && collarUserScope
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
       const surface = markTarget && userScoped && layer.kind === 'patch' && 'inpaint' in layer.source
-        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped)) : null;
-      const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
+        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped),
+          !layer.protect && !layer.over) : null;
+      const scopedWriteLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
-      const effectiveMatte = (generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
+      const groundComposite = isGroundCompositeLayer(layer);
+      const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current);
+      const writeLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
+        : productLimit ?? scopedWriteLimit;
+      const effectiveMatte = (referenceTone || generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
-      const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
+      const scopedNativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
         const nativeFrame = nativeFrameFor(output);
         if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
         const nativePermission = reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true);
+        if (paidScope) {
+          const nativeUser = reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, output, true);
+          return paidMarkWriteScope(program, layer, nativeAtlas, [nativePermission, nativeUser])('native-roi', roi, output);
+        }
         const nativeMatte = measuredCollar
           ? resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi')
           : { writeScope: matteWriteScope(layer.where, nativeAtlas) };
         return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission, markTarget)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
-      const patchWriteLimit = measuredCollar && nativeWriteLimit
+      const nativeWriteLimit = protectedProduct ? (roi: PixelRect, output: Size) => {
+        const allowed = protectedProduct.writeLimit(roi, output);
+        return scopedNativeWriteLimit ? limitWriteAlpha(scopedNativeWriteLimit(roi, output), allowed) : allowed;
+      } : scopedNativeWriteLimit;
+      const basePatchWriteLimit = measuredCollar && nativeWriteLimit
         ? (roi: PixelRect, raster: Raster) => {
           const nativeFrame = nativeFrameFor(raster);
           const nativeUser = nativeFrame
@@ -1000,9 +1074,27 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         } : nativeWriteLimit && surface
           ? (roi: PixelRect, raster: Raster) => excludeContinuousSurface(nativeWriteLimit(roi, raster), roi, raster, surface)
           : nativeWriteLimit;
+      const scopedNativeLimit = (alpha: Uint8Array) => {
+        if (!paidScope) return basePatchWriteLimit;
+        const permission = new Uint8Array(current.width * current.height);
+        const { x, y, width, height } = paidScope.roi;
+        for (let row = 0; row < height; row++) {
+          permission.set(alpha.subarray(row * width, (row + 1) * width), (y + row) * current.width + x);
+        }
+        const workingSize = { width: current.width, height: current.height };
+        return (roi: PixelRect, raster: Raster) => {
+          const paidNative = projectWriteScope(permission, workingSize, raster, roi);
+          const original = basePatchWriteLimit?.(roi, raster);
+          return original ? limitWriteAlpha(paidNative, original) : paidNative;
+        };
+      };
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
-      const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
-      const layerHash = computeLayerHash(layer, matteDigest, target);
+      const matteDigest = await computeMatteDigest(effectiveMatte, paidScope?.alpha ?? writeLimit, excludeDetailMask);
+      const hash = computeLayerHash(layer, matteDigest, target);
+      const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
+        : 'op' in layer.source && layer.source.op === 'cutout-background';
+      const layerHash = input.catalogueRevision && revisionSensitive
+        ? `${hash}:${input.catalogueRevision}` : hash;
 
       if (layer.kind === 'adjust') {
         retainedAdjustments.push(Object.freeze({
@@ -1017,11 +1109,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      const cached = cache.get(parentDigest, layerHash);
+      // Reference pixels belong to this task, outside the program's source digest.
+      const cached = referenceTone ? null : cache.get(parentDigest, layerHash);
       if (cached) {
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
           const workingCrop = sliceRgbCrop(current, effectiveMatte.roi);
+          const alpha = (cached.patchAlpha ?? effectiveMatte.alpha).slice();
+          const patchWriteLimit = scopedNativeLimit(alpha);
           retainedPatches.push(Object.freeze({
             section,
             layerId: layer.id,
@@ -1029,11 +1124,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             sourceSize: { width: current.width, height: current.height },
             patch: cached.patch,
             workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
-            alpha: (cached.patchAlpha ?? effectiveMatte.alpha).slice(),
+            alpha,
             nativeReplay: cached.nativeReplay,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
-            ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+            ...replayCoverage,
             ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
             ...(excludeDetailMask ? { excludeDetailMask } : {}),
             band: effectiveMatte.band.slice(),
@@ -1060,6 +1155,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         continue;
       }
 
+      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft pixels are no longer cached.');
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;
@@ -1072,14 +1168,49 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
+      } else if (referenceTone) {
+        if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
+          throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referenceToneUnavailable);
+        }
+        const reference = input.readToneReference?.();
+        if (!reference) throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referencePhotoRequired);
+        const { planReferenceLookMatch } = await import('./referenceLookMatch');
+        if (isStale()) return false;
+        const tones = effectiveMatte.reliable ? planReferenceLookMatch(current, reference) : [];
+        if (tones.length === 0) throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referenceToneUnavailable);
+        const protect = layer.protect && exactMatteScope(layer.protect, sectionAtlas, true);
+        const { roi } = effectiveMatte;
+        const allowed = protect
+          ? limitWriteAlpha(effectiveMatte.alpha, protect(matteGrid, roi, current))
+          : effectiveMatte.alpha;
+        const size = { width: current.width, height: current.height };
+        next = current;
+        for (const [index, tone] of tones.entries()) {
+          const alpha = limitWriteAlpha(projectWriteScope(tone.mask, tone.size, size, roi), allowed);
+          if (!alpha.some(Boolean)) continue;
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, input.catalogueRevision, 'editor');
+          const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
+          retainedAdjustments.push(Object.freeze({
+            section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
+            curveSampling: 'editor',
+            nativeWriteLimit: (nativeRoi: PixelRect, output: Size) => {
+              let limit = projectWriteScope(mask, size, output, nativeRoi);
+              if (nativeWriteLimit) limit = limitWriteAlpha(limit, nativeWriteLimit(nativeRoi, output));
+              if (protect) limit = limitWriteAlpha(limit, protect('native-roi', nativeRoi, output));
+              return limit;
+            },
+          }));
+        }
+        changedPixels = countChangedPixels(current, next, roi);
       } else {
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
         let composited: CompositedLayerSource;
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
-            raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where,
+            ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
@@ -1089,13 +1220,20 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         if (isStale()) return false;
 
-        next = writeLimit
-          ? constrainMatteWrites(current, composited.raster, effectiveMatte.roi, writeLimit, measuredCollar)
-          : composited.raster;
-        changedPixels = writeLimit ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
+        const publicationLimit = paidScope ? effectiveMatte.alpha : writeLimit;
+        next = constrainMatteWrites(current, composited.raster, effectiveMatte.roi, publicationLimit, preserveAlpha);
+        changedPixels = publicationLimit || preserveAlpha
+          ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
         const produced = composited.patch;
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
-        retainedAlpha = composited.alpha.slice();
+        retainedAlpha = paidScope && publicationLimit ? publicationLimit.slice() : composited.alpha.slice();
+        if (paidScope) {
+          // The worker can subtract more protected pixels from the upload than the preview atlas knows about.
+          // Keep cannot infer permission for an unchanged cell from its edited neighbours.
+          const changed = markWriteFootprint(rgbCrop, next);
+          for (let i = 0; i < retainedAlpha.length; i++) if (!changed[i]) retainedAlpha[i] = 0;
+        }
+        const patchWriteLimit = scopedNativeLimit(retainedAlpha);
         nativeReplay = composited.nativeReplay;
         retainedPatches.push(Object.freeze({
           section,
@@ -1108,7 +1246,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeReplay,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
-          ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+          ...replayCoverage,
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),
           band: effectiveMatte.band.slice(),
@@ -1116,7 +1254,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
+      if (!referenceTone) {
+        cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
+      }
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({
         section,
@@ -1185,32 +1325,46 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
-    const resolvedReframe = program.reframe.kind === 'upscale'
-      ? { ...program.reframe, ...upscaleFrameSize(program.reframe, atlas.nativeSize) }
-      : program.reframe;
-    const reframeHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target);
+    const spec = program.reframe;
+    const expansion = spec.kind === 'frame' && spec.expand;
+    const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
+      : expansion ? spec : { ...spec, ...layerPhotoReframeSize(spec, atlas.nativeSize) };
+    const workingGrid = target === 'preview' && spec.kind !== 'upscale' && !expansion
+      && layerPhotoReframeUsesWorkingGrid(spec, preReframe);
+    const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
+    const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid);
+    const reframeHash = model ? `${baseHash}:model` : baseHash;
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
+      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
+      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft framing is no longer cached.');
       cacheMisses += 1;
       let reframed: Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>;
       if (retained) {
         const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
         const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
         reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
+      } else if (model && !input.executeReframe) {
+        const frame = planLayerReframeFrame(preReframe, program.reframe, null, target, atlas.nativeSize);
+        if (!frame?.requestedSize) throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.size);
+        const raster = await renderLayerUpscaleRaster(preReframe, frame.requestedSize, model, signal ?? new AbortController().signal);
+        retainLayerUpscale(frame, preReframe, raster, model);
+        reframed = { raster, frame };
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
           : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       }
       reframeFrame = reframed.frame;
-      if (!input.executeReframe && !retained && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });
+      if (!input.executeReframe && !retained && !isStale()) {
+        cache.set(parentDigest, reframeHash, { raster: reframed.raster, ...(model && reframeFrame ? { reframe: reframeFrame } : {}) });
+      }
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }
@@ -1260,6 +1414,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     postReframeRaster,
     retainedPatches: Object.freeze(retainedPatches),
     retainedAdjustments: Object.freeze(retainedAdjustments),
+    ...(productInterior ? { productInterior } : {}),
     aborted: false,
   });
 }
@@ -1273,6 +1428,7 @@ export function emitFencedPartialPreview(
   frame: LayerProgramPartialFrame,
   options: Readonly<{
     expectedSize: Size;
+    productInterior?: CompositeProductInterior;
     signal?: AbortSignal;
     isSteerEpochCurrent?: (epoch: number) => boolean;
   }>,
@@ -1280,17 +1436,13 @@ export function emitFencedPartialPreview(
   if (!listener || options.signal?.aborted) return false;
   if (options.isSteerEpochCurrent && !options.isSteerEpochCurrent(frame.steerEpoch)) return false;
   if (frame.pixels.width !== options.expectedSize.width || frame.pixels.height !== options.expectedSize.height) return false;
-  listener(Object.freeze({
-    layerId: frame.layerId,
-    steerEpoch: frame.steerEpoch,
-    index: frame.index,
-    total: frame.total,
-    pixels: Object.freeze({
-      width: frame.pixels.width,
-      height: frame.pixels.height,
-      rgbaBase64: frame.pixels.rgbaBase64,
-    }),
-  }));
+  const pixels = Object.freeze({
+    width: frame.pixels.width,
+    height: frame.pixels.height,
+    rgbaBase64: frame.pixels.rgbaBase64,
+  });
+  if (options.productInterior) bindCompositeProductPreview(pixels, options.productInterior);
+  listener(Object.freeze({ layerId: frame.layerId, steerEpoch: frame.steerEpoch, index: frame.index, total: frame.total, pixels }));
   return true;
 }
 

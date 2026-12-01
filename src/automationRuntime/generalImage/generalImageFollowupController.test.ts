@@ -1,12 +1,14 @@
+import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageCandidate, type GeneralImageTaskView, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { initialGeneralImageTaskView } from './generalImageTaskView';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { createGeneralImageFollowupController, generalImageFollowups, pinGeneralImageFollowupWorker } from './generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
-function fixture(width = 2) {
+function fixture(width = 2, composite = false) {
   const sourceBytes = new Uint8Array(width * 4);
   for (let offset = 0; offset < sourceBytes.length; offset += 4) sourceBytes.set([10, 20, 30, 255], offset);
   const maskBytes = new Uint8Array(width * 4);
@@ -48,7 +50,13 @@ function fixture(width = 2) {
         kind: 'layer-program-plan',
         intent: [{ id: 'int-1', say: 'Edit it.', layerId: 'l-1' }],
         queries: [],
-        pre: [{
+        pre: [composite ? {
+          id: 'l-1', kind: 'patch', source: { op: 'ground-composite', params: {
+            left: 5000, top: 0, right: 10000, bottom: 10000,
+            floorLeft: 0, floorTop: 0, floorRight: 5000, floorBottom: 10000,
+          } },
+          where: { part: 'whole-photo' }, detail: 'none',
+        } : {
           id: 'l-1',
           kind: 'adjust',
           where: { part: 'whole-photo' },
@@ -68,15 +76,75 @@ function fixture(width = 2) {
   };
   let task = 0;
   const pinned = pinGeneralImageFollowupWorker(worker, { version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
-  const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(pinned, canvas, { createTaskId: () => `task-${++task}`, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }), canvas, GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall);
+  const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(pinned, canvas, {
+    createTaskId: () => `task-${++task}`,
+    createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    ...(composite ? {
+      layerProgramHooks: {
+        buildSceneAndAtlas: async () => ({
+          scene: { native: { width, height: 1 }, working: { width, height: 1 }, backdrop: 'plain' as const,
+            subject: null, tilt: null, corners: [], logoReference: false, upscale: false,
+            parts: [{ id: 'whole-photo', kind: 'custom', label: 'Whole photo', reliable: true,
+              box: { left: 0, top: 0, right: 10000, bottom: 10000 } }],
+            localSkills: 'evaluation' as const, localSkillSegmentation: true as const },
+          atlas: {
+            workingSize: { width, height: 1 },
+            nativeSize: { width, height: 1 },
+            getMask: (ref: import('@/lib/automation/generalImage/layerProgramTypes').PartRef) => 'part' in ref && ref.part === 'product'
+              ? Uint8Array.from({ length: width }, (_, i) => i >= width / 2 ? 255 : 0)
+              : new Uint8Array(width).fill(255),
+            isReliable: () => true, listPicks: () => [], listParts: () => ['product', 'whole-photo'],
+          },
+        }),
+        runSource: (_source, crop) => ({ ...crop, data: Uint8Array.from(crop.data, (value, i) => i % 4 === 3 ? value : 110) }),
+      },
+    } : {}),
+  }), canvas, GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall);
   return { controller, session: generalImageFollowups(controller)!, source, mask, input, worker, canvas };
 }
 
 describe('ephemeral engine follow-up chain', () => {
+  it('refuses Keep if an older displayed local option cannot be reselected by its owner', async () => {
+    const { input, source, canvas, worker } = fixture();
+    const oldPixels = encodeGeneralImagePixels(2, 1, new Uint8Array([40, 20, 30, 255, 10, 20, 30, 255]))!;
+    const newPixels = encodeGeneralImagePixels(2, 1, new Uint8Array([80, 20, 30, 255, 10, 20, 30, 255]))!;
+    const older: GeneralImageCandidate = {
+      id: 'runner-up', pixels: oldPixels, hardChecks: 'passed', layerProgram: true, localVariant: { winnerId: 'winner', option: 'donor' },
+      summary: 'Earlier edit', measurement: { changedPixels: 1, totalPixels: 2, meanAbsoluteDelta: 1, maxOutsideMaskDelta: 0, opaquePixels: 2 },
+      review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [],
+    };
+    const newer: GeneralImageCandidate = { ...older, id: 'refined', pixels: newPixels, localVariant: undefined, reviewRevision: 1 };
+    const base = { ...initialGeneralImageTaskView(), taskId: 't', assignmentId: 'a', source, phase: 'ready' as const };
+    const ownerKeep = vi.fn(async () => ({ status: 'invalid' as const }));
+    const select = vi.fn();
+    const wrapper = createGeneralImageFollowupController(() => {
+      let view: GeneralImageTaskView = initialGeneralImageTaskView();
+      let listener: () => void = () => {};
+      return {
+        ...createGeneralImageTaskController(worker, canvas),
+        getSnapshot: () => view, subscribe: next => { listener = next; return () => { listener = () => {}; }; },
+        async start() { view = { ...base, candidates: [older], selectedCandidateId: older.id }; listener(); },
+        async correct() { view = { ...base, candidates: [older, newer], selectedCandidateId: newer.id, intentRevision: 1 }; listener(); },
+        selectCandidate: select, keep: ownerKeep,
+      };
+    }, canvas);
+    try {
+      await wrapper.start(input);
+      await wrapper.correct('Make it darker');
+      const session = generalImageFollowups(wrapper)!;
+      session.select(1);
+      await vi.waitFor(() => expect(wrapper.getSnapshot().selectedCandidateId).toBe(older.id));
+      expect(wrapper.getSnapshot().selectedKeepCheck).toBe('failed');
+      await expect(wrapper.keep('human')).resolves.toEqual({ status: 'invalid' });
+      expect(ownerKeep).not.toHaveBeenCalled();
+      expect(canvas.publish).not.toHaveBeenCalled();
+    } finally { wrapper.dispose(); }
+  });
+
   it('bounds interactive previews while refinement and Keep retain full-size pixels', async () => {
     const { controller, session, input, canvas, worker } = fixture(2048);
     await controller.start(input);
-    session.strength(0.5);
+    await session.strength(0.5);
     expect(session.preview()!.width).toBe(1024);
     expect(session.pixels()!.width).toBe(2048);
     await session.send('more red');
@@ -174,11 +242,67 @@ describe('ephemeral engine follow-up chain', () => {
     expect(edits?.every(step => step.kind === 'adjust' && step.adjustment.mask?.[0] === 255 && step.adjustment.mask[1] === 0)).toBe(true);
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
   });
-  it('changes strength instantly without any worker call and keeps the shown blended step', async () => {
+  it('keeps a protected composite through its native owner when generic strength is requested', async () => {
+    const { controller, session, input, canvas } = fixture();
+    await controller.start(input);
+    const pixels = session.pixels()!;
+    bindCompositeProductPreview(pixels, { size: { width: 2, height: 1 }, alpha: Uint8Array.of(255, 0) });
+    await session.strength(0.5);
+    expect(session.snapshot()).toMatchObject({ strength: 1, strengthAvailable: false });
+    expect(session.pixels()).toBe(pixels);
+    expect(await controller.keep('human')).toMatchObject({ status: 'published' });
+    expect(canvas.publish).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(canvas.publish).mock.calls[0]![0].frameKeep?.operationRaster?.programSteps).toHaveLength(1);
+  });
+  it('keeps the currently accepted composite through its normal owner', async () => {
+    const { controller, input, canvas, source } = fixture(20, true);
+    await controller.start({ ...input, assets: [source], sharePreviews: true, goal: 'Ground the product in this scene.' });
+    const candidate = controller.getSnapshot().candidates[0];
+    expect(candidate?.review).toBe('accepted');
+    await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
+    expect(canvas.publish).toHaveBeenCalledOnce();
+    expect(vi.mocked(canvas.publish).mock.calls[0]?.[0].pixels).toBe(candidate?.pixels);
+    controller.dispose();
+  });
+
+  it.each(['undo that', 'select'])('keeps the first composite receipt after a local program diff and %s', async undo => {
+    const { controller, session, input, canvas, source } = fixture(20, true);
+    vi.mocked(canvas.publish).mockImplementation(async publication => {
+      if (!publication.localProgramKeep || !publication.frameKeep?.operationRaster?.productInterior) return { status: 'invalid' };
+      return { status: 'published', historyEntryId: 'keep-one', layerId: 'one-layer', form: publication.form,
+        binding: publication.binding, sourceKey: 'after-keep' };
+    });
+    await controller.start({ ...input, goal: 'Ground the product in this scene.', assets: [source] });
+    const { phase, terminalReason, error, summary, unmet } = controller.getSnapshot();
+    expect(phase, JSON.stringify({ terminalReason, error, summary, unmet })).toBe('ready');
+    const first = session.pixels()!;
+    expect(first).not.toBeNull();
+    await session.send('a little darker on the floor');
+    expect(session.snapshot()).toMatchObject({ count: 2, selected: 2 });
+    expect(session.pixels()?.rgbaBase64).not.toBe(first.rgbaBase64);
+    if (undo === 'select') { session.select(1); await Promise.resolve(); }
+    else await session.send(undo);
+    expect(session.snapshot().selected).toBe(1);
+    expect(session.pixels()).toBe(first);
+    expect(controller.getSnapshot().selectedKeepCheck).toBeUndefined();
+    expect(canvas.publish).not.toHaveBeenCalled();
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published', historyEntryId: 'keep-one' });
+    expect(canvas.publish).toHaveBeenCalledOnce();
+    const kept = vi.mocked(canvas.publish).mock.calls[0]![0];
+    expect(kept.pixels).toBe(first);
+    expect(kept.frameKeep?.operationRaster?.programSteps).toHaveLength(1);
+    controller.dispose();
+  });
+
+  it('scales the source adjustment locally and retains it for native Keep', async () => {
     const { controller, session, input, worker, canvas } = fixture();
     await controller.start(input);
     const calls = vi.mocked(worker.propose).mock.calls.length;
-    await session.send('a bit less'); session.strength(0.5);
+    const initial = session.pixels()!;
+    await session.strength(0.6);
+    await session.strength(1);
+    expect(session.pixels()!.rgbaBase64).toBe(initial.rgbaBase64);
+    await session.strength(0.5);
     const shown = session.pixels()!;
     expect(session.snapshot().strength).toBe(0.5);
     expect(worker.propose).toHaveBeenCalledTimes(calls);
@@ -186,6 +310,8 @@ describe('ephemeral engine follow-up chain', () => {
     await controller.keep('human');
     expect(vi.mocked(canvas.publish).mock.calls[0]![0].pixels.rgbaBase64).not.toBe(input.assets[0]!.rgbaBase64);
     expect(decodeGeneralImagePixels(vi.mocked(canvas.publish).mock.calls[0]![0].pixels)![0]).toBe(decodeGeneralImagePixels(shown)![0]);
+    expect(vi.mocked(canvas.publish).mock.calls[0]![0].frameKeep?.operationRaster?.programSteps)
+      .toEqual([expect.objectContaining({ kind: 'adjust' })]);
   });
   it('selects any earlier step, undoes to Original without publication, and retries from the same input', async () => {
     const { controller, session, input, worker, canvas } = fixture();
@@ -303,7 +429,7 @@ it('reports model and image balances separately before and after a follow-up', a
 it('retains the source-changed cause when keeping a strength-adjusted follow-up fails', async () => {
   const { controller, session, input, canvas } = fixture();
   await controller.start(input);
-  session.strength(0.5);
+  await session.strength(0.5);
   vi.mocked(canvas.publish).mockResolvedValue({ status: 'stale' });
   await expect(controller.keep('human')).resolves.toEqual({ status: 'stale' });
   expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'source-changed' });

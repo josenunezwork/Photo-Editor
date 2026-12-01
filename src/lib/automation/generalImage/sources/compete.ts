@@ -29,6 +29,8 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
+import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 export interface CompetitionKindCalibrationEntry {
   readonly enabled: boolean;
@@ -190,6 +192,10 @@ function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
     }
     return out;
   };
+  if ('op' in source && source.op === 'ground-composite') {
+    const { harmonize: _harmonize, contact, ...params } = readParams(source.params);
+    return JSON.stringify({ source: normalize({ ...source, params: { ...params, contact: contact ?? 0.5 } }), detail });
+  }
   return JSON.stringify({ source: normalize(source), detail });
 }
 
@@ -199,6 +205,7 @@ export interface ProposeCandidatesOptions {
   readonly markRemovalAvailable?: boolean;
   readonly refusedSourceKinds?: ReadonlySet<string>;
   readonly planCandidates?: readonly Source[];
+  readonly prioritizeMeasuredRemoval?: boolean;
   readonly maxCandidates?: number;
 }
 
@@ -236,8 +243,26 @@ export function proposeLayerCandidates(
     }));
   };
 
+  const pushMeasuredRemoval = () => {
+    if (options.markRemovalAvailable !== false) {
+      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
+        ? readParams(layer.source.params)
+        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
+      pushCandidate(
+        'remove-mark',
+        Object.freeze({
+          op: 'remove-mark' as const,
+          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
+        }),
+        'Measured mark removal / overlay unmix.',
+        'none',
+      );
+    }
+  };
+
   // Candidate A is always the planned baseline Source and detail mode.
   pushCandidate('baseline', layer.source, 'Planned baseline Source.', layer.detail);
+  if (kind === 'removal' && options.prioritizeMeasuredRemoval) pushMeasuredRemoval();
 
   // Incorporate any plan-proposed on-device candidate variants first.
   for (let i = 0; i < (options.planCandidates?.length ?? 0); i += 1) {
@@ -292,20 +317,7 @@ export function proposeLayerCandidates(
     if (options.inpaintLamaAvailable === true) {
       pushCandidate('lama', Object.freeze({ inpaint: 'lama' as const }), 'Local LaMa inpainting.', 'none');
     }
-    if (options.markRemovalAvailable !== false) {
-      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
-        ? readParams(layer.source.params)
-        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
-      pushCandidate(
-        'remove-mark',
-        Object.freeze({
-          op: 'remove-mark' as const,
-          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
-        }),
-        'Measured mark removal / overlay unmix.',
-        'none',
-      );
-    }
+    if (!options.prioritizeMeasuredRemoval) pushMeasuredRemoval();
     pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'none');
   } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {
     const p = readParams(layer.source.params);
@@ -318,25 +330,16 @@ export function proposeLayerCandidates(
         op: 'ground-composite' as const,
         params: Object.freeze({ ...p, harmonize: 0, contact: 0.65 }),
       }),
-      'Contact shadow only (harmonize=0) to prevent mid-frame tonal seams.',
-      'none',
-    );
-    pushCandidate(
-      'gentle-ground',
-      Object.freeze({
-        op: 'ground-composite' as const,
-        params: Object.freeze({ ...p, harmonize: 0.25, contact: 0.65 }),
-      }),
-      'Gentle lighting match (harmonize=0.25) with crisp base contact shadow.',
+      'Stronger floor contact shadow.',
       'none',
     );
     pushCandidate(
       'soft-contact',
       Object.freeze({
         op: 'ground-composite' as const,
-        params: Object.freeze({ ...p, harmonize: 0.4, contact: 0.35 }),
+        params: Object.freeze({ ...p, harmonize: 0, contact: 0.35 }),
       }),
-      'Moderate tone match with softer base shadow.',
+      'Softer floor contact shadow.',
       'none',
     );
   } else if (kind === 'cutout' && 'op' in layer.source && (layer.source.op === 'cutout-background' || layer.source.op === 'replace-background')) {
@@ -377,7 +380,7 @@ function sliceCrop(raster: Raster, roi: PixelRect): RgbCrop {
   return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data });
 }
 
-function rastersIdenticalInRoi(a: Raster, b: Raster, roi: PixelRect): boolean {
+export function rastersIdenticalInRoi(a: Raster, b: Raster, roi: PixelRect): boolean {
   if (a.width !== b.width || a.height !== b.height) return false;
   for (let ry = 0; ry < roi.height; ry += 1) {
     const start = ((roi.y + ry) * a.width + roi.x) * 4;
@@ -399,6 +402,7 @@ export interface RunLayerCompetitionInput {
   readonly runSource: RunSourceFn;
   readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
+  readonly sandboxConcurrency?: number;
   readonly sharePreviews: boolean;
   readonly rankCandidates?: CandidateRankerFn;
   readonly personMask?: Uint8Array | null;
@@ -406,6 +410,53 @@ export interface RunLayerCompetitionInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
   readonly signal?: AbortSignal;
+}
+
+type CandidateRender =
+  | { proposal: ProposedLayerCandidate; composited: CompositedLayerSource }
+  | { refused: RefusedLayerCandidate }
+  | { error: unknown };
+
+async function renderCompetingSources(input: RunLayerCompetitionInput): Promise<readonly CandidateRender[]> {
+  if (input.signal?.aborted) return [];
+  const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
+  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
+  const stage = input.stage ? { ...input.stage, raster: input.baseRaster } : undefined;
+  const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
+    input.runSource(source, crop, alpha, band, sourceStage, input.signal);
+  const advertised = input.sandboxConcurrency ?? 1;
+  // Donor retains the whole render grid. Avoid overlapping those buffers on native-size grids.
+  const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
+    && Number.isSafeInteger(advertised) && advertised > 0
+    ? Math.min(advertised, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY) : 1;
+  const results: CandidateRender[] = [];
+  let next = 0;
+  let failed = false;
+
+  async function renderNext() {
+    while (next < proposals.length && !failed && !input.signal?.aborted) {
+      const index = next++;
+      const proposal = proposals[index]!;
+      try {
+        const composited = await renderLayerSource(proposal.source, rgbCrop, input.matte, stage, runSource, input.baseRaster, proposal.detail);
+        results[index] = { proposal, composited };
+      } catch (error) {
+        if (error instanceof SourceUnavailableError) {
+          results[index] = { refused: Object.freeze({
+            proposal,
+            sourceKind: error.sourceKind,
+            reason: error.message,
+          }) };
+        } else {
+          results[index] = { error };
+          failed = true;
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(capacity, proposals.length) }, renderNext));
+  return results;
 }
 
 /**
@@ -421,29 +472,18 @@ export async function runLayerCompetition(
     return null;
   }
 
-  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
-  const stage = input.stage ? { ...input.stage, raster: input.baseRaster } : undefined;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
-
-  for (const proposal of input.proposals) {
+  const results = await renderCompetingSources(input);
+  if (input.signal?.aborted) return null;
+  for (const result of results) {
     if (input.signal?.aborted) return null;
-    if (!isOnDeviceSource(proposal.source)) continue;
-    let composited: CompositedLayerSource;
-    try {
-      composited = await renderLayerSource(proposal.source, rgbCrop, input.matte, stage, input.runSource, input.baseRaster, proposal.detail);
-    } catch (error) {
-      if (error instanceof SourceUnavailableError) {
-        refused.push(Object.freeze({
-          proposal,
-          sourceKind: error.sourceKind,
-          reason: error.message,
-        }));
-        continue;
-      }
-      throw error;
+    if ('error' in result) throw result.error;
+    if ('refused' in result) {
+      refused.push(result.refused);
+      continue;
     }
-    if (input.signal?.aborted) return null;
+    const { proposal, composited } = result;
 
     const limit = input.writeLimit?.(proposal.source);
     const raster = limit

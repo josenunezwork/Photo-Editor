@@ -23,6 +23,10 @@ case "$guard" in
     shift
     exec "$slot" run --class test -- npx --no-install vite-node --script scripts/engine-eval/checkWorkerNeighbourAttacks.ts "$@"
     ;;
+  ratchet)
+    shift
+    exec "$slot" run --class test -- npx --no-install vite-node --script scripts/engine-eval/guardRatchet.ts "$@"
+    ;;
   census)
     shift
     previous=
@@ -35,7 +39,7 @@ case "$guard" in
     exec "$slot" run --class test -- npx --no-install vite-node --config scripts/engine-eval/guardCensus.vite.ts scripts/engine-eval/checkGuardCensus.ts -- "$@"
     ;;
   *)
-    printf '%s\n' 'Usage: npm run engine:guards -- {packing|identity|neighbours|worker|census} [options]' >&2
+    printf '%s\n' 'Usage: npm run engine:guards -- {packing|identity|neighbours|worker|census|ratchet} [options]' >&2
     exit 2
     ;;
 esac

@@ -1,6 +1,6 @@
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import type { GeneralImageOperationKind } from './operationRegistry';
+import type { GENERAL_IMAGE_LAYER_OPERATIONS } from './operationRegistry';
 
 /** Stable identifier for a named scene part or resolved query result. */
 export type PartId = string;
@@ -58,7 +58,7 @@ export type MatteExpr =
   | Readonly<{ not: MatteExpr }>;
 
 /** Alias of the registered typed operation kinds wrapped by `{ op }` Sources. */
-export type OperationKind = GeneralImageOperationKind;
+export type OperationKind = keyof typeof GENERAL_IMAGE_LAYER_OPERATIONS;
 
 /** Non-destructive adjustment payload committed directly as an editor adjustment node on Keep. */
 export interface AdjustmentNodeValue {
@@ -326,6 +326,9 @@ export interface PartAtlas {
   readonly workingSize: Size;
   readonly nativeSize: Size;
   getMask(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
+  /** Native contour coverage without fractional samples introduced by grid scaling. */
+  readonly nativeSilhouetteSize?: Size;
+  getNativeSilhouette?(ref: PartRef, roi?: PixelRect): Uint8Array | null;
   getWriteScope?(ref: PartRef): MatteWriteScope | undefined;
   /** A reframed atlas carries hard authorizations from the source grid through geometry. */
   getExactMatteWriteScope?(where: MatteExpr, exclude: boolean): MatteWriteScope;
@@ -378,6 +381,7 @@ export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
 
 export interface LayerRenderCacheEntry {
   readonly raster: Raster;
+  readonly reframe?: import('./framing').GeneralImageRetainedFrame;
   /** Keep replays the raw Source output through the matte at native size. */
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
@@ -398,6 +402,9 @@ export interface Check {
     | 'tilt'
     | 'person-protected'
     | 'effect-present'
+    | 'background-alpha'
+    | 'background-flat-fill'
+    | 'background-residue'
     | 'seam-clean'
     | 'protected-detail-intact'
     | 'surface-faithful'
@@ -533,7 +540,10 @@ export type RunSourceFn = (
     atlas: PartAtlas;
     grid: MatteGrid;
     frame: import('./framing').GeneralImageRetainedFrame | null;
+    compositeSubject?: PartRef | null;
+    where?: MatteExpr;
   }>,
+  signal?: AbortSignal,
 ) => RgbCrop | Promise<RgbCrop>;
 
 export type RenderProgramFn = (
@@ -605,6 +615,7 @@ export interface CandidateRankInput {
   readonly layerId: string;
   readonly intent: string;
   readonly contactSheet: Raster;
+  readonly amplifiedDifference?: Raster;
   readonly cropNormRect: NormRect;
   readonly candidates: readonly CandidateRankSummary[];
 }

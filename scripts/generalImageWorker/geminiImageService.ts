@@ -1,22 +1,21 @@
+import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { runWorkerRaster } from './computePool';
-import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
+import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiRegionalLowCostBound } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { GEMINI_SELECTED_REFERENCE_ROLE, GEMINI_SELECTED_REFERENCE_SHARING, prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
-import { GEMINI_PASTE_FEATHER_PIXELS, createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
-import { alignCandidateToSourceOutsideMask, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
-import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
-import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
-import { parsePromptTargetBoxes, requestTargetRects, selectiveTargetBoxes } from './targetBoxes';
-import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
-import { guardGenerativeDetail } from './localDetailGuard';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
+import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
+export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
+import { paidPatchPrompt } from './paidPatchPrompt';
+import { requestTargetRects } from './targetBoxes';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
+import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -33,7 +32,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralI
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
-const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const INTERACTIONS = IMAGE_ESCALATION_RECIPIENTS.gemini;
 const INTERACTIONS_API_REVISION = '2026-05-20';
 const GEMINI_GENERATION_BLOCK_CODES = new Set([
   'safety', 'recitation', 'language', 'prohibited_content', 'spii', 'blocklist',
@@ -111,50 +110,14 @@ export interface GeminiImageServiceOptions {
   /** Provider request timeout in milliseconds; Stop never cuts off an already-sent call early. */
   readonly requestTimeoutMs?: number;
 }
-/** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
-export interface GeminiTaskRegions {
-  readonly width: number;
-  readonly height: number;
-  readonly products: readonly Uint8Array[];
-  readonly people: readonly Uint8Array[];
-  readonly props: readonly Uint8Array[];
-  readonly recolor: boolean;
-  /** Recolor targets and background-person targets: allowed area for the gate only, never protected. */
-  readonly targets?: readonly Uint8Array[];
-  readonly backgroundTargets?: readonly Uint8Array[];
-  /**
-   * True for hand-prompted calibration masks a live task would not have (measurement taskRegionsOracle=1), so a wave run
-   * with them is identifiable as an upper bound.
-   */
-  readonly oracle: boolean;
-}
-function taskRegionsFit(regions: GeminiTaskRegions, width: number, height: number): boolean {
-  const pixels = width * height, fits = (masks: unknown) => masks === undefined || Array.isArray(masks) && masks.every(mask => mask instanceof Uint8Array && (mask.length === pixels || mask.length === pixels * 4));
-  return isRecord(regions) && regions.width === width && regions.height === height && [regions.products, regions.people, regions.props].every(masks => Array.isArray(masks) && fits(masks)) && fits(regions.targets) && fits(regions.backgroundTargets);
-}
-const MAX_MEASUREMENTS = 32;
-/**
- * Measurements a capped record always keeps when present: the oracle-region provenance and the gate's verdict and strong
- * tier. Base, frame-mapping, drift and detail keys alone reach about 30 on real calls, so an end slice dropped every
- * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
- * never silently cut.
- */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale']);
 
-/** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
-export function capGeminiMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
-  const entries = Object.entries(measurements);
-  if (entries.length <= max) return Object.fromEntries(entries);
-  const reserved = new Set(RESERVED_MEASUREMENTS.filter(key => key in measurements).slice(0, max));
-  let room = max - reserved.size;
-  return Object.fromEntries(entries.filter(([key]) => reserved.has(key) || room-- > 0));
-}
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
   originalReferenceCapability?(): GeneralImageOriginalReferenceCapability;
   imageEditWithOriginalReference?(request: GeneralImageServiceRequest, signal: AbortSignal, reference: OriginalReferenceCall): Promise<GeneralImageServiceResult>;
 }
+
 
 function abortIfNeeded(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('Request cancelled.', 'AbortError');
@@ -456,7 +419,25 @@ export function selectGeminiFullFramePlan(
   focusMode: 'off' | 'auto',
   lite = false,
   source: Uint8Array | null = null,
+  cropOnly = false,
 ): GeminiFullFramePlan | null {
+  if (cropOnly) {
+    const wholeFrame = fullFrameCanvasFor(width, height, '1K', lite) ?? undefined;
+    const sizes: readonly ('1K' | '2K')[] = imageSize === 'auto' && !lite ? ['1K', '2K'] : [imageSize === 'auto' ? '1K' : imageSize];
+    for (const size of sizes) {
+      const canvases = size === '2K' ? [CANVAS_2K] : CANVASES.filter(candidate => FOCUS_1K_RATIOS.has(candidate.ratio));
+      let best: GeminiFullFramePlan | null = null;
+      for (const canvas of canvases) {
+        const focus = planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height, wholeFrame, true);
+        if (!focus || !focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus)) continue;
+        if (!best || canvas.width * canvas.height < best.canvas.width * best.canvas.height) {
+          best = { imageSize: size, canvas, focus, mapping: focus.mapping };
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
   if (imageSize !== 'auto') {
     const canvas = fullFrameCanvasFor(width, height, imageSize, lite);
     if (!canvas) return null;
@@ -628,179 +609,6 @@ function imageBytes(payload: unknown, model: string, canvas: Canvas, receipt?: G
   return bytes;
 }
 
-export interface GeminiCarrierComposition {
-  /** The decoded carrier already mapped back to target geometry (the focus window, or the native frame); zeroed here. */
-  readonly frame: Uint8Array;
-  readonly source: Uint8Array;
-  readonly mask: Uint8Array | null;
-  readonly width: number;
-  readonly height: number;
-  readonly target: { readonly source: Uint8Array; readonly mask: Uint8Array | null; readonly width: number; readonly height: number };
-  readonly focus: GeminiFocusWindow | null;
-  /** True for the full-frame mapping; false for the padded carrier, whose paste is the binary crop. */
-  readonly fullFrame: boolean;
-  readonly gateMode: 'off' | 'report';
-  readonly targetRects: readonly GeneralImageInspectionRect[] | null;
-  /** Native-frame task masks (see GeminiImageServiceOptions.taskRegions); offline replay passes the region pack. */
-  readonly taskRegions?: GeminiTaskRegions | null;
-  /** The request prompt: without targetRects, boxes cited in it become the gate's allowed area. */
-  readonly prompt?: string;
-  /** Low-frequency ring-referenced drift mode ('apply' default; 'measure' reports without altering pixels). */
-  readonly driftMode?: 'apply' | 'measure';
-  /** Optional transport-roundtripped target reference when carrier resampling softened crisp exterior edges. */
-  readonly registrationReference?: Uint8Array | null;
-  /** Optional global translation/scale registration already applied during carrier-to-target resampling. */
-  readonly carrierRegistration?: Readonly<{ reRegistered: boolean; shiftX: number; shiftY: number; scale: number; lossAfter?: number; anchorCount?: number }> | null;
-  /** Called after the detail guard, before the native paste (abort and binding checks). */
-  readonly checkpoint?: () => void;
-}
-/** Crops native person masks (1 byte/px or 4 bytes/px RGBA) to the active focus window so drift correction never touches people. */
-function cropPersonMasksForWindow(people: readonly Uint8Array[], sourceWidth: number, sourceHeight: number, focus: GeminiFocusWindow | null): readonly Uint8Array[] {
-  if (!focus) return people;
-  const pixels = sourceWidth * sourceHeight;
-  return people.map(person => {
-    const stride = person.length === pixels * 4 ? 4 : 1;
-    const cropped = new Uint8Array(focus.width * focus.height * stride);
-    for (let row = 0; row < focus.height; row++) {
-      const from = ((row + focus.y) * sourceWidth + focus.x) * stride;
-      cropped.set(person.subarray(from, from + focus.width * stride), row * focus.width * stride);
-    }
-    return cropped;
-  });
-}
-/**
- * The post-decode pipeline: drift measurement, the mask paste-back, detail restoration, the detail guard, the focus-window
- * paste and the optional gate.
- */
-export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null } {
-  const { frame, source, mask, width, height, target, focus, fullFrame, gateMode } = input;
-  const regions = fullFrame && input.taskRegions && taskRegionsFit(input.taskRegions, width, height) ? input.taskRegions : null;
-  const regionMeasurement: Record<string, number> = input.taskRegions ? (regions ? { taskRegionsOracle: regions.oracle ? 1 : 0 } : { taskRegionsMismatch: 1 }) : {};
-  // Without cited rects, boxes the prompt names (accepted only as a bounded set) stand in as the target.
-  let targetRects = input.targetRects;
-  if (!targetRects?.length && fullFrame && gateMode === 'report' && typeof input.prompt === 'string') {
-    const parsed = parsePromptTargetBoxes(input.prompt, width, height);
-    regionMeasurement.promptTargetBoxes = parsed.length;
-    if (parsed.length) targetRects = parsed;
-  }
-  let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
-  let preRegisteredPixels: Uint8Array | null = null;
-  let alignedPixels: Uint8Array | null = null;
-  let guarded: ReturnType<typeof guardGenerativeDetail>;
-  let output: Uint8Array;
-  let registrationMeasurement: Record<string, number> = {};
-  try {
-    const registrationRef = input.registrationReference ?? target.source;
-    // Register pure global translation/scale before drift calibration and the strict alignment check (ADR 0163: never warps).
-    let appliedGlobal = input.carrierRegistration ?? null;
-    let candidateForDrift = frame;
-    if (target.mask !== null && !appliedGlobal) {
-      const preReg = registerGeminiCarrierFrame({
-        candidate: frame,
-        candidateWidth: target.width,
-        candidateHeight: target.height,
-        reference: registrationRef,
-        mask: target.mask,
-        targetWidth: target.width,
-        targetHeight: target.height,
-        mapping: null,
-      });
-      appliedGlobal = preReg;
-      if (preReg.reRegistered) {
-        preRegisteredPixels = preReg.pixels;
-        candidateForDrift = preReg.pixels;
-      } else {
-        preReg.pixels.fill(0);
-      }
-    }
-    // Apply low-frequency exposure/white-balance carrier drift measured strictly on the boundary ring, never inside people.
-    const personMasks = regions?.people.length ? cropPersonMasksForWindow(regions.people, width, height, focus) : undefined;
-    drift = correctGenerativeDrift(target.source, candidateForDrift, target.mask, target.width, target.height, {
-      apply: input.driftMode !== 'measure',
-      ringOnly: true,
-      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
-      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
-      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
-      ...(personMasks ? { personMasks } : {}),
-    });
-    const registration = target.mask !== null
-      ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, target.mask, target.width, target.height)
-      : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
-    if (!registration.ok) {
-      throw new ImageServiceFailure('invalid', 'sent', registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
-    }
-    // Also reject when the full clean exterior (d >= 3 across the active frame/window) still exceeds the
-    // textured residual tolerance after bounded global registration (catches rotation/zoom near window edges).
-    if (
-      target.mask !== null
-      && !registration.reRegistered
-      && appliedGlobal?.anchorCount !== undefined
-      && appliedGlobal.anchorCount >= 64
-      && appliedGlobal.lossAfter !== undefined
-      && appliedGlobal.lossAfter > REGISTRATION_MAX_TEXTURED_RESIDUAL
-    ) {
-      throw new ImageServiceFailure('invalid', 'sent', PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
-    }
-    alignedPixels = registration.reRegistered ? registration.pixels : null;
-    if (appliedGlobal?.reRegistered || registration.reRegistered) {
-      registrationMeasurement = {
-        registrationShiftX: Math.round(((appliedGlobal?.shiftX ?? 0) + registration.shiftX) * 100) / 100,
-        registrationShiftY: Math.round(((appliedGlobal?.shiftY ?? 0) + registration.shiftY) * 100) / 100,
-        registrationScale: appliedGlobal?.reRegistered ? appliedGlobal.scale : 1,
-      };
-    }
-    // Every masked carrier (padded or full-frame) composites strictly inside the mask with a 2 px inward feather;
-    // a focus window copies its crop unfeathered here and applies the 2 px inward feather once back on the native frame.
-    const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : GEMINI_PASTE_FEATHER_PIXELS);
-    const prompt = input.prompt ?? '';
-    restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(prompt), { prompt });
-    // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail, except inside the target mask on removal/fill/recolour intents.
-    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, mask: target.mask });
-    input.checkpoint?.();
-    output = guarded.pixels;
-    if (focus) {
-      output = pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
-    }
-    if (target.mask !== null) {
-      const compositedTarget = focus ? cropGeminiFocusWindow(output, focus) : output;
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, compositedTarget);
-      if (focus) compositedTarget.fill(0);
-      if (spill.rejected) {
-        throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
-      }
-    }
-    if (focus) {
-      guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
-    }
-  } finally { frame.fill(0); preRegisteredPixels?.fill(0); drift?.pixels.fill(0); alignedPixels?.fill(0); }
-  if (mask !== null) {
-    verifyCandidatePixelLock(source, output, inwardFeatherWeights(mask, width, height, GEMINI_PASTE_FEATHER_PIXELS));
-  }
-  // The gate never uses the paste mask as its allowed region: the paste already restored everything outside it, so change
-  // outside it is zero by construction. Allowed = the cited (or prompt) boxes padded, joined with the task regions' edge
-  // band when they are present; with neither there is nothing to compare against and the gate is skipped.
-  let gate: CollateralGateReport | null = null;
-  const gateMeasurement: Record<string, number> = {};
-  if (gateMode === 'report') {
-    const boxes = selectiveTargetBoxes(targetRects ?? null, width, height);
-    let gateRegions: CollateralRegions | null = null;
-    if (regions) {
-      gateRegions = buildCollateralRegions({ width, height, people: regions.people, products: regions.products, props: regions.props, targets: regions.targets, backgroundTargets: regions.backgroundTargets, recolor: regions.recolor, extraAllowed: boxes.length ? allowedFromBoxes(boxes, width, height) : null, targetBoxes: boxes });
-      if (!boxes.length) gateMeasurement.collateralAllowedRegionsOnly = 1;
-    } else if (boxes.length) gateRegions = { width, height, allowed: allowedFromBoxes(boxes, width, height), protected: [], faces: [], subjects: null, band: 0 };
-    else gateMeasurement.collateralGateSkipped = 1;
-    if (gateRegions) {
-      gate = evaluateCollateralGate(source, output, gateRegions);
-      gateMeasurement.collateralFlagged = gate.flagged ? 1 : 0;
-      // Every metric the report exposes, strong tier first so the 32-key cap trims evidence-tier metrics before them.
-      const order = ['d_meanshift_max', 'a_task_comparea', 'c_halo_dL_max', ...Object.keys(gate.metrics)];
-      for (const metric of new Set(order)) if (metric in gate.metrics) gateMeasurement[`collateral_${metric}`] = Math.round(gate.metrics[metric as keyof typeof gate.metrics] * 1e6) / 1e6;
-    }
-  }
-  const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');
-  return { pixels: output, measurements: { ...drift.measurements, ...registrationMeasurement, ...restored.measurements, ...guarded.measurements, ...regionMeasurement, ...gateMeasurement }, facts, gate };
-}
-
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
   return createGeminiImageServiceInternal(options);
 }
@@ -941,7 +749,13 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if (requestedApprovedReferences.length > 0 && (!allowApprovedReference || selectedReference || callReference)) throw new ImageServiceFailure('input', 'notSent', 'Gemini approved reference context is not admitted.');
       if (request.approvedReferenceDigests !== undefined && (!Array.isArray(request.approvedReferenceDigests) || request.approvedReferenceDigests.length !== requestedApprovedReferences.length)) throw new ImageServiceFailure('input', 'notSent', 'Gemini approved reference digests are not admitted.');
       if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < 1 || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
+      if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
+        || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null || originalDetail
+          || selectedReference || referenceCall || requestedApprovedReferences.length > 0))) {
+        throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
+      }
       const reservedMicros = Math.min(cap, request.maxCostMicros);
+      const regionalLow = request.cropOnly && request.quality === 'low';
       if ((originalDetail || fullFrame || originalReferenceEnabled) && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
       const { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, detailParts, selectedReferenceParts, preparedApprovedReferences } =
         await runWorkerRaster(signal, () => {
@@ -949,11 +763,23 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
           const { width, height } = request.source;
           if (!source || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
-          const fullPlan = fullFrame ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite, source) : null;
+          const fullPlan = fullFrame || request.cropOnly
+            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, lite, source, request.cropOnly)
+            : null;
+          if (request.cropOnly && !fullPlan?.focus) {
+            throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
+          }
           const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
-          const boundMicros = geminiImageCostBound(imageModel, effectiveImageSize);
+          const boundMicros = regionalLow && fullPlan
+            ? geminiRegionalLowCostBound(imageModel, fullPlan.canvas.width, fullPlan.canvas.height, Buffer.byteLength(paidPatchPrompt(request.prompt)))
+            : geminiImageCostBound(imageModel, effectiveImageSize);
           const publishedImagePriceMicros = geminiImagePublishedPrice(imageModel, effectiveImageSize);
-          if (boundMicros === null || publishedImagePriceMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', boundMicros === null || publishedImagePriceMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`);
+          if (boundMicros === null || publishedImagePriceMicros === null) {
+            throw new ImageServiceFailure('billing', 'notSent', 'This image model has no reviewed price bound.');
+          }
+          if (boundMicros > reservedMicros) {
+            throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`, undefined, 'allowance-insufficient');
+          }
           const canvas = fullPlan ? fullPlan.canvas : fullFrame ? null : canvasFor(width, height, effectiveImageSize, lite);
           if (!canvas) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
           const focus = fullPlan ? fullPlan.focus : null;
@@ -994,7 +820,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         const preparedSource = mapping ? prepareGeminiFullFrame(target.source, mapping) : pad(source, width, height, canvas, x, y);
         const sourceImage = Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: preparedSource })).toString('base64');
         const input: { type: string; text?: string; mime_type?: string; data?: string }[] = [
-          { type: 'text', text: mapping
+          { type: 'text', text: request.cropOnly ? paidPatchPrompt(request.prompt) : mapping
             ? geminiFullFrameInstruction(canvas.width, canvas.height, focus !== null, request.prompt)
             : `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}` },
           { type: 'image', mime_type: 'image/png', data: sourceImage },
@@ -1002,7 +828,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
         input.push(...detailParts, ...selectedReferenceParts);
         abortIfNeeded(signal);
-        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
+        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: regionalLow ? GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS : GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
         return { preparedSource, body };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
       if ((selectedReference || originalReferenceEnabled || preparedApprovedReferences.length > 0) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
@@ -1010,10 +836,24 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       await setImmediate();
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
       if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini image target binding changed.');
+      await recordImageEscalation({
+        recipient: INTERACTIONS, model, executionRevision, requestBytes: Buffer.byteLength(body, 'utf8'), quotedMicros: boundMicros,
+        crop: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height }
+          : { x: 0, y: 0, width, height },
+      }, signal);
+      if (signal.aborted || !stillBound()) throw new ImageServiceFailure('input', 'notSent');
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
-      const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
+      const disclosure = {
+        scope: focus ? 'crop' as const : 'full-frame' as const,
+        ...(focus ? { cropRect: { x: focus.x, y: focus.y, width: focus.width, height: focus.height } } : {}),
+        referenceCount: [...detailParts, ...selectedReferenceParts].filter(part => part.type === 'image').length,
+        outboundBytes: Buffer.byteLength(body),
+      };
+      const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros, disclosure });
+      const noChargeReceipt: GeneralImageImageReceipt = { chargedMicros: 0, costStatus: 'reported',
+        reservedMicros, usageStatus: 'no-charge-reported', disclosure };
       const upstreamAbort = new AbortController();
-      const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, requestTimeoutMs);
+      const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, request.cropOnly ? 90_000 : Infinity));
       timeoutTimer.unref?.();
       let response: Response;
       let payload: unknown;
@@ -1038,28 +878,31 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           // However, the request will still count against your quota."
           // Only when no usage (and no malformed usage) is present and no image was returned do we settle
           // at $0 (for documented 400/5xx errors) or at the published single-image price (for other non-OK errors).
-          const documentedNotBilled = !errorActual && !invalidErrorUsage && (response.status === 400 || (response.status >= 500 && response.status <= 599));
+          const documentedNotBilled = request.cropOnly
+            ? response.status >= 400 && response.status <= 599
+            : !errorActual && !invalidErrorUsage && (response.status === 400 || (response.status >= 500 && response.status <= 599));
           const upstreamFailure = documentedNotBilled
             ? extractGeminiUpstreamFailure(response.status, errorPayload, errorRawText, [key])
             : undefined;
-          const errorReceipt: GeneralImageImageReceipt = errorActual
-            ? { ...errorActual, costStatus: 'actual', reservedMicros }
-            : invalidErrorUsage
+          const errorReceipt: GeneralImageImageReceipt = errorActual && !documentedNotBilled
+            ? { ...errorActual, costStatus: 'actual', reservedMicros, disclosure }
+            : invalidErrorUsage && !documentedNotBilled
               ? pricingReceipt
               : documentedNotBilled
                 ? Object.freeze({
                     chargedMicros: 0,
                     costStatus: 'reported' as const,
                     reservedMicros,
+                    disclosure,
                     usageStatus: 'not-billed-provider-docs' as const,
                     ...(upstreamFailure ? { upstreamFailure } : {}),
                   })
-                : Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, usageStatus: 'estimated-failed-no-image' as const });
+                : Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, disclosure, usageStatus: 'estimated-failed-no-image' as const });
           const errEvidence: AdapterSettlementEvidence = {
             quoteMicros: boundMicros,
-            ...(errorActual
+            ...(errorActual && !documentedNotBilled
               ? { reportedUsage: { ...errorActual, costStatus: 'actual' as const } }
-              : invalidErrorUsage
+              : invalidErrorUsage && !documentedNotBilled
                 ? { invalidUsageFlag: true }
                 : {
                     failedWithoutImage: true,
@@ -1083,8 +926,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           abortIfNeeded(signal);
           if (error instanceof ImageServiceFailure && error.dispatch === 'sent' && !error.receipt) {
             throw attachAdapterSettlementEvidence(
-              new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, pricingReceipt),
-              { quoteMicros: boundMicros, invalidUsageFlag: false },
+              new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, request.cropOnly ? noChargeReceipt : pricingReceipt),
+              { quoteMicros: boundMicros, invalidUsageFlag: false, noChargeReported: request.cropOnly },
             );
           }
           throw error;
@@ -1101,9 +944,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       // returned an image (or malformed usage) keeps the full upper-bound quote so it is never under-counted.
       const noImageFailure = !actual && !invalidUsage && !payloadHasImage;
       const receipt: GeneralImageImageReceipt = actual
-        ? { ...actual, costStatus: 'actual' as const, reservedMicros }
+        ? { ...actual, costStatus: 'actual' as const, reservedMicros, disclosure }
         : noImageFailure
-          ? Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, usageStatus: 'estimated-failed-no-image' as const })
+          ? Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, disclosure, usageStatus: 'estimated-failed-no-image' as const })
           : pricingReceipt;
       const settlementEvidence: AdapterSettlementEvidence = {
         quoteMicros: boundMicros,
@@ -1117,7 +960,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt),
         settlementEvidence,
       );
+      let decodedImage = false;
       const wrapPostResponseError = (error: unknown): ImageServiceFailure => {
+        if (request.cropOnly && !actual && !decodedImage && !signal.aborted) {
+          const failure = error instanceof ImageServiceFailure ? error : responseFailure('image-decode');
+          return attachAdapterSettlementEvidence(
+            new ImageServiceFailure(failure.kind, 'sent', failure.message, failure.diagnostic, failure.reason, noChargeReceipt),
+            { quoteMicros: boundMicros, invalidUsageFlag: invalidUsage, noChargeReported: true },
+          );
+        }
         if (signal.aborted) return stoppedFailure();
         if (error instanceof GeminiJpegDecodeFailure) {
           return attachAdapterSettlementEvidence(responseFailure('image-decode', receipt), settlementEvidence);
@@ -1146,9 +997,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         return await runWorkerRaster(signal, async () => {
           const bytes = imageBytes(payload, model, canvas, receipt);
           const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, effectiveImageSize);
+          decodedImage = true;
           let registrationReference: Uint8Array | null = null;
           try {
             if (signal.aborted) throw stoppedFailure();
+            if (request.cropOnly) assertSourceFrame(decoded, preparedSource, canvas.width, canvas.height, { width: canvas.width, x: 0, y: 0 });
             // Every carrier re-renders through the model and JPEG: global translation/scale registration aligns the carrier
             // in one resampling pass against the identically transported source before drift calibration and detail recovery.
             const transportResampled = mapping !== null && (mapping.sourceWidth !== mapping.carrierWidth || mapping.sourceHeight !== mapping.carrierHeight);
@@ -1167,14 +1020,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
                   mapping,
                   padX: x,
                   padY: y,
+                  requireFarAgreement: request.cropOnly,
                 })
               : null;
             const frame = carrierRegistration
               ? carrierRegistration.pixels
               : (mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y));
             const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
-            const composed = composeGeminiCarrierResult({
-              frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, driftMode: options.driftMode,
+            const composed = composePaidCarrierResult({
+              frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, driftMode: options.driftMode, regionalPatch: request.cropOnly,
               registrationReference,
               carrierRegistration: carrierRegistration ? { reRegistered: carrierRegistration.reRegistered, shiftX: carrierRegistration.shiftX, shiftY: carrierRegistration.shiftY, scale: carrierRegistration.scale, lossAfter: carrierRegistration.lossAfter, anchorCount: carrierRegistration.anchorCount } : null,
               checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); },
@@ -1190,20 +1044,21 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
             // Carrier coverage describes the input transport, never proof that the model preserves registration.
             // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
             // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
-            const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+            const measurements = capPaidCarrierMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
               carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
               providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-              ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
+              ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...(request.cropOnly ? { providerPayloadBytes: Buffer.byteLength(body) } : {}), ...composed.measurements });
             const result: GeneralImageServiceResult = {
               pixels,
               summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
               measurements,
-              ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const }),
+              ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros, disclosure } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const, disclosure }),
             };
             return attachAdapterSettlementEvidence(result, settlementEvidence);
           } finally {
             decoded.fill(0);
             registrationReference?.fill(0);
+            if (focus) { target.source.fill(0); target.mask?.fill(0); }
           }
         });
       } catch (error) {

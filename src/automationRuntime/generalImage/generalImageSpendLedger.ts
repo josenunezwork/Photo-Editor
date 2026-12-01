@@ -3,6 +3,8 @@ import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalIma
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
+import { canAutoRetryPaidImageFailure } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import { SPEND_LEDGER_UNREADABLE_MESSAGE, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
   GeneralImageImageReceipt,
@@ -256,6 +258,7 @@ export function createGeneralImageSpendLedger(
           chargedMicros: effectiveSpendCallChargedMicros(call),
           costStatus: call.costStatus ?? 'upper-bound',
           reservedMicros: call.reservedMicros,
+          ...(call.disclosure ? { disclosure: call.disclosure } : {}),
           ...(call.usage ? { usage: call.usage } : {}),
           ...(call.usageStatus ? { usageStatus: call.usageStatus } : {}),
           ...(call.upstreamFailure ? { upstreamFailure: call.upstreamFailure } : {}),
@@ -405,7 +408,8 @@ export function createGeneralImageSpendLedger(
     if (outcome.kind === 'receipt') {
       const receipt = outcome.receipt;
       const unverifiedLateAfterContinuation =
-        ports.view().taskId !== activeCall.taskId && receipt.costStatus === 'reported' && receipt.usage === undefined;
+        ports.view().taskId !== activeCall.taskId && receipt.costStatus === 'reported' && receipt.usage === undefined
+        && receipt.usageStatus !== 'no-charge-reported' && receipt.usageStatus !== 'not-billed-provider-docs';
       const effectiveCharge = unverifiedLateAfterContinuation
         ? Math.max(activeCall.reserved, receipt.chargedMicros)
         : receipt.chargedMicros;
@@ -649,7 +653,7 @@ export function createGeneralImageSpendLedger(
           const charge = errReceipt.chargedMicros;
           state.assignmentSettled += charge;
           state.taskImageCeilings -= reserved - charge;
-          if (charge === 0 && errReceipt.usageStatus === 'not-billed-provider-docs') {
+          if (canAutoRetryPaidImageFailure(errReceipt)) {
             state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
           }
         } else {
@@ -680,6 +684,11 @@ export function createGeneralImageSpendLedger(
           });
         }
         if (worker.spendLedger) void syncFromWorkerLedger();
+        // A settled paid failure ends this source attempt after its receipt is recorded.
+        // Only a documented zero-cost failure returns to the transient retry branch.
+        if (classified?.dispatch === 'sent' && errReceipt && !canAutoRetryPaidImageFailure(errReceipt)) {
+          throw new SourceUnavailableError('source:generative', classified.message);
+        }
       }
       throw error;
     } finally {
@@ -989,9 +998,6 @@ export function createGeneralImageSpendLedger(
     startTask,
     startAssignment,
     viewFields,
-    reusePaidTurnSlot() {
-      state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
-    },
     dispose() {
       state.clearedReservationIds.clear();
       clearOpenImageCalls(true);

@@ -1,0 +1,209 @@
+{
+  "schema": "request-reliability-probes-v1",
+  "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "ipc": {
+    "fixture": "A real child speaks the pinned SAM protocol. Its first generation is killed while handling a request.",
+    "main": { "first": "sam31-child-closed", "second": "sam31-unavailable", "childProcesses": 1 },
+    "candidate": { "first": "sam31-child-closed", "second": "valid response", "childProcesses": 2 }
+  },
+  "http": {
+    "fixture": "Real loopback HTTP with an interruptible subprocess and a delayed task-wide cancel hook.",
+    "main": { "taskWideCancelsOnSocketDrop": 1, "stopStatus": 200, "stopMs": 802 },
+    "candidate": { "taskWideCancelsOnSocketDrop": 0, "stopStatus": 202, "stopMs": 4 },
+    "mainStopWith5400MsTeardown": { "browserBudgetMs": 5000, "result": "TimeoutError", "elapsedMs": 5001 },
+    "simulated91SecondsDuringFill": { "mainStatus": 409, "candidateStatus": 200, "executionsPerArm": 1 },
+    "memoryRemedy": { "status": 200, "source": "inpaint:lama", "experimentExecutions": 1 },
+    "unpairedReceiptReadNormalBrokenRestored": [403, 200, 403]
+  },
+  "browser": {
+    "fixture": "Chromium with the production Image Engine panel, an offline planner fixture and delayed child teardown.",
+    "viewport": [1440, 900],
+    "stopStatus": 202,
+    "acknowledgedMs": 24,
+    "childReapedMs": 5427,
+    "retirementFailureVisible": false,
+    "offLoopbackNetworkRequests": 0
+  },
+  "docker": {
+    "fixture": "Two identical 2 × 2 RGBA experiments. Both arms use local base image 04fab6e4efb6 with the telemetry bootstrap overlaid and the same 512 MiB zero-swap limit.",
+    "imagesEqual": true,
+    "jsonFreshPerExperiment": { "dockerProcesses": 10, "wallMs": 1980, "peakMemoryBytes": 37707776, "failures": 0 },
+    "binaryOneRequestSession": { "dockerProcesses": 5, "wallMs": 831, "peakMemoryBytes": 35631104, "failures": 0 },
+    "containersRemainingInProbeNamespace": 0
+  },
+  "dockerCreateRecovery": {
+    "fixture": "The first Docker create subprocess rejects an injected invalid argument. The next request uses the same runner and valid arguments.",
+    "main": { "outcomes": ["refused", "refused"], "createInvocations": 1 },
+    "candidate": { "outcomes": ["refused", "candidate"], "createInvocations": 2 }
+  },
+  "dockerMemoryLimit": {
+    "fixture": "Real Docker daemon, 48 MiB zero-swap container limit, 64 MiB Python allocation.",
+    "attachExitCode": 137,
+    "containerExitCode": 137,
+    "oomKilled": true
+  },
+  "main512MiBProbe": {
+    "fixture": "Two 2048 × 2048 RGBA assets and a fixed local NumPy workload with five float64 RGB arrays.",
+    "inputBytes": 44739697,
+    "attachedExitCode": 137,
+    "containerExitCode": 137,
+    "oomKilled": true,
+    "outputBytes": 0,
+    "stderrBytes": 0,
+    "elapsedMs": 3372
+  },
+  "candidateMemoryProbe": {
+    "fixture": "Same two rasters and NumPy program transported as binary frames.",
+    "512MiB": { "cause": "oom-killed", "exitCode": 137, "result": "MemoryError", "dockerProcesses": 6, "elapsedMs": 2087 },
+    "1024MiB": { "cause": "ok", "exitCode": 0, "result": "observation", "peakMemoryBytes": 574033920, "dockerProcesses": 5, "elapsedMs": 2264 }
+  },
+  "dockerCancellation": {
+    "abortedWhilePythonRunning": true,
+    "elapsedMs": 858,
+    "containersRemaining": 0
+  },
+  "wideMaskReplayProbe": {
+    "case": "wide-15",
+    "previewAndNativeKeepDigestsMatch": true,
+    "jsonFreshPerExperiment": { "containers": 10, "dockerProcesses": 50, "wallMs": 136682, "peakMemoryBytes": 221872128 },
+    "binaryOneRequestSession": { "containers": 6, "dockerProcesses": 30, "wallMs": 112334, "peakMemoryBytes": 217751552 }
+  },
+  "wide16Recheck": {
+    "firstPair": { "mainSandboxDeadlineCount": 1, "candidateSandboxDeadlineCount": 0, "previewAndNativeKeepDigestsMatch": false },
+    "recheck": {
+      "previewAndNativeKeepDigestsMatch": true,
+      "main": { "dockerProcesses": 50, "wallMs": 98296, "sandboxFailures": 0 },
+      "candidate": { "dockerProcesses": 30, "wallMs": 105411, "sandboxFailures": 0 }
+    }
+  },
+  "stackRechecks": {
+    "tight-shadow-stack-37": { "mainDeadlines": 2, "candidateDeadlines": 0, "sameResult": false },
+    "tight-shadow-stack-38": { "mainDeadlines": 0, "candidateDeadlines": 0, "sameResult": true }
+  },
+  "nativeFrameDeadlineRecheck": {
+    "case": "v2-native-1",
+    "candidateFrameTimeoutMs": 90000,
+    "longestCandidateFrameMs": 33480,
+    "previewAndNativeKeepDigestsMatch": true,
+    "main": { "dockerProcesses": 40, "wallMs": 95605, "sandboxFailures": 0 },
+    "candidate": { "dockerProcesses": 40, "wallMs": 135359, "sandboxFailures": 0 }
+  },
+  "verification": {
+    "typecheck": "passed",
+    "typecheckScripts": "passed",
+    "runtime": { "passed": 539, "files": 39 },
+    "worker": { "passed": 1876, "files": 146, "proof": "Both mandatory folders ran after the frame-deadline fix. Two existing 30-second native-resolution timeouts passed on isolated reruns on main and the candidate." },
+    "client": { "passed": 43, "files": 1 },
+    "catalogue": { "savedLook": "30/30", "roleProgram": "30/30", "tests": 4 },
+    "firstIdentityRun": { "allowList": [], "main": "timed out on retained case", "candidate": "timed out on retained case" },
+    "scopedIdentityRetry": { "allowList": [], "candidate": "timed out on v2-native-4", "main": "stopped after the candidate timed out", "comparisonReceiptProduced": false }
+  },
+  "stopRestartAccounting": {
+    "mergedBaseline": "12f23dc0c2d0bf8d62580e464945606a781e7777",
+    "testedRevision": "c3d0b330dc6926d239acf6b94dadde42788f5a0d",
+    "stopThenNormal": {
+      "baseline": { "normalReplies": 3, "firstFailure": "sam31-unavailable", "failedCycle": 4 },
+      "candidate": { "inFlightStops": 5, "exactNormalReplies": 5 }
+    },
+    "crashCap": {
+      "baseline": "A Stop after three crashes prevents the next requested replacement.",
+      "candidate": "A Stop after three crashes allows a clean replacement. The next unexpected exit exhausts crash recovery."
+    },
+    "framedCallerDeadline": {
+      "clock": "virtual",
+      "frameAllowanceMs": 90000,
+      "callerDeadlineMs": 4000,
+      "removalConfirmedMs": 4000,
+      "subsequentFrameDurationMs": 31000,
+      "subsequentFrameExactReply": true,
+      "scope": "Docker supervisor with scripted CLI. The loopback HTTP Stop and disconnect tests passed separately."
+    },
+    "verification": {
+      "node": "24.20.0",
+      "python": "3.11.12",
+      "numpy": "1.26.4",
+      "typecheck": "passed",
+      "typecheckScripts": "passed",
+      "runtime": { "passed": 528, "files": 38 },
+      "worker": { "passed": 1883, "failed": 5, "files": 146, "failedFiles": 2, "nativeTimeouts": 3, "nativeCaptureFailures": 1, "packingFailures": 1 },
+      "combinedVitestSummary": ["Test Files  2 failed | 182 passed (184)", "Tests  5 failed | 2411 passed (2416)", "Duration  344.67s"],
+      "packing": {
+        "minimumRequired": 1500,
+        "minimumOnNode24BaselineAndCandidate": 1479,
+        "minimumOnNode26BaselineAndCandidate": 1547,
+        "candidateGuardOnNode24": { "passed": 10, "failed": 1, "skipped": 10 },
+        "candidateGuardOnNode26": { "passed": 11, "skipped": 10 }
+      },
+      "catalogueDefaultTestLimits": {
+        "passed": 2,
+        "timedOut": 2,
+        "savedLookTimeoutMs": 180000,
+        "roleProgramTimeoutMs": 90000,
+        "savedLookMatchingArtifactDigests": 20,
+        "roleProgramMatchingArtifactDigests": 14
+      },
+      "catalogueParityRetry": {
+        "diagnosticTimeoutMsPerCase": 600000,
+        "savedLook": { "matchingDigests": 30, "total": 30, "wallMs": 312500 },
+        "roleProgram": { "matchingDigests": 30, "total": 30, "wallMs": 181966 },
+        "providerCalls": 0,
+        "changesToShippedTests": false
+      }
+    }
+  },
+  "isolatedFailureTriage": {
+    "verdictOnOriginalFiveFailures": "LAND",
+    "main": "a1d5643fc50397b98432238f827271b3ddfe7c5a",
+    "original": "1c11874a0f77e9876f0c54ada8a5377c4c22f512",
+    "merged": "17699dd0b93b90d9ee437c7c7dba792ababc9662",
+    "node": "24.20.0",
+    "python": "3.11.12",
+    "command": "npx vitest run <one file> --testTimeout=240000",
+    "native": {
+      "file": "scripts/generalImageWorker/service.layerProgram.process.test.ts",
+      "main": { "passed": 36, "durationSeconds": 149.51, "cpuSeconds": 77.59 },
+      "original": { "passed": 36, "durationSeconds": 185.07, "cpuSeconds": 76.80 },
+      "merged": { "passed": 36, "durationSeconds": 260.60, "cpuSeconds": 77.62 },
+      "formerlyFailingCaseSeconds": [
+        { "case": "whole-photo adjust then generative patch", "main": 18.581, "original": 25.509, "merged": 43.027 },
+        { "case": "patch then adjust", "main": 8.157, "original": 8.663, "merged": 18.228 },
+        { "case": "reframe and post patch", "main": 15.431, "original": 21.926, "merged": 44.493 },
+        { "case": "user-masked reframe", "main": 18.481, "original": 35.897, "merged": 42.594 }
+      ],
+      "classification": "All three former timeout cases completed, including runs above the old 30-second limit with comparable total CPU time. The null capture did not recur. It occurs before that case starts a worker and its precise cause remains unconfirmed."
+    },
+    "packing": {
+      "file": "scripts/generalImageWorker/workerPacking.test.ts",
+      "main": { "passed": 3, "failed": 1, "durationSeconds": 2.65 },
+      "original": { "passed": 3, "failed": 1, "durationSeconds": 2.69 },
+      "merged": { "passed": 3, "failed": 1, "durationSeconds": 2.03 },
+      "removeMarkRemainingCharactersOnAllThree": 1479,
+      "minimumRemainingCharacters": 1500,
+      "engineGuardsPacking": { "passed": 10, "failed": 1, "skipped": 10, "durationSeconds": 7.29 },
+      "classification": "The same packing shortfall reproduces on main under the same Node version."
+    },
+    "catalogue": {
+      "developmentFolder": "smb/lockers-1000",
+      "photos": 10,
+      "savedLook": { "matchingDigests": 30, "total": 30, "durationSeconds": 223.472 },
+      "roleProgram": { "matchingDigests": 30, "total": 30, "durationSeconds": 128.739 },
+      "testsPassed": 4,
+      "durationSeconds": 384.10,
+      "diagnosticTimeoutMsPerParityCase": 600000,
+      "providerCalls": 0,
+      "heldOutPhotosOpened": 0
+    },
+    "typecheck": { "exitCode": 0, "wallSeconds": 21.41 },
+    "typecheckScripts": { "exitCode": 0, "wallSeconds": 42.10 },
+    "trackedConflictMarkersUnderSrcOrScripts": 0,
+    "folderRecheck": {
+      "paths": ["src/automationRuntime/generalImage", "scripts/generalImageWorker"],
+      "status": "did-not-start",
+      "reason": "Stopped the shared test slot waiter after 55 minutes in its restarted queue, at the end of the 90-minute lane window. The focused files and folder command did not execute.",
+      "lastCompletedFolderRunAtOriginalRevision": {
+        "runtime": { "files": 38, "passed": 528, "failed": 0 },
+        "worker": { "files": 146, "passed": 1883, "failed": 5 }
+      }
+    }
+  }
+}

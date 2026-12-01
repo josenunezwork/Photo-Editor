@@ -1,0 +1,23 @@
+{
+  "mode": "full",
+  "completed": false,
+  "reason": "Stopped the baseline to prioritize the landing guard after an orchestrator update.",
+  "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "candidate": "db4b6c6e1ac484c110226e8ea7f6e87bfa2f8869",
+  "drivers": "3436c8691",
+  "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+  "competitionTimeoutMs": 900000,
+  "sandboxMemoryLimitBytes": 2147483648,
+  "baseArmElapsedSecondsAtLastSample": 935,
+  "baseSandboxPeakBytesAtLastSample": 482803712,
+  "baseSandboxOomEventsAtLastSample": 0,
+  "completedBeforeStop": {
+    "T3-mailbox-text-02": { "workerCalls": 8, "workerWallSeconds": 323.283 },
+    "T4-mailbox-text-04": { "workerCalls": 12, "workerWallSeconds": 369.496 }
+  },
+  "interruptedCase": "T5-mailbox-text-39",
+  "interruptedStage": "LaMa inpainting contender",
+  "candidateStarted": false,
+  "casesCompared": 0,
+  "unexpectedDifferences": null
+}
