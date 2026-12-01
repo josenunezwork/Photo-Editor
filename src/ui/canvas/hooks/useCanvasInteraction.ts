@@ -50,7 +50,7 @@ import {
   guidePositionInBounds,
   snapLayerOffsetToGuides,
 } from '@/lib/shell/guides';
-import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
+import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
@@ -7024,7 +7024,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
+      // Keys on Hub tiles and panes reach this listener outside editable controls.
+      if (editorSurfaceKeysSuspended() || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }
       if (!event.isComposing && event.keyCode !== 229 && spacePressedRef.current) straightPaintGesture?.leave();

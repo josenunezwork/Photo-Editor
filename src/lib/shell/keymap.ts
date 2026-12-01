@@ -768,6 +768,15 @@ export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): bo
     && event.key.toLowerCase() === 'k';
 }
 
+/**
+ * Canvas listeners read the live Hub state because the mounted, inert canvas
+ * still receives keys through `window`. The shell keymap has its own Hub
+ * allowlist in {@link editorKeymapAllowedInHub}.
+ */
+export function editorSurfaceKeysSuspended(): boolean {
+  return useEditorStore.getState().hubOpen;
+}
+
 /** Minimal keyboard-event shape consumed by {@link editorKeymapAllowedInHub}. */
 export interface HubKeymapEvent {
   key: string;
@@ -778,8 +787,8 @@ export interface HubKeymapEvent {
 }
 
 /**
- * While the Project Hub is open the editor surface is unmounted, so the global
- * editor keymap early-returns for everything EXCEPT this allowlist. Otherwise a
+ * While the Project Hub is open, the global editor keymap early-returns for
+ * everything outside this allowlist. Otherwise a
  * hub-focused keystroke would silently flip zen mode ('f'), swap/reset colors
  * ('x'/'d'), pick a tool, or set the background layer's opacity (digits) —
  * exactly the mutations the command palette already refuses with its "Open or
@@ -846,8 +855,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const store = useEditorStore.getState();
 
-      // In Project Hub mode the editor chrome is unmounted; only a tiny allowlist
-      // of global chords stays live so hub-focused keys can't mutate the editor
+      // In Project Hub mode only a small allowlist of global chords stays live,
+      // so hub-focused keys can't mutate the editor
       // behind the hub (zen/colors/tools/opacity). Cmd/Ctrl+K is handled above and
       // is redundantly allowed by the predicate for testability.
       if (store.hubOpen && !editorKeymapAllowedInHub(event, actions?.canSaveCurrentDocumentInHub?.())) {
