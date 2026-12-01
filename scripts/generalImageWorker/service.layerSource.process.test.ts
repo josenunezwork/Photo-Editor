@@ -15,6 +15,7 @@ import {
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
+import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -586,9 +587,11 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     controller.dispose();
   });
 
-  it('keeps a real unverified periodic donor as a refusal in removal competition', async () => {
+  it.each([false, true])('runs the real causal donor in removal competition when the exterior repeats=%s', async periodic => {
     const width = 160, height = 96;
-    const roi = { x: 24, y: 16, width: 112, height: 64 };
+    const roi = { x: 0, y: 0, width, height };
+    const alpha = new Uint8Array(width * height);
+    const band = new Uint8Array(width * height).fill(255);
     const data = new Uint8Array(width * height * 4);
     let seed = 42;
     for (let y = 0; y < height; y += 1) {
@@ -596,11 +599,13 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
         const offset = (y * width + x) * 4;
         for (let channel = 0; channel < 3; channel += 1) {
           seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-          data[offset + channel] = seed >>> 24;
+          data[offset + channel] = periodic ? (y % 10 < 4 ? 80 : 160) : seed >>> 24;
         }
         data[offset + 3] = 255;
-        if (y >= roi.y && y < roi.y + roi.height && x >= roi.x && x < roi.x + roi.width) {
+        if (y >= 16 && y < 80 && x >= 24 && x < 136) {
           data.set([224, 42, 35], offset);
+          alpha[offset / 4] = 255;
+          band[offset / 4] = 0;
         }
       }
     }
@@ -624,18 +629,52 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     });
     const layer = { id: 'remove-mark', kind: 'patch', where: { part: 'mark' },
       source: { fill: 'match-ring' }, detail: 'none' } as const;
-    const length = roi.width * roi.height;
     const result = await runLayerCompetition({
       layer, intent: 'Remove the mark.', baseRaster: { width, height, data },
-      matte: { roi, alpha: new Uint8Array(length).fill(255), band: new Uint8Array(length), reliable: true },
+      matte: { roi, alpha, band, reliable: true },
       proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true }), runSource, sharePreviews: false, signal,
     });
 
     expect(reports).toHaveLength(1);
-    expect(reports[0]).toMatchObject({ kind: 'candidate', pixels: { width, height, rgbaBase64: source.rgbaBase64 },
-      report: { measurements: { donorPeriodic: 1, donorPhaseChecked: 0, donorApplied: 0, donorVerified: 0 } } });
-    expect(result?.refused).toEqual([expect.objectContaining({ sourceKind: 'inpaint:donor' })]);
-    expect(result?.winner.proposal.sourceKind).toBe('fill:match-ring');
+    expect(reports[0]).toMatchObject({ kind: 'candidate', report: {
+      measurements: { donorPeriodic: 1, donorPhaseChecked: Number(periodic), donorApplied: Number(periodic), donorVerified: Number(periodic) },
+    } });
+    if (!periodic) {
+      expect(reports[0]).toMatchObject({ pixels: { width, height, rgbaBase64: source.rgbaBase64 } });
+      expect(result?.refused).toEqual([expect.objectContaining({ sourceKind: 'inpaint:donor' })]);
+      expect(result?.winner.proposal.sourceKind).toBe('fill:match-ring');
+      return;
+    }
+
+    const donor = result?.candidates.find(candidate => candidate.proposal.sourceKind === 'inpaint:donor');
+    if (!donor) throw new Error('Expected the verified donor to compete.');
+    for (let offset = 0; offset < data.length; offset += 1) {
+      if (offset % 4 === 3 || !alpha[Math.floor(offset / 4)]) expect(donor.raster.data[offset]).toBe(data[offset]);
+    }
+    const native = { width: 321, height: 193, data: new Uint8Array(321 * 193 * 4) };
+    const permission = new Uint8Array(native.width * native.height);
+    const protectedColumn = 51;
+    for (let y = 0; y < native.height; y += 1) {
+      for (let x = 0; x < native.width; x += 1) {
+        const input = Math.floor((y + 0.5) * height / native.height) * width + Math.floor((x + 0.5) * width / native.width);
+        const index = y * native.width + x;
+        native.data.set(data.subarray(input * 4, input * 4 + 4), index * 4);
+        if (x !== protectedColumn) permission[index] = alpha[input]!;
+      }
+    }
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: { width, height }, roi, patch: donor.crop, workingSource: { width, height, data },
+      mask: donor.alpha, band, detail: 'none', featherPx: 0, nativeReplay: donor.nativeReplay,
+    }, permission);
+    let nativeChanges = 0;
+    let outsideChanges = 0;
+    for (let offset = 0; offset < kept.data.length; offset += 1) {
+      if (kept.data[offset] === native.data[offset]) continue;
+      nativeChanges++;
+      if (offset % 4 === 3 || !permission[Math.floor(offset / 4)]) outsideChanges++;
+    }
+    expect(nativeChanges).toBeGreaterThan(0);
+    expect(outsideChanges).toBe(0);
   });
 
   it.each([false, true])('executes real recolorToTarget.py via /v1/layer-source with reframe=%s and preserves outside pixels exactly', async reframed => {

@@ -201,6 +201,7 @@ class DonorInpaintTest(unittest.TestCase):
 
                 result = donor_inpaint(source, mask)
                 self.assertEqual(result["measurements"]["donorPeriodic"], 1)
+                self.assertEqual(result["measurements"]["donorPhaseChecked"], 1)
                 self.assertEqual(result["measurements"]["donorVerified"], int(drift == 0), result["measurements"])
                 if drift:
                     np.testing.assert_array_equal(result["pixels"], source)
