@@ -1020,6 +1020,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
           if (target.recolor) {
+            // A named part (the cap, a door, the label) needs the person's mark; the subject matte would recolour the whole product.
+            if (target.recolor.namesPart && !confirmedTargetAlpha) return needsAreaInterpretation();
             const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;
             if (signal.aborted) return refused('cancelled');
             if (!subject) return preparation.isSubjectLowConfidence() ? needsAreaInterpretation() : refused('unsupported');

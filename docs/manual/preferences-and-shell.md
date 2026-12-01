@@ -221,7 +221,7 @@ Every other chip carries the command's own palette title, with the menu ellipsis
 
 Four rules layer on top of that. A suggestion that was just run is not offered again while its
 change is the newest entry in History (after an undo, or another edit, it returns); the next
-candidate takes its slot. **Content-Aware Fill** is not offered when the selection covers the whole
+suggestion takes its slot. **Content-Aware Fill** is not offered when the selection covers the whole
 canvas, because it would have nothing around the hole to sample from. On a fresh blank canvas, saving and photo corrections are
 deliberately kept out of the list — they are dead ends as a first step. And once a document has
 unsaved changes, **Save Project** takes the third slot, so protecting the work stays one click away.

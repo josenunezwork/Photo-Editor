@@ -12,6 +12,8 @@ export interface SubjectRecolorRequest {
   readonly destination: Hsl;
   readonly destinationText: string;
   readonly preserve: Hsl | null;
+  /** The words name one part of the product (its cap, lid, door, label…), which the whole-subject matte cannot isolate. */
+  readonly namesPart: boolean;
 }
 
 function hueOf(r: number, g: number, b: number, max: number, chroma: number): number {
@@ -38,6 +40,9 @@ function colorHsl(words: string): Hsl | null {
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
   return [hueOf(r, g, b, max, max - min), saturationOf(max, min), lightnessOf(max, min)];
 }
+
+/** Parts the on-device subject matte cannot separate from the rest of the product; recolouring one needs a marked area. */
+const PART_NOUN = /^(?:caps?|lids?|tops?|roofs?|domes?|handles?|doors?|drawers?|labels?|logos?|lettering|text|stickers?|straps?|soles?|laces?|bases?|pedestals?|stands?|legs?|feet|foot|frames?|trims?|edges?|knobs?|latch(?:es)?|locks?|hinges?|panels?|shelf|shelves|buttons?|zippers?|collars?|sleeves?|cuffs?|heels?|toes?|tongues?|buckles?|wheels?|screens?|cords?|cables?|plates?|numbers?|posts?|stripes?|pockets?|hoods?|seats?|arms?|backs?|cushions?|spouts?|nozzles?|rims?|bands?|faces?|dials?)$/u;
 
 const RECOLOR = /^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?$/u;
 const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|unchanged|only|and|then|with|into|on|in|of|keep|keeping)\b/u;
@@ -67,7 +72,8 @@ export function readSubjectRecolor(words: string): SubjectRecolorRequest | null 
   const { surface } = edit;
   const source = (surface.length > 2 ? colorHsl(surface.slice(0, 2).join(' ')) : null)
     ?? (surface.length > 1 ? colorHsl(surface[0]!) : null);
-  return { source, destination: edit.color, destinationText: edit.colorText, preserve: exclusion?.color ?? null };
+  return { source, destination: edit.color, destinationText: edit.colorText, preserve: exclusion?.color ?? null,
+    namesPart: PART_NOUN.test(surface.at(-1)!) };
 }
 
 const hueDifference = (to: number, from: number): number => (to - from + 540) % 360 - 180;
@@ -107,6 +113,8 @@ export function prepareSubjectRecolor(
   const { width, height, data: rgba } = sample;
   if (subject.length !== width * height || rgba.length !== subject.length * 4
     || signal.aborted || request.source && hslChroma(request.source) <= 16) return null;
+  // Without a marked area a named part would take every surface of its colour, including the rest of the product.
+  if (request.namesPart && !marked) return null;
   const inMainSubject = marked ? null : mainSubjectCoverage(subject, width, height);
   if (!marked && !inMainSubject) return null;
   let sourceHue = request.source?.[0];

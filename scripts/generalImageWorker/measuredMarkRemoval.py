@@ -7,18 +7,13 @@ _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
 _MEASURED_REMOVAL_VENT_GUARD = False
 
 
-def _removal_rgb_span(samples):
-    lo, hi = np.percentile(samples, (5, 95), axis=0)
-    return float(np.max(hi - lo))
-
-
 def _removal_surface_faithful_fill(rgb, mask, far, med):
     # Preserve pure flat studio backdrops exactly while matching spatial shading and natural
     # paint or brushed-metal grain on uniform-looking product panels.
     rgb_f = rgb.astype(np.float32)
     h, w, _ = rgb_f.shape
     far_samples = rgb_f[far]
-    far_span = _removal_rgb_span(far_samples)
+    far_span = _uot_robust_rgb_span(far_samples)
     if far_span <= 2.0 and float(np.std(far_samples)) < 0.5:
         return np.rint(med).astype(np.uint8), False
     smooth_full = np.stack([ndimage.gaussian_filter(rgb_f[..., c], sigma=2.5) for c in range(3)], axis=-1)
@@ -56,7 +51,7 @@ def _removal_surface_faithful_fill(rgb, mask, far, med):
             if sy is None:
                 continue
             cand_rgb = rgb_f[sy, sx]
-            if cand_rgb.shape[0] >= 6 and cand_rgb.shape[1] >= 6 and _removal_rgb_span(cand_rgb.reshape(-1, 3)) <= 12:
+            if cand_rgb.shape[0] >= 6 and cand_rgb.shape[1] >= 6 and _uot_robust_rgb_span(cand_rgb.reshape(-1, 3)) <= 12:
                 strip = resid_full[sy, sx]
                 break
         if strip is not None:
@@ -227,7 +222,7 @@ def edit(images, context):
     if near.sum() < 32 or far.sum() < 32 or np.any(source[..., 3][near | far] != 255):
         return finish("There is too little opaque context around the mark.")
     samples = rgb[near | far]
-    span = _removal_rgb_span(samples)
+    span = _uot_robust_rgb_span(samples)
     measurements["backdropSpan"] = span
     uniform_ring = far if span <= 12 else None
     if uniform_ring is None:
@@ -235,7 +230,7 @@ def edit(images, context):
         # even when the outer 12..24 px ring reaches the product. Keep the strict 1-px edge guard.
         for radius in (12, 8):
             ring = (distance > 0) & (distance <= radius)
-            if ring.sum() >= 32 and _removal_rgb_span(rgb[ring]) <= 12:
+            if ring.sum() >= 32 and _uot_robust_rgb_span(rgb[ring]) <= 12:
                 uniform_ring = ring
                 break
     if uniform_ring is not None:
@@ -266,7 +261,12 @@ def edit(images, context):
             # and panel mottling are cleaned even when source detail recovery succeeded.
             recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
                                                clean_white_backdrop=True)["pixels"]
-            output[mask, :3] = recovered[mask, :3]
+            opaque_ink = _removal_opaque_ink(rgb, mask, fit)
+            visible_ink = int(opaque_ink.sum())
+            if visible_ink:
+                measurements["protectedOpaqueInkPixels"] = visible_ink
+            writable = mask & ~opaque_ink
+            output[writable, :3] = recovered[writable, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
 

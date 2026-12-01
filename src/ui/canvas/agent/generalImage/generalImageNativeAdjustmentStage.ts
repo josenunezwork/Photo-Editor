@@ -23,15 +23,38 @@ import type { NativeStageMaskResource, NativeStageAddedLayer } from './generalIm
 export type NativeAdjustmentMaskResource = NativeStageMaskResource;
 export type GeneralImageNativeAdjustmentLayer = Omit<NativeStageAddedLayer, 'kind'>;
 
+/**
+ * The bytes a resident mask must hold for `coverage` (bottom-up rows, as uploaded), flipped to
+ * the top-down rows the GPU verifier reads. NaN has no exact byte, so it fails as the tile check does.
+ */
+function expectedMaskAlpha8(coverage: Float32Array, width: number, height: number): Uint8Array | null {
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const from = (height - 1 - y) * width, to = y * width;
+    for (let x = 0; x < width; x++) {
+      const value = coverage[from + x]!;
+      if (value !== value) return null;
+      out[to + x] = Math.round(Math.min(1, Math.max(0, value)) * 255);
+    }
+  }
+  return out;
+}
+
 /** Mask readback is transient; history retains resource witnesses and the immutable mask recipe, never another mask snapshot. */
 export function captureNativeStageAddedState(compositor: Compositor, bridge: LayerResourceBridge, layers: readonly NativeStageAddedLayer[]): (() => boolean) | null {
   try {
     for (const item of layers) if (item.layer.hasMask) {
-      if (!bridge.captureDrawableTiles) return null;
+      if (!bridge.layerMaskMatchesAlpha8 && !bridge.captureDrawableTiles) return null;
       const { w, h } = item.layer.sourceSize;
       const coverage = item.maskResource?.readCoverage() ?? item.mask;
       if (!coverage || coverage.length !== w * h) return null;
       try {
+        if (bridge.layerMaskMatchesAlpha8) {
+          const expected = expectedMaskAlpha8(coverage, w, h);
+          if (!expected || !bridge.layerMaskMatchesAlpha8(item.layer.id, w, h, expected)) return null;
+          continue;
+        }
+        if (!bridge.captureDrawableTiles) return null;
         const rects = tileRectsForDirtyRect({ x: 0, y: 0, w, h }, w, h);
         const tiles = bridge.captureDrawableTiles(item.layer.id, 'mask', item.layer.id, rects);
         if (tiles.length !== rects.length) return null;

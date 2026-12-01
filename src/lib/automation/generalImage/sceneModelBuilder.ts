@@ -7,6 +7,7 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
 import { limitWriteAlpha } from './matteWriteScope';
+import { limitChromaticMarkFringe } from './markCollarRepair';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
@@ -805,6 +806,19 @@ class SceneModelImpl implements SceneModel {
     return merged;
   }
 
+  private overlayWritePermission(permission?: Uint8Array | null): Uint8Array | undefined {
+    const { width, height } = this.workingSize;
+    let allowed = permission ?? undefined;
+    for (const part of this.parts.values()) {
+      if (part.name === 'text:overlay' || !ALIAS_MARK_PROTECTED_KINDS.has(part.kind)) continue;
+      const protectedAlpha = part.mask.resolveWorkingMask();
+      if (!protectedAlpha.some(Boolean)) continue;
+      if (allowed === permission || !allowed) allowed = allowed?.slice() ?? new Uint8Array(width * height).fill(255);
+      for (let i = 0; i < allowed.length; i++) if (protectedAlpha[i]) allowed[i] = 0;
+    }
+    return allowed;
+  }
+
   private combineWriteScopes(first?: MatteWriteScope, second?: MatteWriteScope): MatteWriteScope | undefined {
     if (!first || !second) return first ?? second;
     return (grid, roi, size, softEdges) => limitWriteAlpha(first(grid, roi, size, softEdges), second(grid, roi, size, softEdges));
@@ -863,7 +877,7 @@ class SceneModelImpl implements SceneModel {
 
       case 'overlay-text': {
         activeSignal.throwIfAborted();
-        const permission = query.permissionMask ?? null;
+        const permission = this.overlayWritePermission(query.permissionMask) ?? null;
         const old = this.overlayPermission;
         if (this.overlayQueryKey === key && (old === permission || (old && permission && old.length === permission.length
           && old.every((value, index) => value === permission[index])))) {
@@ -887,8 +901,8 @@ class SceneModelImpl implements SceneModel {
         // Keep the confirmed stroke where it joins the detected ink without changing the detector's collar.
         const joinsInk = measured && segmented && !best?.alreadyGrown
           && segmented.some((value, i) => value >= 128 && measured.core[i]! >= 128);
-        const mergeInk = (alpha: Uint8Array) => joinsInk
-          ? alpha.map((value, i) => Math.max(value, segmented[i]!)) : alpha;
+        if (joinsInk) limitChromaticMarkFringe(this.source.data, measured.core, segmented, width, height, measured.alpha);
+        const mergeInk = (alpha: Uint8Array) => joinsInk ? alpha.map((value, i) => Math.max(value, segmented[i]!)) : alpha;
         let part = measured && this.makePartFromWorkingAlpha({
           name: 'text:overlay', kind: 'text', label: `${colour} overlay text strokes`, tier: 1,
           alpha: mergeInk(measured.alpha), markCore: mergeInk(measured.core), confidence: 0.92, scoreKind: 'classical',
@@ -2017,7 +2031,8 @@ class SceneModelImpl implements SceneModel {
         permMask = boxToWorkingMask(nearBox, this.workingSize);
       }
       const measured = overlayStrokeFootprint(
-        this.source.data, this.workingSize.width, this.workingSize.height, overlayColour, undefined, permMask,
+        this.source.data, this.workingSize.width, this.workingSize.height, overlayColour, undefined,
+        this.overlayWritePermission(permMask),
       );
       if (measured && measured.alpha.some(v => v > 0)) {
         const part = makePart({
