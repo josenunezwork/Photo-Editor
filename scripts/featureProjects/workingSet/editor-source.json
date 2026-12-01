@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8fcd37bfd8c24f2910c79556db147e8168bd807a",
-  "editorRevision": "8fcd37bfd8c24f2910c79556db147e8168bd807a",
+  "qualifiedBase": "39651e5575c0660707f230785ac419f4c9cdea53",
+  "editorRevision": "39651e5575c0660707f230785ac419f4c9cdea53",
   "files": [
     {
       "path": "index.html",
@@ -14226,8 +14226,8 @@
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
-      "sha256": "4efc08f28c6c018fe17183ba135429fc15a376e6c82e9511ce47a3789378bbb9",
-      "bytes": 1698
+      "sha256": "8b17d26d85971656d2d1c070d98de1bbb81c3bd573820bd8828381f9f9a8e130",
+      "bytes": 1931
     },
     {
       "path": "src/ui/layout/DocumentNavigator.tsx",
