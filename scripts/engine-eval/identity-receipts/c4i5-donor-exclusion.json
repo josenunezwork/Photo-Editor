@@ -155,6 +155,21 @@
         "skipped": 0,
         "baselineFailure": "workerPacking.test.ts: remove-mark headroom 1479 vs 1500"
       }
+    },
+    "allTouchedFolders": {
+      "files": 362,
+      "passed": 4028,
+      "failed": 7,
+      "todo": 1,
+      "rawReceiptSha256": "8d8dd6199757d2cdc24805c254055240665e132718e014b84db9bb2d75b94846",
+      "baselineReproductions": [
+        "workerPacking.test.ts: remove-mark headroom",
+        "layerProgramTypes.test.ts: existing runtime exports",
+        "methodLocalCatalog.test.ts: existing implementation digest mismatch",
+        "methodLocalRunner.test.ts: framing-parity timeout and real-SMB capability deadline",
+        "methodLocalCapabilityParity.test.ts: real-SMB parity timeout",
+        "methodLocalMarginText.catalogue.test.ts: upgraded-locker parity timeout"
+      ]
     }
   },
   "donorReplay": {
