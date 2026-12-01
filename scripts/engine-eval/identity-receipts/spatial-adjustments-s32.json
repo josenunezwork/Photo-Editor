@@ -1,0 +1,373 @@
+{
+  "verdict": "LAND",
+  "scope": "Deterministic comparison of the recorded S32 diagnostic clarity program and matte. The historical S32 model program and matte are unavailable.",
+  "mechanism": "Positive clarity adds the difference between each source pixel and its linear-light blur. White pixels outside the top and left of the door raise the blur, so the dark side of the edge gets darker. The matte is applied to the result once.",
+  "candidatePaths": [
+    "executeLayerProgram",
+    "renderLayerProgramPublication"
+  ],
+  "oraclePath": "applyAdjustmentNodeToRaster from the pinned main revision with a full-frame ROI and the same source, node parameters and grid-specific write matte",
+  "instrumentedPath": "gaussianBlurRoi call in applyAdjustmentNodeToRaster, observed at each recorded stage with the original grid RGBA digest",
+  "inputs": {
+    "s32": "Retained S32 source.png for smb/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+    "native": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+    "hardMatte": "Opaque inside the recorded ROI except one zero-alpha column 18 px from its left edge",
+    "fractionalMatte": "S32 hard matte with its leftmost active column set to 96/255"
+  },
+  "visualObservation": "In Chromium at 1:1, the black inner strip along the top and left of the S32 door and the dark rim around the lock appear identically in full-frame main and candidate. Cropped main has a much lighter top strip. The 16 MP photo also has identical transitions at its matte edge.",
+  "modelRequests": 0,
+  "paidCalls": 0,
+  "main": "0573b249fe7e89763808f0092690703b6b9892c2",
+  "candidate": "897ee85d66f6d76195489874a88e371514126df4",
+  "chromium": "149.0.7827.55",
+  "viewport": [
+    1440,
+    900
+  ],
+  "deviceScaleFactor": 1,
+  "sourceDigests": {
+    "s32": "f810a198cf611efbc0e29971474759728a6ec5fa87dae083772e78accd611d86",
+    "native": "407ab18ff0b5a87070dcdb7b4938ee7dcdf41f8e8591b92791d08d6b801f071b"
+  },
+  "results": {
+    "s32": {
+      "workingSize": {
+        "width": 1000,
+        "height": 1000
+      },
+      "nativeSize": {
+        "width": 1000,
+        "height": 1000
+      },
+      "rect": {
+        "x": 82,
+        "y": 313,
+        "width": 848,
+        "height": 330
+      },
+      "node": {
+        "type": "clarity",
+        "params": {
+          "radius": 40,
+          "amount": 0.6
+        }
+      },
+      "calls": [
+        {
+          "stage": "preview",
+          "arm": "candidate",
+          "roi": {
+            "x": 82,
+            "y": 313,
+            "width": 848,
+            "height": 330
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "native publication",
+          "arm": "candidate",
+          "roi": {
+            "x": 82,
+            "y": 313,
+            "width": 848,
+            "height": 330
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "full-frame preview oracle",
+          "arm": "main",
+          "roi": {
+            "x": 0,
+            "y": 0,
+            "width": 1000,
+            "height": 1000
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "full-frame native publication oracle",
+          "arm": "main",
+          "roi": {
+            "x": 0,
+            "y": 0,
+            "width": 1000,
+            "height": 1000
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "historical cropped comparison",
+          "arm": "main",
+          "roi": {
+            "x": 82,
+            "y": 313,
+            "width": 848,
+            "height": 330
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "preview",
+          "arm": "candidate",
+          "roi": {
+            "x": 82,
+            "y": 313,
+            "width": 848,
+            "height": 330
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "native publication",
+          "arm": "candidate",
+          "roi": {
+            "x": 82,
+            "y": 313,
+            "width": 848,
+            "height": 330
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "full-frame preview oracle",
+          "arm": "main",
+          "roi": {
+            "x": 0,
+            "y": 0,
+            "width": 1000,
+            "height": 1000
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        },
+        {
+          "stage": "full-frame native publication oracle",
+          "arm": "main",
+          "roi": {
+            "x": 0,
+            "y": 0,
+            "width": 1000,
+            "height": 1000
+          },
+          "inputRgbaSha256": "48eebdc89314661ffaf1d911464086fc8d2d5a2f290f6014f354b7e2ae6fadbf"
+        }
+      ],
+      "measurements": {
+        "previewFromMainFull": {
+          "changed": 0,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 0,
+          "darker": 0,
+          "softChanged": 0
+        },
+        "keepFromMainFull": {
+          "changed": 0,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 0,
+          "darker": 0,
+          "softChanged": 0
+        },
+        "previewFromSource": {
+          "changed": 89109,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 107,
+          "darker": 81953,
+          "softChanged": 0
+        },
+        "keepFromSource": {
+          "changed": 89109,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 107,
+          "darker": 81953,
+          "softChanged": 0
+        },
+        "mainCroppedToFull": {
+          "changed": 54104,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 100,
+          "darker": 54099,
+          "softChanged": 0
+        },
+        "fractionalMatte": {
+          "previewFromMainFull": {
+            "changed": 0,
+            "exterior": 0,
+            "alpha": 0,
+            "maxRgb": 0,
+            "darker": 0,
+            "softChanged": 0
+          },
+          "keepFromMainFull": {
+            "changed": 0,
+            "exterior": 0,
+            "alpha": 0,
+            "maxRgb": 0,
+            "darker": 0,
+            "softChanged": 0
+          },
+          "previewFromSource": {
+            "changed": 89108,
+            "exterior": 0,
+            "alpha": 0,
+            "maxRgb": 107,
+            "darker": 81953,
+            "softChanged": 328
+          },
+          "keepFromSource": {
+            "changed": 89108,
+            "exterior": 0,
+            "alpha": 0,
+            "maxRgb": 107,
+            "darker": 81953,
+            "softChanged": 328
+          }
+        },
+        "darkestEdgeSample": {
+          "x": 85,
+          "y": 313,
+          "delta": 246,
+          "source": [
+            82,
+            82,
+            82,
+            255
+          ],
+          "mainFull": [
+            0,
+            0,
+            0,
+            255
+          ],
+          "mainCropped": [
+            27,
+            27,
+            27,
+            255
+          ],
+          "candidate": [
+            0,
+            0,
+            0,
+            255
+          ]
+        }
+      }
+    },
+    "native": {
+      "workingSize": {
+        "width": 1200,
+        "height": 1200
+      },
+      "nativeSize": {
+        "width": 4000,
+        "height": 4000
+      },
+      "rect": {
+        "x": 317,
+        "y": 333,
+        "width": 337,
+        "height": 493
+      },
+      "node": {
+        "type": "clarity",
+        "params": {
+          "radius": 40,
+          "amount": 0.6
+        }
+      },
+      "calls": [
+        {
+          "stage": "preview",
+          "arm": "candidate",
+          "roi": {
+            "x": 317,
+            "y": 333,
+            "width": 337,
+            "height": 493
+          },
+          "inputRgbaSha256": "7e6ac2f74315a7b640f76c467c5a561115b7c0dfc3200e192ea7be35714c0775"
+        },
+        {
+          "stage": "native publication",
+          "arm": "candidate",
+          "roi": {
+            "x": 1056,
+            "y": 1110,
+            "width": 1124,
+            "height": 1644
+          },
+          "inputRgbaSha256": "41b70177b05527afbd47d5a21828739492d0b130459730673bfdbddb51f382e6"
+        },
+        {
+          "stage": "full-frame preview oracle",
+          "arm": "main",
+          "roi": {
+            "x": 0,
+            "y": 0,
+            "width": 1200,
+            "height": 1200
+          },
+          "inputRgbaSha256": "7e6ac2f74315a7b640f76c467c5a561115b7c0dfc3200e192ea7be35714c0775"
+        },
+        {
+          "stage": "full-frame native publication oracle",
+          "arm": "main",
+          "roi": {
+            "x": 0,
+            "y": 0,
+            "width": 4000,
+            "height": 4000
+          },
+          "inputRgbaSha256": "41b70177b05527afbd47d5a21828739492d0b130459730673bfdbddb51f382e6"
+        }
+      ],
+      "measurements": {
+        "previewFromMainFull": {
+          "changed": 0,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 0,
+          "darker": 0,
+          "softChanged": 0
+        },
+        "keepFromMainFull": {
+          "changed": 0,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 0,
+          "darker": 0,
+          "softChanged": 0
+        },
+        "previewFromSource": {
+          "changed": 165274,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 116,
+          "darker": 106627,
+          "softChanged": 0
+        },
+        "keepFromSource": {
+          "changed": 1726395,
+          "exterior": 0,
+          "alpha": 0,
+          "maxRgb": 118,
+          "darker": 868078,
+          "softChanged": 13915
+        }
+      }
+    }
+  },
+  "offOrigin": [],
+  "screenshots": {
+    "s32-detail.png": "d6ec02809527db642c1112cfaa6cb7b3f78cf770a0002a0973995972fe7a6443",
+    "s32-fit.png": "7821ec9de233ef575bd9eb4f85c39206f456dbb3ddc1e85d1a89318bc204590d",
+    "native-detail.png": "e7f1b466e1bbdf0280f7a1710a4e990947bd940f642c2c3a732d02566a91b3dd",
+    "native-fit.png": "6cb26b71ca26fc4a7f361b57b5d919c47b28ac278f3749c3215cd455f81575f6"
+  }
+}
