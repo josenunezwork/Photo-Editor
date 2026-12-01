@@ -335,7 +335,9 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(admitted.alpha8[15 * width + 24]).toBe(0);
     expect(admitted.alpha8[3 * width + 4]).toBe(0);
     const keepAlpha = await admitted.forKeep?.(new AbortController().signal) ?? admitted.alpha8;
-    expect(keepAlpha[15 * width + 24]).toBe(0);
+    for (const mask of [admitted.alpha8, keepAlpha]) {
+      expect(mask.filter((coverage, i) => coverage !== 0 && (handle(i) || detachedMark(i)))).toHaveLength(0);
+    }
     const view = f.session.client.getView();
     expect(view.currentDraft?.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
@@ -369,6 +371,16 @@ describe('source-bound subject proposals through the canvas host', () => {
           expect(steered.currentDraft?.graph.operations[0]).not.toEqual(initialOperation);
         });
       }
+      const revisedDraft = f.session.client.getView();
+      if (!revisedDraft.inputContext) throw new Error('A checked recolour draft must admit steering.');
+      const changedMark = Float32Array.from(alpha, (_, i) => detachedMark(i) || (inSubject(i) && i % width < 19) ? 1 : 0);
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, changedMark);
+      expect(f.session.client.dispatch({
+        type: 'steer', text: 'a deeper forest green', context: revisedDraft.inputContext,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses).toContainEqual(
+        expect.objectContaining({ wording: 'a deeper forest green', support: 'needs-target' }),
+      ));
       expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(1);
     }
     expect(f.adapter.keep).not.toHaveBeenCalled();
