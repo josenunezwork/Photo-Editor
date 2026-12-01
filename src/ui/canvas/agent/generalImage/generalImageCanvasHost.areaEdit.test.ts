@@ -133,6 +133,13 @@ describe('generalImageCanvasHost area edits', () => {
     expect(capture!.areaEdit).toBeDefined();
     expect(capture!.areaEdit!.cropRect.width).toBeLessThan(width);
     expect(capture!.selectionMask?.role).toBe('mask');
+    const { cropRect } = capture!.areaEdit!;
+    const local = { x: 5, y: 7, width: 9, height: 11 };
+    const docRect = { ...local, x: cropRect.x + local.x, y: cropRect.y + local.y };
+    expect(await port.readOperationCrop?.(capture!.binding, local, signal))
+      .toEqual(sliceRgbaRect(basePixels, width, docRect));
+    expect(await port.readOperationCrop?.(capture!.binding, { ...local, x: cropRect.width - 1 }, signal)).toBeNull();
+    expect(await port.readOperationCrop?.(capture!.binding, local, AbortSignal.abort())).toBeNull();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
     // Simulate a provider returning a solid magenta frame across the entire request crop (even outside the mask!).

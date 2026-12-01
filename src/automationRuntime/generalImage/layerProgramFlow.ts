@@ -76,6 +76,7 @@ import {
 import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
   classifyCompetitionKind,
@@ -2511,9 +2512,10 @@ export function computeRasterMeanAbsError(a: Raster, b: Raster): number {
 }
 
 /** Adapts L1's real `SceneModel.groundPartQuery` into L4's `PartQueryResolver` seam. */
-export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQueryResolver {
+export function createSceneModelQueryResolver(sceneModel: SceneModel, nativeMarkRead?: NativeMarkRead): PartQueryResolver {
   return async (entry, signal, context): Promise<GroundedQueryOutcome> => {
-    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal, context);
+    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal,
+      context?.nativeMarkRemoval && nativeMarkRead ? { ...context, nativeMarkRead } : context);
     if (result.status === 'resolved') {
       const first = result.parts[0];
       return Object.freeze({

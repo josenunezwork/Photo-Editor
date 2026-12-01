@@ -32,6 +32,7 @@ import { deriveClassicalSubject, estimateStudioSweepField, STUDIO_GLASS_SUBJECT_
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
+import { groundNativeChromaticMark, nativeMarkMaskInRoi } from './nativeMarkGrounding';
 import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
@@ -183,33 +184,12 @@ export function createScenePartMaskHandle(options: {
     },
     resolveNativeMask(sourceNative?: RgbaImage): Uint8Array {
       if (sameFrameSize(working, native)) return workingAlpha;
-      if (nativeRoi && nativeRoi.box.x === 0 && nativeRoi.box.y === 0
-        && nativeRoi.box.width === native.width && nativeRoi.box.height === native.height) {
-        return nativeRoi.alpha;
-      }
       const fullRoi: ScenePixelBox = { x: 0, y: 0, width: native.width, height: native.height };
-      const out = refineMaskToNativeRoi(workingAlpha, working, native, fullRoi, sourceNative);
-      if (nativeRoi) {
-        const { box, alpha } = nativeRoi;
-        for (let y = 0; y < box.height; y++) {
-          const ny = box.y + y;
-          if (ny < 0 || ny >= native.height) continue;
-          const dstRow = ny * native.width;
-          const srcRow = y * box.width;
-          for (let x = 0; x < box.width; x++) {
-            const nx = box.x + x;
-            if (nx < 0 || nx >= native.width) continue;
-            out[dstRow + nx] = alpha[srcRow + x]!;
-          }
-        }
-      }
-      return out;
+      return nativeRoi ? nativeMarkMaskInRoi(nativeRoi, fullRoi)
+        : refineMaskToNativeRoi(workingAlpha, working, native, fullRoi, sourceNative);
     },
     resolveNativeRoiMask(roi: ScenePixelBox, sourceNativeCrop?: RgbaImage): Uint8Array {
-      if (nativeRoi && nativeRoi.box.x === roi.x && nativeRoi.box.y === roi.y
-        && nativeRoi.box.width === roi.width && nativeRoi.box.height === roi.height) {
-        return nativeRoi.alpha;
-      }
+      if (nativeRoi) return nativeMarkMaskInRoi(nativeRoi, roi);
       return refineMaskToNativeRoi(workingAlpha, working, native, roi, sourceNativeCrop);
     },
   });
@@ -1225,6 +1205,7 @@ class SceneModelImpl implements SceneModel {
       coverage: part.coverage,
       dominantRgb: part.surface.dominantRgb,
       reliable: !part.unreliable,
+      ...(part.metadata?.nativeMarkColour ? { nativeMarkGrounded: true as const } : {}),
       grid: part.grid,
     };
   }
@@ -1561,7 +1542,8 @@ class SceneModelImpl implements SceneModel {
           const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
           if (evidence) return evidence;
         }
-        const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes, writeScope);
+        const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes,
+          writeScope, context);
         if (ordinary.status !== 'missing' || !this.tools.segmentText || context?.hasExternalWriteScope) return ordinary;
         const prompts = markDetectorPrompts(query.noun, Boolean(nearBox || withinPart)).filter(prompt => prompt !== query.noun);
         if (!prompts.length) return ordinary;
@@ -1743,6 +1725,7 @@ class SceneModelImpl implements SceneModel {
   }
 
   private measurePartColour(part: ScenePart, colour: GroundingColourName, brightness?: GroundingBrightnessModifier) {
+    if (part.metadata?.nativeMarkColour === colour && !brightness) return 'matches';
     return measureGroundingColour(this.source, part.mask.resolveWorkingMask(), part.bounds.working, colour, brightness,
       part.surface.dominantRgb,
       /\b(?:logo|badge|sticker|mark|text|label)\b/i.test(part.label) || /^(?:logo|mark|label|text)$/.test(part.kind));
@@ -1757,6 +1740,7 @@ class SceneModelImpl implements SceneModel {
     activeSignal: AbortSignal,
     attributes: ReturnType<typeof parseGroundingAttributes>,
     writeScope?: MatteWriteScope,
+    context?: PartGroundingContext,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => this.makePartFromWorkingAlpha({
@@ -2065,6 +2049,41 @@ class SceneModelImpl implements SceneModel {
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
         if (part) return bind([part]);
+      } else if (context?.nativeMarkRead && !withinPart?.unreliable
+        && (inferRequestedTextBadgeColour([context.goal], { isText: true, isBadge: true }) === overlayColour
+          || context.nativeMarkRead.selectionBounds)) {
+        const port = context.nativeMarkRead;
+        const nativeMark = await groundNativeChromaticMark({
+          port, near: query.near, colour: overlayColour, working: this.workingSize,
+          workingPermission: this.overlayWritePermission(), writeScope, signal: activeSignal,
+        });
+        activeSignal.throwIfAborted();
+        if (nativeMark) {
+          // Snapshot the measured pixels now. Re-reading a later part or projecting the preview
+          // matte during Keep could authorize pixels the native detector never saw.
+          const exact: MatteWriteScope = (grid, roi, gridSize) => {
+            if (grid === 'working') return projectWriteScope(nativeMark.alpha, this.workingSize, gridSize ?? this.workingSize, roi);
+            return sameFrameSize(gridSize ?? this.nativeSize, port.size)
+              ? nativeMarkMaskInRoi(nativeMark.native, roi) : new Uint8Array(roi.width * roi.height);
+          };
+          const part = makePart({
+            name: id,
+            kind: 'text',
+            label: query.noun,
+            tier: 1,
+            alpha: nativeMark.alpha,
+            markCore: nativeMark.alpha,
+            ...(sameFrameSize(this.nativeSize, port.size) ? { nativeRoi: nativeMark.native } : {}),
+            writeScope: exact,
+            metadata: { nativeMarkColour: overlayColour },
+            confidence: 0.9,
+            scoreKind: 'classical',
+            provenance: 'tier1-mark-stroke',
+            alreadyGrown: true,
+            ...(withinPart ? { parentName: withinPart.name } : {}),
+          });
+          if (part) return bind([part]);
+        }
       }
     }
 
@@ -2195,7 +2214,8 @@ class SceneModelImpl implements SceneModel {
         if (!grounded) return null;
         const size = grid === 'working' ? workingSize : nativeSize;
         const crop = roi ?? { x: 0, y: 0, ...size };
-        const core = projectWriteScope(grounded, workingSize, size, crop);
+        const core = grid === 'native-roi' && part.mask.nativeRoi
+          ? nativeMarkMaskInRoi(part.mask.nativeRoi, crop) : projectWriteScope(grounded, workingSize, size, crop);
         return part.writeScope ? limitWriteAlpha(core, part.writeScope(grid, crop)) : core;
       },
       isReliable: (ref: PartRef): boolean => {

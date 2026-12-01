@@ -1,3 +1,4 @@
+import type { NativeMarkRead } from './nativeMarkGrounding';
 import type { MatteWriteScope } from './layerProgramTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { PartAtlas, PartGridCell, PartGridIndex, PartId, PartQuery, PartRef } from './layerProgramTypes';
@@ -276,6 +277,7 @@ export interface PartGroundingContext {
   readonly intent?: string;
   readonly goal?: string;
   readonly hasExternalWriteScope?: true;
+  readonly nativeMarkRead?: NativeMarkRead;
 }
 
 /** Outcome of grounding one `LayerProgram` `PartQuery` on the device or paired local worker. */

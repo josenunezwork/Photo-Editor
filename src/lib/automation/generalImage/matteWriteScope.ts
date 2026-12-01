@@ -31,7 +31,9 @@ export function conservativeWritePermission(
 }
 
 export function exactMatteScope(expr: MatteExpr, atlas: PartAtlas, exclude = false): MatteWriteScope {
-  const retainedScope = atlas.getExactMatteWriteScope?.(expr, exclude);
+  const retainedScope = atlas.getExactMatteWriteScope?.(expr, exclude)
+    ?? (!exclude && ('part' in expr || 'pick' in expr) && atlas.getPartMeta?.(expr)?.nativeMarkGrounded
+      ? atlas.getWriteScope?.(expr) : undefined);
   if (retainedScope) return retainedScope;
   return (grid, roi, output) => {
     const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;

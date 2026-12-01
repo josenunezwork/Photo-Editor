@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { adaptResolveMatteForRunner, createSceneModelQueryResolver } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication, renderNativeLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import { spliceLayerProgramRepair } from './layerProgramRepair';
 import type { LayerProgram, PartQuery, MatteExpr, PixelRect, Raster, Source } from './layerProgramTypes';
+import { sliceRgbaRect } from './areaEdit';
+import { groundLayerProgramQueries } from './layerProgramGrounding';
+import { groundNativeChromaticMark } from './nativeMarkGrounding';
+import { overlayStrokeFootprint } from './overlayStrokeFootprint';
+import { downsampleWholePhotoRgba } from './wholePhotoScale';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from './sceneModel';
 
@@ -406,5 +411,133 @@ it('rebinds a named segmenter part after its near box changes twice', async () =
     await scene.ensurePart({ ...query, near: box(rect(left, 445, 50, 42)) });
     const scope = scene.toPartAtlas().getWriteScope?.({ part: 'target' });
     expect(scope?.('working', roi)).toEqual(Uint8Array.of(left === 260 ? 255 : 0, 255));
+  }
+});
+
+it.each(['query box', 'mirrored selection'] as const)(
+  'recovers a sub-preview mark from %s and retains its exact writes through Keep',
+  async scope => {
+    const native = { width: 4003, height: 3201, data: new Uint8Array(4003 * 3201 * 4).fill(255) };
+    const workingSize = { width: 1000, height: 800 };
+    const mirrored = scope === 'mirrored selection';
+    const xAt = (x: number) => mirrored ? native.width - 1 - x : x;
+    const ink = new Set<number>();
+    const paintGlyph = (left: number, top: number, target: boolean) => {
+      for (let y = top; y < top + 20; y++) {
+        for (let x = left; x < left + 12; x++) {
+          if (x !== left && y !== top && y !== top + 19) continue;
+          const i = y * native.width + xAt(x);
+          native.data.set([213, 30, 30, 255], i * 4);
+          if (target) ink.add(i);
+        }
+      }
+    };
+    for (const x of [1009, 1033, 1057]) paintGlyph(x, 1407, true);
+    paintGlyph(1086, 1407, false);
+    const clean = new Uint8Array(native.data.length).fill(255);
+    const near = mirrored ? { left: 7300, top: 4330, right: 7520, bottom: 4490 }
+      : { left: 2480, top: 4330, right: 2700, bottom: 4490 };
+    const permission = mirrored ? new Uint8Array(native.width * native.height) : undefined;
+    if (permission) {
+      for (let y = 1391; y < 1434; y++) {
+        permission.fill(255, y * native.width + xAt(1077), y * native.width + xAt(994) + 1);
+      }
+    }
+    const working = { ...workingSize, data: downsampleWholePhotoRgba(native.data, native.width, native.height,
+      workingSize.width, workingSize.height) };
+    expect(overlayStrokeFootprint(working.data, working.width, working.height, 'red')).toBeNull();
+    const scene = buildTier0SceneModel({
+      pixels: encodeGeneralImagePixels(working.width, working.height, working.data)!,
+      nativeSize: native, documentRevision: 'native-micro-glyph',
+    })!;
+    const read = vi.fn(async (roi: PixelRect) => sliceRgbaRect(native.data, native.width, roi));
+    const program: LayerProgram = {
+      programId: 'native-mark', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], reframe: null, post: [],
+      queries: [{ id: 'stamp', query: find({ noun: 'red stamp', ...(permission ? {} : { near }) }) }],
+      intent: [{ id: 'intent', layerId: 'remove', say: 'Remove the tiny red stamp.' }],
+      pre: [{ id: 'remove', kind: 'patch', where: { part: 'stamp' }, source: { inpaint: 'donor' }, detail: 'none' }],
+    };
+    const signal = new AbortController().signal;
+    const resolveQuery = createSceneModelQueryResolver(scene, {
+      size: native, read, ...(permission ? { permission, selectionBounds: () => near } : {}),
+    });
+    const grounded = await groundLayerProgramQueries(program, resolveQuery, signal, program.intent[0]!.say);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(grounded.resolvedIds).toEqual(['stamp']);
+    expect(scene.toPartAtlas().getPartMeta?.({ part: 'stamp' })?.nativeMarkGrounded).toBe(true);
+    const [crop] = read.mock.calls[0]!;
+    expect(crop.width).toBeLessThanOrEqual(192);
+    expect(crop.height).toBeLessThanOrEqual(192);
+
+    const preview = await executeLayerProgram({
+      program, atlas: scene.toPartAtlas(), cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+      goal: program.intent[0]!.say, resolveMatte: adaptResolveMatteForRunner(),
+      ...(permission ? { writePermissionMask: { alpha: permission, size: native } } : {}),
+      runSource: (_source, crop) => ({ ...crop, data: new Uint8Array(crop.data.length).fill(255) }),
+    });
+    const previewInk = new Set([...ink].map(i => Math.floor((Math.floor(i / native.width) + 0.5) * working.height / native.height)
+      * working.width + Math.floor((i % native.width + 0.5) * working.width / native.width)));
+    let previewChanges = 0;
+    for (let i = 0; i < working.data.length; i++) {
+      if (working.data[i] === preview.raster.data[i]) continue;
+      expect(previewInk.has(Math.floor(i / 4))).toBe(true);
+      expect(i % 4).not.toBe(3);
+      previewChanges++;
+    }
+    expect(previewChanges).toBeGreaterThan(0);
+    const kept = (await renderNativeLayerProgramPublication(
+      native, buildLayerProgramOperationRaster(preview).programSteps!, signal, permission,
+    )).after;
+    let keptChanges = 0;
+    for (let i = 0; i < native.data.length; i++) {
+      if (native.data[i] === kept.data[i]) continue;
+      expect(ink.has(Math.floor(i / 4))).toBe(true);
+      expect(kept.data[i]).toBe(clean[i]);
+      keptChanges++;
+    }
+    expect(keptChanges).toBe(ink.size * 3);
+  },
+);
+
+it.each([
+  { name: 'no scope', near: undefined, mark: false, reads: 0 },
+  { name: 'oversized scope', near: { left: 0, top: 0, right: 10000, bottom: 10000 }, mark: false, reads: 0 },
+  { name: 'no mark', near: { left: 2460, top: 4350, right: 2680, bottom: 4490 }, mark: false, reads: 1 },
+  { name: 'a continuous stroke crossing the edge', near: { left: 2460, top: 4350, right: 2680, bottom: 4490 }, mark: true, reads: 1 },
+])('declines native grounding for $name', async ({ near, mark, reads }) => {
+  const native = { width: 4003, height: 3201 };
+  const read = vi.fn(async (roi: PixelRect) => {
+    const rgba = new Uint8Array(roi.width * roi.height * 4).fill(255);
+    if (mark) {
+      // Same-colour printing joined to the requested stroke and continuing out of bounds.
+      const row = 1410 - roi.y;
+      for (let x = 1020 - roi.x; x < 1078 - roi.x; x++) rgba.set([213, 30, 30, 255], (row * roi.width + x) * 4);
+    }
+    return rgba;
+  });
+  const grounded = await groundNativeChromaticMark({
+    port: { size: native, read }, near, colour: 'red', working: { width: 1000, height: 800 },
+    writeScope: near ? (grid, roi) => Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+      roi.x + i % roi.width < (grid === 'working' ? 268 : 1072) ? 255 : 0) : undefined,
+    signal: new AbortController().signal,
+  });
+  expect(read).toHaveBeenCalledTimes(reads);
+  expect(grounded).toBeNull();
+});
+
+it('bounds a stalled native read even when the canvas callback misses cancellation', async () => {
+  vi.useFakeTimers();
+  try {
+    const read = vi.fn(() => new Promise<Uint8Array>(() => undefined));
+    const grounding = groundNativeChromaticMark({
+      port: { size: { width: 4000, height: 3200 }, read },
+      near: { left: 2460, top: 4350, right: 2680, bottom: 4490 },
+      colour: 'red', working: { width: 1000, height: 800 }, signal: new AbortController().signal,
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(read).toHaveBeenCalledTimes(1);
+    await expect(grounding).resolves.toBeNull();
+  } finally {
+    vi.useRealTimers();
   }
 });

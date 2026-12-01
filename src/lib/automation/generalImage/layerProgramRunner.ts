@@ -989,7 +989,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const markTarget = measuredCollar ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
-      const preserveAlpha = removalSource || Boolean(markTarget) || measuredCollar;
+      const nativeMark = layer.kind === 'patch' && ('part' in layer.where || 'pick' in layer.where)
+        && sectionAtlas.getPartMeta?.(layer.where)?.nativeMarkGrounded;
+      const preserveAlpha = removalSource || Boolean(markTarget) || measuredCollar || nativeMark;
       const replayCoverage = {
         ...(preserveAlpha ? { preserveAlpha: true as const, preserveCoverage: true as const } : {}),
       };
