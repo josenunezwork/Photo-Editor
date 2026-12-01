@@ -147,6 +147,23 @@ class SiblingFillTests(unittest.TestCase):
         self.assertEqual(stats['nativeRingP90'], 0)
         self.assertGreater(stats['unmatchedVisibleEdges'], 24)
 
+    def test_rejects_mismatched_edge_evidence_distributed_across_the_mask(self):
+        donor = plant(384)
+        donor[64:320, 64:320, :3] = 153
+        support = np.zeros(donor.shape[:2], bool)
+        support[64:320, 64:320] = True
+        clean = donor.copy()
+        for y, x in ((95, 95), (95, 190), (180, 265), (255, 155), (270, 260)):
+            clean[y:y+2, x:x+2, :3] = 72
+        target = clean.copy()
+        target[support, :3] = np.rint(.42 * clean[support, :3] + .58 * np.array([189, 37, 12]))
+        matte = support.astype(np.uint8) * 148
+        draft, stats = tone_and_fill(target, donor, np.eye(3), support, support, matte)
+        self.assertIsNone(draft)
+        self.assertEqual(stats['reason'], 'donor-changes-visible-structure')
+        self.assertEqual(stats['incompatibleEdgeBlocks'], 0)
+        self.assertTrue(stats['incompatibleOverallEdges'])
+
     def test_rejects_reserved_path_and_symlink_without_opening_files(self):
         with tempfile.TemporaryDirectory(dir='.tmp') as tmp:
             base = Path(tmp).resolve()

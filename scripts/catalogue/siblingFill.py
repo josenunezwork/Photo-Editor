@@ -163,8 +163,10 @@ def visible_structure(source, donor, matrix, distance, matte):
         support = np.bincount(cells)
         missing = np.bincount(cells, weights=~aligned)
         failed_blocks += int(np.count_nonzero((missing >= 24) & (missing > .30 * support)))
-    return {"visibleEdges": len(slope), "unmatchedVisibleEdges": int((~aligned).sum()),
-            "incompatibleEdgeBlocks": failed_blocks}
+    unmatched = int((~aligned).sum())
+    return {"visibleEdges": len(slope), "unmatchedVisibleEdges": unmatched,
+            "incompatibleEdgeBlocks": failed_blocks,
+            "incompatibleOverallEdges": unmatched >= 24 and unmatched > .30 * len(slope)}
 
 
 def tone_and_fill(source, donor, matrix, mask, excluded, matte):
@@ -205,7 +207,7 @@ def tone_and_fill(source, donor, matrix, mask, excluded, matte):
         return None, {**stats, "reason": "donor-repeats-red-artwork"}
     distance = distance_transform_edt(mask)
     stats.update(visible_structure(source, donor, matrix, distance, matte))
-    if stats['incompatibleEdgeBlocks']:
+    if stats['incompatibleEdgeBlocks'] or stats['incompatibleOverallEdges']:
         return None, {**stats, "reason": "donor-changes-visible-structure"}
     # A narrow internal feather preserves the untouched ring, even beside protected ink.
     feather = np.clip((distance[y, x] + .6) / 2.5, 0, 1)[:, None]
