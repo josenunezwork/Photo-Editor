@@ -23,6 +23,8 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
+import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
+import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
@@ -174,6 +176,8 @@ export interface LayerProgramRunnerDeps {
   readonly readToneReference?: () => Raster | null;
   readonly requireGenerativeProtection?: boolean;
   readonly goal?: string;
+  readonly recolorGoal?: (layerId: string) => string | undefined;
+  readonly recolorTargets?: ReadonlyMap<string, RecolorTarget>;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: Readonly<{ alpha: Uint8Array; size: Size; nativeRect?: PixelRect }> | null;
@@ -296,6 +300,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly cache: LayerRenderCache;
   readonly target: RenderTarget;
   readonly cacheOnly?: boolean;
+  readonly cacheOnlyRecolorLayerId?: string;
 }
 
 function canonicalJson(value: unknown): string {
@@ -988,6 +993,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     || input.userPermissionMask || input.writePermissionMask)) {
     throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.scope);
   }
+  const recolorTargets = input.recolorTargets ?? resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const cropMarks = program.reframe?.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : [];
   if (program.reframe?.kind === 'crop') requireCropGeometry(atlas.nativeSize, program.reframe, cropMarks);
@@ -1083,6 +1089,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
       // Edge fitting must never grow an extension into the photo.
       if (extension) matte = { ...matte, edge: undefined, silhouetteProtection: undefined };
+      const recolorTarget = recolorTargets.get(layer.id) ?? null;
+      const recolor = layer.kind === 'patch'
+        ? physicalRecolorSettings(layer.source, recolorTarget, Boolean(matte.edge)) : null;
+      if (recolor) matte = { ...matte, writeScope: physicalRecolorWriteScope(layer, sectionAtlas, recolor.protectHardware, matte.writeScope) };
       const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
         const nativeFrame = frame?.nativeExpansion
           ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
@@ -1127,7 +1137,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current);
       const writeLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
         : productLimit ?? scopedWriteLimit;
-      const effectiveMatte = (studioShadow || referenceTone || generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
+      const effectiveMatte = (studioShadow || referenceTone || generative || measuredCollar || markTarget || recolor || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
@@ -1142,7 +1152,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         const nativeMatte = measuredCollar
           ? resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi')
-          : { writeScope: matteWriteScope(layer.where, nativeAtlas) };
+          : { writeScope: recolor
+            ? physicalRecolorWriteScope(layer, nativeAtlas, recolor.protectHardware, matteWriteScope(layer.where, nativeAtlas))
+            : matteWriteScope(layer.where, nativeAtlas) };
         return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission, markTarget)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
@@ -1180,8 +1192,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const hash = computeLayerHash(layer, matteDigest, target, layer.kind === 'patch' ? runSource.cacheKey?.(layer.source) : undefined);
       const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
         : 'op' in layer.source && layer.source.op === 'cutout-background';
-      const layerHash = input.catalogueRevision && revisionSensitive
+      const revisionHash = input.catalogueRevision && revisionSensitive
         ? `${hash}:${input.catalogueRevision}` : hash;
+      const layerHash = recolor ? `${revisionHash}|${JSON.stringify(recolor)}` : revisionHash;
 
       if (layer.kind === 'adjust') {
         retainedAdjustments.push(Object.freeze({
@@ -1245,7 +1258,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         continue;
       }
 
-      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft pixels are no longer cached.');
+      const localRecolor = recolor && layer.id === input.cacheOnlyRecolorLayerId;
+      if (input.cacheOnly && !localRecolor) throw new SourceUnavailableError('cache', 'Draft pixels are no longer cached.');
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;
@@ -1304,7 +1318,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         let composited: CompositedLayerSource;
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
-            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where,
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where, recolorTarget,
             ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {

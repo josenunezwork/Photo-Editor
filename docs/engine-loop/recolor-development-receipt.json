@@ -1,0 +1,504 @@
+{
+  "implementation": "0c12c8ab630ed27875fae9c692e65660cdd46117",
+  "sources": [
+    {
+      "name": "locker",
+      "rel": "lockers-1000/01-61362GY-A_f1.jpg",
+      "width": 1000,
+      "height": 1000,
+      "paint": [
+        370,
+        200,
+        86,
+        150
+      ],
+      "sha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc"
+    },
+    {
+      "name": "mailbox",
+      "rel": "mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+      "width": 1000,
+      "height": 1000,
+      "paint": [
+        650,
+        431,
+        190,
+        112
+      ],
+      "sha256": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c"
+    }
+  ],
+  "comparison": "Authored paint mask with separate grounded fitting masks",
+  "rows": [
+    {
+      "photo": "locker",
+      "colour": "warm tan",
+      "rgb": [
+        210,
+        180,
+        140
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 1.9,
+      "paintP95DE00": 2.673,
+      "paintLightnessRange": 4.11,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 1,
+      "previewMs": 459,
+      "mainPaintMedianDE00": 2.263,
+      "mainPaintP95DE00": 3.206,
+      "mainNoiseRmsRatio": 1.175,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "locker",
+      "colour": "navy blue",
+      "rgb": [
+        32,
+        48,
+        86
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 0.833,
+      "paintP95DE00": 1.246,
+      "paintLightnessRange": 1.46,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.425,
+      "previewMs": 436,
+      "mainPaintMedianDE00": 0.983,
+      "mainPaintP95DE00": 1.648,
+      "mainNoiseRmsRatio": 0.846,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "locker",
+      "colour": "forest green",
+      "rgb": [
+        34,
+        139,
+        34
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 2.127,
+      "paintP95DE00": 2.823,
+      "paintLightnessRange": 3.09,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.897,
+      "previewMs": 393,
+      "mainPaintMedianDE00": 2.475,
+      "mainPaintP95DE00": 3.167,
+      "mainNoiseRmsRatio": 0.962,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "locker",
+      "colour": "matte black",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0,
+      "paintLightnessRange": 0,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0,
+      "previewMs": 414,
+      "mainPaintMedianDE00": 0,
+      "mainPaintP95DE00": 0,
+      "mainNoiseRmsRatio": 0,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "locker",
+      "colour": "ivory",
+      "rgb": [
+        255,
+        255,
+        240
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0,
+      "paintLightnessRange": 0,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0,
+      "previewMs": 388,
+      "mainPaintMedianDE00": 4.828,
+      "mainPaintP95DE00": 6.869,
+      "mainNoiseRmsRatio": 0.618,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "locker",
+      "colour": "charcoal",
+      "rgb": [
+        56,
+        58,
+        62
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 0.98,
+      "paintP95DE00": 1.38,
+      "paintLightnessRange": 1.78,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.466,
+      "previewMs": 410,
+      "mainPaintMedianDE00": 0.98,
+      "mainPaintP95DE00": 1.682,
+      "mainNoiseRmsRatio": 0.905,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "locker",
+      "colour": "steel blue",
+      "rgb": [
+        70,
+        130,
+        180
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 2.205,
+      "paintP95DE00": 2.982,
+      "paintLightnessRange": 3.09,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.845,
+      "previewMs": 284,
+      "mainPaintMedianDE00": 2.245,
+      "mainPaintP95DE00": 3.318,
+      "mainNoiseRmsRatio": 0.865,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "locker",
+      "colour": "light salmon",
+      "rgb": [
+        255,
+        160,
+        122
+      ],
+      "paintSamples": 3225,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0,
+      "paintLightnessRange": 0,
+      "hardwarePixels": 13261,
+      "automaticHardwarePixels": 4135,
+      "automaticHardwareTruthHits": 57,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0,
+      "previewMs": 273,
+      "mainPaintMedianDE00": 2.134,
+      "mainPaintP95DE00": 2.809,
+      "mainNoiseRmsRatio": 1.032,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "warm tan",
+      "rgb": [
+        210,
+        180,
+        140
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0,
+      "paintLightnessRange": 0.36,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.207,
+      "previewMs": 270,
+      "mainPaintMedianDE00": 0.268,
+      "mainPaintP95DE00": 0.821,
+      "mainNoiseRmsRatio": 1.315,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "navy blue",
+      "rgb": [
+        32,
+        48,
+        86
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0.42,
+      "paintLightnessRange": 1.41,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 1,
+      "previewMs": 246,
+      "mainPaintMedianDE00": 0,
+      "mainPaintP95DE00": 0.42,
+      "mainNoiseRmsRatio": 1,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "forest green",
+      "rgb": [
+        34,
+        139,
+        34
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0,
+      "paintLightnessRange": 0.34,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.257,
+      "previewMs": 275,
+      "mainPaintMedianDE00": 0.36,
+      "mainPaintP95DE00": 1.079,
+      "mainNoiseRmsRatio": 1.805,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "matte black",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0,
+      "paintLightnessRange": 0,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0,
+      "previewMs": 243,
+      "mainPaintMedianDE00": 0,
+      "mainPaintP95DE00": 0,
+      "mainNoiseRmsRatio": 0,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "ivory",
+      "rgb": [
+        255,
+        255,
+        240
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0,
+      "paintLightnessRange": 0.35,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.278,
+      "previewMs": 264,
+      "mainPaintMedianDE00": 0.199,
+      "mainPaintP95DE00": 0.873,
+      "mainNoiseRmsRatio": 1.876,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "charcoal",
+      "rgb": [
+        56,
+        58,
+        62
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0.325,
+      "paintLightnessRange": 1.35,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 1,
+      "previewMs": 239,
+      "mainPaintMedianDE00": 0,
+      "mainPaintP95DE00": 0.325,
+      "mainNoiseRmsRatio": 1,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "steel blue",
+      "rgb": [
+        70,
+        130,
+        180
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0.212,
+      "paintLightnessRange": 0.34,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.207,
+      "previewMs": 254,
+      "mainPaintMedianDE00": 0.212,
+      "mainPaintP95DE00": 0.778,
+      "mainNoiseRmsRatio": 1.192,
+      "mainHardwareChanged": 0
+    },
+    {
+      "photo": "mailbox",
+      "colour": "light salmon",
+      "rgb": [
+        255,
+        160,
+        122
+      ],
+      "paintSamples": 5320,
+      "paintMedianDE00": 0,
+      "paintP95DE00": 0.192,
+      "paintLightnessRange": 0.36,
+      "hardwarePixels": 9582,
+      "automaticHardwarePixels": 2498,
+      "automaticHardwareTruthHits": 434,
+      "hardwareChanged": 0,
+      "outsideChanged": 0,
+      "noiseRmsRatio": 0.196,
+      "previewMs": 261,
+      "mainPaintMedianDE00": 0.262,
+      "mainPaintP95DE00": 0.895,
+      "mainNoiseRmsRatio": 1.673,
+      "mainHardwareChanged": 0
+    }
+  ],
+  "physicalPreviews": 16,
+  "sameGridKeeps": 16,
+  "legacyDispatches": 0,
+  "nativeProbe": {
+    "width": 4096,
+    "height": 3907,
+    "changed": 7939023,
+    "outside": 0,
+    "person": 0,
+    "nativeMs": 3080
+  },
+  "comparisonBase": "40bf5141d",
+  "legacyPlanted": {
+    "last_lit_rgb": [
+      255,
+      255,
+      255
+    ],
+    "partial_channel_clipping": 31,
+    "high_pass_noise_amplification": 1.3211382337940987,
+    "planted_block_amplification": 6.106961918424439,
+    "hardware_changed": {
+      "brass": 144,
+      "bronze": 144,
+      "matte_black": 144,
+      "perimeter": 175
+    }
+  },
+  "verification": {
+    "typecheck": "passed",
+    "baselineRecolorRegressions": {
+      "files": 1,
+      "failed": 3
+    },
+    "initialFullFolders": {
+      "filesPassed": 356,
+      "filesFailed": 3,
+      "testsPassed": 4004,
+      "testsFailed": 3,
+      "testsTodo": 1
+    },
+    "workerRoutesAfterFixtureCorrection": {
+      "filesPassed": 1,
+      "testsPassed": 13
+    },
+    "sameFailureOnBase": [
+      "layerProgramTypes.test.ts",
+      "methodLocalCatalog.test.ts"
+    ],
+    "folderTotals": [
+      {
+        "folder": "src/lib/automation/generalImage",
+        "files": 174,
+        "passed": 1601,
+        "failed": 2,
+        "todo": 1
+      },
+      {
+        "folder": "src/automationRuntime/generalImage",
+        "files": 39,
+        "passed": 539,
+        "failed": 0,
+        "todo": 0
+      },
+      {
+        "folder": "scripts/generalImageWorker",
+        "files": 146,
+        "passed": 1864,
+        "failed": 1,
+        "todo": 0
+      }
+    ],
+    "identity": {
+      "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+      "candidate": "0c12c8ab630ed27875fae9c692e65660cdd46117",
+      "allowChanged": [],
+      "status": "incomplete",
+      "firstCase": "T3-mailbox-text-02",
+      "candidateSandboxExit": 137,
+      "candidatePipeError": "EPIPE",
+      "baseStopped": true,
+      "alternateImageRetryStoppedWhileQueued": true,
+      "catalogueComparisonStoppedWhileQueued": true
+    },
+    "finalFocusedRerun": "stopped while queued"
+  }
+}

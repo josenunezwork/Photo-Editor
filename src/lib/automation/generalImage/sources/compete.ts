@@ -1,8 +1,10 @@
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
+import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automation/generalImage/recolorLayer';
+import { requestedRecolorTarget, type RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import { comparableProductFacts } from '@/lib/automation/generalImage/productReviewRanking';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
-import { constrainMatteWrites } from '@/lib/automation/generalImage/matteWriteScope';
+import { constrainMatteWrites, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type {
   CandidateLabel,
   CandidateRankDecision,
@@ -401,6 +403,7 @@ export interface RunLayerCompetitionInput {
   readonly intent: string;
   readonly intents?: readonly LayerIntent[];
   readonly goal?: string;
+  readonly recolorTarget?: RecolorTarget | null;
   readonly baseRaster: Raster;
   readonly matte: ResolvedMatte;
   readonly runSource: RunSourceFn;
@@ -417,14 +420,20 @@ export interface RunLayerCompetitionInput {
 }
 
 type CandidateRender =
-  | { proposal: ProposedLayerCandidate; composited: CompositedLayerSource }
+  | {
+      proposal: ProposedLayerCandidate;
+      composited: CompositedLayerSource;
+      matte: ResolvedMatte;
+      limit: Uint8Array | undefined;
+      targetLab: RecolorTarget['lab'] | undefined;
+    }
   | { refused: RefusedLayerCandidate }
   | { error: unknown };
 
-async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: RgbCrop): Promise<readonly CandidateRender[]> {
+async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: RgbCrop, swatch: RecolorTarget | null): Promise<readonly CandidateRender[]> {
   if (input.signal?.aborted) return [];
   const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
-  const stage = input.stage ? { ...input.stage, raster: input.baseRaster } : undefined;
+  const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
   const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
     input.runSource(source, crop, alpha, band, sourceStage, input.signal);
   const advertised = input.sandboxConcurrency ?? 1;
@@ -441,8 +450,14 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
       const index = next++;
       const proposal = proposals[index]!;
       try {
-        const composited = await renderLayerSource(proposal.source, rgbCrop, input.matte, stage, runSource, input.baseRaster, proposal.detail);
-        results[index] = { proposal, composited };
+        const settings = physicalRecolorSettings(proposal.source, swatch, Boolean(input.matte.edge));
+        const scope = settings && stage && physicalRecolorWriteScope(input.layer, stage.atlas, settings.protectHardware);
+        const limit = input.writeLimit?.(proposal.source);
+        let matte = input.matte;
+        if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
+        if (settings && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail);
+        results[index] = { proposal, composited, matte, limit, targetLab: settings ? swatch?.lab : undefined };
       } catch (error) {
         if (error instanceof SourceUnavailableError) {
           results[index] = { refused: Object.freeze({
@@ -512,10 +527,12 @@ export async function runLayerCompetition(
     return null;
   }
 
+  const swatch = kind !== 'recolor' ? null
+    : input.recolorTarget === undefined ? requestedRecolorTarget(input.goal) : input.recolorTarget;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
   const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
-  const results = await renderCompetingSources(input, rgbCrop);
+  const results = await renderCompetingSources(input, rgbCrop, swatch);
   if (input.signal?.aborted) return null;
   const phaseConflict = kind === 'removal' && results.some(result =>
     'refused' in result && result.refused.sourceKind === 'inpaint:donor'
@@ -528,7 +545,7 @@ export async function runLayerCompetition(
       continue;
     }
     let { proposal, composited } = result;
-    const limit = input.writeLimit?.(proposal.source);
+    const { matte, limit, targetLab } = result;
     const boundedFill = phaseConflict && proposal.sourceKind === 'fill:match-ring';
     if (boundedFill) {
       const crop = sliceCrop(input.baseRaster, input.matte.roi);
@@ -539,8 +556,8 @@ export async function runLayerCompetition(
       }
       // Keep the sparse coverage for native replay. A fitted edge would extend the fill past those witnesses.
       proposal = Object.freeze({ ...proposal, detail: 'none' });
-      const matte = { ...input.matte, alpha: fill.alpha, edge: undefined };
-      composited = await renderLayerSource(proposal.source, crop, matte, undefined, () => fill.crop, input.baseRaster, 'none');
+      const fillMatte = { ...input.matte, alpha: fill.alpha, edge: undefined };
+      composited = await renderLayerSource(proposal.source, crop, fillMatte, undefined, () => fill.crop, input.baseRaster, 'none');
       if (input.signal?.aborted) return null;
     }
     const raster = limit && !boundedFill
@@ -550,8 +567,9 @@ export async function runLayerCompetition(
       kind,
       before: input.baseRaster,
       after: raster,
-      matte: layerSourceVerificationMatte(proposal.source, input.matte),
-      targetRgb: recolorReviewTarget(proposal.source),
+      matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
+      targetRgb: recolorReviewTarget(proposal.source, swatch),
+      targetLab,
       personMask: input.personMask,
       targetsPerson: input.targetsPerson,
       userPermissionMask: input.userPermissionMask,
@@ -604,7 +622,7 @@ export async function runLayerCompetition(
       const layer = { ...input.layer, source: item.cand.proposal.source };
       const region = input.stage
         ? resolveProductReviewRegion(layer, input.stage.atlas, input.baseRaster, input.matte,
-          input.intents ?? [{ layerId: layer.id, id: 'candidate-intent', say: input.intent }], input.goal)
+          input.intents ?? [{ layerId: layer.id, id: 'candidate-intent', say: input.intent }], input.goal, swatch)
         : null;
       return Object.freeze({
         label: item.label,

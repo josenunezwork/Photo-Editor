@@ -7,6 +7,8 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/gener
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { SourceUnavailableError } from './types';
 import { backgroundLayerParameters } from './opSource';
+import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
+import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 
 function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kind: 'silhouette' }>, 'backdrop' | 'softness'> | null {
   if ('fill' in source && source.fill !== 'match-ring' && source.fill !== 'continue-seam') {
@@ -43,7 +45,8 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
 }
 
 /** Source-independent edit bounds for the outside-pixel verifier. */
-export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte): ResolvedMatte {
+export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte, target: RecolorTarget | null = null): ResolvedMatte {
+  if (physicalRecolorSettings(source, target, Boolean(matte.edge))) return matte;
   if (matte.edge !== 'open' || !edgeTreatment(source)) return matte;
   return { ...matte, admitsEdgeWrites: true };
 }
@@ -67,6 +70,11 @@ export async function renderLayerSource(
   detail: DetailTransferMode,
   excludeDetailMask?: Uint8Array,
 ): Promise<CompositedLayerSource> {
+  const settings = physicalRecolorSettings(source, stage?.recolorTarget ?? null, Boolean(matte.edge));
+  if (settings) {
+    const { allowed, ...result } = renderPhysicalRecolor(destination, crop, matte.alpha, settings);
+    return { ...result, nativeReplay: { kind: 'recolor', settings, allowed } };
+  }
   if ('op' in source && source.op === 'studio-shadow') {
     if (!stage || stage.frame || !matte.reliable) {
       throw new SourceUnavailableError('op:studio-shadow', COPY.studioShadowBaseUnavailable);
