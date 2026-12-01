@@ -676,7 +676,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
   const executionRevision = lite ? baseRevision + GEMINI_IMAGE_LITE_REVISION_SUFFIX : baseRevision;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
-  if (!key || !Number.isSafeInteger(cap) || cap < 1 || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
+  if (!key || !Number.isSafeInteger(cap) || cap < (lite ? GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS : GEMINI_IMAGE_MIN_RESERVATION_MICROS) || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
   const fetcher = options.fetcher ?? fetch;
   const requestTimeoutMs = Math.max(10, Math.round(options.requestTimeoutMs ?? 300_000));
   // The opaque recipient instance expires with its immutable credential/transport closure.
