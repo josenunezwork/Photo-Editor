@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a483c061c4c33e3a7e4b1fa14ccb16019e5d5985",
-  "editorRevision": "a483c061c4c33e3a7e4b1fa14ccb16019e5d5985",
+  "qualifiedBase": "5e453d1bb11953109b93c1996926d6716323c217",
+  "editorRevision": "5e453d1bb11953109b93c1996926d6716323c217",
   "files": [
     {
       "path": "index.html",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "16489815736aa3a2645c24d3c9d394bb2d296be9aec19c3d584f1541761b568e",
-      "bytes": 154983
+      "sha256": "13e3067934077f2bd492fb4573d8581ec6b8eaaa12abdba1ddef82785ab5a4a2",
+      "bytes": 154893
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -16406,8 +16406,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
-      "sha256": "6a0f33c24591f5a49f84da4014464be7380e13ebc7b231438646f32a4b6d8298",
-      "bytes": 10294
+      "sha256": "f520570f253d1c6695f8c8334d111614a26b45c1747ed374ad584370808c3d53",
+      "bytes": 10299
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProofSheetDialog.tsx",
@@ -16451,8 +16451,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "546744c6b806071703485c75c95f029dfad08b09ec0eb75f8e6d436b25b8d5cc",
-      "bytes": 141044
+      "sha256": "04a3f1f44e078ec49f3cefc177eb43ad7846b6a6460efcd83f5b8dbf8414078e",
+      "bytes": 142167
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -16606,8 +16606,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "32bc54526894cdabbb84f6ca486496925515408521fa072186c125362bed217e",
-      "bytes": 65824
+      "sha256": "45a15f5e361335dd43423fedc79f3f6d805a6ce127971eddeaf5c7b0c34c964a",
+      "bytes": 65708
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsStyles.ts",
