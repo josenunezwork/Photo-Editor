@@ -600,6 +600,41 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     }
   });
 
+  it('projects visible missed marks from the source grid and omits cropped-out marks', () => {
+    const before = solidRaster(64, 32, [160, 160, 160]);
+    const preReframe = { ...before, data: before.data.slice() };
+    preReframe.data[4 * (12 * before.width + 38)] = 180;
+    const after = solidRaster(32, 32, [160, 160, 160]);
+    after.data[4 * (12 * after.width + 6)] = 180;
+    const reframe: ReframeSpec = { kind: 'frame', width: 32, height: 32, square: true, margin: null, marginPixels: null, padding: 'auto' };
+    const removal: Layer = { id: 'remove', kind: 'patch', where: { part: 'marks' }, source: { inpaint: 'donor' }, detail: 'none' };
+    const entry = {
+      layerId: removal.id, matte: rectMatte(64, 32, 0, 0, 64, 32),
+      targetCoverage: [
+        { id: 'removed', admittedPixels: 1, changedPixels: 1, box: { x: 38, y: 12, width: 1, height: 1 } },
+        { id: 'cropped', admittedPixels: 16, changedPixels: 0, box: { x: 12, y: 8, width: 4, height: 4 } },
+        { id: 'edge', admittedPixels: 24, changedPixels: 0, box: { x: 30, y: 8, width: 6, height: 4 } },
+        { id: 'inside', admittedPixels: 16, changedPixels: 0, box: { x: 44, y: 8, width: 4, height: 4 } },
+      ],
+    };
+    const reframeTransform = { source: before, output: after, centerX: 48, centerY: 16, scale: 1, rotation: 0 };
+    const marked = (result: ReturnType<typeof evaluateProgramMeasuredChecks>) => result.doubts
+      .filter(doubt => doubt.groundedMarkTargetId).map(doubt => ({ id: doubt.groundedMarkTargetId, box: doubt.box, gating: doubt.gating }));
+    const result = evaluateProgramMeasuredChecks({
+      program: makeProgram({ pre: [removal], reframe }), before, preReframe, after, reframeTransform, mattes: [entry],
+    });
+    expect(marked(result)).toEqual([
+      { id: 'edge', box: { left: 0, top: 2500, right: 1250, bottom: 3750 }, gating: false },
+      { id: 'inside', box: { left: 3750, top: 2500, right: 5000, bottom: 3750 }, gating: false },
+    ]);
+
+    const post = evaluateProgramMeasuredChecks({
+      program: makeProgram({ reframe, post: [removal] }), before, postReframe: solidRaster(32, 32, [160, 160, 160]), after, reframeTransform,
+      postMattes: [{ ...entry, matte: rectMatte(32, 32, 0, 0, 32, 32), targetCoverage: [entry.targetCoverage[1]!] }],
+    });
+    expect(marked(post)).toEqual([{ id: 'cropped', box: { left: 3750, top: 2500, right: 5000, bottom: 3750 }, gating: false }]);
+  });
+
   it('reports the independently grounded mark left untouched by a passing union score', () => {
     const width = 64;
     const height = 76;

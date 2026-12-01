@@ -1035,7 +1035,9 @@ export function evaluateProgramMeasuredChecks(
     stageAfter: Raster,
     layers: readonly Layer[],
     lookup: ReadonlyMap<string, ProgramMeasuredLayerInput>,
+    fromPreReframe = false,
   ) => {
+    const transform = fromPreReframe ? input.reframeTransform : null;
     for (const layer of layers) {
       const checkId = `${layer.id}:effect-present`;
       const entry = lookup.get(layer.id);
@@ -1044,19 +1046,23 @@ export function evaluateProgramMeasuredChecks(
         layerEffects[layer.id] = effect;
         const unedited = entry.targetCoverage?.filter(target => target.changedPixels === 0);
         if (unedited?.length && (effect.changedPixels > 0 || !isUnchangedOutput())) {
+          let visibleMiss = false;
           for (const target of unedited) {
+            const visible = transform ? projectFramePixelRect(target.box, transform, stageAfter, after) : target.box;
+            if (!visible) continue;
+            visibleMiss = true;
             markFail(checkId, {
               layerId: layer.id,
               groundedMarkTargetId: target.id,
               primitive: 'edit-effect',
               about: 'what',
-              box: pixelRectToNormRect(target.box, stageAfter.width, stageAfter.height),
+              box: fromPreReframe && !transform ? null : pixelRectToNormRect(visible, after.width, after.height),
               from: 'measured',
               gating: false,
               note: COPY.groundedMarkUnedited,
             });
           }
-          continue;
+          if (visibleMiss) continue;
         }
         // A coarse matte cannot tell whether a small edit missed its target. A skipped layer
         // can still accompany a useful change elsewhere in the draft.
@@ -1101,7 +1107,7 @@ export function evaluateProgramMeasuredChecks(
     }
   };
   if (preSameGrid && preLayers.length > 0) {
-    checkLayerEffects(before, preAfter!, preLayers, matteByLayer);
+    checkLayerEffects(before, preAfter!, preLayers, matteByLayer, program.reframe !== null);
   }
   if (program.reframe !== null && postSameGrid && program.post.length > 0) {
     checkLayerEffects(postBefore!, after, program.post, postMatteByLayer);
