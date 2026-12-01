@@ -414,12 +414,14 @@ it('rebinds a named segmenter part after its near box changes twice', async () =
   }
 });
 
-it.each(['query box', 'mirrored selection'] as const)(
+it.each(['query box', 'mirrored selection', 'protected part'] as const)(
   'recovers a sub-preview mark from %s and retains its exact writes through Keep',
   async scope => {
     const native = { width: 4003, height: 3201, data: new Uint8Array(4003 * 3201 * 4).fill(255) };
     const workingSize = { width: 1000, height: 800 };
     const mirrored = scope === 'mirrored selection';
+    const protect = scope === 'protected part';
+    const neighbor = 1086;
     const xAt = (x: number) => mirrored ? native.width - 1 - x : x;
     const ink = new Set<number>();
     const paintGlyph = (left: number, top: number, target: boolean) => {
@@ -433,10 +435,13 @@ it.each(['query box', 'mirrored selection'] as const)(
       }
     };
     for (const x of [1009, 1033, 1057]) paintGlyph(x, 1407, true);
-    paintGlyph(1086, 1407, false);
+    paintGlyph(neighbor, 1407, false);
+    // This native pixel shares a preview sample with the stamp. Keeping the projected
+    // preview mask alone would bleach it even though the native detector sees no ink.
+    native.data.set([74, 74, 74, 255], (1408 * native.width + xAt(1010)) * 4);
     const clean = new Uint8Array(native.data.length).fill(255);
     const near = mirrored ? { left: 7300, top: 4330, right: 7520, bottom: 4490 }
-      : { left: 2480, top: 4330, right: 2700, bottom: 4490 };
+      : { left: 2480, top: 4330, right: protect ? 2795 : 2700, bottom: 4490 };
     const permission = mirrored ? new Uint8Array(native.width * native.height) : undefined;
     if (permission) {
       for (let y = 1391; y < 1434; y++) {
@@ -446,16 +451,29 @@ it.each(['query box', 'mirrored selection'] as const)(
     const working = { ...workingSize, data: downsampleWholePhotoRgba(native.data, native.width, native.height,
       workingSize.width, workingSize.height) };
     expect(overlayStrokeFootprint(working.data, working.width, working.height, 'red')).toBeNull();
+    const protectedAlpha = new Uint8Array(working.width * working.height);
+    if (protect) {
+      for (let y = 348; y < 359; y++) protectedAlpha.fill(255, y * working.width + 271, y * working.width + 275);
+    }
     const scene = buildTier0SceneModel({
       pixels: encodeGeneralImagePixels(working.width, working.height, working.data)!,
       nativeSize: native, documentRevision: 'native-micro-glyph',
+      tools: { resolveCapabilityMask: async () => ({
+        alpha: protectedAlpha, width: working.width, height: working.height, score: 1, scoreKind: 'detector-confidence',
+      }) },
     })!;
+    if (protect) {
+      const result = await scene.groundPartQuery('printing', { kind: 'capability-mask', capabilityId: 'printing' });
+      if (result.status !== 'resolved' || !result.parts[0]) throw Error('Could not register the protected printing');
+      scene.registerPart({ ...result.parts[0], kind: 'label' });
+    }
     const read = vi.fn(async (roi: PixelRect) => sliceRgbaRect(native.data, native.width, roi));
     const program: LayerProgram = {
       programId: 'native-mark', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], reframe: null, post: [],
       queries: [{ id: 'stamp', query: find({ noun: 'red stamp', ...(permission ? {} : { near }) }) }],
       intent: [{ id: 'intent', layerId: 'remove', say: 'Remove the tiny red stamp.' }],
-      pre: [{ id: 'remove', kind: 'patch', where: { part: 'stamp' }, source: { inpaint: 'donor' }, detail: 'none' }],
+      pre: [{ id: 'remove', kind: 'patch', where: { part: 'stamp' }, source: { inpaint: 'donor' }, detail: 'none',
+        ...(protect ? { protect: { part: 'printing' } } : {}) }],
     };
     const signal = new AbortController().signal;
     const resolveQuery = createSceneModelQueryResolver(scene, {
