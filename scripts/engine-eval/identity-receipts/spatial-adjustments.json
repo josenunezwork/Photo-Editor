@@ -31,6 +31,19 @@
     "command": "npm run typecheck",
     "exitCode": 0
   },
+  "focusedVitest": {
+    "testFilesPassed": 2,
+    "testsPassed": 62,
+    "files": ["layerProgramAdjustments.test.ts", "layerProgramRunner.test.ts"]
+  },
+  "packingProbe": {
+    "productionCalls": 4,
+    "entrypoint": "prepareGeneralImageProgram(measuredMarkRemovalProgram(...))",
+    "wireCapCharacters": 32768,
+    "requiredHeadroomCharacters": 1500,
+    "measuredHeadroomCharacters": [1479, 1480, 1480, 1481],
+    "comparison": "Worker sources and wire limits are byte-identical on the lane baseline and candidate. The adjustment adds zero packed characters."
+  },
   "browser": {
     "chromium": "149.0.7827.55",
     "viewport": "1440 × 900",
