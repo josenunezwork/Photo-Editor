@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e7fbc639c9c1f6b60ae44c51aa10585627ea0c68",
-  "editorRevision": "e7fbc639c9c1f6b60ae44c51aa10585627ea0c68",
+  "qualifiedBase": "01b5446a1c3f72715d7686b07042ead81c7b7e05",
+  "editorRevision": "01b5446a1c3f72715d7686b07042ead81c7b7e05",
   "files": [
     {
       "path": "index.html",
@@ -4421,8 +4421,8 @@
     },
     {
       "path": "src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts",
-      "sha256": "9ea126d9ca3a3aabb42a373bc0768eaddc452d5e8d21758423adbc7b5dc84e4b",
-      "bytes": 8683
+      "sha256": "a4e70f0d201e251c82abc0e47eac799a4e69b699a748586e49dad70b80f71a55",
+      "bytes": 8827
     },
     {
       "path": "src/lib/automation/agent/recipe/agentTextContentUpdate.ts",
@@ -7726,13 +7726,18 @@
     },
     {
       "path": "src/lib/document/documentGeometry.ts",
-      "sha256": "8183fcf99746bc8e543f0018d8c26270792f228370a0b8b71d959cdd6eb8e55e",
-      "bytes": 24751
+      "sha256": "7d29d197ff834aa216d2db7a1490bdd9f09a2ebad016201ede9914c9073879f7",
+      "bytes": 25239
     },
     {
       "path": "src/lib/document/documentPresets.ts",
       "sha256": "2a990d0e614059d1541ea7a5ab027091fcd419fe41c0d5b752d96a9987dd0d8a",
       "bytes": 1456
+    },
+    {
+      "path": "src/lib/document/documentReorientation.ts",
+      "sha256": "2f94907b5c4f6c216b0096fd2fb2f232f0ff9581a2c1bc9d3333141f2ca52e71",
+      "bytes": 1933
     },
     {
       "path": "src/lib/document/documentStats.ts",
