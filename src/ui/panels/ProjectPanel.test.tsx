@@ -126,6 +126,7 @@ vi.mock('@/ui/projects/projectDocumentLinkage', async importOriginal => ({
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -276,6 +277,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useEditorStore.setState({ document: null });
   useLibraryStore.setState({
     ...originalLibraryActions,
@@ -535,6 +537,36 @@ describe('ProjectPanel', () => {
     ));
     // The Library display name is separate from the snapshot's original filename.
     expect(pushDocumentVersionIfCapacity.mock.calls[0][2]).not.toHaveProperty('title');
+  });
+
+  it('switches to an already open photo even when the tab cap prevents a new tab', async () => {
+    const ref = snapshotRef();
+    useLibraryStore.setState({ projects: [project({ documents: [ref] })] });
+    const edited = createBlankDocument(800, 600, ref.title);
+    const other = createBlankDocument(400, 300, 'Other photo');
+    mocks.getLink.mockImplementation((documentId: string) => documentId === edited.id
+      ? { projectId: 'project-1', refId: ref.id, revisionAtOpen: edited.revision - 1 }
+      : undefined);
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.setState({
+      tabs: [
+        { id: 'tab-edited', title: edited.name, dirty: true, kind: 'document', memoryBytes: 0, session: { ...session, document: edited } },
+        { id: 'tab-other', title: other.name, dirty: false, kind: 'document', memoryBytes: 0, session: { ...session, document: other } },
+      ],
+      activeTabId: 'tab-other',
+    });
+    useEditorStore.setState({ document: other });
+    const switchDocumentTab = vi.fn(async () => {});
+    const actions = makeActions({ canAddDocumentTab: false, switchDocumentTab });
+    mocks.actions.current = actions;
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+
+    await user.click(screen.getByRole('button', { name: `Open ${ref.title}` }));
+
+    expect(switchDocumentTab).toHaveBeenCalledExactlyOnceWith('tab-edited');
+    expect(actions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
+    expect(actions.showToast).not.toHaveBeenCalled();
   });
 
   it('exports each available project document through the shared resolver and download seam', async () => {

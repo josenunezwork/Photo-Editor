@@ -33,11 +33,10 @@ Marching ants around a selection stop crawling when reduced motion is requested.
 
 ### Theme
 
-After you open or continue a document, **Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**,
-**light**, and **system**. While the Project Hub is open, the menu bar shows only **File** and
-**Help**, so Preferences is unavailable there. `system` follows `prefers-color-scheme`, and it
-re-resolves live when the OS preference changes — you do not have to reload. The choice is applied
-to the document root before React renders, so there is no flash of the wrong palette on boot, and it
+From Start or the editor, **Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**,
+**light**, and **system**. You can also find Preferences in **Search Commands** before opening
+a document. `system` follows `prefers-color-scheme` live when the OS preference changes. The choice
+is applied to the document root before React renders, so there is no flash of the wrong palette on boot, and it
 also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
 chrome colour.
 
@@ -321,9 +320,10 @@ closes — the menu item, the panel button, the layer row. If that control has g
 open (a layer you just deleted, a recent file you just removed), focus lands on the canvas workspace
 instead. It never lands on the page body, which would restart the Tab walk from the first skip link.
 
-While a dialog has focus the editor's global keymap stands down entirely — `dialog`, `alertdialog`,
-`menu`, `menuitem`, `listbox`, `option`, `treegrid`, `row`, and `combobox` are all treated as
-boundaries — so a bare letter typed in a dialog cannot switch tools behind it.
+Dialogs, menus, and open lists keep their own keys, so a bare letter typed in a dialog cannot switch
+tools behind it. Outside those surfaces, editor shortcuts still work when focus returns to a closed
+list button. In Layers, for example, Cmd+Z undoes a blend mode change and B switches to Brush.
+Use Enter, Space, Up, or Down to open the list, then type to jump to an option.
 
 ### Moving pixels without a pointer
 

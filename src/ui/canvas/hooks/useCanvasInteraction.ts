@@ -99,7 +99,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -188,13 +188,14 @@ import {
 } from '@/ui/canvas/geometry/rectTransform';
 import {
   coverageFromSelection,
+  eraseCoverageForTarget,
   hasVisibleAlpha,
   samplePixels,
   selectionValue,
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
-import { eraseCoverageForTarget } from '@/ui/canvas/overlay/overlayPainters';
+import { applySelectionEdit } from '@/ui/canvas/pixelOps/selectionEdit';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
@@ -239,8 +240,8 @@ import {
 } from './gestureGeometry';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
-import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
+import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import type { StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
@@ -2002,6 +2003,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
+    isCanvasPointerTarget: (target: EventTarget | null) => {
+      const container = containerRef.current;
+      return container !== null && isCanvasToolTarget({ target, currentTarget: container });
+    },
     getViewState: useEditorStore.getState,
     spacePressedRef,
     setSpacePanning,
@@ -2009,7 +2014,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
-  }), [interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
+  }), [containerRef, interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
   const canvasPointerCoordinatePorts = useMemo(() => ({
@@ -5406,8 +5411,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     lassoTracePressRef.current = null;
-    const hadPendingAsyncCommit = pendingAsyncCommitRef.current !== null;
-    pendingAsyncCommitRef.current?.settleSync();
+    const hadPendingAsyncCommit = hasPendingRasterCommit();
+    flushPendingRasterCommit();
     const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
     zoomRegionGesture?.preparePointer(event.pointerId);
     if (tabOperationBusyRef.current) {
@@ -7277,6 +7282,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
+        flushPendingRasterCommit();
         const currentDocument = useEditorStore.getState().document;
         const command = event.metaKey || event.ctrlKey;
         const isClear = !event.altKey && !command && Boolean(currentDocument?.selection?.bounds);
@@ -7299,44 +7305,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const target = getDrawableTarget();
           if (target && !target.layer.locked) {
             const coverage = eraseCoverageForTarget(target, currentDocument.selection);
-            const dirtyRect = coverageBytesDirtyRect(coverage, target.width, target.height);
-
-            if (dirtyRect) {
+            if (coverage) {
               const label = isClear
                 ? 'Delete Selected Pixels'
                 : isForegroundFill
                   ? 'Fill with Foreground Color'
                   : 'Fill with Background Color';
-              const backupId = createId('keyfill-backup');
-              copyTarget(target, backupId);
-              applyCoverage(
+              const fill = hexToRgba(isBackgroundFill ? backgroundColor : foregroundColor);
+              const maskValue = isClear ? 0 : lumaSrgb(fill);
+              applySelectionEdit({
                 target,
                 coverage,
-                isClear,
-                'normal',
-                1,
-                undefined,
-                isBackgroundFill ? backgroundColor : foregroundColor,
-              );
-              const plan = planTileHistory(target, backupId, regionTileRects(dirtyRect, target.width, target.height));
-
-              if (plan.status === 'no-op') {
-                useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-              } else if (plan.status === 'tiles') {
-                commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: !isClear && target.kind === 'layer' });
-                useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-              } else if (!discardUnchangedFullDrawable(target, backupId)) {
-                const finalId = createId('keyfill-final');
-                copyTarget(target, finalId);
-                commitCompletedResourceCommand(
-                  label,
-                  () => restoreTarget(target, finalId),
-                  () => restoreTarget(target, backupId),
-                  [finalId, backupId],
-                  fullLayerHistoryBytes(target.width, target.height),
-                  { consumesFreshCanvas: !isClear && target.kind === 'layer' },
-                );
-              }
+                label,
+                color: target.kind === 'mask' ? [maskValue, maskValue, maskValue, 1] : rgbaToLinearTuple(fill),
+                erase: isClear,
+                options: { consumesFreshCanvas: !isClear && target.kind === 'layer' },
+                onApplied: () => { dirtyRef.current = true; },
+                onSettled: (witness) => {
+                  const committed = useEditorStore.getState().document;
+                  if (witness && committed) compositorRef.current?.adoptCachedCompositeRevision(committed);
+                },
+              });
             }
 
             return;
@@ -7439,7 +7428,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applyCoverage, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;

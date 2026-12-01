@@ -29,7 +29,8 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
     || ((selected.composition !== undefined || selected.nativeAdjustmentStep !== undefined) && !selected.stagedCompositionId)) return false;
   const changed = selected.measurement.changedPixels;
   const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;
-  return changed !== null && (changed > 0 || (changed === 0 && structuralCutout));
+  // A bounded resize preview can equal the working capture while the native canvas size changes.
+  return changed !== null && (changed > 0 || (changed === 0 && (structuralCutout || selected.resize === true)));
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */

@@ -172,5 +172,6 @@ export function clampCropToMatte(
     }
   }
   return { width, height, roi: { ...roi }, data: out,
-    ...(produced.seamContinuation ? { seamContinuation: produced.seamContinuation } : {}) };
+    ...(produced.seamContinuation ? { seamContinuation: produced.seamContinuation } : {}),
+    ...(produced.railExtrusion ? { railExtrusion: produced.railExtrusion } : {}) };
 }

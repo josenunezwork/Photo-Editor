@@ -452,6 +452,13 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
   smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
+  bulkKeepSummary: (requested: number, kept: number, notKept: number, movedToChecks: number) => [
+    `Kept ${kept} of ${requested}`,
+    movedToChecks > 0 && `${movedToChecks} didn’t pass the full-size check and moved to Need a check`,
+    notKept > movedToChecks && `${notKept - movedToChecks} couldn’t be kept`,
+    requested > kept + notKept && `${requested - kept - notKept} skipped`,
+  ].filter(Boolean).join(' · '),
+  showBulkKeepResult: 'Show',
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
   cardMaskTouchedProduct: 'Mask touched the product, so nothing was erased.',

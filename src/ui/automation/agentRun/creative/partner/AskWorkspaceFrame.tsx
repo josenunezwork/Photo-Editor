@@ -110,7 +110,8 @@ export interface AskWorkspaceFrameProps {
 export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer, taskWorkspaceActive = false, onKeyDown, onKeyUp }: AskWorkspaceFrameProps) {
   const hidden = presentation === 'sheet-peek' || presentation === 'editor-panels';
   return <section role="region" aria-labelledby={titleId} hidden={hidden} data-ask-experience="true" data-ask-presentation={presentation}
-    data-automation-workspace-host="true" onKeyDown={onKeyDown} onKeyUp={onKeyUp} className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
+    data-automation-workspace-host="true" data-ask-document-shortcuts={presentation === 'column' && !taskWorkspaceActive ? 'true' : undefined}
+    onKeyDown={onKeyDown} onKeyUp={onKeyUp} className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
     {/* The title row keeps a 44 px floor: More Options opens inside the composer band, and without the floor it squeezes the header to nothing. */}
     <div className="min-h-11 shrink overflow-y-auto overscroll-contain" data-ask-header-band="true">{header}</div>
     {/* A short visual viewport must scroll rather than collapse status and body controls to zero. */}

@@ -117,6 +117,10 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     expect(screen.queryByText(VERSION_REVIEW_COPY.oversize)).toBeNull();
     expect(mocks.loadFitted).toHaveBeenCalledWith('tile-head-24mp', VERSION_REVIEW_PREVIEW_EDGE);
     expect(mocks.loadFitted).toHaveBeenCalledWith('tile-ver-24mp', VERSION_REVIEW_PREVIEW_EDGE);
+    expect(screen.getAllByText(VERSION_REVIEW_COPY.head).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(VERSION_REVIEW_COPY.version).length).toBeGreaterThan(0);
+    expect(screen.queryByText(VERSION_REVIEW_COPY.added(target.addedAt))).toBeNull();
+    expect(screen.getByText(VERSION_REVIEW_COPY.saved(target.versions[0]!.savedAt))).toBeTruthy();
 
     const canvases = screen.getAllByRole('img') as HTMLCanvasElement[];
     expect(canvases).toHaveLength(2);
@@ -218,6 +222,7 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     expect(versionWrapper.style.width).toBe(headWrapper.style.width);
 
     fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.split }));
+    expect(screen.queryByText(VERSION_REVIEW_COPY.added(target.addedAt))).toBeNull();
     const splitStage = screen.getByRole('region', { name: VERSION_REVIEW_COPY.compareModeLabel });
     expect(fireEvent.wheel(splitStage, { deltaY: 100 })).toBe(false);
     expect(document.querySelector('[data-version-review-zoom-readout]')?.textContent).toBe('167%');

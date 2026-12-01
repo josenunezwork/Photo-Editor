@@ -1,5 +1,5 @@
 import { sameHealPoint } from '@/lib/automation/generalImage/markedSpotHeal';
-import { SPOT_HEAL_MAX_POINTS, type MarkedHealPoint } from '@/lib/automation/generalImage/operationRegistry';
+import { SPOT_HEAL_MAX_POINTS, type MarkedHealPoint } from '@/lib/automation/generalImage/markedSpotHealContract';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { useEditorStore } from '@/state/editorStore';

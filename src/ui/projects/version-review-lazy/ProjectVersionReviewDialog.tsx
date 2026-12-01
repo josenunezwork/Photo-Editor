@@ -111,7 +111,7 @@ function PaneHeader({
   readonly label: string;
   readonly source: VersionReviewSource;
   readonly preview: VersionReviewPreview;
-  readonly time: string;
+  readonly time?: string;
 }) {
   const metadata = 'metadata' in preview ? preview.metadata : undefined;
   return (
@@ -124,7 +124,7 @@ function PaneHeader({
         </span>
       </div>
       <div className="flex items-center gap-2 text-secondary">
-        <span>{time}</span>
+        {time ? <span>{time}</span> : null}
         {!source.originalHandle ? <details className="relative">
           <summary className="focus-ring cursor-pointer rounded px-1 hover:bg-hover">
             {COPY.details}
@@ -292,7 +292,6 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               label={COPY.head}
               preview={previews.head}
               source={props.target.head}
-              time={COPY.added(props.target.addedAt)}
             />
             <div
               className={`focus-ring relative h-[max(14rem,calc(100dvh-26rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
@@ -366,7 +365,6 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               label={COPY.head}
               preview={previews.head}
               source={props.target.head}
-              time={COPY.added(props.target.addedAt)}
             />
             <PaneHeader
               label={COPY.version}
