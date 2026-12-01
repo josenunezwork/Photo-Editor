@@ -67,7 +67,7 @@ import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
 import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
-import { saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { QUICK_EXPORT_PRESETS, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
@@ -367,6 +367,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('gimpshop:export-quick-presets:v1');
 });
 
 it('keeps an in-flight export preview through a thumbnail refresh', async () => {
@@ -590,7 +591,9 @@ describe('ExportDialog', () => {
   it('fills Web and Shop fields and saves edits to the chosen local preset', async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderExportDialog({ documentWidth: 6000, documentHeight: 4000 });
+    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    expect(presets.value).toBe('web');
     expect((screen.getByRole('combobox', { name: 'Export format' }) as HTMLSelectElement).value).toBe('jpeg');
     expect((screen.getByRole('spinbutton', { name: 'Scale %' }) as HTMLInputElement).checkValidity()).toBe(true);
     expect(screen.getByRole('slider', { name: 'Export quality' }).getAttribute('aria-valuenow')).toBe('82');
@@ -598,13 +601,90 @@ describe('ExportDialog', () => {
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
     const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
     fireEvent.change(square, { target: { value: '1800' } });
+    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
     expect(screen.getByText(EXPORT_FLOW_COPY.presetSaved)).toBeTruthy();
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
+    expect(presets.selectedOptions[0]?.textContent).toContain(dimensionText(1800, 1800));
     expect((screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square }) as HTMLInputElement).value).toBe('1800');
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     expect(vi.mocked(onSubmit).mock.calls[0]![0].targets[0]).toMatchObject({ format: 'jpeg', squareSize: 1800, width: 1800, height: 1800, background: 'white' });
+  });
+
+  it('names a saved PNG preset override for the JPEG and white fill it actually delivers', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 800 });
+    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    await user.selectOptions(presets, 'png');
+    const builtInName = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!.name;
+    expect(presets.selectedOptions[0]?.textContent).toBe(builtInName);
+    await user.click(screen.getByRole('radio', { name: 'White output matte' }));
+    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+    await selectValue(user, 'Export format', 'jpeg');
+    await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
+    await user.selectOptions(presets, 'webp');
+    await user.selectOptions(presets, 'png');
+    expect(presets.selectedOptions[0]?.textContent).toMatch(/Custom JPEG.*White fill/u);
+    expect(presets.selectedOptions[0]?.textContent).not.toContain(builtInName);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
+      { fileName: 'campaign.jpg', format: 'jpeg', background: 'white', width: 1000, height: 800 },
+    ]);
+  });
+
+  it('replaces the square preset label when a scale edit produces different dimensions', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 1000 });
+    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    await user.selectOptions(presets, 'shop');
+    const builtInName = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'shop')!.name;
+    expect(presets.selectedOptions[0]?.textContent).toBe(builtInName);
+    const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
+    fireEvent.change(square, { target: { value: '1200' } });
+    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+    const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+    await user.click(scale);
+    fireEvent.change(scale, { target: { value: '40' } });
+    await user.tab();
+
+    expect(screen.queryByRole('spinbutton', { name: EXPORT_FLOW_COPY.square })).toBeNull();
+    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
+      { format: 'jpeg', background: 'white', width: 400, height: 400 },
+    ]);
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]?.squareSize).toBeUndefined();
+  });
+
+  it('keeps another photo’s authored metadata out of a legacy quick preset export', async () => {
+    const user = userEvent.setup();
+    const original = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!;
+    localStorage.setItem('gimpshop:export-quick-presets:v1', JSON.stringify([{
+      ...original, sourceName: 'Earlier photo', metadata: { author: 'Earlier photo author' },
+    }]));
+    const { onSubmit } = renderExportDialog();
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    const target = vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0];
+    expect(target?.format).toBe('png');
+    expect(target?.metadata).toBeUndefined();
+  });
+
+  it('restores a single PNG when reapplying the preset after adding a companion format', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog();
+    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    await user.selectOptions(presets, 'png');
+    await user.click(screen.getByRole('checkbox', { name: 'Include JPEG companion' }));
+    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+
+    await user.selectOptions(presets, 'png');
+    expect(presets.value).toBe('png');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
+      { format: 'png', background: 'transparent' },
+    ]);
   });
 
   it('labels a pending capture as loading and offers retry only after a terminal failure', async () => {

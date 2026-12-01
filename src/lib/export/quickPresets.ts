@@ -65,17 +65,40 @@ function read(key: string): unknown {
 function write(key: string, value: unknown): boolean {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
 }
+
+function parseQuickPreset(value: unknown): QuickExportPreset | null {
+  if (!isRecord(value)) return null;
+  // Authorship belongs to the photo being exported. A reusable preset cannot restore it.
+  const preset = parsePreset({ ...value, metadata: undefined });
+  if (preset?.background === 'transparent' && (preset.format === 'jpeg' || preset.format === 'bmp')) {
+    preset.background = 'white';
+  }
+  return preset;
+}
+
 export function loadQuickExportPresets(): QuickExportPreset[] {
   const stored = read(PRESETS_KEY);
-  const overrides = Array.isArray(stored) ? stored.map(parsePreset).filter((value): value is QuickExportPreset => value !== null) : [];
+  const overrides = Array.isArray(stored) ? stored.map(parseQuickPreset).filter((value): value is QuickExportPreset => value !== null) : [];
   return QUICK_EXPORT_PRESETS.map(preset => overrides.find(value => value.id === preset.id) ?? { ...preset, size: { ...preset.size } });
 }
 export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
-  if (!parsePreset(preset) || !QUICK_EXPORT_PRESETS.some(value => value.id === preset.id)) return false;
-  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === preset.id ? preset : value));
+  const parsed = parseQuickPreset(preset);
+  if (!parsed || !QUICK_EXPORT_PRESETS.some(value => value.id === parsed.id)) return false;
+  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value));
 }
 export function loadLastExportPreset(): QuickExportPreset | null { return parsePreset(read(LAST_KEY)); }
 export function saveLastExportPreset(preset: QuickExportPreset): boolean { return parsePreset(preset) !== null && write(LAST_KEY, preset); }
 export function quickExportScale(preset: QuickExportPreset, width: number, height: number): number {
   return preset.size.kind === 'full' ? 1 : preset.size.pixels / Math.max(width, height);
+}
+
+export function quickExportSizeMatches(size: QuickExportSize, output: {
+  scale: number;
+  squareSize?: number;
+  width: number | null;
+  height: number | null;
+}): boolean {
+  if (size.kind === 'square') return output.squareSize === size.pixels;
+  if (output.squareSize !== undefined) return false;
+  return size.kind === 'full' ? output.scale === 1 : Math.max(output.width ?? 0, output.height ?? 0) === size.pixels;
 }

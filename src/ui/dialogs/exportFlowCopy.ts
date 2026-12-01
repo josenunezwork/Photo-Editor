@@ -1,3 +1,7 @@
+import { QUICK_EXPORT_PRESETS, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import { exportDeliveryFormatLabel } from './exportFormatSetCopy';
+
 export const EXPORT_FLOW_COPY = {
   previewMode: 'Preview mode',
   actualPixels: 'Actual pixels (100%)',
@@ -7,6 +11,7 @@ export const EXPORT_FLOW_COPY = {
   regionEstimate: 'Estimated from encoded sample tiles; the final file size may differ.',
   presets: 'Export preset',
   lastUsed: 'Last used',
+  modifiedPreset: 'Modified settings',
   savePreset: 'Save Preset Changes',
   presetSaved: 'Preset saved on this device.',
   presetFailed: 'Preset could not be saved on this device.',
@@ -21,3 +26,18 @@ export const EXPORT_FLOW_COPY = {
   resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
   longEdge: 'Long edge',
 };
+
+export function exportQuickPresetLabel(preset: QuickExportPreset): string {
+  const original = QUICK_EXPORT_PRESETS.find((value) => value.id === preset.id);
+  const { size } = preset;
+  if (original && preset.format === original.format && preset.background === original.background
+    && preset.quality === original.quality && preset.metadataPolicy === original.metadataPolicy
+    && size.kind === original.size.kind && (size.kind === 'full' || ('pixels' in original.size && size.pixels === original.size.pixels))) {
+    return original.name;
+  }
+
+  const sizeLabel = size.kind === 'full' ? 'Full size' : size.kind === 'square'
+    ? dimensionText(size.pixels, size.pixels) : size.pixels + ' px long edge';
+  const matte = preset.background === 'transparent' ? 'Transparency' : preset.background === 'white' ? 'White fill' : 'Black fill';
+  return 'Custom ' + exportDeliveryFormatLabel(preset.format) + ' · ' + sizeLabel + ' · ' + matte;
+}

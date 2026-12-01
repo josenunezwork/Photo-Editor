@@ -78,8 +78,8 @@ import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSu
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { useEditorStore } from '@/state/editorStore';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { loadQuickExportPresets, loadLastExportPreset, saveQuickExportPreset, quickExportScale, type QuickExportPreset } from '@/lib/export/quickPresets';
-import { EXPORT_FLOW_COPY } from './exportFlowCopy';
+import { loadQuickExportPresets, loadLastExportPreset, saveQuickExportPreset, quickExportScale, quickExportSizeMatches, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { EXPORT_FLOW_COPY, exportQuickPresetLabel } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 
@@ -354,6 +354,7 @@ export function ExportDialog({
     const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
     const { documentWidth: width, documentHeight: height } = review.summary;
     const scale = clampExportScale(scopedScale ?? quickExportScale(preset, width, height));
+    if (preset.id !== 'last-used') setFormatSet({ primary: preset.format, companions: [] });
     onFormatChange(preset.format);
     onQualityChange(preset.quality);
     onBackgroundChange(preset.background);
@@ -490,6 +491,16 @@ export function ExportDialog({
   const downloadTargets = formatPlan.targets;
   const selectedDownloadTargets = formatPlan.selected;
   const selectedTargetCount = formatPlan.selectedCount;
+  const selectedQuickPreset = quickPresets.find((preset) => preset.id === quickPresetId);
+  const singleQuickTarget = selectedDownloadTargets.length === 1 ? selectedDownloadTargets[0] : undefined;
+  const quickPresetIsModified = selectedQuickPreset !== undefined && (
+    !singleQuickTarget || singleQuickTarget.format !== selectedQuickPreset.format
+    || singleQuickTarget.background !== selectedQuickPreset.background
+    || (singleQuickTarget.quality !== undefined && singleQuickTarget.quality !== selectedQuickPreset.quality)
+    || metadataPolicy !== selectedQuickPreset.metadataPolicy
+    || exportScope !== (selectedQuickPreset.scope ?? 'document')
+    || !quickExportSizeMatches(selectedQuickPreset.size, singleQuickTarget)
+  );
   const targetValidationError = effectiveSizeTargets
     .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale))
     .find((error): error is string => error !== null) ?? null;
@@ -1064,6 +1075,22 @@ export function ExportDialog({
 
   // ── 5. Queue, Scope, and Preset Controls ────────────────────────────────────
 
+  const saveQuickPreset = () => {
+    if (!selectedQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
+      || activeDimensions.width === null || activeDimensions.height === null) return;
+    const output = { ...activeDimensions, scale: activeTarget.scale, squareSize: deepColor ? undefined : squareSize };
+    const updated: QuickExportPreset = {
+      ...selectedQuickPreset, format: exportFormat, quality: exportQuality, background: backgroundForFormat, metadataPolicy,
+      size: quickExportSizeMatches(selectedQuickPreset.size, output) ? selectedQuickPreset.size
+        : output.squareSize !== undefined ? { kind: 'square', pixels: output.squareSize }
+          : output.scale === 1 ? { kind: 'full' }
+            : { kind: 'long-edge', pixels: Math.max(activeDimensions.width, activeDimensions.height) },
+    };
+    const saved = saveQuickExportPreset(updated);
+    if (saved) setQuickPresets(loadQuickExportPresets());
+    setPresetSaveNotice(saved ? EXPORT_FLOW_COPY.presetSaved : EXPORT_FLOW_COPY.presetFailed);
+  };
+
   const changeExportScope = (scope: ExportScope) => {
     const resolution = availableExportScope(scope, hasSelection, activeLayerExportable);
     setScopeFallbackNotice(resolution.notice);
@@ -1544,7 +1571,7 @@ export function ExportDialog({
               <label className="flex items-center gap-3 text-[11px] text-secondary">
                 <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
                 <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
-                  disabled={exporting || !sourceCurrent} value={quickPresetId} onChange={(event) => {
+                  disabled={exporting || !sourceCurrent} value={quickPresetIsModified ? 'modified' : quickPresetId} onChange={(event) => {
                     const id = event.currentTarget.value;
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
                     if (preset) {
@@ -1554,20 +1581,12 @@ export function ExportDialog({
                   }}>
                   <option value="" disabled>{EXPORT_FLOW_COPY.presets}</option>
                   <option value="last-used" disabled={!loadLastExportPreset()}>{EXPORT_FLOW_COPY.lastUsed}</option>
-                  {quickPresets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+                  {quickPresets.map(preset => <option key={preset.id} value={preset.id}>{exportQuickPresetLabel(preset)}</option>)}
+                  {quickPresetIsModified ? <option value="modified" disabled>{EXPORT_FLOW_COPY.modifiedPreset}</option> : null}
                 </select>
                 <button type="button" className="focus-ring min-h-9 shrink-0 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
-                  disabled={exporting || !quickPresets.some(preset => preset.id === quickPresetId)} onClick={() => {
-                    const preset = quickPresets.find(value => value.id === quickPresetId);
-                    if (!preset) return;
-                    const updated: QuickExportPreset = { ...preset, format: exportFormat, quality: exportQuality,
-                      background: exportBackground, metadataPolicy, size: squareSize !== undefined ? { kind: 'square', pixels: squareSize }
-                        : activeTarget.scale === 1 ? { kind: 'full' }
-                          : { kind: 'long-edge', pixels: Math.max(activeDimensions.width ?? 1, activeDimensions.height ?? 1) } };
-                    const saved = saveQuickExportPreset(updated);
-                    if (saved) setQuickPresets(loadQuickExportPresets());
-                    setPresetSaveNotice(saved ? EXPORT_FLOW_COPY.presetSaved : EXPORT_FLOW_COPY.presetFailed);
-                  }}>{EXPORT_FLOW_COPY.savePreset}</button>
+                  disabled={exporting || !sourceCurrent || !selectedQuickPreset || activeDimensions.width === null || activeDimensions.height === null}
+                  onClick={saveQuickPreset}>{EXPORT_FLOW_COPY.savePreset}</button>
               </label>
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}

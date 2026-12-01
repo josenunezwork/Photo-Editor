@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale, saveLastExportPreset, saveQuickExportPreset } from './quickPresets';
+import { loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale, saveLastExportPreset, saveQuickExportPreset, type QuickExportPreset } from './quickPresets';
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); vi.restoreAllMocks(); });
 describe('quick export presets', () => {
@@ -17,6 +17,21 @@ describe('quick export presets', () => {
     expect(loadLastExportPreset()).toBeNull();
     saveLastExportPreset(edited);
     expect(loadLastExportPreset()).toEqual(edited);
+  });
+  it('loads a legacy override without its authored metadata and uses the effective opaque matte', () => {
+    const original = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!;
+    localStorage.setItem('gimpshop:export-quick-presets:v1', JSON.stringify([{
+      ...original, format: 'jpeg', metadata: { author: 'Earlier photo author' },
+    }]));
+
+    const loaded = loadQuickExportPresets().find((preset) => preset.id === original.id);
+    expect(loaded).toEqual({ ...original, format: 'jpeg', background: 'white' });
+  });
+  it('does not persist authored metadata in a named quick export preset', () => {
+    const preset = QUICK_EXPORT_PRESETS[0]!;
+    expect(saveQuickExportPreset({ ...preset, metadata: { author: 'Earlier photo author' } })).toBe(true);
+    const stored = JSON.parse(localStorage.getItem('gimpshop:export-quick-presets:v1') ?? 'null');
+    expect(stored.find((entry: QuickExportPreset) => entry.id === preset.id)).toEqual(preset);
   });
   it('ignores corrupt storage and refuses unbounded dimensions', () => {
     localStorage.setItem('gimpshop:export-quick-presets:v1', '{');
