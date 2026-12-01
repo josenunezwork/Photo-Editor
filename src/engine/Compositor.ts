@@ -169,6 +169,15 @@ void main() {
 // The grid stores a per-cell backward offset in grid pixels; the shader reads it
 // with manual bilinear interpolation (texelFetch — works on float textures with
 // no linear-filter extension) and samples the source at `uv + offset/gridSize`.
+//
+// Orientation: the grid is built on the CPU top-down (row 0 is the image top,
+// +y points down) and uploaded without a flip, but layer textures are stored
+// bottom-up (vUv.y = 0 is the image bottom; see convertFragmentShader). The grid
+// is therefore read at the flipped row and its y offset negated; without that,
+// a dab warps the rows mirrored about the horizontal centre line. A texel with
+// no displacement is copied exactly, so the warp leaves everything outside the
+// field's footprint bit-identical and Liquify history can keep only the tiles
+// that footprint covers (`liquifyFieldPixelBounds`).
 const warpFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -197,8 +206,12 @@ vec2 sampleDisplacement(vec2 uv) {
 }
 
 void main() {
-  vec2 offset = sampleDisplacement(vUv);
-  vec2 uv = clamp(vUv + offset / uGridSize, vec2(0.0), vec2(1.0));
+  vec2 offset = sampleDisplacement(vec2(vUv.x, 1.0 - vUv.y));
+  if (offset == vec2(0.0)) {
+    outColor = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0);
+    return;
+  }
+  vec2 uv = clamp(vUv + vec2(offset.x, -offset.y) / uGridSize, vec2(0.0), vec2(1.0));
   outColor = texture(uSource, uv);
 }
 `;

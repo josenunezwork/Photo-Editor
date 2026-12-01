@@ -128,7 +128,7 @@ import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
-import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
+import { applyLiquifyDab, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
   beginSmudgeStroke,
@@ -1219,7 +1219,10 @@ interface LiquifyContinuePorts {
   readonly dirtyRef: MutableRefObject<boolean>;
 }
 
-type LiquifyFinishPorts = LayerSessionSettlementPorts;
+interface LiquifyFinishPorts extends LayerSessionSettlementPorts {
+  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
+  readonly planTileHistory: PlanTileHistoryPort;
+}
 
 // ── 3. Concrete raster machines ──────────────────────────────────────────────
 
@@ -1569,7 +1572,14 @@ const liquifySessionMachine = createLayerSessionMachine<
       ports.dirtyRef.current = true;
     },
   },
-  planFinish: () => ({ kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan: { status: 'unavailable' }, options: undefined }),
+  // The warp copies every texel outside the field's footprint exactly, so the
+  // footprint's tiles are the whole change; an empty field changed nothing.
+  planFinish: (ports, session, target) => {
+    const footprint = liquifyFieldPixelBounds(session.field, target.width, target.height);
+    if (!footprint) return { kind: 'discard' };
+    const plan = ports.planTileHistory(target, session.backupId, regionTileRects(footprint, target.width, target.height));
+    return { kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan, options: undefined };
+  },
 });
 
 // ── 4. Interaction contracts ─────────────────────────────────────────────────
@@ -3578,10 +3588,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const finishLiquify = useCallback(
     (pointerId: number) => liquifySessionMachine.finish(
       liquifyRef, getDrawableTarget,
-      { copyTarget, restoreTarget, commitCompletedResourceCommand },
+      { copyTarget, restoreTarget, commitRegionTileCommand, commitCompletedResourceCommand, planTileHistory },
       pointerId,
     ),
-    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget],
+    [commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, liquifyRef, planTileHistory, restoreTarget],
   );
 
   const fallbackSelectionSourceCacheRef = useRef<SelectionSourceCache | null>(null);

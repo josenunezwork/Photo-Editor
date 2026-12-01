@@ -253,7 +253,10 @@ describe('raster session-machine behavior wiring', () => {
     // that new behavior explicitly rather than treating it as duplicated Clone
     // machinery; the original refactor must still save at least 30 lines.
     const healingEntry = sliceRequired(phaseRegion('Clone', 'begin'), "if (mode === 'heal')", 'return cloneSessionMachine.begin');
-    const existingMachineLines = currentLines - physicalLineSpan(healingEntry);
+    // Liquify's footprint tile history is new behavior as well: it replaced a
+    // one-line full-snapshot plan, so it still counts as that one line.
+    const liquifyFootprintHistory = sliceRequired(machineDefinitionRegion('Liquify'), '// The warp copies every texel', '\n});');
+    const existingMachineLines = currentLines - physicalLineSpan(healingEntry) - physicalLineSpan(liquifyFootprintHistory);
     // Clone now owns GPU source retention and first-frame regional sampling.
     // Include that added behavior in the coordinator's measured line budget.
     expect(existingMachineLines).toBeLessThanOrEqual(540);
@@ -319,7 +322,7 @@ describe('raster session-machine behavior wiring', () => {
     ['Smudge', 'finish', '[applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]'],
     ['Liquify', 'begin', '[applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef]'],
     ['Liquify', 'continue', '[applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef]'],
-    ['Liquify', 'finish', '[commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget]'],
+    ['Liquify', 'finish', '[commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, liquifyRef, planTileHistory, restoreTarget]'],
   ] as const)('keeps the %s %s callback dependency surface', (name, phase, dependencies) => {
     expect(phaseRegion(name, phase)).toContain(dependencies);
   });
@@ -432,7 +435,7 @@ describe('raster session-machine behavior wiring', () => {
     expect(smudge).not.toContain('filterTileRectsByCoverage');
   });
 
-  it('preserves Liquify stale-backup cleanup, dimensional fence, warp, and full history', () => {
+  it('preserves Liquify stale-backup cleanup, dimensional fence, warp, and footprint tile history', () => {
     const liquify = machineRegion('Liquify');
     const liquifyImplementation = `${factoryRegion()}\n${liquify}`;
 
@@ -448,10 +451,14 @@ describe('raster session-machine behavior wiring', () => {
       'target.height !== session.height',
       "kind: 'direct'",
       "'Liquify'",
+      'liquifyFieldPixelBounds(session.field, target.width, target.height)',
+      "if (!footprint) return { kind: 'discard' }",
+      'ports.planTileHistory(target, session.backupId, regionTileRects(footprint, target.width, target.height))',
     ]) {
       expect(liquifyImplementation).toContain(token);
     }
     expectFinalId(liquify, 'liquify-final');
+    // A footprint too large for tiles still falls back to the full snapshot.
     expect(liquifyImplementation).toContain('fullLayerHistoryBytes');
     expect(liquify).not.toContain('{ consumesFreshCanvas: true }');
   });
