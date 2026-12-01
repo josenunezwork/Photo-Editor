@@ -42,6 +42,35 @@ describe('Quick Export', () => {
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().document?.revision).toBe(before.document?.revision);
   });
+  it('ignores legacy Last used metadata even when the current photo has the same name', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));
+    localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({
+      ...QUICK_EXPORT_PRESETS[2], sourceName: 'Photo', metadataPolicy: 'keep',
+      metadata: { author: 'Previous author' },
+    }));
+    const actions = actionsFor();
+    await runQuickExport(actions, vi.fn());
+    expect(actions.exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      format: 'jpeg', metadataPolicy: 'keep', metadata: undefined,
+    }));
+  });
+  it('repeats authored metadata only for the same installation of the exporting document', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));
+    const { document, documentReplacementEpoch } = useEditorStore.getState();
+    const values = { author: 'Current author' };
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[2]!, metadataPolicy: 'keep' }, {
+      documentId: document!.id, replacementEpoch: documentReplacementEpoch, values,
+    });
+    const actions = actionsFor();
+
+    await runQuickExport(actions, vi.fn());
+    expect(actions.exportCompositeWithMetadata).toHaveBeenLastCalledWith(expect.objectContaining({ metadata: values }));
+
+    useEditorStore.getState().setDocument({ ...document! });
+    await runQuickExport(actions, vi.fn());
+    expect(actions.exportCompositeWithMetadata).toHaveBeenLastCalledWith(expect.objectContaining({ metadata: undefined }));
+    expect(actions.exportCompositeWithMetadata).toHaveBeenCalledTimes(2);
+  });
   it('offers Cancel after 500 ms and forwards it to the running encoder', async () => {
     vi.useFakeTimers();
     useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));

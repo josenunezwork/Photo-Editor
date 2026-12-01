@@ -1,4 +1,4 @@
-import { loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
+import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useEditorStore } from '@/state/editorStore';
@@ -22,7 +22,9 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
     const result = await actions.exportCompositeWithMetadata({
       fileName: preset.sourceName === document.name ? preset.fileName : undefined,
       maxBytes: preset.maxBytes, format: preset.format, quality: preset.quality, background: preset.background,
-      metadataPolicy: preset.metadataPolicy, metadata: preset.metadata, scope: preset.scope, bitDepth: preset.bitDepth,
+      metadataPolicy: preset.metadataPolicy,
+      metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
+      scope: preset.scope, bitDepth: preset.bitDepth,
       scale: preset.scopedScale ?? quickExportScale(preset, document.width, document.height),
       ...(preset.size.kind === 'square' ? { squareSize: preset.size.pixels } : {}),
       signal: controller.signal,
