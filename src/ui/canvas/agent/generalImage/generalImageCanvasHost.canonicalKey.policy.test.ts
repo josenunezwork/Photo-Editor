@@ -97,6 +97,7 @@ function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Arra
       hasLayerResource(layerId) ? Object.freeze({ layerId }) : null,
     ),
     layerResourceWitnessMatches: vi.fn((witness: { layerId: string }) => hasLayerResource(witness.layerId)),
+    layerResourceAbsent: vi.fn((layerId: string) => !hasLayerResource(layerId)),
   };
 
   const bridge: LayerResourceBridge = {

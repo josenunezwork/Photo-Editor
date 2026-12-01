@@ -52,6 +52,7 @@ import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { decodeSceneSamMasks } from '@/lib/automation/generalImage/sceneSamProtocol';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  LAYER_PROGRAM_TONE_ADJUST_OPS,
   type LayerProgramReviewContext,
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
@@ -258,6 +259,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly abortWorker: () => void;
   readonly updateCandidate: (candidate: GeneralImageCandidate, review: GeneralImageCandidate['review'], summary: string, metIds: readonly string[]) => GeneralImageCandidate;
   readonly candidateRequirements: (met: readonly string[], candidateId: string) => readonly GeneralImageRequirement[];
+  readonly registerWholePhotoTone: (pixels: GeneralImagePixels) => void;
   readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => 'fail' | 'pass' | 'hold-people-unchecked';
   readonly gateOf: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
   readonly deliveryOf: (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: { rank: readonly number[]; gate: GeneralImageDeliveryGateResult }) => GeneralImageDelivery;
@@ -1474,6 +1476,14 @@ export function createGeneralImageProgramTask<RequestToken>(
             }
           : {}),
       });
+      const layers = [...prog.pre, ...prog.post];
+      if (ports.deliveryGate && issuedFrameKeep && !hasAreaScope && !prog.reframe && !execution.reframeFrame
+        && execution.retainedPatches.length === 0 && execution.retainedAdjustments.length > 0
+        && layers.every(layer => layer.kind === 'adjust'
+          && 'part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')
+          && (layer.node.type === 'clarity' || (LAYER_PROGRAM_TONE_ADJUST_OPS as readonly string[]).includes(layer.node.type)))) {
+        ports.registerWholePhotoTone(pixels);
+      }
       if (targetMask) ports.candidateDeliveryTargets.set(candidate.id, targetMask);
       if (replayedProgram || localVariant) {
         const passed = !ports.deliveryGate || ports.deliveryGateDisposition(candidate, await ports.gateOf(candidate)) === 'pass';
