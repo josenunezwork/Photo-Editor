@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "91d87ca5f012d66375c9f60606441555de74d21b",
-  "editorRevision": "91d87ca5f012d66375c9f60606441555de74d21b",
+  "qualifiedBase": "5291671121fbecce9e558fe784fb726bd5508bb9",
+  "editorRevision": "5291671121fbecce9e558fe784fb726bd5508bb9",
   "files": [
     {
       "path": "index.html",
@@ -10131,8 +10131,8 @@
     },
     {
       "path": "src/state/layerStateHelpers.ts",
-      "sha256": "a60c00ae7dc5b6c24a217321075ec6d1e2603a657139a17907a46ef45eef748f",
-      "bytes": 19281
+      "sha256": "bf32163faaab047c33ff21d9f96cfc17e490d5657aad2894dd0f698780abdd96",
+      "bytes": 19723
     },
     {
       "path": "src/state/libraryStore.ts",
