@@ -3,12 +3,13 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import * as rails from '@/lib/automation/generalImage/sources/railExtrusion';
+import * as candidates from '@/lib/automation/generalImage/sources/compete';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { writePngRgba } from '../engine-eval/imageIo';
 import { outsideWrites } from '../engine-eval/removalMaskAtlas';
 import { groundCatalogueRemoval, runCatalogueRemoval } from './cohortMaskEngine';
 
-it('compares the rail with the same cohort-mask winner without a second worker pass', async () => {
+it('refines the same cohort-mask winner without a second worker pass', async () => {
   const width = 421, height = 337;
   const mask = new Uint8Array(width * height);
   const protectedPixels = new Uint8Array(mask.length);
@@ -43,6 +44,7 @@ it('compares the rail with the same cohort-mask winner without a second worker p
     const support = { mask, protectedPixels, ink: { rgb: [209, 74, 54] as const, opacity: 0.69 } };
     const control = await runCatalogueRemoval(item, directory, worker, ground, support);
     expect(fit).not.toHaveBeenCalled();
+    expect(control.stats).not.toHaveProperty('toneHarmonisation');
     const treatment = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, { railExtrusion: true });
     expect(treatment.stats.ghostSuppression).toBeUndefined();
     expect(fit.mock.calls.length).toBeGreaterThan(0);
@@ -55,11 +57,49 @@ it('compares the rail with the same cohort-mask winner without a second worker p
     const limit = mask.map((value, i) => protectedPixels[i] ? 0 : value);
     expect(outsideWrites(source, treatment.result!, limit)).toBe(0);
 
-    const withGhost = await runCatalogueRemoval(item, directory, worker, ground, support, undefined,
-      { railExtrusion: true, ghostSuppression: true });
+    const ghostOptions = { railExtrusion: true, ghostSuppression: true };
+    const withGhost = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, ghostOptions);
     expect(withGhost.stats).toMatchObject({ workerCalls: treatment.stats.workerCalls,
       ghostSuppression: { preview: { entered: 1 }, native: { entered: 1 } } });
     expect(outsideWrites(treatment.result!, withGhost.result!, limit)).toBe(0);
+
+    const combined = await runCatalogueRemoval(item, directory, worker, ground, support, undefined,
+      { ...ghostOptions, toneHarmonisation: true });
+    expect(combined.stats).toMatchObject({ workerCalls: withGhost.stats.workerCalls,
+      ghostSuppression: { preview: { entered: 1 }, native: { entered: 1 } },
+      toneHarmonisation: { preview: { status: expect.any(String) }, native: { status: expect.any(String) } } });
+    expect(combined.reference?.data).toEqual(withGhost.result!.data);
+    expect(outsideWrites(withGhost.result!, combined.result!, limit)).toBe(0);
+
+    const toneOptions = { railExtrusion: false, toneHarmonisation: true };
+    const cleanFill = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, toneOptions);
+    expect(cleanFill.stats).toMatchObject({ toneHarmonisation: { native: { status: 'already-smooth', iterations: 0 } } });
+    expect(cleanFill.result?.data).toEqual(control.result?.data);
+
+    const biased = new Uint8Array(control.result!.data);
+    for (let p = 0; p < limit.length; p++) {
+      if (!limit[p]) continue;
+      for (let c = 0; c < 3; c++) biased[4 * p + c] = Math.min(255, biased[4 * p + c]! + 9);
+    }
+    // Keep the real competition and inject a tone mismatch into its winning fill.
+    const runCompetition = candidates.runLayerCompetition;
+    const inject = vi.spyOn(candidates, 'runLayerCompetition').mockImplementationOnce(async args => {
+      const result = await runCompetition(args);
+      if (!result) return result;
+      const winner = { ...result.winner, raster: { ...result.winner.raster, data: biased } };
+      return { ...result, winner, candidates: result.candidates.map(candidate => candidate === result.winner ? winner : candidate) };
+    });
+    try {
+      const harmonised = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, toneOptions);
+      expect(inject).toHaveBeenCalledOnce();
+      expect(harmonised.stats).toMatchObject({ workerCalls: control.stats.workerCalls,
+        toneHarmonisation: { preview: { status: 'applied' }, native: { status: 'applied' } } });
+      expect(harmonised.reference?.data).toEqual(biased);
+      expect(outsideWrites(source, harmonised.result!, limit)).toBe(0);
+      expect(harmonised.stats.toneHarmonisation!.native.changed).toBeGreaterThan(0);
+    } finally {
+      inject.mockRestore();
+    }
   } finally {
     fit.mockRestore();
     await rm(directory, { recursive: true, force: true });
