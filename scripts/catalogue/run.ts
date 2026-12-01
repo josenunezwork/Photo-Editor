@@ -340,7 +340,7 @@ async function processRow(
             : computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height);
           const markBlocked = Boolean(cropAnchor && mark && (!markBox
             || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox)));
-          if (markBlocked) {
+          if (markBlocked && !(cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance')) {
             exception(row, 'qc', 'crop-anchor:mark-clearance', { size: renderedSize.name, markBox });
           }
 

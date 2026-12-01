@@ -154,27 +154,30 @@ it('exports each approved crop separately and retains an unsafe aspect for revie
     await writeFile(join(assets, 'other.png'), encodeRgba8Png({ width, height, data }));
     const mark = new Uint8Array(43 * 46 * 4);
     for (let i = 0; i < mark.length; i += 4) mark.set([175, 23, 38, 255], i);
+    mark[3] = 0;
     await writeFile(join(assets, 'mark.png'), encodeRgba8Png({ width: 43, height: 46, data: mark }));
     await writeFile(listings, JSON.stringify({ listings: [{ id: 'product', title: 'Product', images: [{ path: 'front.png' }, { path: 'other.png' }] }] }));
     const spec = {
       version: 1, background: '#ffffff', format: 'png', quality: 95, shadow: 'none', filename: '{sku}-{n}-{size}.{ext}',
       sizes: [{ name: 'shop', width: 160, height: 160 }, { name: 'narrow', width: 92, height: 160 }, { name: 'portrait', width: 160, height: 180 }],
       framing: { rule: 'centre', margin: 0.08 },
-      mark: { file: 'mark.png', anchor: 'bottom-right', inset: 2, opacity: 100 },
+      mark: { file: 'assets/mark.png', anchor: 'bottom-right', inset: 2, opacity: 100 },
       blockingQc: ['centre', 'fill'], stages: { separation: 'editor', tone: 'none' },
     };
     const approvedCropAnchors = { [hash(photo)]: { reference: 'shop', sourceX: 0.5, sourceY: 0.39, outputX: 0.43, outputY: 0.48, scale: 0.82, allowPadding: true } };
-    await writeFile(specFile, JSON.stringify({ ...spec, framing: { ...spec.framing, approvedCropAnchors } }));
+    await writeFile(specFile, JSON.stringify({ ...spec, sizes: [...spec.sizes, { name: 'mini', width: 48, height: 40 }], framing: { ...spec.framing, approvedCropAnchors } }));
     const run = await cli(out, [], specFile, listings, assets);
     expect(run.stderr).toBe('');
     const [front, other] = (await read(out)).rows;
     expect(front).toMatchObject({ approvedForRelease: false, status: 'held' });
-    expect(front!.outputs.map(output => output.size)).toEqual(['shop', 'narrow', 'portrait']);
-    const [shop, narrow, portrait] = front!.outputs;
+    expect(front!.outputs.map(output => output.size)).toEqual(['shop', 'narrow', 'portrait', 'mini']);
+    const [shop, narrow, portrait, mini] = front!.outputs;
     expect(shop!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
     expect(portrait!.evidence).toMatchObject({ cropAnchor: { mode: 'linked', transform: { scale: 0.82 * (180 / 160) } }, mark: expect.anything(), qualification: { verdict: 'pass' } });
     expect(narrow!.evidence).toMatchObject({ cropAnchor: { mode: 'independent', reason: 'product-margins' } });
     expect(narrow!.evidence).not.toHaveProperty('mark');
+    expect(mini!.evidence).toMatchObject({ cropAnchor: { mode: 'independent', reason: 'mark-clearance' } });
+    expect(mini!.evidence).not.toHaveProperty('mark');
     expect(front!.exceptions).toEqual(expect.arrayContaining([
       expect.objectContaining({ reason: 'crop-anchor:product-margins', blocking: true, evidence: expect.objectContaining({ size: 'narrow' }) }),
       expect.objectContaining({ reason: 'crop-anchor:mark-clearance', blocking: true, evidence: expect.objectContaining({ size: 'narrow' }) }),
