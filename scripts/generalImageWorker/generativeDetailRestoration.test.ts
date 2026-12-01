@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { composePaidCarrierResult } from './composePaidCarrierResult';
 import { GENERATIVE_DETAIL_RESTORATION_VERSION, classifyDetailRestorationIntent, generativePreservationMode, isNoSourceRestoreIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
 
 const size = 256;
@@ -416,4 +417,39 @@ it('restores missing exterior grain for every no-source intent without copying t
     expect(collateral).toBe(0);
   }
   console.info(`restoreGenerativeDetail reached=${reached} triggered=${triggered} adversarialRejected=${touching.length * reached}`);
+});
+
+it('retains removal grain through paid carrier admission and inward lock without a provider call', () => {
+  let seed = 229;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000 - 0.5;
+  };
+  const source = fill(new Uint8Array(size * size * 4), 0, size, () => {
+    const value = 138 + Math.round(9 * (random() + random() + random() + random()));
+    return [value, value, value, 255];
+  });
+  const frame = source.slice(), mask = new Uint8Array(source.length);
+  const inside = region((x, y) => x >= 64 && x < 192 && y >= 64 && y < 192);
+  const core = region((x, y) => x >= 80 && x < 176 && y >= 80 && y < 176);
+  for (const o of inside) {
+    mask[o + 3] = 255;
+    frame.set([138, 138, 138, 255], o);
+  }
+  for (const o of core) source.set([189, 58, 76, 255], o);
+  let checkpoints = 0;
+  const result = composePaidCarrierResult({
+    source, frame, mask, width: size, height: size, target: { source, mask, width: size, height: size },
+    focus: null, fullFrame: true, regionalPatch: true, gateMode: 'off', targetRects: null, prompt: 'Remove the red decal.',
+    checkpoint: () => { checkpoints++; },
+  });
+  expect(checkpoints).toBe(1);
+  expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
+  expect(result.measurements.hallucinationChecksRun).toBe(1);
+  const levels = new Set(core.map(o => result.pixels[o]));
+  expect(levels.size).toBeGreaterThan(8);
+  expect(core.every(o => result.pixels[o] === result.pixels[o + 1] && result.pixels[o] === result.pixels[o + 2])).toBe(true);
+  const outside = all.filter(o => mask[o + 3] === 0);
+  expect(exactShare(result.pixels, source, outside)).toBe(1);
+  console.info(`paid carrier reached=${checkpoints} triggered=${levels.size} adversarialRejected=${outside.length}`);
 });
