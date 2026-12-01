@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-import { offlinePreloadPlugin } from './sw-build';
+import { offlinePreloadPlugin, rewriteServiceWorkerVersion } from './sw-build';
 
 interface CacheQueryEvent {
   data: { type: string; urls: unknown };
@@ -14,7 +14,11 @@ function workerQuery(cached: ReadonlySet<string>) {
   const match = vi.fn(async (url: string) => cached.has(url) ? { status: 200 } : undefined);
   const open = vi.fn(async () => ({ match }));
   runInNewContext(readFileSync('public/sw.js', 'utf8'), {
-    self: { addEventListener: (type: string, handler: (event: CacheQueryEvent) => void) => handlers.set(type, handler), location: { origin: 'https://editor.test' } },
+    self: {
+      addEventListener: (type: string, handler: (event: CacheQueryEvent) => void) => handlers.set(type, handler),
+      location: { origin: 'https://editor.test' },
+      registration: { scope: 'https://editor.test/' },
+    },
     caches: { open }, URL,
   });
   return {
@@ -34,7 +38,7 @@ describe('worker preload cache query', () => {
   it('admits only complete closures in the active cache, with the same Vary policy as fetch', async () => {
     const worker = workerQuery(new Set([url]));
     expect(await worker.query([url])).toHaveBeenCalledWith(true);
-    expect(worker.open).toHaveBeenCalledWith('gimpshop-dev');
+    expect(worker.open).toHaveBeenCalledWith(`gimpshop-shell:${encodeURIComponent('https://editor.test/')}:gimpshop-dev`);
     expect(worker.match).toHaveBeenCalledWith(url, { ignoreVary: true });
     expect(await worker.query([url, 'https://editor.test/agent-lazy/run.js'])).toHaveBeenCalledWith(false);
   });
@@ -134,18 +138,34 @@ describe('Vite preload integration', () => {
 });
 
 describe('worker activation', () => {
-  it('drops older deploy caches but keeps downloaded model files', async () => {
+  it('drops only obsolete build caches in the worker’s own scope', async () => {
     const handlers = new Map<string, (event: { waitUntil: (promise: Promise<void>) => void }) => void>();
-    const deleted: string[] = [];
-    runInNewContext(readFileSync('public/sw.js', 'utf8'), {
+    const scope = 'https://editor.test/photos/';
+    const version = 'gimpshop-ff38c6b62';
+    const active = `gimpshop-shell:${encodeURIComponent(scope)}:${version}`;
+    const obsolete = `gimpshop-shell:${encodeURIComponent(scope)}:gimpshop-de063aadd`;
+    const keys = new Set([
+      active,
+      obsolete,
+      'catalogue-viewer-test-offline-v1',
+      'gimpshop-local-models-v1',
+      'gimpshop-de063aadd',
+      `gimpshop-shell:${encodeURIComponent('https://editor.test/photos/archive/')}:gimpshop-de063aadd`,
+      `gimpshop-shell:${encodeURIComponent('https://editor.test/')}:gimpshop-dev`,
+    ]);
+    const remove = vi.fn(async (key: string) => keys.delete(key));
+    const claim = vi.fn(async () => undefined);
+    const worker = rewriteServiceWorkerVersion(readFileSync('public/sw.js', 'utf8'), version);
+    runInNewContext(worker, {
       self: { addEventListener: (type: string, handler: (event: { waitUntil: (promise: Promise<void>) => void }) => void) => handlers.set(type, handler),
-        location: { origin: 'https://editor.test' }, clients: { claim: async () => undefined } },
-      caches: { keys: async () => ['gimpshop-dev', 'gimpshop-old-build', 'gimpshop-local-models-v1'], delete: async (key: string) => { deleted.push(key); return true; } },
-      URL,
+        registration: { scope }, clients: { claim } },
+      caches: { keys: async () => [...keys], delete: remove },
     });
-    let pending: Promise<void> = Promise.resolve();
-    handlers.get('activate')?.({ waitUntil: (promise) => { pending = promise; } });
-    await pending;
-    expect(deleted).toEqual(['gimpshop-old-build']);
+    const activate = handlers.get('activate');
+    if (!activate) throw new Error('Expected a worker activation handler');
+    await new Promise<void>((resolve) => activate({ waitUntil: resolve }));
+    expect(claim).toHaveBeenCalledOnce();
+    expect(keys.has('catalogue-viewer-test-offline-v1')).toBe(true);
+    expect(remove.mock.calls).toEqual([[obsolete]]);
   });
 });
