@@ -323,15 +323,48 @@
           4000
         ],
         "source": "p17fix native-51 archive",
-        "mergedIdentity": "pending",
+        "mergedIdentity": "Exact input and native Keep RGBA match",
         "observed": "Red text is removed. Fine texture softens in the repair at 1:1."
       }
     },
     "bankIdentity": {
-      "status": "pending",
+      "status": "passed",
       "expectedAllowList": [],
       "initialCombinedAttempt": "Both arms timed out after T4.",
-      "initialV1Retry": "A sandbox exited 137 during the retained prelude before the planted bank."
+      "initialV1Retry": "A sandbox exited 137 during the retained prelude before the planted bank.",
+      "v1": {
+        "cases": 52,
+        "delivered": 52,
+        "pixelMetricRegressions": {
+          "ink": 0,
+          "shadow": 0,
+          "outsideMark": 0,
+          "ghost": 0
+        },
+        "exactPreviewAndKeep": 52,
+        "archivedMainReceiptSha256": "e1d2d45d7a1029888f616bfc489b4f7f15966f546ce2ae52a7cbaf846608699c"
+      },
+      "physicsV2": {
+        "cases": 28,
+        "delivered": 28,
+        "pixelMetricRegressions": {
+          "ink": 0,
+          "shadow": 0,
+          "outsideMark": 0,
+          "ghost": 0
+        },
+        "exactPreviewAndKeep": 28,
+        "archivedMainReceiptSha256": "e1d2d45d7a1029888f616bfc489b4f7f15966f546ce2ae52a7cbaf846608699c"
+      },
+      "archiveSource": "The before arm of the archived comparison pinned to 40bf5141d and the main worker image.",
+      "identityAllowList": [],
+      "initialV2Retry": "Main sandbox exited 137 after v2-r05. The full candidate arm completed and was captured before comparison cleanup.",
+      "recovery": "Paired fresh candidate digests to the recorded main arm using exact source, input digests, and the v2 bank manifest.",
+      "catalogue": {
+        "savedLooks": 30,
+        "rolePrograms": 30,
+        "different": 0
+      }
     }
   },
   "attackIdentity": {
@@ -702,6 +735,8 @@
     "browser-native-detail.png": "ebea1ec131bddf93ed079a082cad5b2fdb259ae84f35d923f50894a16603ed9f",
     "browser-wordmark-detail.png": "813c9f8d42e51bfe08b48635ff74276778d3cfe5968cd576ef1e332e711f8196",
     "browser-letters-detail.png": "39dff7703fee0131aa962ba764b4cd3f219bb0f748c278779aa1ea4a8624471f",
-    "browser-donor-detail.png": "50667f664950d7cf5101968cbc2ea54816465b64a90179950a893f48ca71f28d"
+    "browser-donor-detail.png": "50667f664950d7cf5101968cbc2ea54816465b64a90179950a893f48ca71f28d",
+    "identity-v1.json": "75eb1f3c5f864d35606b200c8ceb09f42ad5f8e5d5497ec2902c223bf3432260",
+    "identity-v2.json": "13794c908edb6cbbd10f021f0edb368974e23320a0bcf1fef7b6f1538d9bd2ec"
   }
 }
