@@ -1,5 +1,6 @@
 import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { exportMetadataHasValues, formatCarriesExportMetadata, type ExportMetadata } from '@/lib/export/metadata';
 import type { ExportBackground } from '@/lib/export/summary';
 import {
@@ -51,10 +52,10 @@ export function buildExportFormatSetPlan(input: {
   maxBytes?: number;
   metadata: ExportMetadata;
   quality: number;
-  repeatLongEdge?: { pixels: number; scale: number };
+  scope: ExportScope;
   squareSize?: number;
   metadataPolicy?: ExportMetadataPolicy;
-  sizes: readonly (ExportSizeTarget & { included: boolean })[];
+  sizes: readonly (ExportSizeTarget & { included: boolean; repeatLongEdge?: number })[];
   width: number | null;
 }): {
   targets: ExportFileDescriptor[];
@@ -80,7 +81,7 @@ export function buildExportFormatSetPlan(input: {
         fileName: exportTargetFileName(input.fileName, format, size, input.sizes.length),
         width: input.squareSize ?? dimensions.width ?? 1, height: input.squareSize ?? dimensions.height ?? 1,
         ...(input.squareSize !== undefined ? { squareSize: input.squareSize } : {}),
-        ...(input.repeatLongEdge?.scale === size.scale ? { repeatLongEdge: input.repeatLongEdge.pixels } : {}),
+        ...(input.scope === 'document' && size.repeatLongEdge !== undefined ? { repeatLongEdge: size.repeatLongEdge } : {}),
         ...(input.metadataPolicy ? { metadataPolicy: input.metadataPolicy } : {}),
         background, bitDepth: input.bitDepth, format,
         ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),

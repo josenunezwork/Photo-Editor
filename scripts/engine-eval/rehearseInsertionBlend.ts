@@ -1,0 +1,543 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstat, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
+import jpeg from 'jpeg-js';
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import type { LayerProgram, MatteExpr, PartAtlas, PixelRect, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { parseGeneralImageLayerSourceRequest } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
+import { runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
+import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { deltaE2000Srgb8, srgbLuma709 } from '@/lib/marketplace/color';
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
+import { GENERAL_IMAGE_HOST_PYTHON_SHA256, prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
+import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
+import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
+
+const exec = promisify(execFile);
+const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+const families = ['surface-graphic-add', 'mark-replace', 'cutout-composite-blend', 'layer-paste-harmonize'] as const;
+const routes = ['assetSource', 'ground-composite', 'studio-shadow', 'match-reference-look', 'masked-tone'] as const;
+type Family = typeof families[number];
+type Route = typeof routes[number];
+type Split = 'fit' | 'test';
+type Point = readonly [number, number];
+type Span = readonly [number, number];
+interface Item {
+  readonly id: string;
+  readonly family: Family;
+  readonly split: Split;
+  readonly regime: 'vendor' | 'native';
+  readonly file: string;
+  readonly sha256: string;
+  readonly sourceSha256: string;
+  readonly layout: Readonly<Record<string, Span>>;
+  readonly parameters: {
+    readonly corners?: readonly Point[];
+    readonly assetFitBox?: readonly [number, number, number, number];
+    readonly exposureEv?: number;
+  };
+}
+interface Manifest extends Size {
+  readonly schema: 1;
+  readonly assetWidth: number;
+  readonly assetHeight: number;
+  readonly cases: readonly Item[];
+}
+
+const forbidden = /holdout|heldout|held[-_]out|engine-baselines/iu;
+const pathCounts = { reached: 0, admitted: 0, rejected: 0 };
+function rejectForbidden(path: string) {
+  if (!forbidden.test(path)) return;
+  pathCounts.rejected++;
+  throw new Error('Insertion replay accepts development paths only.');
+}
+
+async function developmentPath(raw: string, newFile = false): Promise<string> {
+  pathCounts.reached++;
+  rejectForbidden(raw);
+  let path = resolve(raw);
+  for (let redirects = 0; redirects < 40; redirects++) {
+    rejectForbidden(path);
+    const parts = path.split(sep).filter(Boolean);
+    let current: string = sep;
+    let redirected = false;
+    for (const [index, part] of parts.entries()) {
+      const parent = current;
+      current = join(parent, part);
+      const info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+        if (newFile && index === parts.length - 1 && error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (!info?.isSymbolicLink()) {
+        if (newFile && index === parts.length - 1 && info) throw new Error('Receipt destination already exists.');
+        continue;
+      }
+      const link = await readlink(current);
+      rejectForbidden(link);
+      if (newFile && index === parts.length - 1) throw new Error('Receipt destination already exists.');
+      path = resolve(isAbsolute(link) ? link : resolve(parent, link), ...parts.slice(index + 1));
+      redirected = true;
+      break;
+    }
+    if (redirected) continue;
+    const actual = newFile ? join(await realpath(dirname(path)), parts.at(-1)!) : await realpath(path);
+    rejectForbidden(actual);
+    pathCounts.admitted++;
+    return actual;
+  }
+  throw new Error('Too many development path redirects.');
+}
+
+function readManifest(data: Buffer): Manifest {
+  const manifest = JSON.parse(data.toString('utf8')) as Manifest;
+  if (manifest.schema !== 1 || manifest.width !== 320 || manifest.height !== 256
+    || manifest.assetWidth !== 96 || manifest.assetHeight !== 48 || manifest.cases.length !== 160) {
+    throw new Error('Expected the 160-case insertion blend bank.');
+  }
+  const ids = new Set<string>();
+  const photoSplits = new Map<string, Split>();
+  const counts = new Map<string, number>();
+  for (const item of manifest.cases) {
+    if (!/^\d{2}-(surface-graphic-add|mark-replace|cutout-composite-blend|layer-paste-harmonize)-[0-3]$/u.test(item.id)
+      || item.file !== `${item.id}.bin` || ids.has(item.id) || !families.includes(item.family)
+      || !item.id.includes(item.family) || !['fit', 'test'].includes(item.split)
+      || !['vendor', 'native'].includes(item.regime) || !/^[a-f0-9]{64}$/u.test(item.sourceSha256)) {
+      throw new Error('Invalid insertion blend case registration.');
+    }
+    if (photoSplits.has(item.sourceSha256) && photoSplits.get(item.sourceSha256) !== item.split) {
+      throw new Error('An insertion blend source crossed splits.');
+    }
+    photoSplits.set(item.sourceSha256, item.split);
+    ids.add(item.id);
+    const cell = `${item.split}/${item.regime}/${item.family}`;
+    counts.set(cell, (counts.get(cell) ?? 0) + 1);
+  }
+  if (counts.size !== 16 || [...counts.values()].some(count => count !== 10)) {
+    throw new Error('The insertion bank must be balanced by split, size regime and family.');
+  }
+  return manifest;
+}
+
+function openPacket(packet: Buffer, item: Item, size: Size) {
+  if (digest(packet) !== item.sha256) throw new Error(`Checksum mismatch for ${item.id}.`);
+  const pixels = size.width * size.height;
+  const bytes = (name: string, length: number): Uint8Array => {
+    if (!Object.hasOwn(item.layout, name)) throw new Error(`Missing ${name} for ${item.id}.`);
+    const [offset, storedLength] = item.layout[name]!;
+    if (!Number.isSafeInteger(offset) || offset < 0 || storedLength !== length || offset + length > packet.length) {
+      throw new Error(`Invalid ${name} extent for ${item.id}.`);
+    }
+    // Engine rasters rely on Uint8Array#slice making a copy. Buffer#slice
+    // would alias the original packet and invalidate before/after scoring.
+    return new Uint8Array(packet.buffer, packet.byteOffset + offset, length);
+  };
+  return {
+    raster: (name: string, shape = size): RgbaImage => ({ ...shape, data: bytes(name, shape.width * shape.height * 4) }),
+    mask: (name: string) => bytes(name, pixels),
+    optionalMask: (name: string) => Object.hasOwn(item.layout, name) ? bytes(name, pixels) : null,
+  };
+}
+type Packet = ReturnType<typeof openPacket>;
+
+function cropMask(mask: Uint8Array, width: number, roi?: PixelRect): Uint8Array {
+  if (!roi) return mask;
+  const out = new Uint8Array(roi.width * roi.height);
+  for (let y = 0; y < roi.height; y++) {
+    const offset = (roi.y + y) * width + roi.x;
+    out.set(mask.subarray(offset, offset + roi.width), y * roi.width);
+  }
+  return out;
+}
+
+function atlasFor(size: Size, parts: Readonly<Record<string, Uint8Array>>): PartAtlas {
+  return {
+    workingSize: size, nativeSize: size, listParts: () => Object.keys(parts), listPicks: () => [],
+    isReliable: ref => 'part' in ref && Object.hasOwn(parts, ref.part),
+    getMask: (ref, _grid, roi) => 'part' in ref && Object.hasOwn(parts, ref.part)
+      ? cropMask(parts[ref.part]!, size.width, roi) : null,
+  };
+}
+
+// Runs the prepared closed worker program against in-memory assets. The
+// rehearsal has no model, remote service, or Docker qualification dependency.
+const python = `
+import base64, json, sys
+import numpy as np
+
+request = json.load(sys.stdin)
+images = {
+    a["id"]: np.frombuffer(base64.b64decode(a["rgbaBase64"]), np.uint8).reshape(a["height"], a["width"], 4).copy()
+    for a in request["assets"]
+}
+source = next(a["id"] for a in request["assets"] if a["role"] == "source")
+namespace = {}
+exec(compile(request["program"], "<insertion-truth-worker>", "exec"), namespace)
+result = namespace["edit"](images, {"sourceAssetId": source})
+pixels = np.ascontiguousarray(result["pixels"], dtype=np.uint8)
+h, w, _ = pixels.shape
+json.dump({
+    "kind": "candidate",
+    "pixels": {"width": w, "height": h, "rgbaBase64": base64.b64encode(pixels).decode("ascii")},
+    "report": {"summary": result["summary"], "measurements": {k: float(v) for k, v in result["measurements"].items()}},
+}, sys.stdout, allow_nan=False)
+`;
+
+const routeCalls = {
+  assetSource: 0, workerRequests: 0, workerPrograms: 0, workerGroundApplied: 0,
+  studioShadow: 0, studioLook: 0, toneReferenceReads: 0, maskedTone: 0,
+};
+const compute: GeneralImageComputeRunner = {
+  available: async () => true,
+  cancel: async () => {},
+  qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
+    imageId: `sha256:${'0'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+  }),
+  async experiment(request, signal): Promise<GeneralImageExperimentOutcome> {
+    if (!parseGeneralImageExperimentRequest(request)) throw new Error('Worker experiment request failed protocol validation.');
+    const prepared = prepareGeneralImageProgram(request.program);
+    if (!prepared) throw new Error('Could not pack the ground-composite program.');
+    routeCalls.workerPrograms++;
+    const child = exec('python3.11', ['-I', '-c', python], {
+      signal, maxBuffer: 4 * 1024 * 1024,
+      env: { PATH: process.env.PATH, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
+    });
+    child.child.stdin!.on('error', () => {});
+    child.child.stdin!.end(JSON.stringify({ program: prepared.program, assets: request.assets }));
+    const { stdout } = await child;
+    return JSON.parse(stdout) as GeneralImageExperimentOutcome;
+  },
+};
+
+function localGroundSource(source: RgbaImage, taskId: string, signal: AbortSignal) {
+  const pixels = encodeGeneralImagePixels(source.width, source.height, source.data);
+  if (!pixels) throw new Error('Could not encode the ground-composite source.');
+  const input = { ...pixels, id: 'input', name: 'Insertion truth crop', role: 'source' as const };
+  const unavailable = async (): Promise<never> => { throw new Error('Only local ground-composite is registered.'); };
+  const worker: GeneralImageWorkerPort = {
+    status: unavailable, propose: unavailable, imageEdit: unavailable, experiment: unavailable, cancel: unavailable,
+    async runLayerSource(request, workerSignal) {
+      if (!parseGeneralImageLayerSourceRequest(request) || request.kind !== 'ground-composite') {
+        throw new Error('Unexpected or invalid ground-composite request.');
+      }
+      routeCalls.workerRequests++;
+      const result = await executeWorkerLayerSource(request, compute, workerSignal);
+      if (result.kind === 'pixels' && result.measurements.groundApplied === 1) routeCalls.workerGroundApplied++;
+      return result;
+    },
+  };
+  return createGeneralImageProgramWorkerSources(worker, {
+    source: input, workingBytes: source.data, nativeSize: source, assets: [input],
+    layerSources: ['ground-composite'], sceneModel: null, taskId, signal, dispatchGenerativeSource: unavailable,
+  });
+}
+
+function percentile95(values: number[]): number | null {
+  if (!values.length) return null;
+  values.sort((a, b) => a - b);
+  return values[Math.ceil(.95 * values.length) - 1]!;
+}
+
+function placementError(item: Item, asset: Size): number | null {
+  const { corners, assetFitBox } = item.parameters;
+  if (!corners || !assetFitBox) return null;
+  const [left, top, right, bottom] = assetFitBox;
+  const width = right - left;
+  const height = bottom - top;
+  // The asset Source exposes pixels only. Recover its contain rectangle from
+  // the supplied slot and asset dimensions, without inferring it from RGB.
+  const scale = Math.min(width / asset.width, height / asset.height);
+  const w = Math.floor(asset.width * scale);
+  const h = Math.floor(asset.height * scale);
+  const x = left + Math.floor((width - w) / 2);
+  const y = top + Math.floor((height - h) / 2);
+  const fitted = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] as const;
+  return Math.max(...corners.map(([u, v], i) => Math.hypot(u - fitted[i]![0], v - fitted[i]![1])));
+}
+
+function encodedSpill(source: RgbaImage, image: RgbaImage, protect: Uint8Array) {
+  const roundTrip = (raster: RgbaImage) => jpeg.decode(jpeg.encode({
+    width: raster.width, height: raster.height, data: Buffer.from(raster.data),
+  }, 90).data).data;
+  const before = roundTrip(source);
+  const after = roundTrip(image);
+  let pixels = 0;
+  for (let i = 0; i < protect.length; i++) {
+    if (!protect[i]) continue;
+    const p = i * 4;
+    if (source.data[p] !== image.data[p] || source.data[p + 1] !== image.data[p + 1]
+      || source.data[p + 2] !== image.data[p + 2]) continue;
+    if (before[p] !== after[p] || before[p + 1] !== after[p + 1] || before[p + 2] !== after[p + 2]) pixels++;
+  }
+  return pixels;
+}
+
+function score(
+  source: RgbaImage, image: RgbaImage, truth: RgbaImage,
+  masks: { allowed: Uint8Array; inside: Uint8Array; protect: Uint8Array | null; halo: Uint8Array | null;
+    shadow: Uint8Array | null; grain: Uint8Array | null },
+) {
+  if (image.data.length !== truth.data.length || image.width !== truth.width || image.height !== truth.height) {
+    throw new Error('Candidate changed the truth grid.');
+  }
+  const { width, height } = truth;
+  const { allowed, inside, protect, halo, shadow, grain } = masks;
+  const base = source.data;
+  const expected = truth.data;
+  const actual = image.data;
+  const deltaE: number[] = [];
+  const steps: number[] = [];
+  let insideError = 0, inputError = 0, insideCount = 0, haloError = 0, haloCount = 0, shadowError = 0, shadowCount = 0;
+  let outsideMax = 0, protectedMax = 0, alphaMax = 0, observedBand = 0, expectedBand = 0;
+  const luma = (data: Uint8Array, i: number) => srgbLuma709(data[4 * i]!, data[4 * i + 1]!, data[4 * i + 2]!);
+  for (let i = 0; i < allowed.length; i++) {
+    const p = 4 * i;
+    const r = actual[p]!, g = actual[p + 1]!, b = actual[p + 2]!;
+    const tr = expected[p]!, tg = expected[p + 1]!, tb = expected[p + 2]!;
+    const dr = r - tr, dg = g - tg, db = b - tb;
+    const abs = Math.abs(dr) + Math.abs(dg) + Math.abs(db);
+    const sourceMax = Math.max(Math.abs(r - base[p]!), Math.abs(g - base[p + 1]!), Math.abs(b - base[p + 2]!));
+    const alpha = Math.abs(actual[p + 3]! - base[p + 3]!);
+    alphaMax = Math.max(alphaMax, alpha);
+    if (!allowed[i]) outsideMax = Math.max(outsideMax, sourceMax, alpha);
+    if (protect?.[i]) protectedMax = Math.max(protectedMax, sourceMax, alpha);
+    if (inside[i]) {
+      insideError += abs;
+      inputError += Math.abs(base[p]! - tr) + Math.abs(base[p + 1]! - tg) + Math.abs(base[p + 2]! - tb);
+      insideCount++;
+      deltaE.push(abs ? deltaE2000Srgb8(tr, tg, tb, r, g, b) : 0);
+    }
+    if (halo?.[i]) {
+      haloError += dr * dr + dg * dg + db * db;
+      haloCount++;
+    }
+    if (shadow?.[i]) {
+      shadowError += abs;
+      shadowCount++;
+    }
+    const x = i % width;
+    const y = Math.floor(i / width);
+    if (x < width - 1 && Boolean(inside[i]) !== Boolean(inside[i + 1])) {
+      steps.push(Math.abs(luma(actual, i + 1) - luma(actual, i) - (luma(expected, i + 1) - luma(expected, i))));
+    }
+    if (y < height - 1 && Boolean(inside[i]) !== Boolean(inside[i + width])) {
+      steps.push(Math.abs(luma(actual, i + width) - luma(actual, i) - (luma(expected, i + width) - luma(expected, i))));
+    }
+    if (grain?.[i] && x > 0 && x < width - 1 && y > 0 && y < height - 1) {
+      const residual = (data: Uint8Array) => luma(data, i)
+        - (luma(data, i - 1) + luma(data, i + 1) + luma(data, i - width) + luma(data, i + width)) / 4;
+      observedBand += residual(actual) ** 2;
+      expectedBand += residual(expected) ** 2;
+    }
+  }
+  return {
+    insideRgbMae: insideCount ? insideError / (insideCount * 3) : null,
+    inputRgbMae: insideCount ? inputError / (insideCount * 3) : null,
+    insideDeltaE00P95: percentile95(deltaE), boundaryStepP95: percentile95(steps),
+    haloRms: haloCount ? Math.sqrt(haloError / (3 * haloCount)) : null,
+    shadowProfileMae: shadowCount ? shadowError / (3 * shadowCount) : null,
+    grainRatioError: expectedBand > 0 ? Math.abs(Math.sqrt(observedBand / expectedBand) - 1) : null,
+    encodedBlockProductSpillPx: protect ? encodedSpill(source, image, protect) : null,
+    outsideAuthorizedMaxDelta: outsideMax, protectedMaxDelta: protect ? protectedMax : null, alphaMaxDelta: alphaMax,
+  };
+}
+
+async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route) {
+  const source = packet.raster(route === 'studio-shadow' ? 'studio' : 'source', size);
+  const inputSha256 = digest(source.data);
+  const truth = packet.raster('truth', size);
+  const subject = packet.mask('subject');
+  const floor = packet.optionalMask('floor');
+  const shadow = packet.optionalMask('shadow');
+  const allowed = route === 'studio-shadow' ? floor!.map((value, i) => subject[i] ? 0 : value) : packet.mask('authorized');
+  const protect = route === 'studio-shadow' ? subject
+    : route === 'ground-composite' ? subject.map(value => value >= 128 ? 255 : 0) : packet.optionalMask('protected');
+  const masks = {
+    allowed, protect, shadow,
+    inside: route === 'studio-shadow' ? shadow!.map((value, i) => allowed[i] ? value : 0) : packet.mask('inside'),
+    halo: route === 'studio-shadow' ? null : packet.optionalMask('halo'),
+    grain: route === 'studio-shadow' ? null : packet.optionalMask('grain'),
+  };
+  const parts: Record<string, Uint8Array> = { 'edit-slot': allowed, 'whole-photo': new Uint8Array(subject.length).fill(255) };
+  if (floor) {
+    parts.product = subject;
+    parts.floor = floor;
+    parts.backdrop = allowed;
+  }
+  const atlas = atlasFor(size, parts);
+  const signal = AbortSignal.timeout(30_000);
+  let run: RunSourceFn = runSource;
+  let operation: Source;
+  let where: MatteExpr = { part: 'edit-slot' };
+  let asset: RgbaImage | undefined;
+  if (route === 'assetSource') {
+    asset = packet.raster('asset', assetSize);
+    run = (src, crop, alpha, ring) => {
+      routeCalls.assetSource++;
+      return runSourceWithContext(src, crop, alpha, ring, { resolveAsset: async () => asset! });
+    };
+    operation = { asset: 'truth-bank-artwork', fit: 'contain' };
+  } else if (route === 'ground-composite') {
+    operation = { op: 'ground-composite', params: {} };
+    where = { union: [{ part: 'product' }, { part: 'floor' }] };
+    run = localGroundSource(source, item.id, signal);
+  } else if (route === 'studio-shadow') {
+    operation = { op: 'studio-shadow', params: {} };
+    where = { part: 'backdrop' };
+    routeCalls.studioShadow++;
+  } else if (route === 'masked-tone') {
+    const { exposureEv } = item.parameters;
+    if (exposureEv !== 1.2 && exposureEv !== -1.2) throw new Error('Missing planted exposure offset.');
+    // A supplied EV isolates the existing exposure correction from lighting
+    // inference. Colour and grain offsets remain hidden in this control.
+    operation = { op: 'masked-tone', params: { exposureMilliEv: -1_000 * exposureEv } };
+    run = (src, crop, alpha, ring, stage) => {
+      routeCalls.maskedTone++;
+      return runSource(src, crop, alpha, ring, stage);
+    };
+  } else {
+    operation = { op: 'match-reference-look', params: {} };
+    where = { part: 'whole-photo' };
+    routeCalls.studioLook++;
+  }
+  const program: LayerProgram = {
+    programId: item.id, sourceSha256: inputSha256, steerEpoch: 0,
+    intent: [], queries: [], attempts: [], reframe: null, post: [],
+    pre: [{ id: 'insertion', kind: 'patch', where, source: operation, detail: 'none' }],
+  };
+  try {
+    const draft = await executeLayerProgram({
+      program, atlas, workingSource: source, cache: createLayerRenderCache(),
+      target: 'preview', resolveMatte: adaptResolveMatteForRunner(), runSource: run, signal,
+      writePermissionMask: { size, alpha: allowed },
+      // This strip is outside every planted paste and comes from the observed
+      // input. The tone solver never receives the answer or the planted gains.
+      readToneReference: route === 'match-reference-look'
+        ? () => {
+          routeCalls.toneReferenceReads++;
+          return { width: size.width, height: 32, data: source.data.slice(0, size.width * 32 * 4) };
+        }
+        : undefined,
+    });
+    const retained = buildLayerProgramOperationRaster(draft);
+    const publication = renderLayerProgramPublication(source, retained.programSteps!, allowed);
+    const preview = score(source, draft.raster, truth, masks);
+    const native = score(source, publication.after, truth, masks);
+    const previewSha256 = digest(draft.raster.data);
+    const nativeSha256 = digest(publication.after.data);
+    const previewChangedPixels = draft.traces.reduce((sum, trace) => sum + trace.changedPixels, 0);
+    if ((previewChangedPixels === 0) !== (previewSha256 === inputSha256)) {
+      throw new Error(`Preview change count disagrees with the saved input for ${item.id}.`);
+    }
+    return {
+      status: 'rendered' as const, preview, native, inputSha256, previewSha256, nativeSha256,
+      previewChangedPixels,
+      placementCornerPxError: asset ? placementError(item, asset) : null,
+    };
+  } catch (error) {
+    if (!(error instanceof SourceUnavailableError)) throw error;
+    return { status: 'refused' as const, reason: error.message, inputSha256,
+      inputRgbMae: score(source, source, truth, masks).inputRgbMae };
+  }
+}
+
+type Result = Awaited<ReturnType<typeof replay>>;
+type Row = Result & Pick<Item, 'id' | 'family' | 'split' | 'regime' | 'sourceSha256'> & { route: Route };
+
+function mean(values: (number | null)[]) {
+  const measured = values.filter((value): value is number => value !== null);
+  return measured.length ? measured.reduce((sum, value) => sum + value, 0) / measured.length : null;
+}
+
+function summary(rows: readonly Row[]) {
+  const grouped = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key = `${row.split}/${row.family}/${row.route}`;
+    const group = grouped.get(key) ?? [];
+    group.push(row);
+    grouped.set(key, group);
+  }
+  return [...grouped.values()].map(group => {
+    const first = group[0]!;
+    const rendered = group.filter((row): row is Extract<Row, { status: 'rendered' }> => row.status === 'rendered');
+    return {
+      split: first.split, family: first.family, route: first.route, rendered: rendered.length, cases: group.length,
+      changed: rendered.filter(row => row.previewChangedPixels > 0).length,
+      inputMae: mean(group.map(row => row.status === 'refused' ? row.inputRgbMae : row.preview.inputRgbMae)),
+      previewMae: mean(rendered.map(row => row.preview.insideRgbMae)),
+      nativeMae: mean(rendered.map(row => row.native.insideRgbMae)),
+      maxOutside: rendered.length ? Math.max(...rendered.flatMap(row => [
+        row.preview.outsideAuthorizedMaxDelta, row.native.outsideAuthorizedMaxDelta,
+      ])) : null,
+      previewNativeDigestMatches: rendered.filter(row => row.previewSha256 === row.nativeSha256).length,
+    };
+  }).sort((a, b) => `${a.split}${a.family}${a.route}`.localeCompare(`${b.split}${b.family}${b.route}`));
+}
+
+async function main() {
+  const [bankArg, receiptArg, ...extra] = process.argv.slice(2);
+  if (!bankArg || !receiptArg || extra.length) throw new Error('Supply the insertion bank directory and receipt path.');
+  const bank = await developmentPath(bankArg);
+  const receipt = await developmentPath(receiptArg, true);
+  if (dirname(receipt) === bank && /^(?:manifest\.json|.+\.bin)$/u.test(receipt.split(sep).at(-1)!)) {
+    throw new Error('Receipt must not replace a truth bank input.');
+  }
+  const manifestPath = await developmentPath(join(bank, 'manifest.json'));
+  if (manifestPath !== join(bank, 'manifest.json')) throw new Error('Manifest escaped the insertion bank.');
+  const manifestBytes = await readFile(manifestPath);
+  const manifest = readManifest(manifestBytes);
+  const repo = resolve(import.meta.dirname, '../..');
+  const git = async (args: string[]) => (await exec('git', args, { cwd: repo })).stdout.trim();
+  const head = await git(['rev-parse', 'HEAD']);
+  const mainRevision = await git(['rev-parse', 'origin/main']);
+  const enginePaths = ['src', 'scripts/generalImageWorker', 'package.json', 'package-lock.json'];
+  const dirty = await git(['status', '--porcelain', '--', ...enginePaths]);
+  if (dirty) throw new Error('Commit engine code before collecting a revision-bound receipt.');
+  const engineDiff = await git(['diff', '--name-only', mainRevision, 'HEAD', '--', ...enginePaths]);
+  const size = { width: manifest.width, height: manifest.height };
+  const assetSize = { width: manifest.assetWidth, height: manifest.assetHeight };
+  const rows: Row[] = [];
+  for (const item of manifest.cases) {
+    const file = await developmentPath(join(bank, item.file));
+    if (file !== join(bank, item.file)) throw new Error('Case packet escaped the insertion bank.');
+    const bytes = await readFile(file);
+    const packet = openPacket(bytes, item, size);
+    const primary = item.family === 'cutout-composite-blend' ? 'ground-composite'
+      : item.family === 'layer-paste-harmonize' ? 'match-reference-look' : 'assetSource';
+    const caseRoutes: Route[] = item.family === 'cutout-composite-blend' ? [primary, 'studio-shadow']
+      : item.family === 'layer-paste-harmonize' ? [primary, 'masked-tone'] : [primary];
+    const { id, family, split, regime, sourceSha256 } = item;
+    for (const route of caseRoutes) {
+      const result = await replay(item, packet, size, assetSize, route);
+      if (digest(packet.raster(route === 'studio-shadow' ? 'studio' : 'source').data) !== result.inputSha256
+        || digest(bytes) !== item.sha256) throw new Error(`Replay mutated the saved input for ${id}.`);
+      rows.push({ id, family, split, regime, sourceSha256, route, ...result });
+    }
+  }
+  const table = summary(rows);
+  const label = engineDiff ? 'candidate' : 'main';
+  console.log(`${label} ${label === 'main' ? mainRevision : head}, bank ${digest(manifestBytes)}`);
+  console.table(table);
+  console.log(JSON.stringify({ routeCalls, paths: pathCounts }));
+  await writeFile(receipt, JSON.stringify({
+    schema: 1, label, head, mainRevision, engineDiff: engineDiff ? engineDiff.split('\n') : [],
+    bankSha256: digest(manifestBytes), workerHelperSha256: GENERAL_IMAGE_HOST_PYTHON_SHA256,
+    routeCalls, paths: pathCounts, table, rows,
+  }, null, 2) + '\n', { flag: 'wx' });
+}
+
+try {
+  await main();
+} catch (error) {
+  if (pathCounts.rejected) console.error(JSON.stringify({
+    reached: pathCounts.reached, triggered: pathCounts.rejected, adversarialRejected: pathCounts.rejected,
+  }));
+  throw error;
+}

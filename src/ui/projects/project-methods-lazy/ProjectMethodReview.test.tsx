@@ -688,9 +688,34 @@ it('names the section after the kept photos once every result has been kept', as
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
   const kept = await screen.findByRole('region', { name: COPY.keptSection(2) });
   expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
-  await footer.findByText(COPY.bulkKeepSummary(2, 2, 0, 0));
+  await footer.findByText(COPY.keptCount(2, 2));
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
   expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+});
+
+it('includes individually kept photos in the settled total after keeping the rest in bulk', async () => {
+  await capacityJob([0, 1, 2]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  keep.mockImplementation(async (_jobId, ordinals, _ports, notify) => {
+    const onResult = notify as (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>;
+    for (const [index, ordinal] of ordinals.entries()) {
+      items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+      await onResult(ordinal, 'kept', index + 1);
+    }
+    return ordinals.map(() => 'kept');
+  });
+  const footer = renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  fireEvent.click(await within(card).findByRole('button', { name: COPY.keep }));
+  await footer.findByText(COPY.keptCount(1, 3));
+
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
+  fireEvent.click(bulk);
+  await waitFor(() => expect(footer.getByRole('button', { name: COPY.done })).toHaveProperty('disabled', false));
+  await footer.findByText(COPY.keptCount(3, 3));
+  expect(keep.mock.calls.map(([, ordinals]) => ordinals)).toEqual([[0], [1, 2]]);
+  expect(footer.getByRole('button', { name: COPY.undoAllKept(3) })).toBeTruthy();
 });
 
 it('shows a determinate progress bar and Stop button during multi-photo Keep All Ready and halts cleanly between photos', async () => {

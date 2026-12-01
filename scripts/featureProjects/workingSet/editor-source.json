@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1b52dfbae3a32f6207a459cb9cf1ef1ce6356d39",
-  "editorRevision": "1b52dfbae3a32f6207a459cb9cf1ef1ce6356d39",
+  "qualifiedBase": "cacb54b452025ff6388e5ff6daec9ee6bc6540af",
+  "editorRevision": "cacb54b452025ff6388e5ff6daec9ee6bc6540af",
   "files": [
     {
       "path": "index.html",
@@ -10576,8 +10576,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "5952cf4e54f0edc531f3dbfbf45bfebf3e0179cbc31bc348a1d6842b102958af",
-      "bytes": 107664
+      "sha256": "4adc8d9bc1b20cf1dab2bc312e23a1930553961da8642df3dc7117731d92505d",
+      "bytes": 107748
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -10641,8 +10641,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskWorkspaceFrame.tsx",
-      "sha256": "3f917c922c77d0af90952d5ade87ec458b1df3b17047aa59dc4c6911e181490e",
-      "bytes": 7713
+      "sha256": "44ae6f2ac02b513762dbd989b703bef0cb6a3157cbdd857301c30e41cffd75ee",
+      "bytes": 7916
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview.tsx",
@@ -13686,8 +13686,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "7e85738e75fc5754e845538f93d8886fb116335884d106f0f52f4033b4e90067",
-      "bytes": 129495
+      "sha256": "8cc8b321f2a233d4e9938e006908149425c6ae6855ca08da516a52502cfdcbc0",
+      "bytes": 129469
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -13711,8 +13711,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
-      "sha256": "c75e39b3d6ed6d1cd678fbb79914c99aedaf3bf04e55eb02cce5f577d01cca9c",
-      "bytes": 16296
+      "sha256": "ecdb03ed62f953ba749a9a2f2a22f3b32f5a8c8d3509e89d30f9d30eae64e4f0",
+      "bytes": 16383
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
@@ -13976,8 +13976,8 @@
     },
     {
       "path": "src/ui/dialogs/exportFormatSetModel.ts",
-      "sha256": "3dd8c4d6f7e2c1736e7cf0f943f805fc7c2a63f365e86ad49e3287c7e2f5e8b9",
-      "bytes": 5098
+      "sha256": "fe68bb765b9fa7edb92a6a49b387061b8749542be26273f8a4aee4c2ccc7da9c",
+      "bytes": 5173
     },
     {
       "path": "src/ui/dialogs/exportMoreOptions.ts",
@@ -14026,8 +14026,8 @@
     },
     {
       "path": "src/ui/dialogs/exportWorkspaceModel.ts",
-      "sha256": "592489b07bb694dc2c28544988d4ef90de1bedc18b3696db26923a5d36381b5d",
-      "bytes": 8783
+      "sha256": "27b2a8d9b903ff817f484db5225530e2b748b0dfb78fd15dafbc9a73e68c908e",
+      "bytes": 8928
     },
     {
       "path": "src/ui/dialogs/layerDuplicateCopy.ts",
@@ -16101,8 +16101,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "5f01f79144abf806db8a58eefb2dd3236d54141f47df47ebd66d6c313b036ce1",
-      "bytes": 27472
+      "sha256": "927ca403fdb6855822b09d50bdabe3dcb90d9b34efe0bd8faa7f01418c9061e2",
+      "bytes": 27762
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportDelivery.ts",
@@ -16426,8 +16426,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "027854f3d552ea80db168409d3ed8e7bd25ebcc2bd8534ef08380c1a67dc452e",
-      "bytes": 80241
+      "sha256": "63ab2d0d4fc03331a3719187e6a3a817383b57f463e36d375db7a0cd10c034a4",
+      "bytes": 80362
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodShareList.tsx",
