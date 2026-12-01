@@ -98,29 +98,36 @@ export function validBaselineFraction(value: unknown): value is number {
 export function measureProductContactY(matte: Uint8Array, source: Size, box: Rect): number | null {
   const left = Math.ceil(box.x), right = Math.floor(box.x + box.width);
   const bottom = Math.floor(box.y + box.height);
-  const depth = Math.max(1, Math.ceil(box.height / 4));
-  const support = new Uint32Array(depth);
-  const firstX = new Int32Array(depth).fill(right), lastX = new Int32Array(depth).fill(left);
+  const height = bottom - Math.ceil(box.y);
+  const support = new Uint32Array(height);
+  const firstX = new Int32Array(height).fill(right), lastX = new Int32Array(height).fill(left);
+  let opaqueLeft = right, opaqueRight = left, lowest = height;
   for (let x = left; x < right; x++) {
-    for (let row = 0; row < depth; row++) {
+    for (let row = 0; row < height; row++) {
       if (matte[(bottom - row - 1) * source.width + x]! < 192) continue;
       support[row]!++;
       if (x < firstX[row]!) firstX[row] = x;
       lastX[row] = x;
+      opaqueLeft = Math.min(opaqueLeft, x);
+      opaqueRight = x;
+      lowest = Math.min(lowest, row);
       break;
     }
   }
+  if (lowest === height) return null;
+  // Soft shadow pixels can extend the full preservation bounds past the opaque search band.
+  const depth = lowest + Math.ceil((height - lowest) / 4);
   // A narrow cable or stand tip can set the full bounds but cannot supply the contact on its own.
-  const width = right - left;
+  const width = opaqueRight - opaqueLeft + 1;
   const minimumSupport = Math.max(2, Math.ceil(width * 0.15));
   const minimumFeet = Math.max(4, Math.ceil(width * 0.06));
-  const tolerance = Math.max(1, Math.round(box.height * 0.01));
+  const tolerance = Math.max(1, Math.round((height - lowest) * 0.01));
   let count = 0, weightedDepth = 0;
-  for (let row = 0; row < depth; row++) {
+  for (let row = lowest; row < depth; row++) {
     const added = support[row]!;
     count += added;
     weightedDepth += row * added;
-    if (row >= tolerance) {
+    if (row - tolerance >= lowest) {
       const dropped = support[row - tolerance]!;
       count -= dropped;
       weightedDepth -= (row - tolerance) * dropped;
@@ -128,7 +135,7 @@ export function measureProductContactY(matte: Uint8Array, source: Size, box: Rec
     if (count >= minimumSupport) return bottom - weightedDepth / count;
     if (count >= minimumFeet) {
       let first = right, last = left;
-      for (let i = Math.max(0, row - tolerance + 1); i <= row; i++) {
+      for (let i = Math.max(lowest, row - tolerance + 1); i <= row; i++) {
         first = Math.min(first, firstX[i]!);
         last = Math.max(last, lastX[i]!);
       }

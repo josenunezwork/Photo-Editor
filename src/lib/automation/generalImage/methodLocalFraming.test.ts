@@ -26,7 +26,7 @@ it('aligns bottle, flat case and tripod at the same scale while preserving the w
     expect(contact).toBe([169, 144, 163][index]);
     const centre = planLocalMethodLayout(box, source, canvas, margin)!;
     const aligned = alignApprovedBaseline(centre, 0.92, contact, margin);
-    expect(aligned.evidence).toMatchObject({ status: 'aligned', actual: 0.92 });
+    expect(aligned.evidence).toMatchObject({ status: 'aligned', actual: expect.closeTo(0.92, 10) });
     expect(aligned.transform.scale).toBe(centre.scale);
     expect(aligned.transform.translateX).toBe(centre.translateX);
     expect(aligned.transform.placedBox.top).toBeGreaterThanOrEqual(80 - 1e-6);

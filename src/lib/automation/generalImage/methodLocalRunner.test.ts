@@ -81,7 +81,7 @@ describe('local frozen method execution', () => {
     const aligned = await runLocalMethod(method, source, {}, undefined, { baseline: 0.85 });
     expect(centre.status).toBe('checks-passed');
     expect(aligned).toMatchObject({ status: 'checks-passed', candidate: { transform: { mode: 'groundline', placedBox: { bottom: 102 } } },
-      receipt: { baseline: { status: 'aligned', requested: 0.85, actual: 0.85 } } });
+      receipt: { baseline: { status: 'aligned', requested: 0.85, actual: expect.closeTo(0.85, 10) } } });
     if (centre.status !== 'checks-passed' || aligned.status !== 'checks-passed') throw new Error(aligned.receipt.failures.join(', '));
     expect(aligned.candidate.transform.scale).toBe(centre.candidate.transform.scale);
     expect(aligned.candidate.transform.placedBox.top).toBeGreaterThanOrEqual(12);
@@ -99,7 +99,7 @@ describe('local frozen method execution', () => {
     const review = await runLocalMethod(method, source, {}, undefined, options, 'review');
     const direct = await runLocalMethod(method, source, {}, undefined, options);
     if (review.status !== 'review-draft' || direct.status !== 'checks-passed') throw new Error(JSON.stringify([review.receipt.failures, direct.receipt.failures]));
-    expect(review.receipt.baseline).toMatchObject({ status: 'aligned', actual: 0.89, sourceContactY: 512 });
+    expect(review.receipt.baseline).toMatchObject({ status: 'aligned', actual: expect.closeTo(0.89, 10), sourceContactY: 512 });
     const full = await finishLocalMethodReview(review.candidate, review.receipt, method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2], {});
     if (full.status !== 'checks-passed') throw new Error(full.receipt.failures.join(', '));
     expect(full.receipt.baseline).toEqual(review.receipt.baseline);
