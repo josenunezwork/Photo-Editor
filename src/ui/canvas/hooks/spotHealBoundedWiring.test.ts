@@ -36,7 +36,8 @@ describe('bounded Spot Heal wiring', () => {
     expect(boundedSpot).toContain('session.tiles.append(diff)');
     expect(boundedSpot).not.toContain("commitRegionTileCommand('Healing brush'");
     expect(source).toContain("commitRegionTileCommand('Healing brush', healing.target, diff");
-    expect(source).toContain('healing.spacing.extend(docPoint, applyBoundedSpotHeal)');
+    expect(source).toContain('healing.spacing.extend(docPoint, (point) => healing.dabs.append(point))');
+    expect(source).toContain('healing.dabs.release(complete)');
     expect(source).toContain('healStrokeRef.current?.pointerId === event.pointerId) cancelHealStroke()');
   });
 

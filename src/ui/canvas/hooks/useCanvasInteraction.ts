@@ -123,7 +123,7 @@ import {
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
-import { healStrokeTileRects, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
@@ -3146,15 +3146,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const session = healStrokeRef.current;
     if (!session) return;
     healStrokeRef.current = null;
+    session.dabs.cancel();
+    session.retirePending?.();
     const diff = session.tiles.diff();
     if (diff.before.length) session.bridge.restoreDrawableTilesChecked!(session.target.layer.id, 'layer', diff.before, diff.after);
     dirtyRef.current = true;
   }, [dirtyRef, healStrokeRef]);
 
   useLayoutEffect(() => {
-    const unsubscribe = useEditorStore.subscribe((current) => {
+    const unsubscribe = useEditorStore.subscribe((current, previous) => {
       const session = healStrokeRef.current;
-      if (session && (current.document !== session.document || current.resourceBridge !== session.bridge || current.activeTool !== 'heal')) cancelHealStroke();
+      if (!session) return;
+      if (current.document !== session.document || current.resourceBridge !== session.bridge
+        || current.activeEditTarget !== previous.activeEditTarget) {
+        cancelHealStroke();
+      } else if ((current.activeTool !== 'heal' && current.activeTool !== previous.activeTool)
+        || (current.quickMaskActive && !previous.quickMaskActive)) {
+        // A tool change can cancel an open gesture. A released gesture already
+        // owns a History entry and must settle before the next tool starts.
+        if (session.retirePending) session.dabs.settleSync();
+        else cancelHealStroke();
+      }
     });
     return () => { unsubscribe(); cancelHealStroke(); };
   }, [cancelHealStroke, healStrokeRef]);
@@ -3330,6 +3342,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           pointerId: event.pointerId, layerId: target.layer.id, document: current.document, target, bridge: current.resourceBridge,
           cancel: cancelHealStroke,
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
+          dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
           tiles: new HealStrokeTiles(), origin: docPoint, source,
           options: { ...toolOptions },
         };
@@ -6221,8 +6234,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const healing = healStrokeRef.current;
     if (healing?.pointerId === event.pointerId) {
-      try { healing.spacing.extend(docPoint, applyBoundedSpotHeal); }
-      catch (error) { cancelHealStroke(); throw error; }
+      if (!healing.retirePending) healing.spacing.extend(docPoint, (point) => healing.dabs.append(point));
       event.preventDefault();
       return;
     }
@@ -6714,20 +6726,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       const healing = healStrokeRef.current;
       if (healing?.pointerId === event.pointerId) {
-        const diff = healing.tiles.diff();
-        flushHealRefusal();
-        healStrokeRef.current = null;
-        if (diff.before.length) {
-          try {
-            const witness = commitRegionTileCommand('Healing brush', healing.target, diff, { consumesFreshCanvas: true });
-            if (!witness) healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
-          } catch (error) {
-            if (useEditorStore.getState().document === healing.document) {
-              healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
+        const complete = () => {
+          healing.retirePending?.();
+          if (healStrokeRef.current !== healing) return;
+          const diff = healing.tiles.diff();
+          flushHealRefusal();
+          if (healStrokeRef.current !== healing) return;
+          healStrokeRef.current = null;
+          if (diff.before.length) {
+            try {
+              const witness = commitRegionTileCommand('Healing brush', healing.target, diff, { consumesFreshCanvas: true });
+              if (!witness) healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
+            } catch (error) {
+              if (useEditorStore.getState().document === healing.document) {
+                healing.bridge.restoreDrawableTilesChecked!(healing.target.layer.id, 'layer', diff.before, diff.after);
+              }
+              throw error;
             }
-            throw error;
           }
+        };
+        if (healing.dabs.pending) {
+          const pending = { settleSync: () => healing.dabs.settleSync(), cancel: cancelHealStroke };
+          pendingAsyncCommitRef.current = pending;
+          const unregister = registerPendingRasterCommit(pending.settleSync);
+          healing.retirePending = () => {
+            unregister();
+            if (pendingAsyncCommitRef.current === pending) pendingAsyncCommitRef.current = null;
+          };
         }
+        healing.dabs.release(complete);
       }
       finishClone(event.pointerId);
       finishConvolve(event.pointerId);

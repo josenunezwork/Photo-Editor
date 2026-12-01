@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import { createCompatibleRegionTileDiffCommandParts } from './regionTileHistory';
-import { healStrokeTileRects, HealStrokeSpacing, HealStrokeTiles } from './healStroke';
+import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from './healStroke';
 
 function tile(value: number, x = 0): RawTextureTileSnapshot {
   return { x, y: 0, width: 1, height: 1, glY: 0, role: 'resource-color', storage: 'rgba16f-float32', data: new Float32Array([value, value / 7, 0, 1]) };
@@ -59,5 +59,75 @@ describe('healing stroke', () => {
     tiles.append({ before: [tile(0.1)], after: [tile(0.9)], bytes: 32 });
     tiles.append({ before: [tile(0.9)], after: [tile(0.1)], bytes: 32 });
     expect(tiles.diff()).toEqual({ before: [], after: [], bytes: 0 });
+  });
+});
+
+describe('healing dab scheduling', () => {
+  function queue() {
+    const tasks: Array<() => void> = [];
+    const trace: Array<number | string> = [];
+    const dabs = new HealStrokeDabs(
+      (point) => { trace.push(point.x); },
+      () => { trace.push('rollback'); },
+      (run) => { tasks.push(run); },
+    );
+    const spacing = new HealStrokeSpacing({ x: 0, y: 0 }, 20);
+    spacing.extend({ x: 13, y: 0 }, (point) => dabs.append(point));
+    return { dabs, tasks, trace, release: () => dabs.release(() => { trace.push('commit'); }) };
+  }
+
+  it('runs one ordered dab per task and publishes only after release and drain', () => {
+    const { dabs, tasks, trace, release } = queue();
+    expect(trace).toEqual([]);
+    expect(tasks).toHaveLength(1);
+    tasks.shift()!();
+    expect(trace).toEqual([4]);
+    release();
+    expect(trace).toEqual([4]);
+    dabs.append({ x: 16, y: 0 });
+    tasks.shift()!();
+    expect(trace).toEqual([4, 8]);
+    tasks.shift()!();
+    expect(trace).toEqual([4, 8, 12, 'commit']);
+    expect(tasks).toEqual([]);
+  });
+
+  it('can settle a released stroke before another edit without replaying the posted dab', () => {
+    const { dabs, tasks, trace, release } = queue();
+    dabs.settleSync();
+    expect(trace).toEqual([]);
+    release();
+    dabs.settleSync();
+    expect(trace).toEqual([4, 8, 12, 'commit']);
+    tasks.shift()!();
+    expect(trace).toEqual([4, 8, 12, 'commit']);
+  });
+
+  it('discards posted work and a deferred commit when the stroke is cancelled', () => {
+    const { dabs, tasks, trace, release } = queue();
+    tasks.shift()!();
+    release();
+    dabs.cancel();
+    tasks.shift()!();
+    dabs.settleSync();
+    expect(trace).toEqual([4]);
+    expect(tasks).toEqual([]);
+  });
+
+  it('rolls back once after a failed dab and never publishes the partial stroke', () => {
+    const tasks: Array<() => void> = [];
+    const trace: string[] = [];
+    const dabs = new HealStrokeDabs(
+      () => { throw new Error('lost transaction'); },
+      () => { trace.push('rollback'); },
+      (run) => { tasks.push(run); },
+    );
+    dabs.append({ x: 4, y: 0 });
+    dabs.append({ x: 8, y: 0 });
+    dabs.release(() => { trace.push('commit'); });
+    expect(tasks.shift()).toThrow('lost transaction');
+    dabs.settleSync();
+    expect(trace).toEqual(['rollback']);
+    expect(tasks).toEqual([]);
   });
 });

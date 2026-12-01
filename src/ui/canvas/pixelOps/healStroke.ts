@@ -40,6 +40,92 @@ export class HealStrokeSpacing {
   }
 }
 
+function postHealDab(run: () => void): void {
+  if (typeof MessageChannel === 'undefined') {
+    setTimeout(run, 0);
+    return;
+  }
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    channel.port1.close();
+    channel.port2.close();
+    run();
+  };
+  channel.port2.postMessage(null);
+}
+
+/** Each dab reads the previous dab's live pixels. Yield between them so input and painting can run. */
+export class HealStrokeDabs {
+  private points: HealPoint[] = [];
+  private next = 0;
+  private closed = false;
+  private complete: (() => void) | null = null;
+
+  constructor(
+    private readonly apply: (point: HealPoint) => void,
+    private readonly rollback: () => void,
+    private readonly post = postHealDab,
+  ) {}
+
+  get pending(): boolean {
+    return this.next < this.points.length;
+  }
+
+  append(point: HealPoint): void {
+    if (this.closed || this.complete) return;
+    this.points.push(point);
+    if (this.points.length === 1) this.post(this.run);
+  }
+
+  release(complete: () => void): void {
+    if (this.closed || this.complete) return;
+    this.complete = complete;
+    if (!this.pending) this.finish();
+  }
+
+  /** History and a new press must see the previous released gesture settled first. */
+  settleSync(): void {
+    if (!this.complete) return;
+    while (this.pending) this.applyNext();
+    this.finish();
+  }
+
+  cancel(): void {
+    this.closed = true;
+    this.points = [];
+    this.next = 0;
+    this.complete = null;
+  }
+
+  private applyNext(): void {
+    try {
+      this.apply(this.points[this.next++]!);
+    } catch (error) {
+      this.cancel();
+      this.rollback();
+      throw error;
+    }
+  }
+
+  private readonly run = () => {
+    if (!this.pending) return;
+    this.applyNext();
+    if (this.pending) this.post(this.run);
+    else this.finish();
+  };
+
+  private finish(): void {
+    const complete = this.complete;
+    if (complete) {
+      this.cancel();
+      complete();
+    } else {
+      this.points = [];
+      this.next = 0;
+    }
+  }
+}
+
 /** Retains the first before and latest after of each overlapping tile, once per gesture. */
 export class HealStrokeTiles {
   private readonly tiles = new Map<string, { before: RawTextureTileSnapshot; after: RawTextureTileSnapshot }>();

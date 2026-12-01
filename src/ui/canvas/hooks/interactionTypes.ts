@@ -4,7 +4,7 @@ import type { LayerResourceBridge } from '@/state/editorStore';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
-import type { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
@@ -66,11 +66,13 @@ export interface HealSession {
   target: DrawableTarget;
   bridge: LayerResourceBridge;
   spacing: HealStrokeSpacing;
+  dabs: HealStrokeDabs;
   tiles: HealStrokeTiles;
   origin: LocalPoint;
   source: LocalPoint | null;
   options: ToolOptionsState;
   refusal?: { message: string; action?: ToastAction };
+  retirePending?: () => void;
   cancel: () => void;
 }
 
