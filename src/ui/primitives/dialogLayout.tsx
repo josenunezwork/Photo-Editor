@@ -99,6 +99,7 @@ export function DialogButtons({
       </button>
       <button
         className={DIALOG_SUBMIT_BUTTON_CLASS}
+        data-dialog-form-submit
         disabled={disabled}
         type="submit"
       >
