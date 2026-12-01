@@ -8,7 +8,7 @@ import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operatio
 import { proposeLayerCandidates, runLayerCompetition } from './compete';
 import { SourceUnavailableError } from './types';
 import { fitSeamContinuation } from './seamContinuation';
-import { renderLayerSource } from './layerSourceComposite';
+import { layerSourceVerificationMatte, renderLayerSource } from './layerSourceComposite';
 import { runSource } from './runSource';
 
 const layer = {
@@ -95,6 +95,12 @@ describe('single witnessed seam continuation', () => {
     expect(exteriorWrites(native.marked, kept, native.matte.alpha)).toBe(0);
     expect(error(kept, native.truth, native.matte.alpha)).toBeLessThan(4);
     expect(error(kept, native.truth, native.matte.alpha, true)).toBeLessThan(3);
+  });
+
+  it('does not admit any extra band coverage for a witnessed seam', () => {
+    const { matte } = fixture('straight');
+    const open = { ...matte, edge: 'open' } as const;
+    expect(layerSourceVerificationMatte({ fill: 'continue-seam' }, open)).toBe(open);
   });
 
   it.each(['mismatched', 'highlight', 'flat', 'long'] as const)('keeps the existing route for a %s control', async pattern => {

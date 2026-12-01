@@ -1,4 +1,3 @@
-import { renderSeamContinuation } from './sources/seamContinuation';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
@@ -9,6 +8,7 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
 import { renderBackgroundLayerSource } from './sources/opSource';
+import { renderSeamContinuation } from './sources/seamContinuation';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { LocalFrameRequest } from './localFrameRequest';
 import { executeLocalPhotoFrame, readLocalPhotoFrameFacts, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';

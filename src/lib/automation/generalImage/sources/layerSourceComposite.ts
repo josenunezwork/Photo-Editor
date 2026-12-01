@@ -19,7 +19,10 @@ function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kin
 
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   if ('inpaint' in source) return 'repair';
-  if ('fill' in source) return source.fill === 'match-ring' ? 'repair' : 'surface';
+  if ('fill' in source) {
+    if (source.fill === 'continue-seam') return null;
+    return source.fill === 'match-ring' ? 'repair' : 'surface';
+  }
   if ('op' in source) {
     switch (source.op) {
       case 'remove-mark':
@@ -63,7 +66,7 @@ export async function renderLayerSource(
   excludeDetailMask?: Uint8Array,
 ): Promise<CompositedLayerSource> {
   const seam = 'fill' in source && source.fill === 'continue-seam';
-  const treatment = matte.edge && !seam ? edgeTreatment(source) : null;
+  const treatment = matte.edge ? edgeTreatment(source) : null;
   const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
   const paidScope = paidMarkSourceScope(source);
