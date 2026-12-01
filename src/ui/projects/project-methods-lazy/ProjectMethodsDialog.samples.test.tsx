@@ -198,26 +198,82 @@ it('uses one Tab stop for sample choices and moves it with the arrow keys', asyn
   expect(buttons[1]!.getAttribute('aria-pressed')).toBe(selected === 'true' ? 'false' : 'true');
 });
 
-it('publishes thumbnail batches and leaves the first batch usable while more thumbnails load', async () => {
+it('checks three initial picks while the rest of a 120-photo inventory is still unread', async () => {
   let resumeFirst!: () => void;
   let resumeSecond!: () => void;
   const first = new Promise<void>(resolve => { resumeFirst = resolve; });
   const second = new Promise<void>(resolve => { resumeSecond = resolve; });
   const beforeDecode = vi.fn((id: string) => id === 'c' ? first : id === 'e' ? second : undefined);
-  const { photos } = stubPickerChecks({ beforeDecode });
-  const documents = [...photos.documents, ...['e', 'f'].map(id => ({
-    ...photos.documents[0]!, id, title: `Photo ${id}`, thumbnail: `data:image/png;base64,AAA${id}`,
-  }))];
+  const { photos, workers } = stubPickerChecks({ beforeDecode, misses: ['d'] });
+  mocks.readSaved.mockResolvedValue({ methods: [], unavailableCount: 1 });
+  const seedPositions = [0, 39, 79, 119];
+  const documents = Array.from({ length: 120 }, (_, index) => photos.documents[seedPositions.indexOf(index)] ?? ({
+    ...photos.documents[0]!, id: `extra-${index}`, title: `Extra photo ${index}`, thumbnail: 'data:image/png;base64,AAAe',
+  }));
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.newMethod }));
   await waitFor(() => expect(beforeDecode).toHaveBeenCalledWith('c'));
   expect(screen.queryByRole('button', { name: COPY.chooseSample('Photo d') })).toBeNull();
   await act(async () => resumeFirst());
+  await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
+  expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false);
+  expect(beforeDecode).toHaveBeenCalledTimes(4);
+  expect(chosen().sort()).toEqual(['a', 'b', 'c']);
+  for (let index = 0; index < 3; index++) workers[0]!.finish(found);
+  expect(screen.getByText(COPY.sampleCheckProgress(3, 3))).toBeTruthy();
   await waitFor(() => expect(beforeDecode).toHaveBeenCalledWith('e'));
-  expect(screen.getByText(COPY.reading(4, 6))).toBeTruthy();
+  expect(screen.getByText(COPY.reading(4, 120))).toBeTruthy();
   fireEvent.click(tile('d'));
   await act(async () => resumeSecond());
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(6));
-  expect(chosen()).toEqual(['d']);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(120));
+  expect(chosen().sort()).toEqual(['a', 'b', 'c', 'd']);
+  expect(workers.flatMap(worker => worker.reads())).toEqual(['a', 'b', 'c', 'd']);
+});
+
+it('replenishes refused initial picks from later photos without checking the whole inventory', async () => {
+  const { photos, workers } = stubPickerChecks({ misses: ['d'] });
+  const extra = ['e', 'f', 'g', 'h'].map(id => ({
+    ...photos.documents[0]!, id, title: `Photo ${id}`, thumbnail: `data:image/png;base64,AAA${id}`,
+  }));
+  const [d, b, c, a] = photos.documents;
+  const documents = [d!, extra[0]!, b!, extra[1]!, c!, extra[2]!, extra[3]!, a!];
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
+  workers[0]!.finish(found);
+  for (let index = 0; index < 3; index++) workers.at(-1)!.finish(refusal);
+  expect(screen.queryByText(COPY.fewFindableSamples)).toBeNull();
+  await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('e'));
+  for (let index = 0; index < 2; index++) workers.at(-1)!.finish(found);
+  expect(screen.getByText(COPY.sampleCheckProgress(3, 3), { exact: false })).toBeTruthy();
+  expect(chosen().sort()).toEqual(['a', 'e', 'f']);
+  expect(workers.flatMap(worker => worker.reads())).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+});
+
+it('drops late options and starts fresh checks when the sample scope changes', async () => {
+  let resume!: () => void;
+  const lateBatch = new Promise<void>(resolve => { resume = resolve; });
+  const beforeDecode = vi.fn((id: string) => id === 'e' ? lateBatch : undefined);
+  const { photos, workers } = stubPickerChecks({ beforeDecode, misses: ['d'] });
+  const extra = Array.from({ length: 4 }, (_, index) => ({
+    ...photos.documents[0]!, id: `extra-${index}`, thumbnail: 'data:image/png;base64,AAAe',
+  }));
+  const [d, b, c, a] = photos.documents;
+  const scoped = { ...photos, documents: [d!, extra[0]!, b!, extra[1]!, c!, extra[2]!, extra[3]!, a!] };
+  const renderDialog = (targetPhotoIds?: readonly string[]) => (
+    <TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={scoped}
+      selectedIds={[]} targetPhotoIds={targetPhotoIds} /></TooltipProvider>
+  );
+  const dialog = render(renderDialog());
+  await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
+  for (let index = 0; index < 3; index++) workers[0]!.finish(found);
+  await waitFor(() => expect(beforeDecode).toHaveBeenCalledWith('e'));
+
+  dialog.rerender(renderDialog(['a', 'b', 'c']));
+  await waitFor(() => expect(workers[1]?.reads()).toEqual(['a']));
+  expect(screen.getByText(COPY.sampleCheckProgress(0, 3), { exact: false })).toBeTruthy();
+  await act(async () => resume());
+  expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(3);
+  expect(chosen().sort()).toEqual(['a', 'b', 'c']);
 });
 
 it('suggests three samples at once without waiting for originals, checks only chosen samples, and swaps a refused suggestion', async () => {
@@ -591,7 +647,7 @@ it('uses original subject bounds for defaults and retries only the enlargement r
 });
 
 it('prompts before sample selection on mixed sizes, scopes to the chosen group, and counts affected photos when using one size for all', async () => {
-  stubPickerChecks();
+  const { workers } = stubPickerChecks();
   const documents = [
     ...Array.from({ length: 43 }, (_, index) => ({
       id: `m-${index}`, title: `Mailbox ${index}`, width: 1000, height: 1000, layerCount: 1,
@@ -616,13 +672,16 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
   const sizeChoice = within(oneSize.closest<HTMLElement>('[data-project-method-size-split]')!);
   expect(sizeChoice.getAllByRole('button')[0]).toBe(oneSize);
   fireEvent.click(oneSize);
+  await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+  for (let index = 0; index < 4; index++) workers[0]!.finish(found);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
   expect(document.querySelector('[data-project-method-sample-option="room-1"]')).toBeNull();
   expect(screen.getByText(COPY.smallerThanOriginalPhotos(43, 1000, 1000, 320, 320))).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.makeLookForEachSize }));
 
   fireEvent.click(screen.getByRole('button', { name: 'Start with the 43' }));
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(43));
+  await waitFor(() => expect(chosen()).toHaveLength(4));
+  expect(chosen().every(id => id.startsWith('m-'))).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
 });
@@ -684,7 +743,6 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
   try {
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
     fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
-    await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(40));
     await waitFor(() => expect(chosen().length).toBeGreaterThanOrEqual(3));
     const firstTiles = [...document.querySelectorAll('[data-project-method-sample-option]')].slice(0, chosen().length);
     expect(firstTiles.every(tile => tile.getAttribute('aria-pressed') === 'true')).toBe(true);

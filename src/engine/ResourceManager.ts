@@ -163,7 +163,7 @@ export class ResourceManager {
       && identity.maskLifecycle === this.getMaskGeneration(id) ? identity : undefined;
   }
 
-  /** History can follow a checked local page across texture replacement. The token only verifies while resident. */
+  /** History can follow a checked local page across texture replacement. */
   captureHistoryResourceIdentity(id: string): object | null {
     const resource = this.resources.get(id);
     if (!resource) return null;
@@ -172,9 +172,12 @@ export class ResourceManager {
     return identity.token;
   }
 
-  historyResourceIdentityMatches(id: string, token: object): boolean {
+  /** History requires a resident texture. A preflight can also verify the identity of its cold page. */
+  historyResourceIdentityMatches(id: string, token: object, allowPaged = false): boolean {
     const resource = this.resources.get(id);
-    return !!resource && this.currentContent(id, resource)?.token === token;
+    if (resource) return this.currentContent(id, resource)?.token === token;
+    const page = allowPaged ? this.pagedResources.get(id) : undefined;
+    return page !== undefined && this.pagedContent.get(page) === token;
   }
 
   private publishResourcePage(id: string, resource: LayerResources, page: import('./documentResourcePage').DocumentResourcePage) {

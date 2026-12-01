@@ -32,14 +32,16 @@ export function correctedBackgroundWordingV1(
   graph: CreativeAssignmentGraphV1,
   size: Readonly<{ width: number; height: number }>,
 ): string | null {
-  const activeRegions = new Set(graph.operations.flatMap(op =>
-    op.kind === 'color-fill' && op.scope.kind === 'region' ? [op.scope.regionId] : []));
   for (let index = brief.clauses.length - 1; index >= 0; index -= 1) {
     const clause = brief.clauses[index]!;
-    const active = clause.operation?.kind === 'color-fill' && clause.scope.kind === 'region'
-      && activeRegions.has(clause.scope.regionId);
+    const replacement = readBackgroundReplacementRequestV1(clause.wording);
+    if (!replacement) continue;
+    const { scope, operation } = clause;
+    // A white request can draft a light-backdrop cleanup. Its wording still names the replacement to retarget.
+    const active = scope.kind === 'region' && operation !== null && (operation.kind === 'color-fill'
+      || replacement.isWhiteStudio && (operation.kind === 'exposure' || operation.kind === 'vibrance'))
+      && graph.operations.some(op => op.kind === operation.kind && op.scope.kind === 'region' && op.scope.regionId === scope.regionId);
     if (!active && (clause.support !== 'needs-target' || clause.scope.kind !== 'whole-photo')) continue;
-    if (!readBackgroundReplacementRequestV1(clause.wording)) continue;
     const targets = readSubjectBackgroundRequest(clause.wording, 'local', size);
     if (targets?.length === 1 && targets[0]?.target === 'background' && !targets[0].protectMarkedLettering) {
       return clause.wording;

@@ -1,3 +1,9 @@
+export const BAKED_FILTER_SOURCE_COPY = {
+  text: 'Use Rasterize Text Layer first',
+  vector: 'Use Rasterize Vector Layer first',
+  smartObject: 'Use Rasterize Smart Object first',
+};
+
 export const DENOISE_PHOTO_ACTION_COPY = {
   title: 'Denoise (Non-Local Means)',
   params: {

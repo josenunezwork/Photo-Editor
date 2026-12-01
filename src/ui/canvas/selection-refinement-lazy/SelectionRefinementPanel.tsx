@@ -37,12 +37,13 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           {(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => <option key={mode} value={mode}>{COPY.views[mode]}</option>)}
         </select>
       </label>
-      <p className="mt-2 text-secondary">{view.previewBusy ? COPY.previewBusy : view.preview ? COPY.preview : COPY.previewFailed}</p>
+      <p className="mt-2 text-secondary">{view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        {view.ready ? <button type="button" className={button} disabled={view.previewBusy || !view.preview} onClick={() => {
+        {view.ready ? <button type="button" className={button} disabled={!view.applied && (view.previewBusy || !view.preview)} onClick={() => {
           radiusInputRef.current?.blur();
-          workflow.apply(view.token, view.decision);
-        }}>{COPY.apply}</button>
+          if (view.applied) workflow.change(view.token, view.kind);
+          else workflow.apply(view.token, view.decision);
+        }}>{view.applied ? COPY.previewAgain : COPY.apply}</button>
           : <button type="button" className={button} onClick={() => workflow.review(view.token)}>{COPY.review}</button>}
         <button type="button" className={button} disabled={!view.ready || !view.bounds}
           onClick={() => workflow.save(view.token, view.decision)}>{COPY.save}</button>

@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -16,6 +16,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
+import * as brandMarks from './projectMethodBrandMarks';
 import { handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { serializeProjectLookFile } from './projectMethodShare';
@@ -24,7 +25,7 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
-const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
+const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn(), unsavedEdit: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
   readSavedProjectMethods: ports.saved,
@@ -35,6 +36,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ read
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: ports.submit }) }));
 vi.mock('./projectMethodKeepHost', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodKeepHost')>(), projectMethodRepeatEditorState: ports.repeatState,
+  projectMethodSourceHasUnsavedEdit: ports.unsavedEdit,
 }));
 vi.mock('./ProjectMethodTeachStep', () => ({
   default: ({ onCancel, onSaved }: { onCancel: () => void; onSaved: (saved: { name: string; version: number }) => void }) => <>
@@ -42,15 +44,17 @@ vi.mock('./ProjectMethodTeachStep', () => ({
     <button onClick={() => onSaved({ name: 'Updated look', version: 2 })} type="button">{TEACH.teachStepSaveToLook}</button>
   </>,
 }));
-vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onTryGroupAgain, onSelectInProject, onTeachStep }: {
+vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onRetryChangedPhoto, onTryGroupAgain, onSelectInProject, onTeachStep }: {
   jobId: string;
   onApplyAgain?: (id: string, undoneOperationId: string) => void;
+  onRetryChangedPhoto?: (id: string) => void;
   onTryGroupAgain?: (photoIds: readonly string[]) => void;
   onSelectInProject?: (photoIds: readonly string[]) => void;
   onTeachStep?: (input: { group: ProjectMethodNeedCheckGroup; readyPhotoIds: readonly string[]; opener: HTMLButtonElement }) => void;
 }) => (
   <div data-review-job={jobId}>
     {onApplyAgain ? <button onClick={() => onApplyAgain('photo-3', 'undone-operation')} type="button">{COPY.applyAgain}</button> : null}
+    {onRetryChangedPhoto ? <button onClick={() => onRetryChangedPhoto('photo-3')} type="button">{COPY.applyAgain} Photo 3</button> : null}
     {onTryGroupAgain ? <button onClick={() => onTryGroupAgain(['photo-1', 'photo-2', 'photo-3'])} type="button">{COPY.tryGroupAgain(3)}</button> : null}
     {onSelectInProject ? <button onClick={() => onSelectInProject(['photo-2', 'photo-4'])} type="button">{COPY.selectGroupInProject(2)}</button> : null}
     {onTeachStep ? <button onClick={event => onTeachStep({
@@ -91,6 +95,11 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
 
 function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
+}
+
+function holdBrandMarkLearning() {
+  const learn = vi.spyOn(brandMarks, 'learnProjectBrandMarks').mockImplementation(() => new Promise(() => {}));
+  onTestFinished(() => { learn.mockRestore(); });
 }
 
 it('returns focus to the project when a section review has no connected opener', async () => {
@@ -284,6 +293,51 @@ it('starts a fresh run of the reviewed look with its offline setting for just th
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, offlineOnly: true, targets: [{ documentRefId: refId }] });
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual([refId]);
+});
+
+it.each(['saved', 'unsaved'] as const)('retries a single changed photo only from its saved head (%s)', async state => {
+  const { ids, project, sources, version, proof } = await catalogue();
+  const refId = ids[3]!;
+  const original = (await methodSampleWitness(refId, sources[3]!))!;
+  const reviewed = await createProjectMethodSubmission({
+    project, version, proof, dedupeKey: 'reviewed', targets: [{ documentRefId: refId, source: original }], browserOnly: true, offlineOnly: true,
+  });
+  const editedProject: LibraryProject = {
+    ...project,
+    documents: project.documents.map(ref => ref.id === refId ? {
+      ...ref, width: sources[4]!.width, height: sources[4]!.height,
+      source: { kind: 'snapshot', tileDocumentId: 'saved-edit' }, revisionAtAdd: 7,
+    } : ref),
+  };
+  const editedSource = { ...sources[4]!, identity: refId };
+  ports.readSource.mockResolvedValue(editedSource);
+  useAutomationJobsStore.setState({ jobs: [{ id: 'reviewed', plan: reviewed.plan } as AutomationJobRecord] });
+  mount({ project: editedProject, selectedIds: ids.slice(0, 3), reviewJobId: 'reviewed' });
+  fireEvent.click(await screen.findByRole('button', { name: `${COPY.applyAgain} Photo 3` }));
+  await screen.findByText(COPY.runAgainPhoto(refId));
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(ports.submit).not.toHaveBeenCalled();
+  expect(ports.readSource).not.toHaveBeenCalled();
+
+  if (state === 'unsaved') ports.unsavedEdit.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  if (state === 'unsaved') {
+    await screen.findByText(COPY.saveBeforeApplyAgain);
+    expect(ports.submit).not.toHaveBeenCalled();
+    expect(ports.readSource).not.toHaveBeenCalled();
+    return;
+  }
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.projectMethod).toMatchObject({
+    versionJson: reviewed.plan.projectMethod!.versionJson,
+    proofJson: reviewed.plan.projectMethod!.proofJson,
+    browserOnly: true, offlineOnly: true, reviewDrafts: true,
+    targets: [{ documentRefId: refId, headTileDocumentId: 'saved-edit', revisionAtAdd: 7 }],
+  });
+  const [target] = submission.plan.projectMethod!.targets;
+  expect(JSON.parse(target!.sourceJson)).toEqual(await methodSampleWitness(refId, editedSource));
+  expect(ports.readSource).toHaveBeenCalledExactlyOnceWith(editedProject, refId, expect.anything());
 });
 
 it.each(['as review opens', 'at Run'] as const)('keeps an unsaved Redo out of a fresh run %s', async when => {
@@ -507,6 +561,7 @@ it('counts smaller photos only inside a fixed group and keeps the look-wide expo
 });
 
 it('pre-fills the smaller size group with the donor margin, background, shadow and lighting reference', async () => {
+  holdBrandMarkLearning();
   const donorVersion = await handBuiltMethodVersion({
     name: 'Mailbox look', request: COPY.requestDefault, margin: 0.14,
     background: '#f2f2f2', shadow: 'remove', size: { width: 1000, height: 1000 },
@@ -538,7 +593,8 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }).checked).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   fireEvent.click(await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' }));
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(75));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.mixedSizesGroupSummary(75, 320, 320), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(320, 320) })).toHaveProperty('selected', true);
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
@@ -622,6 +678,7 @@ it('explains plainly when saved looks come from a newer version and offers no de
 });
 
 it('suppresses mixed-size split for a fixed scope or imported look and steps Back through the chooser', async () => {
+  holdBrandMarkLearning();
   const { method: fileMethod } = await catalogue();
   const lookJson = await serializeProjectLookFile(fileMethod, fileMethod.versions[0]!);
   const donorVersion = await handBuiltMethodVersion({
@@ -652,7 +709,10 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   expect(screen.getByRole('button', { name: COPY.applySelected })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.newMethod }));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(6));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
+  const fixedOptions = screen.getAllByRole('button').flatMap(button => button.getAttribute('data-project-method-sample-option') ?? []);
+  expect(fixedOptions).toHaveLength(4);
+  expect(fixedOptions.every(id => fixedGroup.includes(id))).toBe(true);
   scopedRender.unmount();
 
   mount({ project: mixedProject, selectedIds: [] });
@@ -661,7 +721,8 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   expect(screen.getByRole('button', { name: COPY.openLookFile })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Start with the 43' }));
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(43));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.mixedSizesGroupSummary(43, 1000, 1000), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   expect(document.querySelector('[data-project-method-size-split]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
@@ -673,7 +734,8 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   fireEvent.change(input, { target: { files: [new File([lookJson], 'look.json', { type: 'application/json' })] } });
   await screen.findByText(COPY.importedLookBanner(fileMethod.name));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
-  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.scope(118, false), { exact: false })).toBeTruthy();
 });
 
 it('scopes Try Again from a need-check group to just those photos through proof, run, and return to review', async () => {

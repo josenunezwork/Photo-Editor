@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { decodeSource, type DecodedSource } from '../marketplaceBatch/decode';
 import { cutout } from '../catalogue/consistency';
-import { readComparableViews, refuseComparableViewPath } from '../catalogue/comparableViews';
+import { approvalReason, effectiveComparableView, readComparableViews, recheckComparableView, refuseComparableViewPath, verifyComparableView, type ComparableViewApproval } from '../catalogue/comparableViews';
 import { batchInput } from '../catalogue/batchJournal';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -63,6 +63,14 @@ function trustedMatte(source: DecodedSource) {
   return matte.usable || matte.sweep ? matte : null;
 }
 
+async function readOriginal(path: string, afterAnalysis = false) {
+  const info = await lstat(path);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > limitBytes) {
+    throw new Error(afterAnalysis ? 'Source changed or is not a regular file' : 'Source must be a regular file within the byte limit');
+  }
+  return readFile(path);
+}
+
 export async function runCatalogueTone(options: Options, renderer: ToneRenderer) {
   if (!options.assumeSrgb) throw new Error('Pass --assume-srgb to acknowledge that embedded colour profiles are not converted');
   if (options.comparableViewsPath && !options.cohere) throw new Error('--comparable-views requires --cohere');
@@ -75,33 +83,42 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate');
   const names = (await readdir(input)).filter(name => ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl'].includes(extname(name).toLowerCase())).sort().map(refuseComparableViewPath);
   const product = (name: string) => productToneGroup(name) ?? 'whole-set';
-  const views = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath, names.map(path => ({ path, productGroup: product(path) }))) : null;
+  const viewFile = options.comparableViewsPath ? await readComparableViews(options.comparableViewsPath, names.map(path => ({ path, productGroup: product(path) }))) : null;
+  const views = viewFile?.labels;
   await mkdir(destination);
-  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
+  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; approval?: ComparableViewApproval; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
   for (const name of names) {
     const start = performance.now(); const entry: typeof entries[number] = { id: name, elapsedMs: 0 }; entries.push(entry);
+    const label = views?.get(name);
     try {
-      const path = join(input, name), info = await lstat(path);
-      if (!info.isFile() || info.isSymbolicLink() || info.size > limitBytes) throw new Error('Source must be a regular file within the byte limit');
-      const bytes = await readFile(path); entry.sourceSha256 = hash(bytes);
+      const bytes = await readOriginal(join(input, name)); entry.sourceSha256 = hash(bytes);
+      entry.approval = verifyComparableView(label, entry.sourceSha256);
       if (!['.png', '.jpg', '.jpeg'].includes(extname(name).toLowerCase())) throw new Error('Unsupported image format: only PNG and JPEG are supported');
       preflight(bytes);
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       if (options.cohere) entry.captureIdentity = decodedToneCaptureIdentity(decoded.source);
       const sample = await renderer.render(decoded.source, [], false, options.policy.target.backdrop?.region);
-      if (views?.get(name)) {
+      if (effectiveComparableView(label, entry.approval)) {
         const matte = trustedMatte(decoded.source);
         entry.subject = matte ? subjectStatistics(decoded.source, matte.alpha) : null;
       }
       entry.before = sample.statistics; entry.backdrop = sample.backdropStatistics;
     } catch (error) { entry.error = error instanceof Error ? error.message : String(error); }
+    entry.approval ??= verifyComparableView(label, entry.sourceSha256);
     entry.elapsedMs = performance.now() - start;
+  }
+  for (const entry of entries) {
+    if (entry.approval?.status !== 'verified' || entry.error) continue;
+    const current = await readOriginal(join(input, entry.id), true).then(hash, () => null);
+    entry.approval = recheckComparableView(entry.approval, current);
+    if (entry.approval.status !== 'verified') entry.error = 'Source changed after analysis';
   }
   const valid = entries.filter((entry): entry is typeof entry & { before: PhotoStatistics } => !!entry.before && !entry.error);
   const references = options.cohere ? distinctToneCaptures(valid) : [];
   const proposed = references.length ? proposeCatalogueTone(references.map(e => e.before), options.policy, references.map(e => e.backdrop ?? null)) : null;
   const reportByCapture = new Map(proposed?.images.map((report, index) => [references[index]!.captureIdentity, report]));
-  const viewSamples = views ? names.map(name => ({ name, productGroup: product(name), comparableView: views.get(name) })) : [];
+  const viewSamples = views ? entries.map(({ id, approval }) => ({ name: id, productGroup: product(id),
+    comparableView: views.has(id) ? effectiveComparableView(views.get(id), approval) : undefined })) : [];
   const mixed = mixedToneGroups(viewSamples);
   const viewKeys = new Map(viewSamples.map(sample => [sample.name, subjectToneGroup(sample, mixed)]));
   const groups = new Map<string, { id: string; captureIdentity?: string; stats: PhotoStatistics }[]>();
@@ -124,7 +141,7 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
     return group.map(row => {
       const reference = byCapture.get(row.captureIdentity ?? row.id);
       const correction = reference?.outlier ? reference : planToneCorrection(row.stats, plan.policy);
-      return [row.id, { policy: plan.policy, ...correction }] as const;
+      return [row.id, { policy: plan.policy, ...correction, outlier: reference?.outlier ?? false }] as const;
     });
   }));
   let subjectCorrections = 0;
@@ -134,10 +151,13 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
     let result: Record<string, unknown> = { source: entry.id, sourceSha256: entry.sourceSha256 ?? null, policy: proposed?.policy ?? options.policy };
     try {
       if (entry.error || !entry.before || !entry.sourceSha256) throw new Error(entry.error ?? 'Missing source');
-      const path = join(input, entry.id), info = await lstat(path);
-      if (!info.isFile() || info.isSymbolicLink() || info.size > limitBytes) throw new Error('Source changed or is not a regular file');
-      const bytes = await readFile(path);
-      if (hash(bytes) !== entry.sourceSha256) throw new Error('Source changed after analysis');
+      const bytes = await readOriginal(join(input, entry.id), true).catch(error => {
+        if (entry.approval) entry.approval = recheckComparableView(entry.approval, null);
+        throw error;
+      });
+      const consumedSha256 = hash(bytes);
+      if (entry.approval) entry.approval = recheckComparableView(entry.approval, consumedSha256);
+      if (consumedSha256 !== entry.sourceSha256) throw new Error('Source changed after analysis');
       preflight(bytes);
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       const source = decoded.source;
@@ -189,7 +209,7 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       result = { ...result, status: held ? 'held' : 'ok', held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: reference?.outlier ?? false };
       if (isComparable) {
         if (masked.some(region => region.id === 'subject')) subjectCorrections++;
-        result = { ...result, comparableView: views?.get(entry.id), subjectBefore: entry.subject ?? null,
+        result = { ...result, comparableView: effectiveComparableView(views?.get(entry.id), entry.approval), subjectBefore: entry.subject ?? null,
           policy: options.policy, subjectPolicy: subjectPlan?.policy ?? null,
           regionalOperations: masked.map(({ id, operations }) => ({ id, operations })),
           skipped: subjectPlan?.skipped ?? [{ correction: 'exposure', reason: 'no-comparable-view-peer' }],
@@ -197,6 +217,8 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
           uncertain: Boolean(subjectPlan?.uncertain || paperPlan?.uncertain), outlier: subjectPlan?.outlier ?? false };
       }
     } catch (error) { result = { ...result, status: 'error', error: error instanceof Error ? error.message : String(error) }; }
+    if (entry.approval) result = { ...result, comparableViewApproval: entry.approval,
+      comparableViewReason: approvalReason(entry.approval) };
     result.elapsedMs = Math.round((entry.elapsedMs + performance.now() - start) * 1000) / 1000;
     result.providerCalls = 0; result.spend = 0;
     await writeFile(join(destination, `${entry.id}.report.json`), JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });

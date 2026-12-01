@@ -9,9 +9,11 @@ import type { Rect } from '@/lib/marketplace/types';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../graphicsPack/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { crop } from '../studioAssets/images';
 import { parseArgs } from './args';
 import { batchInput } from './batchJournal';
 import type { CatalogueEditorSession, RenderedSizePayload } from './editorSession';
+import { encodedLogoSpill } from './fixtures/encodedLogoSpill';
 import { hash } from './identity';
 import { runPresentationFrame } from './presentationFrameProgram';
 import { renderFramedPresentationMark } from './presentationMarkProgram';
@@ -51,7 +53,7 @@ afterEach(async () => {
   await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true })));
 });
 
-async function fixture(format: 'png' | 'jpeg') {
+async function fixture(format: 'png' | 'jpeg', overrides: Record<string, unknown> = {}) {
   await mkdir('.tmp', { recursive: true });
   const root = await mkdtemp(resolve('.tmp/catalogue-editor-direct-'));
   temporary.push(root);
@@ -65,7 +67,7 @@ async function fixture(format: 'png' | 'jpeg') {
   await writeFile(listings, JSON.stringify({ listings: [{ id: 'brand', title: 'Brand', images: sources.map(path => ({ path })) }] }));
   await writeFile(spec, JSON.stringify({
     ...JSON.parse(await readFile(join(fixtures, 'shop-presentation.json'), 'utf8')),
-    sizes, format, stages: { separation: 'editor', tone: 'none' },
+    sizes, format, stages: { separation: 'editor', tone: 'none' }, ...overrides,
   }));
   const options = parseArgs(['--listings', listings, '--assets', assets, '--spec', spec, '--out', out, '--local-only', '--on-error', 'report-and-continue']);
   return { out, logo, run: (resume = false) => runCatalogue({ ...options, resume }, () => {}) };
@@ -147,6 +149,62 @@ it.each(['png', 'jpeg'] as const)('writes each branded %s variant once and reuse
     const attempts = await readdir(join(out, row.evidenceDirectory!));
     expect(attempts.filter(name => name.startsWith('mark-') || name.startsWith('editor-size-'))).toEqual([]);
   }
+});
+
+it('holds the JPEG with shared product blocks and retains its exact no-logo comparison crop', async () => {
+  const shared = encodedLogoSpill();
+  const isolated = encodedLogoSpill(true);
+  const { width, height } = shared.output;
+  const { out, logo, run } = await fixture('jpeg', {
+    sizes: [{ name: 'isolated', width, height }, { name: 'shared', width, height }],
+    framing: { rule: 'centre', margin: 0.2 }, blockingQc: [],
+    mark: { file: 'shop-mark.png', ...shared.options },
+  });
+  await writeFile(logo, shared.art);
+  editor.renderCandidate.mockImplementation(async input => {
+    const result = await frame(input);
+    return { ...result, sizes: result.sizes.map(size => {
+      const control = size.name === 'isolated' ? isolated : shared;
+      return { ...size, rgba: control.image.data, canvasAlpha: control.canvasAlpha, shadowFootprint: new Uint8Array(width * height) };
+    }) };
+  });
+  const manifest = (await run())!;
+  expect(await readFile(join(out, 'triage.html'), 'utf8')).toContain('branded JPEG differs from the no-logo encode');
+  const clean = redecode(encodeOutput(shared.image.data, width, height, 'jpeg', 95));
+  for (const row of manifest.rows) {
+    expect(row).toMatchObject({ status: 'held', approvedForRelease: false });
+    expect(row.exceptions.filter(entry => entry.blocking)).toEqual([expect.objectContaining({
+      reason: expect.stringContaining('mark-product(branded JPEG differs from the no-logo encode'),
+      evidence: expect.objectContaining({ size: 'shared' }),
+    })]);
+    const [safe, affected] = row.outputs;
+    expect(safe).toMatchObject({ size: 'isolated', evidence: { qualification: { verdict: 'pass' } } });
+    expect(affected).toMatchObject({ size: 'shared', evidence: {
+      mark: { mark: { assetSha256: shared.digest } },
+      qualification: { verdict: 'held', checks: expect.arrayContaining([
+        expect.objectContaining({ check: 'mark', passed: true, value: 0 }),
+        expect.objectContaining({ check: 'mark-product', passed: false, value: expect.any(Number) }),
+      ]) },
+    } });
+    const { encodedMarkBefore: before } = affected!.evidence as { encodedMarkBefore: { region: Rect; path: string; sha256: string } };
+    expect(before.region).toEqual({ x: 0, y: 0, width: 128, height: 88 });
+    const beforeBytes = await readFile(await batchInput(join(out, before.path)));
+    expect(hash(beforeBytes)).toBe(before.sha256);
+    const captured = await decodeSource(beforeBytes);
+    expect(hash(captured.data)).toBe(hash(crop({ width, height, data: clean.rgba }, before.region).data));
+    expect(hash(await readFile(await batchInput(join(out, affected!.path))))).toBe(affected!.sha256);
+  }
+  const resumed = (await run(true))!;
+  expect(resumed.rows).toEqual(manifest.rows);
+  expect(editor.renderCandidate).toHaveBeenCalledTimes(2);
+  const affected = manifest.rows[0]!.outputs[1]!;
+  const { encodedMarkBefore } = affected.evidence as { encodedMarkBefore: { path: string } };
+  await writeFile(join(out, encodedMarkBefore.path), 'damaged comparison crop');
+  const repaired = (await run(true))!;
+  expect(editor.renderCandidate).toHaveBeenCalledTimes(3);
+  expect(repaired.rows[0]).toMatchObject({ status: 'held', approvedForRelease: false });
+  expect(repaired.rows[0]!.evidenceDirectory).not.toBe(manifest.rows[0]!.evidenceDirectory);
+  expect(repaired.rows[1]).toEqual(manifest.rows[1]);
 });
 
 it.each([

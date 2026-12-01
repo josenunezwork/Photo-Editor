@@ -56,7 +56,7 @@ function useCanvasArea(): HTMLElement | null {
  * The before picture over the photo: wiping away once when a draft lands (`mode: 'wipe'`), or shown whole while the
  * person holds Before (`mode: 'hold'`). It never takes a pointer, and it draws only a picture it was handed.
  */
-export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: AskBeforeImage; mode: 'wipe' | 'hold'; onWipeDone: () => void }>) {
+export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: AskBeforeImage; mode: 'wipe' | 'hold' | 'marking'; onWipeDone: () => void }>) {
   const host = useCanvasArea();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const doneRef = useRef(onWipeDone);
@@ -78,7 +78,8 @@ export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: 
   }, [mode, host, before]);
   if (!host) return null;
   const { left, top, width, height } = before.placement;
-  return createPortal(<div aria-hidden="true" data-ask-before-layer={mode} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
+  return createPortal(<div aria-hidden="true" data-ask-before-layer={mode}
+    className={`pointer-events-none absolute inset-0 overflow-hidden ${mode === 'marking' ? 'z-[6]' : 'z-[8]'}`}>
     <canvas ref={canvasRef} width={before.width} height={before.height} className="pointer-events-none absolute select-none"
       style={{ left, top, width, height }} />
   </div>, host);
@@ -86,11 +87,12 @@ export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: 
 
 
 /** Loaded with the first draft, then retained to prepare the next comparison while idle. */
-export function AskBeforePreview({ capture, quiet, draftKey, holding, onAvailable }: {
+export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, onAvailable }: {
   capture: AskPhotoPorts['captureBefore'] | null;
   quiet: boolean;
   draftKey: string | null;
   holding: boolean;
+  marking?: boolean;
   onAvailable: (available: boolean) => void;
 }) {
   const before = useAskBeforeImage(capture, quiet);
@@ -105,7 +107,8 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, onAvailabl
     if (available && !askReducedMotion()) setWipeKey(draftKey);
   }, [available, draftKey]);
   useEffect(() => { if (!draftKey) setWipeKey(null); }, [draftKey]);
-  if (!draftKey || !before || !available || !holding && wipeKey !== draftKey) return null;
-  return <AskBeforeLayer key={holding ? 'hold' : `wipe-${draftKey}`} before={before}
-    mode={holding ? 'hold' : 'wipe'} onWipeDone={() => setWipeKey(null)} />;
+  if (!draftKey || !before || !available || !marking && !holding && wipeKey !== draftKey) return null;
+  const mode = marking ? 'marking' : holding ? 'hold' : 'wipe';
+  return <AskBeforeLayer key={mode === 'wipe' ? `wipe-${draftKey}` : mode} before={before}
+    mode={mode} onWipeDone={() => setWipeKey(null)} />;
 }

@@ -33,7 +33,7 @@ const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
-    commitSmartObjectContents?: () => Promise<void>;
+    commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
@@ -110,12 +110,16 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
 }
 
 function TestConfirmDialog({
+  body,
+  cancelLabel = 'Cancel',
   confirmLabel,
   onConfirm,
   onOpenChange,
   open,
   title,
 }: {
+  body: string;
+  cancelLabel?: string;
   confirmLabel: string;
   onConfirm: () => void | Promise<void>;
   onOpenChange: (open: boolean) => void;
@@ -130,8 +134,9 @@ function TestConfirmDialog({
   return (
     <div role="alertdialog">
       <h2>{title}</h2>
+      <p>{body}</p>
       {error ? <p role="alert">{error}</p> : null}
-      <button onClick={() => onOpenChange(false)} type="button">Cancel</button>
+      <button onClick={() => onOpenChange(false)} type="button">{cancelLabel}</button>
       <button
         disabled={confirming}
         onClick={() => {
@@ -300,9 +305,9 @@ import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
-import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -1033,9 +1038,9 @@ describe('menu information architecture', () => {
       });
   }
 
-  function renderMenusWithDocument(): void {
+  function renderMenusWithDocument(document = createBlankDocument(64, 48, 'Menu shape')): void {
     useEditorStore.setState({
-      document: createBlankDocument(64, 48, 'Menu shape'),
+      document,
       experienceMode: 'pro',
       hubOpen: false,
     });
@@ -1082,6 +1087,7 @@ describe('menu information architecture', () => {
     canvasActionsMock.current = { commitSmartObjectContents };
     const child = { ...createEmptyDocumentTab('child'), smartObjectEdit: {
       parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+      parentSourceMatches: () => true,
     } };
     useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
     try {
@@ -1099,6 +1105,30 @@ describe('menu information architecture', () => {
       act(() => { void command?.run(); });
       confirm();
       await waitFor(() => expect(commitSmartObjectContents).toHaveBeenCalledTimes(1));
+    } finally { useDocumentTabsStore.setState(tabs); }
+  });
+
+  it('asks for a separate decision when flattening would overwrite a newer Smart Object source', async () => {
+    const tabs = useDocumentTabsStore.getState();
+    const commitSmartObjectContents = vi.fn(async () => 'parent-source-changed' as const);
+    canvasActionsMock.current = { commitSmartObjectContents };
+    const child = { ...createEmptyDocumentTab('child'), smartObjectEdit: {
+      parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+      parentSourceMatches: () => false,
+    } };
+    useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
+    try {
+      renderMenusWithDocument();
+      const command = registeredCommands.current.find(candidate => candidate.id === 'editor.layer.commit-contents');
+      act(() => { void command?.run(); });
+      fireEvent.click(screen.getByRole('button', { name: smartObjectPreviewCopy.commitConfirm }));
+      expect(await screen.findByText(smartObjectPreviewCopy.conflictTitle)).toBeTruthy();
+      expect(screen.getByText(smartObjectPreviewCopy.conflictBody('Product'))).toBeTruthy();
+      expect(screen.queryByRole('button', { name: smartObjectPreviewCopy.commitConfirm })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: smartObjectPreviewCopy.conflictKeepEditing }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(useDocumentTabsStore.getState().activeTabId).toBe(child.id);
+      expect(commitSmartObjectContents).toHaveBeenCalledOnce();
     } finally { useDocumentTabsStore.setState(tabs); }
   });
 
@@ -1183,6 +1213,43 @@ describe('menu information architecture', () => {
       'Crosshatch Sketch…',
       'Pixel Art…',
     ]);
+  });
+
+  it.each<[keyof typeof BAKED_FILTER_SOURCE_COPY, Pick<Layer, 'text' | 'vector' | 'smartObject'>]>([
+    ['text', { text: { ...createTextContent(64, 48), content: 'AVAILABILITY\nDELIVERIES' } }],
+    ['vector', { vector: { shapes: [] } }],
+    ['smartObject', { smartObject: createSmartObjectContent('Embedded photo') }],
+  ])('refuses baked filters on editable %s layers', (kind, source) => {
+    const document = createBlankDocument(64, 48, 'Editable layer over a photo');
+    const layer = createRasterLayer({ name: 'Filter target', width: 64, height: 48 });
+    const rasterDocument = { ...document, activeLayerId: layer.id, layers: [...document.layers, layer] };
+    renderMenusWithDocument({ ...rasterDocument, layers: [...document.layers, { ...layer, ...source }] });
+
+    const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
+      if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
+        return item.children?.filter((child) => child.label !== MATCH_COLOR_COPY.menu) ?? [];
+      }
+      return item.label === 'Canny Edges…' || item.label === 'Normal Map…' ? [item] : [];
+    });
+    const filterMenuDenoise = () => capturedMenu('Filter').find((item) => item.label === 'Noise')
+      ?.children?.find((item) => item.label === DENOISE_PHOTO_ACTION_COPY.title + '…');
+    const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
+      ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
+    const cannyInPalette = () => [...registeredCommands.current].reverse()
+      .find((command) => command.id === 'editor.image.canny-edges');
+
+    const blocked = bakedFilterRows();
+    const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
+    expect(blocked).toHaveLength(23);
+    for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
+    expect(filterMenuDenoise()).toMatchObject({ disabled: true, disabledReason });
+    expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
+    expect(referencePicker()).toMatchObject({ disabled: false });
+
+    act(() => useEditorStore.setState({ document: rasterDocument }));
+    for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);
+    expect(filterMenuDenoise()).toMatchObject({ disabled: false });
+    expect(cannyInPalette()).toMatchObject({ enabled: true });
   });
 
   it('moves the Edit menu’s handoff and colour utilities into two named submenus', () => {

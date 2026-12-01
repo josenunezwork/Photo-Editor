@@ -32,7 +32,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   viewRef.current = view;
 
   const { preview: publish, refineEdge } = workflow;
-  const { source, kind, radii, token, decision, ready, area } = view;
+  const { source, kind, radii, token, decision, ready, area, applied } = view;
   const radius = radii[kind];
   const hasPreview = Boolean(view.preview);
 
@@ -42,7 +42,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   }, []);
 
   useEffect(() => {
-    if (!source || !ready) return;
+    if (!source || !ready || applied) return;
     const requestLifetime = new AbortController();
     const { signal } = requestLifetime;
     let raf = 0;
@@ -145,7 +145,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
       if (raf) window.cancelAnimationFrame(raf);
       if (timer) window.clearTimeout(timer);
     };
-  }, [source, kind, radius, token, decision, ready, publish, refineEdge, area]);
+  }, [source, kind, radius, token, decision, ready, publish, refineEdge, area, applied]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

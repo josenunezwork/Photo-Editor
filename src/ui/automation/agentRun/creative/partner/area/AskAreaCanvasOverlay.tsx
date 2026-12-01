@@ -13,6 +13,7 @@ import {
 } from './askAreaSegmentation';
 import {
   cancelAskAreaPendingRequest,
+  completeAskAreaGroundingPoint,
   completeAskAreaMarkedGesture,
   getAskAreaRawState,
   refuseAskAreaPointConfirm,
@@ -215,11 +216,12 @@ export function AskAreaCanvasOverlay({
   const screenRadiusPx = area.pendingRequest !== null ? 15 : 22;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
 
-  const clientToDocument = (event: ReactPointerEvent<HTMLDivElement>): AskAreaPoint => {
+  const clientToDocument = (event: ReactPointerEvent<HTMLDivElement>, clamp = true): AskAreaPoint => {
     const rect = host.getBoundingClientRect();
     const zoom = viewport.zoom > 0 && Number.isFinite(viewport.zoom) ? viewport.zoom : 1;
     const x = (event.clientX - rect.left - viewport.panX) / zoom;
     const y = (event.clientY - rect.top - viewport.panY) / zoom;
+    if (!clamp) return { x, y };
     return {
       x: Math.min(openDocument.width - 0.001, Math.max(0, x)),
       y: Math.min(openDocument.height - 0.001, Math.max(0, y)),
@@ -230,7 +232,9 @@ export function AskAreaCanvasOverlay({
     if (!interactive || event.button !== 0 || area.finding) return;
     event.preventDefault();
     event.stopPropagation();
-    const pt = clientToDocument(event);
+    const grounding = area.pendingRequest?.pointTarget === 'grounding';
+    const pt = clientToDocument(event, !grounding);
+    if (grounding && (pt.x < 0 || pt.y < 0 || pt.x >= openDocument.width || pt.y >= openDocument.height)) return;
     setCursorDoc(pt);
 
     if (area.toolMode === 'point') {
@@ -240,6 +244,10 @@ export function AskAreaCanvasOverlay({
         width: openDocument.width,
         height: openDocument.height,
       };
+      if (grounding) {
+        completeAskAreaGroundingPoint(binding, pt);
+        return;
+      }
       // Lighting is spatial and can cross objects. Use a compact feathered area around the click.
       if (area.pendingRequest?.pointTarget === 'area') {
         const radius = Math.max(8, Math.round(Math.min(openDocument.width, openDocument.height) * 0.16));

@@ -1,0 +1,175 @@
+{
+  "item": "plan-codex-7 item 9",
+  "preMortem": {
+    "legacyWrites": "Saved landing identity and the chromatic and unspecified-colour controls compare the existing route.",
+    "replayReach": "The saved Ask plan and focused spies exercise the new branch. The seeded bank is a negative activation control.",
+    "scope": "Shadow, product extent, printed text, swatches, pigment conflicts, differing mattes and an excluded collar must ask for a location. Exact native pixel-centre correspondence bounds writes.",
+    "measurement": "One deterministic change on identical inputs, with no model judge, predicted rubric threshold or live score.",
+    "runtime": "One bounded local native crop read on an admitted candidate, no extra packed worker characters.",
+    "data": "Only named development inputs are used. The browser replay refuses forbidden paths and blocks off-origin requests.",
+    "browser": "A free loopback port and strict port binding isolate the browser replay. The server and browser closed."
+  },
+  "verifiedTree": "cd5ac54283e0c3b71b5a7d904d15d81808df3f49",
+  "originMain": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
+  "landingIdentity": {
+    "receipt": "achromatic-caption-landing.json",
+    "sha256": "2272ca4b567fd6282de66cde473073328554d024e4d5f744805e7e79bf9955e8",
+    "base": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
+    "candidate": "5afb319e25378fedc3f67bc6648e786f4e3f6579",
+    "engineAndWorkerSourcesEqualBetweenCandidateAndMergedTree": true,
+    "removalCases": 94,
+    "banks": [
+      "retained",
+      "v1",
+      "physics-v2"
+    ],
+    "nativeKeepCase": "v2-native-3",
+    "unexpectedDifferences": [],
+    "allowedDifferences": [],
+    "allowList": [],
+    "wallSeconds": 425.24014850000003,
+    "cachedWorkerReplies": 25
+  },
+  "guardReach": {
+    "censusSha256": "eb80149b6ad1fe66c6bcd49c6041b175db36c151aa99a496a196eb7a3b498bda",
+    "seededReplays": 52,
+    "unexpected": 0,
+    "entrance": {
+      "cases": 52,
+      "reached": 32,
+      "evaluated": 32,
+      "fired": 0,
+      "casesFired": 0
+    },
+    "admissibleExplicitTarget": {
+      "cases": 52,
+      "reached": 32,
+      "evaluated": 32,
+      "fired": 0,
+      "casesFired": 0
+    },
+    "focusedExplicitCases": 19,
+    "focusedExplicitNativeReads": 5,
+    "authoredBrowserCases": 1,
+    "authoredBrowserNativeReads": 1
+  },
+  "checks": {
+    "focused": {
+      "files": 5,
+      "passed": 55
+    },
+    "typecheckAfterMerge": "passed",
+    "packing": {
+      "files": 2,
+      "passed": 11,
+      "skippedByFilter": 14,
+      "minimumHeadroom": 1500,
+      "addedProgramCharacters": 0
+    },
+    "runtimePolicy": {
+      "files": 43,
+      "passed": 634
+    },
+    "workerPolicy": {
+      "files": 151,
+      "passed": 1942
+    },
+    "redBeforeChange": "Three explicitly named captions resolved by the generic alias with zero native reads. Each expected one.",
+    "permissionMutation": "An isolated transform bypassed the native collar check and caused the boundary test to fail. The ordinary source passed.",
+    "firstPolicyAttempt": {
+      "passed": 2565,
+      "failed": 11,
+      "workerRpcErrors": 1,
+      "evidence": "H07 and three other failures were reproduced on the earlier origin/main. Targeted retries recovered ten cases. Both full policy folder reruns passed."
+    }
+  },
+  "browser": {
+    "kind": "Authored offline Ask plan replay through production grounding, source rendering and native Keep raster publication",
+    "originalPhoto": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+    "originalPhotoSha256": "407ab18ff0b5a87070dcdb7b4938ee7dcdf41f8e8591b92791d08d6b801f071b",
+    "plantedCaptionPngSha256": "4091fe71d2ba274e3709f1911f55913b79827ca21269361e35ecc5734a26a6df",
+    "plantedCaption": {
+      "text": "SAMPLE",
+      "rgb": [
+        112,
+        112,
+        112
+      ],
+      "nativeBox": {
+        "x": 1764,
+        "y": 556,
+        "width": 480,
+        "height": 92
+      }
+    },
+    "native": {
+      "width": 4000,
+      "height": 4000
+    },
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "request": "Remove the grey caption. Keep the product intact.",
+    "authoredProgram": {
+      "programId": "caption-replay",
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "steerEpoch": 0,
+      "queries": [
+        {
+          "id": "caption-target",
+          "query": {
+            "kind": "find",
+            "noun": "caption",
+            "count": "one"
+          }
+        }
+      ],
+      "intent": [
+        {
+          "id": "caption-intent",
+          "layerId": "repair",
+          "say": "Remove the grey caption. Keep the product intact."
+        }
+      ],
+      "pre": [
+        {
+          "id": "repair",
+          "kind": "patch",
+          "where": {
+            "part": "caption-target"
+          },
+          "source": {
+            "op": "remove-mark",
+            "params": {}
+          },
+          "detail": "none"
+        }
+      ],
+      "reframe": null,
+      "post": [],
+      "attempts": []
+    },
+    "programIdentityNote": "The authored plan uses an inert source identifier. The original and planted photograph are bound separately by SHA-256.",
+    "groundingMs": 42.8,
+    "nativeCropReads": 1,
+    "preview": {
+      "inside": 903,
+      "outside": 0,
+      "alpha": 0,
+      "ink": 903
+    },
+    "keep": {
+      "inside": 14448,
+      "outside": 0,
+      "alpha": 0,
+      "ink": 14448
+    },
+    "beforeScreenshotSha256": "fd35d34f7a2318f14faf07a894c610bd3c3d760061470027f813bcf34437d554",
+    "previewScreenshotSha256": "5b40389f22be9298558658968933c7a156082887f53332d201ce11c5373b4dab",
+    "nativeScreenshotSha256": "83e93e6a4b1fa632037228830c67ec4046f459e87c308f1baa7ed71099d03a00",
+    "offOriginRequests": 0
+  },
+  "paidCalls": 0,
+  "pending": "Live Ask planning, editor History interaction and coverage of naturally occurring on-product text were outside this offline replay."
+}
