@@ -154,7 +154,7 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
-  it('attaches a measured backdrop warning before review and keeps it after a clean reply', async () => {
+  it('attaches a measured backdrop warning after a product adjustment and keeps it after a clean reply', async () => {
     const workingSource = paintBox(makeSolidRaster(64, 64, 245, 245, 245), 8, 8, 25, 43, 90, 52, 24);
     const subject = makeBoxMask(64, 64, 8, 8, 25, 43);
     const erroneousPocket = makeBoxMask(64, 64, 25, 24, 33, 33);
@@ -162,7 +162,10 @@ describe('runLayerProgramFlow', () => {
     const program: LayerProgram = {
       programId: 'backdrop-with-pocket', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
       intent: [{ id: 'backdrop', layerId: 'background', say: 'Replace the background.' }], reframe: null, post: [],
-      pre: [{ id: 'background', kind: 'patch', where: { not: { part: 'subject' } }, source: { fill: [174, 149, 133] }, detail: 'none' }],
+      pre: [
+        { id: 'background', kind: 'patch', where: { not: { part: 'subject' } }, source: { fill: [174, 149, 133] }, detail: 'none' },
+        { id: 'exposure', kind: 'adjust', where: { part: 'subject' }, node: { type: 'exposure', params: { exposure: 0.2 } } },
+      ],
     };
     const rendered = await executeLayerProgram({
       program, atlas, workingSource, cache: createLayerRenderCache(), target: 'preview',
