@@ -195,6 +195,15 @@
     },
     "typecheck": { "exitCode": 0, "wallSeconds": 21.41 },
     "typecheckScripts": { "exitCode": 0, "wallSeconds": 42.10 },
-    "trackedConflictMarkersUnderSrcOrScripts": 0
+    "trackedConflictMarkersUnderSrcOrScripts": 0,
+    "folderRecheck": {
+      "paths": ["src/automationRuntime/generalImage", "scripts/generalImageWorker"],
+      "status": "did-not-start",
+      "reason": "Stopped the shared test slot waiter after 55 minutes in its restarted queue, at the end of the 90-minute lane window. The focused files and folder command did not execute.",
+      "lastCompletedFolderRunAtOriginalRevision": {
+        "runtime": { "files": 38, "passed": 528, "failed": 0 },
+        "worker": { "files": 146, "passed": 1883, "failed": 5 }
+      }
+    }
   }
 }
