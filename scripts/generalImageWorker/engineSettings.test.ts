@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
-  mergeEngineSettings, parseEngineSettings, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
+  defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
 } from './engineSettings';
+import { generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { launcherCredentialErrors } from './launcherCredentials';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson } from './pythonToolContext';
 
@@ -25,6 +26,38 @@ const ports = (overrides: Partial<EngineDoctorPorts> = {}): EngineDoctorPorts =>
 });
 
 describe('engine settings', () => {
+  it('defaults the normal engine to a bounded image service while preserving explicit settings', () => {
+    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService([]))).toMatchObject({ imageProvider: 'openai', imageCost: 500_000 });
+    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--planner-provider', 'gemini']))).toMatchObject({ imageProvider: 'gemini', imageCost: 1_500_000 });
+    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini']))).toMatchObject({ imageProvider: 'gemini', imageCost: 1_500_000 });
+    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--image-providers', 'openai,gemini']))).toMatchObject({ imageProviders: ['openai', 'gemini'], imageCost: 1_500_000 });
+    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--image-provider', 'none']))).toMatchObject({ imageCost: null });
+    expect(generalImageLauncherBackendConfiguration(defaultEngineImageService(['--image-provider', 'openai', '--image-cost-micros', '250000']))).toMatchObject({ imageCost: 250_000 });
+  });
+
+  it('uses the prepared service for doctor and falls back when only its credential is missing', async () => {
+    const args = ['--planner-provider', 'codex-cli'];
+    const configured = await prepareEngineLaunch(args, ports({ environment: { OPENAI_API_KEY: 'fixture' } }));
+    expect(configured.args).toContain('500000');
+    expect(configured.checks.find(check => check.name === 'Image service')).toMatchObject({ ok: true, detail: expect.stringContaining('On: openai') });
+    const absent = await prepareEngineLaunch(args, ports());
+    expect(generalImageLauncherBackendConfiguration(absent.args).imageCost).toBeNull();
+    expect(absent.checks.find(check => check.name === 'Image service')).toMatchObject({ ok: true, detail: expect.stringContaining('Tasks use local tools') });
+    expect(absent.checks.find(check => check.name === 'Planner')?.ok).toBe(true);
+    const required = await prepareEngineLaunch(['--planner-provider', 'openai', '--image-provider', 'gemini'], ports());
+    expect(required.checks.find(check => check.name === 'Planner')?.ok).toBe(false);
+    expect(required.checks.find(check => check.name === 'Image service')?.ok).toBe(false);
+  });
+
+  it('falls back for an unavailable optional session image credential without weakening session diagnostics', async () => {
+    const args = ['--planner-provider', 'codex-cli', '--credential-source', 'photo-editor-session'];
+    const missing = await prepareEngineLaunch(args, ports({ loadSessionClient: readySessionClient({}) }));
+    expect(generalImageLauncherBackendConfiguration(missing.args).imageCost).toBeNull();
+    expect(missing.checks.find(check => check.name === 'Image service')?.detail).toContain('Tasks use local tools');
+    const invalid = await prepareEngineLaunch(args, ports({ loadSessionClient: async () => ({}) }));
+    expect(invalid.checks.find(check => check.name === 'Image service')).toMatchObject({ ok: false, detail: launcherCredentialErrors.protocol });
+  });
+
   it('accepts only the worker’s own value flags and never a dash-led value', () => {
     expect(parseEngineSettings('{"planner-provider":"codex-cli","model-concurrency":2}')).toEqual({ 'planner-provider': 'codex-cli', 'model-concurrency': '2' });
     for (const text of ['[', '[]', 'null', '{"openai-api-key":"x"}', '{"port":"1"}', '{"docker-socket":""}', '{"docker-socket":"--origin"}', '{"docker-socket":true}']) {

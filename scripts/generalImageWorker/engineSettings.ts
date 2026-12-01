@@ -119,6 +119,23 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   return merged;
 }
 
+/** Supplies normal-engine defaults after saved and command-line choices have been merged. */
+export function defaultEngineImageService(args: readonly string[]): string[] {
+  const result = [...args];
+  const configuredProvider = flag(args, 'image-provider');
+  const configuredOrder = flag(args, 'image-providers');
+  if (configuredProvider === 'none') return result;
+  if (!args.includes('--image-provider') && !args.includes('--image-providers')) {
+    result.push('--image-provider', flag(args, 'planner-provider') === 'gemini' ? 'gemini' : 'openai');
+  }
+  if (!args.includes('--image-cost-micros')) {
+    const provider = configuredProvider ?? configuredOrder ?? flag(result, 'image-provider');
+    const includesGemini = provider?.split(',').some(value => value.trim() === 'gemini') ?? false;
+    result.push('--image-cost-micros', includesGemini ? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS) : '500000');
+  }
+  return result;
+}
+
 /** The settings a command line spells out, for `--save-settings`. */
 export function engineSettingsFromArgs(args: readonly string[]): EngineSettings {
   const settings: Record<string, string> = {};
@@ -163,7 +180,7 @@ export async function installedPlannerProfile(provider: string, executable: stri
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }
 
-export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string }
+export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }
 export interface EngineDoctorPorts {
   readonly exists: (path: string) => Promise<boolean>;
   /** Resolves with stdout, or rejects when the command fails. */
@@ -553,6 +570,34 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   return checks;
 }
 
+/** Resolves the same launch arguments for doctor and the worker, including a credential-only local fallback. */
+export async function prepareEngineLaunch(args: readonly string[], ports: EngineDoctorPorts): Promise<{ args: string[]; checks: EngineCheck[] }> {
+  const prepared = defaultEngineImageService(args);
+  const checks = await engineDoctor(prepared, ports);
+  const config = parseImageServiceConfig(prepared, flag(prepared, 'planner-provider') ?? 'openai');
+  const imageCheck = checks.find(check => check.name === 'Image service');
+  if (config.kind !== 'on' || !imageCheck || imageCheck.ok) return { args: prepared, checks };
+
+  if (!imageCheck.missingImageCredentials) return { args: prepared, checks };
+
+  const imageFlags = new Set(['--image-provider', '--image-providers', '--image-cost-micros', '--image-best-of', '--image-original-reference']);
+  const localArgs: string[] = [];
+  for (let index = 0; index < prepared.length; index += 1) {
+    if (imageFlags.has(prepared[index]!)) { index += 1; continue; }
+    localArgs.push(prepared[index]!);
+  }
+  localArgs.push('--image-provider', 'none');
+  const localChecks = await engineDoctor(localArgs, ports);
+  const modelChecks = localChecks.filter(check => check.name === 'Planner' || check.name === 'Critic' || check.name === 'Credentials');
+  if (modelChecks.some(check => !check.ok)) return { args: prepared, checks };
+  const replacement: EngineCheck = {
+    name: 'Image service', ok: true,
+    detail: `Unavailable: ${imageCheck.detail} Tasks use local tools until credentials are available.`,
+    ...(imageCheck.fix ? { fix: imageCheck.fix.replace('remove image-cost-micros', 'set image-provider to none') } : {}),
+  };
+  return { args: localArgs, checks: localChecks.map(check => check.name === 'Image service' ? replacement : check) };
+}
+
 function typicalRecordedChargeMicros(charges: readonly number[] | undefined): number | null {
   if (!charges || charges.length === 0) return null;
   const valid = charges.filter(value => Number.isSafeInteger(value) && value > 0).sort((a, b) => a - b);
@@ -586,18 +631,20 @@ function imageServiceCheck(
   const name = 'Image service';
   if (config.kind === 'off') return { name, ok: true, detail: 'Off: tasks never send the photo to an image service.' };
   if (config.kind === 'invalid') return config.check;
-  if (credentials.failure !== null) return { name, ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix };
+  if (credentials.failure !== null) return { name, ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix,
+    ...(UNAVAILABLE_DETAIL.test(credentials.failure.detail) ? { missingImageCredentials: true } : {}) };
   const { provider, ceiling } = config;
   const perRequest = `up to ${dollars(ceiling)} per image request`;
   const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
   if (missingProvider) {
     if (credentials.source === 'photo-editor-session') {
-      return { name, ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
+      return { name, ok: false, missingImageCredentials: true, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
     }
     const envVarNames = missingProvider === 'gemini' ? 'GEMINI_API_KEY or GOOGLE_API_KEY' : 'OPENAI_API_KEY';
     return {
       name,
       ok: false,
+      missingImageCredentials: true,
       detail: `On: ${missingProvider}, ${perRequest}, but no ${envVarNames} is in the environment, so image requests to that provider will fail.`,
       fix: `Start the engine through your key session with ${envVarNames}, set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
