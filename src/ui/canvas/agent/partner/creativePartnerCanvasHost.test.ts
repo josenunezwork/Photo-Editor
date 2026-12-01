@@ -358,6 +358,27 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(useEditorStore.getState().history).toBe(before.history);
   });
 
+  it('asks for a marked area instead of recolouring the whole product when the words name one part', async () => {
+    const width = 40, height = 30;
+    const f = fixture(width, height);
+    const tan = [204, 183, 140, 255];
+    const inSubject = (i: number) => i % width >= 10 && i % width < 30 && i >= 5 * width && i < 25 * width;
+    const alpha = Uint8Array.from({ length: width * height }, (_, i) => inSubject(i) ? 255 : 0);
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < alpha.length; i++) data.set(inSubject(i) ? tan : [250, 250, 250, 255], i * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    await f.session.admitSource(f.document);
+    const before = useEditorStore.getState();
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Recolor the cap dark green', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses).toMatchObject([{ wording: 'Recolor the cap dark green', support: 'needs-target' }]));
+    expect(f.session.client.getView().currentDraft).toBeNull();
+    expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
   it('holds an edit whose requested protection needs a target before presenting a draft', async () => {
     const { session, document, adapter } = fixture();
     await session.admitSource(document);

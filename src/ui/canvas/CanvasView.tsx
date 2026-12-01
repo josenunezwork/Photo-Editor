@@ -3016,6 +3016,7 @@ export function CanvasView() {
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         disposeBackup: (backupId) => compositor.disposeBackupResource(backupId),
+        layerMaskMatchesAlpha8: (layerId, width, height, alpha8) => compositor.layerMaskMatchesAlpha8(layerId, width, height, alpha8),
         captureDrawableTiles: (layerId, kind, sourceId, rects, options) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects, options),
         captureDrawableTilePair: (layerId, kind, beforeId, afterId, rects, options) =>
           compositor.captureDrawableTilePair(layerId, kind, beforeId, afterId, rects, options),

@@ -312,7 +312,7 @@ available if the optional guide workspace cannot load.
 **View ▸ Enable Snap to Guides** / **Disable Snap to Guides** controls snapping; it is on by default.
 
 - Snapping applies while **moving a raster layer**. The layer's **left/top edge, centre, and
-  right/bottom edge** are all snap candidates, and the nearest guide within **6 screen pixels** wins.
+  right/bottom edge** are all snap targets, and the nearest guide within **6 screen pixels** wins.
 - For a rotated layer the *displayed* axis-aligned bounds are snapped, while the translation is
   applied in the layer's own unrotated space.
 - Hold **Alt** during the drag to bypass snapping for that drag.

@@ -4,6 +4,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { beginBrushStroke, extendBrushStroke, strokeDirtyRect } from '@/tools/paint/brush';
 import { createSmoother } from '@/tools/paint/strokeSmoothing';
 import type { CloneSession } from '@/ui/canvas/hooks/interactionTypes';
+import { CLONE_SOURCE_TILE_SIZE } from './cloneSourceTileCache';
 import { cloneFramePixels, clonePixelsFromStroke, cloneSourceRegion } from './strokeSamples';
 
 const brush = { size: 8, hardness: 75, opacity: 100, flow: 65, spacing: 20, kind: 'brush' as const };
@@ -49,7 +50,9 @@ describe('regional Clone source sampling', () => {
     const out = cloneFramePixels(s, rect);
     expect(out.length).toBeLessThan(1024);
     expect(read).toHaveBeenCalledOnce();
-    expect(read.mock.calls[0]![0].w * read.mock.calls[0]![0].h).toBeLessThan(256);
+    // The source is read through the gesture's tile cache, so the first frame reads the one
+    // 256-pixel tile under the dab — a local patch, never the 48 MP photograph.
+    expect(read.mock.calls[0]![0].w * read.mock.calls[0]![0].h).toBeLessThanOrEqual(CLONE_SOURCE_TILE_SIZE * CLONE_SOURCE_TILE_SIZE);
     expect(out.some((v) => v > 0)).toBe(true);
   });
 
