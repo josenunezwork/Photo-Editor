@@ -25,7 +25,7 @@ import { hash } from './identity';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, countNewClipping, isHardwareAdjustment, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
-import { renderPresentationMark } from './presentationMarkProgram';
+import { renderPresentationMark, type PresentationMarkResult } from './presentationMarkProgram';
 import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 import type { Rect } from '@/lib/marketplace/types';
 
@@ -264,7 +264,7 @@ export class StageFailure extends Error {
   }
 }
 
-export interface SizedOutput { size: string; source: string; evidence: unknown }
+export interface SizedOutput { size: string; source: string; evidence: unknown; markRaster?: PresentationMarkResult }
 
 export async function sizeOutputs(source: string, context: StageContext): Promise<SizedOutput[]> {
   const input = join(context.directory, 'graphics-input');
@@ -287,21 +287,27 @@ export async function sizeOutputs(source: string, context: StageContext): Promis
 
 export async function markOutput(item: SizedOutput, context: StageContext): Promise<SizedOutput> {
   if (!context.spec.mark || !context.markFile) return item;
-  const continuation = context.editorRendered?.sizes.find(size => size.name === item.size)?.continuation ?? context.frameContinuation;
+  const editorSize = context.editorRendered?.sizes.find(size => size.name === item.size);
+  const continuation = editorSize?.continuation ?? context.frameContinuation;
   if (!continuation) throw new StageFailure('mark', 'missing-presentation-plan', null);
   const input = join(context.directory, 'mark-input-' + item.size), out = join(context.directory, 'mark-' + item.size);
   await mkdir(input);
   await writeFile(join(input, basename(item.source)), await readFile(item.source), { flag: 'wx' });
+  let markRaster: PresentationMarkResult | undefined;
   const report = await runAssets({
     input,
     out,
     assumeSrgb: true,
     allowHeld: true,
     job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset: context.spec.mark.inset, opacity: context.spec.mark.opacity },
-  }, (source, mark, options, assetSha256) => renderPresentationMark(source, mark, options, assetSha256, continuation, item.size));
+  }, async (source, mark, options, assetSha256) => {
+    const rendered = await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size, editorSize?.canvasAlpha);
+    if (editorSize) markRaster = rendered;
+    return rendered;
+  });
   const row = report.rows[0];
   if (!row?.output || row.status !== 'delivered') throw new StageFailure('mark', row?.reason ?? 'no-output', { report });
-  return { ...item, source: join(out, row.output), evidence: { sizing: item.evidence, mark: row } };
+  return { ...item, source: join(out, row.output), evidence: { sizing: item.evidence, mark: row }, markRaster };
 }
 
 export async function encodeFinal(source: string, spec: PresentationSpec): Promise<{ bytes: Buffer; sha256: string; encoder: unknown }> {

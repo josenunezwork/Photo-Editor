@@ -23,6 +23,7 @@ import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productTon
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 import { readComparableViews } from './comparableViews';
 import { presentationMarkClearance, presentationMarkOverlapsSubject } from './presentationFrameProgram';
+import { presentationMarkReference, type PresentationMarkResult } from './presentationMarkProgram';
 
 const REVISION = 'catalogue-prepare-v1';
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
@@ -62,6 +63,7 @@ async function sourceFor(
   const fingerprintPayload: Record<string, unknown> = {
     revision: REVISION,
     separationRevision,
+    ...(spec.stages.separation === 'editor' && spec.mark ? { markQualification: 'encoded-footprint-v1' } : {}),
     sourceSha256,
     sourceError,
     specSha256,
@@ -336,6 +338,7 @@ async function processRow(
           let finalSha256: string;
           let encoderInfo: unknown;
           let markEvidence: unknown = null;
+          let markRaster: PresentationMarkResult | undefined;
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -369,6 +372,8 @@ async function processRow(
             };
             const marked = await timed('mark', () => markOutput(sizedItem, context));
             markEvidence = marked.evidence;
+            markRaster = marked.markRaster;
+            if (!markRaster) throw new StageFailure('mark', 'missing-native-mark-evidence', null);
             const finalEncoded = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
             finalBytes = finalEncoded.bytes;
             finalSha256 = finalEncoded.sha256;
@@ -409,7 +414,7 @@ async function processRow(
               ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
               canvasAlpha: renderedSize.canvasAlpha,
               shadowFootprint: renderedSize.shadowFootprint,
-              markBox: markBlocked ? null : markBox,
+              markReference: markRaster && presentationMarkReference(markRaster, row.presentationSpec.format, row.presentationSpec.quality),
               expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
               segmentationStatus: rendered.segmentationStatus,
               segmentationReason: rendered.segmentationReason,
