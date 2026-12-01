@@ -5393,17 +5393,29 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   };
 
+  /**
+   * Canvas presses cancel pointer-down's default, and that also cancels the
+   * browser's own focus move. A press a tool accepts takes keyboard focus here
+   * instead. Without it, Cmd+Z, Cmd+D, the arrow nudge and Crop's Enter stay
+   * with the last focused control (Ask's prompt, a number field, the tool rail),
+   * and the keymap rightly leaves a text field's keys alone. Leaving a field
+   * can commit it on blur, so the result says whether the live document is
+   * still the one the press was planned against.
+   */
+  const claimCanvasKeyboard = (event: PointerEvent<HTMLElement>): boolean => {
+    const planned = useEditorStore.getState().document;
+    event.currentTarget.focus({ preventScroll: true });
+    return useEditorStore.getState().document === planned;
+  };
+
   const startRectPointer = (
     event: PointerEvent<HTMLElement>,
     next: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>,
   ): boolean => {
     event.preventDefault();
-    if (next.type === 'crop') {
-      // Pointer-down suppresses native focus, so give the canvas focus before
-      // the tool rail can consume Crop's next Enter or Escape.
-      event.currentTarget.focus({ preventScroll: true });
-      if (useEditorStore.getState().document !== document) return false;
-    }
+    // Crop handle presses arrive here before the shared claim in onPointerDown.
+    if (!claimCanvasKeyboard(event)) return false;
+    if (next.type === 'crop' && useEditorStore.getState().document !== document) return false;
     setInteraction(next);
     event.currentTarget.setPointerCapture(event.pointerId);
     return true;
@@ -5523,6 +5535,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : null;
 
       if (rulerOrientation) {
+        // The guide commits to the live document on release, so a field that
+        // commits on blur here cannot make this press stale.
+        claimCanvasKeyboard(event);
         startGuideDrag(event.pointerId, rulerOrientation, docPoint, null);
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
@@ -5539,7 +5554,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : null;
 
       if (showGuides && targetedGuide && activeTool === 'move' && !shouldPan) {
-        pointerTarget?.focus();
+        // A guide's strip owns its arrow keys. A guide caught by proximity has
+        // no strip under the pointer, and the canvas keys move the selected one.
+        if (pointerTarget) pointerTarget.focus();
+        else claimCanvasKeyboard(event);
         startGuideDrag(
           event.pointerId,
           targetedGuide.orientation,
@@ -5613,6 +5631,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // The transform overlay can extend past the image. A hit there owns the
     // press, while empty workspace must never start the box-scale fallback.
     if (outsideDocument && !transformHandle) {
+      return;
+    }
+
+    // Every tool branch below works on the photo, so its press takes the
+    // keyboard before the tool samples live state. Zoom only navigates (Hand
+    // and pans returned above), Text hands the keyboard to its own inline
+    // editor, and a spot marked for Ask belongs to Ask's draft, whose Keep and
+    // Discard return focus to the prompt. Those leave focus where it was.
+    const keepsFocus = activeTool === 'zoom' || activeTool === 'text'
+      || (activeTool === 'heal' && ports.askSpotPointActive?.() === true);
+    if (event.button === 0 && !keepsFocus && !claimCanvasKeyboard(event)) {
+      // Leaving the field committed it. This press was planned against the
+      // document before that commit, so drop it, and with it a Pen draft whose
+      // anchors belong to that document.
+      straightPaintGesture?.retire();
+      if (activeTool === 'pen') setInteraction(null);
+      event.preventDefault();
       return;
     }
 
@@ -5841,10 +5876,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'pen') {
-      // Canceling pointer-down's default also suppresses native focus. Give
-      // the accepted press keyboard ownership before the rail handles draft keys.
       event.preventDefault();
-      event.currentTarget.focus({ preventScroll: true });
       if (useEditorStore.getState().document !== currentDocument) {
         setInteraction(null);
         return;
@@ -6043,10 +6075,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'lasso' || activeTool === 'magneticLasso') {
       if (activeTool === 'magneticLasso' || toolOptions.lassoMode === 'polygon') {
         if (event.button !== 0) return;
-        // Preventing native pointer focus leaves Enter and Escape on the tool
-        // rail unless the accepted canvas press explicitly takes focus.
         event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
         if (!currentDocument || useEditorStore.getState().document !== currentDocument) return;
         lassoTracePressRef.current = {
           document: currentDocument,
@@ -6083,7 +6112,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      event.currentTarget.focus({ preventScroll: true });
       setInteraction({
         type: 'gradient',
         pointerId: event.pointerId,
@@ -6100,9 +6128,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'transform') {
-      // Pointer gestures own Enter/Escape; leaving focus on the tool button
-      // lets the toolbar consume those keys before the canvas can settle.
-      event.currentTarget.focus({ preventScroll: true });
       if (useEditorStore.getState().document !== document) {
         event.preventDefault();
         return;
