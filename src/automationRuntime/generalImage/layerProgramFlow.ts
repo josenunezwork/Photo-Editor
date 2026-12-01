@@ -226,6 +226,7 @@ export interface LayerProgramFlowInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
+  readonly readToneReference?: LayerProgramRunnerDeps['readToneReference'];
   readonly upscaleReframe?: LayerProgramRunnerDeps['upscaleReframe'];
   readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
@@ -1617,6 +1618,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
                   runSource: (source, crop, alpha, band, prefixStage) =>
                     runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
+                  readToneReference: input.readToneReference,
                   userPermissionMask: sectionPermissionMask,
                   writePermissionMask,
                   signal,
@@ -1660,6 +1662,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 nativeSource,
                 resolveMatte,
                 runSource,
+                readToneReference: input.readToneReference,
                 retainedReframe: input.retainedReframe,
                 upscaleReframe: input.upscaleReframe,
                 userPermissionMask,
@@ -1704,6 +1707,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           nativeSource,
           resolveMatte,
           runSource,
+          readToneReference: input.readToneReference,
           requireGenerativeProtection,
           userPermissionMask,
           writePermissionMask: input.writePermissionMask,
