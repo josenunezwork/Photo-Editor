@@ -481,10 +481,18 @@ describe('paired worker HTTP boundary', () => {
   const { call, sam, backend } = await fixture();
   sam.segment.mockRejectedValueOnce(new SamCleanupUncertainError());
   const request = { version: SAM_SELECTION_VERSION, requestId: 'sam_1', source: { width: 1, height: 1, rgbaBase64: 'AAAAAA==', sha256: 'a'.repeat(64) }, prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
-  expect((await call('sam/segment', request)).status).toBe(502);
+  const failed = await call('sam/segment', request);
+  expect(failed.status).toBe(502);
   expect((await call('turn', payload)).status).toBe(503);
   expect((await call('status')).status).toBe(503);
   expect(backend.propose).not.toHaveBeenCalled();
+  const requestId = failed.headers.get('X-Gimpshop-Request-Id');
+  expect(requestId).toBeTruthy();
+  const receiptPath = `request-receipt/${requestId}`;
+  expect((await call(receiptPath, null, { Authorization: 'Bearer fixture-wrong' })).status).toBe(403);
+  const diagnostic = await call(receiptPath);
+  expect(diagnostic.status).toBe(200);
+  expect(await diagnostic.json()).toMatchObject({ receipts: [{ requestId, status: 502 }] });
  });
  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5', 'general-image-v6', 'general-image-v7', 'general-image-v8', 'general-image-v9', 'general-image-v10', 'general-image-v11'])('refuses obsolete %s requests before granting a task', async (version) => {
   const { call, backend } = await fixture();
@@ -797,7 +805,7 @@ describe('paired worker HTTP boundary', () => {
   await pendingStatus;
   expect(runner.available).not.toHaveBeenCalled();
  });
- it('keeps cancel available while a status probe waits for its native snapshot', async () => {
+ it('keeps cancel available while eight status probes wait for a native snapshot', async () => {
   const {call,runner,sam}=await fixture();
   expect((await call('turn',payload)).status).toBe(200);
   runner.experiment=vi.fn<GeneralImageComputeRunner['experiment']>(async (request,signal)=>{
@@ -810,13 +818,22 @@ describe('paired worker HTTP boundary', () => {
   let snapshotStarted!:()=>void,releaseSnapshot!:()=>void;
   const snapshotPending=new Promise<void>(resolve=>{snapshotStarted=resolve;}),snapshotGate=new Promise<void>(resolve=>{releaseSnapshot=resolve;});
   const nativeStatus=await sam.status(new AbortController().signal);
-  vi.mocked(sam.status).mockImplementationOnce(async()=>{snapshotStarted();await snapshotGate;return nativeStatus;});
-  const status=call('status');await snapshotPending;const secondStatus=call('sam/status');
-  expect((await secondStatus).status).toBe(429);
-  expect((await call('cancel',{taskId:'task'})).status).toBe(200);
-  expect((await compute).status).toBe(409);
-  releaseSnapshot();
-  expect((await Promise.all([status, secondStatus])).map(response=>response.status).sort()).toEqual([200,429]);
+  let probes = 0;
+  vi.mocked(sam.status).mockImplementation(async () => {
+   if (++probes === 8) snapshotStarted();
+   await snapshotGate;
+   return nativeStatus;
+  });
+  const statuses = Array.from({ length: 8 }, (_, index) => call(index % 2 === 0 ? 'status' : 'sam/status'));
+  try {
+   await snapshotPending;
+   expect((await call('sam/status')).status).toBe(429);
+   expect((await call('cancel',{taskId:'task'})).status).toBe(200);
+   expect((await compute).status).toBe(409);
+  } finally {
+   releaseSnapshot();
+   expect((await Promise.all(statuses)).map(response => response.status)).toEqual(Array(8).fill(200));
+  }
  });
  it('rejects a repair route for a critic and does not dispatch it', async () => {
   const {call,backend}=await fixture();

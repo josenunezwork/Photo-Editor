@@ -736,6 +736,75 @@ export function extractMarkComponentMask(
   return { mask, core, bounds: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } };
 }
 
+/** An isolated alpha cutout can establish one product even when it fills the frame. */
+export function isolatedSourceProductMask(source: RgbaImage): Uint8Array | null {
+  const { width, height, data } = source;
+  const touchesTransparentBorder = (index: number) => data[index * 4 + 3]! < 128;
+  const horizontal = Array.from({ length: width }, (_, x) => x);
+  const vertical = Array.from({ length: height }, (_, y) => y * width);
+  if (!horizontal.some(x => touchesTransparentBorder(x) || touchesTransparentBorder(x + (height - 1) * width))
+    && !vertical.some(row => touchesTransparentBorder(row) || touchesTransparentBorder(row + width - 1))) return null;
+  const alpha = Uint8Array.from({ length: width * height }, (_, i) => data[i * 4 + 3]!);
+  const { components } = labelComponents(alpha, width, height, 4);
+  return components.length === 1 ? alpha : null;
+}
+
+/** Joins adjacent detections only when their distinct pixels account for one measured silhouette. */
+export function mergeWholeProductMasks(
+  candidates: readonly Uint8Array[],
+  product: Uint8Array,
+  width: number,
+): Uint8Array | null {
+  if (candidates.length < 2 || candidates.length > 6) return null;
+  const owners = new Uint8Array(product.length);
+  const union = new Uint8Array(product.length);
+  for (const [index, alpha] of candidates.entries()) {
+    const bit = 1 << index;
+    let inside = 0;
+    let outside = 0;
+    for (let i = 0; i < product.length; i++) {
+      const value = alpha[i]!;
+      const silhouette = product[i]!;
+      if (value >= 128) {
+        if (silhouette >= 128) {
+          inside++;
+          owners[i] |= bit;
+        } else outside++;
+      }
+      union[i] = Math.max(union[i]!, Math.min(value, silhouette));
+    }
+    if (inside < 4 || outside > inside * 0.02) return null;
+  }
+
+  const neighbours = candidates.map(() => 0);
+  const unique = candidates.map(() => 0);
+  let coverage = 0;
+  let productPixels = 0;
+  for (let i = 0; i < product.length; i++) {
+    if (product[i]! >= 128) productPixels++;
+    const owner = owners[i]!;
+    if (!owner) continue;
+    coverage++;
+    if ((owner & (owner - 1)) === 0) unique[Math.log2(owner)]++;
+    const adjacent = owner | (i % width > 0 ? owners[i - 1]! : 0)
+      | (i % width < width - 1 ? owners[i + 1]! : 0)
+      | (owners[i - width] ?? 0) | (owners[i + width] ?? 0);
+    if ((adjacent & (adjacent - 1)) === 0) continue;
+    for (let j = 0; j < candidates.length; j++) {
+      if (owner & (1 << j)) neighbours[j] |= adjacent;
+    }
+  }
+  // A dominant mask plus duplicate detections is already a whole-product candidate.
+  if (coverage < productPixels * 0.8 || unique.some(count => count < productPixels * 0.03)) return null;
+  let reached = 1;
+  for (let pass = 1; pass < candidates.length; pass++) {
+    for (let j = 0; j < candidates.length; j++) {
+      if (reached & (1 << j)) reached |= neighbours[j]!;
+    }
+  }
+  return reached === (1 << candidates.length) - 1 ? union : null;
+}
+
 /**
  * Projects a working-grid alpha8 mask onto a native ROI using bilinear interpolation,
  * with lightweight edge-guided snapping when the native RGBA crop is provided.
