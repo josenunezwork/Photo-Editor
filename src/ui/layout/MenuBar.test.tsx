@@ -492,6 +492,17 @@ describe('lazy command palette launcher', () => {
   });
 });
 
+it('offers Preferences in the Start menu and command catalog before a document opens', () => {
+  useEditorStore.setState({ document: null, hubOpen: true });
+  render(<MenuBar />);
+
+  expect(capturedMenu('Edit').map((item) => item.label)).toEqual(['Preferences…']);
+  expect(registeredCommands.current.find((command) => command.id === 'editor.edit.preferences'))
+    .toMatchObject({ title: 'Preferences', group: 'Edit', enabled: true, automation: { requiresInput: true } });
+  expect(registeredCommands.current.find((command) => command.title === 'Paste / Place Image'))
+    .toMatchObject({ enabled: false });
+});
+
 describe('app title button', () => {
   it('names the app title button with the words printed on it', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
