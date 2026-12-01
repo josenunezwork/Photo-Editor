@@ -504,6 +504,27 @@ describe('source-bound subject proposals through the canvas host', () => {
           expect(steered.currentDraft?.graph.operations[0]).not.toEqual(initialOperation);
         });
       }
+      if (kind === 'measured') {
+        const steer = async (text: string) => {
+          const context = f.session.client.getView().inputContext!;
+          expect(f.session.client.dispatch({ type: 'steer', text, context }).code).toBe('accepted');
+          await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+          return f.session.client.getView().currentDraft?.graph.operations[0];
+        };
+        const palette = await steer('navy instead');
+        expect(palette).toMatchObject({ kind: 'recolor', amountPermille: 1000 });
+        expect(palette).not.toEqual(initialOperation);
+        const softerPalette = await steer('much less');
+        expect(softerPalette).toEqual({ ...palette, amountPermille: 400 });
+        expect(await steer('undo that')).toEqual(palette);
+        expect(await steer('much less')).toEqual(softerPalette);
+        const newPalette = await steer('olive instead');
+        expect(newPalette).toMatchObject({ kind: 'recolor', amountPermille: 400, scope: palette?.scope });
+        expect(newPalette).not.toEqual(softerPalette);
+        expect(await steer('much less')).toEqual({ ...newPalette, amountPermille: 160 });
+        expect(await steer('undo that')).toEqual(newPalette);
+        expect(await steer('undo that')).toEqual(softerPalette);
+      }
       const revisedDraft = f.session.client.getView();
       if (!revisedDraft.inputContext) throw new Error('A checked recolour draft must admit steering.');
       const changedMark = Float32Array.from(alpha, (_, i) => detachedMark(i) || (inSubject(i) && i % width < 19) ? 1 : 0);
