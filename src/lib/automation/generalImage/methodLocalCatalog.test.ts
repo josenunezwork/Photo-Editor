@@ -66,9 +66,14 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '364acb0965406d97bac08da6c273415d246d155e8bc4b00704c5b69bbed4a468',
   }],
   ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
-    // Ask validates native plan input using the same fields that the saved graph parser validates.
+    // Ask accepts recolor and a mark-removal refusal. Look exposure and temperature use the same validation.
     qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
-    equivalent: '561c17a24ad24308ecdfcce63180a9b0fa9b5ef6ee565eeb26f01667145e36b5',
+    equivalent: 'dc3502f45f230c8709b8b0c62fec39faf01ef6bc1c7732823aedf71ac58362e0',
+  }],
+  ['src/lib/automation/agent/creativePartner/treatmentMapping.ts', {
+    // Local Looks only send exposure and temperature to the mapper, so Ask's recolor case is unreachable here.
+    qualified: '5a08f8dad67b4ab1a33fe1b55a16f3919094cf57c2ecba6f05b7edef6854a436',
+    equivalent: '976d1ae86636eb989916917baa01a7ba8f87a717bc823322b234b70cc53c97fd',
   }],
   // Placement is opt-in. The visibility advisory measures new replacement artwork without changing its native composition.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {
