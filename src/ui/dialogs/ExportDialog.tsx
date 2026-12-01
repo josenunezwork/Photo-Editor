@@ -81,7 +81,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { loadQuickExportPresets, loadLastExportPreset, saveQuickExportPreset, quickExportScale, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
-import { loadExportFlowSettings, saveExportFlowSettings, type ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
+import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
@@ -278,6 +278,7 @@ export function ExportDialog({
   const comparisonCommitRef = useRef<{ encodingKey: string; visit: ExportDialogVisit } | null>(null);
   const widthSetCommitRef = useRef<ExportWidthSetContext | null>(null);
   const presetFormatApplyRef = useRef<{ visit: ExportDialogVisit; primary: ExportFormat } | null>(null);
+  const formatDraftsRef = useRef<Partial<Record<ExportFormat, ExportFlowSettings>>>({});
   const retirePreview = useCallback(() => {
     comparisonOwnerRef.current?.retire();
     previewRequestRef.current += 1;
@@ -342,16 +343,10 @@ export function ExportDialog({
     Boolean(exportMetadata[field]?.trim())
   )).length;
   const metadataForFormat = metadataSupported && hasMetadata ? exportMetadata : undefined;
-  const rememberSettings = () => saveExportFlowSettings(exportFormat, {
-    quality: exportQuality, scale: activeTarget.scale, background: exportBackground, metadataPolicy,
-  });
-  const restoreSettings = (format: ExportFormat) => {
-    const settings = loadExportFlowSettings(format);
-    if (!settings) return;
-    onQualityChange(settings.quality);
-    onBackgroundChange(settings.background);
-    setQueue((current) => editExportQueue(current, { type: 'scale', scale: settings.scale }));
-    setMetadataPolicy(settings.metadataPolicy);
+  const rememberFormatDraft = () => {
+    formatDraftsRef.current[exportFormat] = {
+      quality: exportQuality, scale: activeTarget.scale, background: exportBackground, metadataPolicy,
+    };
   };
   const applyQuickPreset = (preset: QuickExportPreset) => {
     if (exportAbortRef.current || !sourceIsCurrent(review)) return;
@@ -374,18 +369,15 @@ export function ExportDialog({
     setPresetSaveNotice('');
   };
   const chooseFormat = (format: ExportFormat) => {
-    rememberSettings();
+    rememberFormatDraft();
     onFormatChange(format);
-    restoreSettings(format);
+    const draft = formatDraftsRef.current[format];
+    if (!draft) return;
+    onQualityChange(draft.quality);
+    onBackgroundChange(draft.background);
+    setQueue((current) => editExportQueue(current, { type: 'scale', scale: draft.scale }));
+    setMetadataPolicy(draft.metadataPolicy);
   };
-  useEffect(() => {
-    if (!open || openingSettingsPending) return;
-    const timer = window.setTimeout(() => saveExportFlowSettings(exportFormat, {
-      quality: exportQuality, scale: activeTarget.scale, background: exportBackground, metadataPolicy,
-    }), 250);
-    return () => window.clearTimeout(timer);
-  }, [open, openingSettingsPending, exportFormat, exportQuality, activeTarget.scale, exportBackground, metadataPolicy]);
-
 
   const comparisonBinding = JSON.stringify([
     squareSize, metadataPolicy, review?.generation ?? null, queue.activeId, activeTarget.scale, exportScope, backgroundForFormat,
@@ -660,7 +652,6 @@ export function ExportDialog({
     setExportProgress(null);
     setRunRecord(null);
     setByteLimitDraft(INITIAL_EXPORT_BYTE_LIMIT_DRAFT);
-    if (open && visit.active) setQueue((current) => editExportQueue(current, { type: 'include-all' }));
     return () => {
       mountedRef.current = false;
       terminalFocusRef.current?.dispose();
@@ -684,15 +675,24 @@ export function ExportDialog({
     }
     if (!openingSettingsPending || !sourceIsCurrent(review)) return;
 
-    const last = loadLastExportPreset();
+    // Only an explicit preset save or a requested download can carry output settings across visits.
+    formatDraftsRef.current = {};
+    setQueue(seedExportQueue());
+    setSquareSize(undefined);
+    setExportScope('document');
+    setScopeFallbackNotice(null);
+    setMetadataPolicy('strip-location');
+    setExportMetadata(EMPTY_EXPORT_METADATA);
+    setMetadataStatusMessage('');
+    setBitDepth(8);
+    setQuickPresetId('');
+    setPresetName('');
+    setPresetSaveNotice('');
+    setPreviewBackdrop('transparent');
     setExportError(null);
     setPreviewAt100(false);
+    const last = loadLastExportPreset();
     if (last) applyQuickPreset({ ...last, id: 'last-used' });
-    else {
-      restoreSettings(exportFormat);
-      setBitDepth(8);
-      setScopeFallbackNotice(null);
-    }
     setInitializedVisit(visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
   }, [open, openingSettingsPending, review, sourceIsCurrent, visit]);
@@ -1103,6 +1103,7 @@ export function ExportDialog({
     setSquareSize(undefined);
     setQuickPresetId('');
     const delivery = exportPresetDelivery(preset);
+    if (preset.format !== exportFormat) rememberFormatDraft();
     presetFormatApplyRef.current = preset.format !== exportFormat ? { visit, primary: preset.format } : null;
     setFormatSet({ primary: preset.format, companions: delivery.companions });
     onFormatChange(preset.format);
@@ -1448,7 +1449,6 @@ export function ExportDialog({
     <DialogPrimitive.Root
       onOpenChange={(nextOpen) => {
         if (!exportAbortRef.current && visit.active) {
-          if (!nextOpen) rememberSettings();
           onOpenChange(nextOpen);
         }
       }}
@@ -1547,7 +1547,10 @@ export function ExportDialog({
                   disabled={exporting || !sourceCurrent} value={quickPresetId} onChange={(event) => {
                     const id = event.currentTarget.value;
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
-                    if (preset) applyQuickPreset({ ...preset, id });
+                    if (preset) {
+                      if (preset.format !== exportFormat) rememberFormatDraft();
+                      applyQuickPreset({ ...preset, id });
+                    }
                   }}>
                   <option value="" disabled>{EXPORT_FLOW_COPY.presets}</option>
                   <option value="last-used" disabled={!loadLastExportPreset()}>{EXPORT_FLOW_COPY.lastUsed}</option>
@@ -1779,7 +1782,7 @@ export function ExportDialog({
                     <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
                       onClick={() => {
-                        rememberSettings();
+                        rememberFormatDraft();
                         onFormatChange('png');
                         onBackgroundChange('white');
                       }}>{EXPORT_CODEC_COPY.useWhitePng}</button>

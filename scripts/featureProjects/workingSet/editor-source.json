@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8e6a139da0c2671a3ce5fd4d4c325f0bb49fa943",
-  "editorRevision": "8e6a139da0c2671a3ce5fd4d4c325f0bb49fa943",
+  "qualifiedBase": "96c42839cd5747c93fd2faa80e444ac5a27a75c1",
+  "editorRevision": "96c42839cd5747c93fd2faa80e444ac5a27a75c1",
   "files": [
     {
       "path": "index.html",
@@ -7841,8 +7841,8 @@
     },
     {
       "path": "src/lib/export/exportFlowSettings.ts",
-      "sha256": "660c047641a6cca47f01101bb2cbc7c687e1e5eb099ec134041670d3055dafe4",
-      "bytes": 1521
+      "sha256": "85b95e6716e578524689f0bda16a291e718bded1984bb37d5601d65e5c529599",
+      "bytes": 276
     },
     {
       "path": "src/lib/export/exportOptions.ts",
@@ -13551,8 +13551,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "94bc49c8eaa1ce3481edb89b3ac855bd6d824c71bd862865cf9b853645bc7613",
-      "bytes": 126488
+      "sha256": "123b67eb11223ce0972ed0439b4b85b5f8fb19e1d48caba0e08782cf2e443744",
+      "bytes": 126487
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -14036,8 +14036,8 @@
     },
     {
       "path": "src/ui/dialogs/useExportPresetInventory.ts",
-      "sha256": "ef811f05604113d31b9c605874d112b4e73455acd54ef57d745ec5810232fef4",
-      "bytes": 7768
+      "sha256": "55372021451c0b056ba15a928c9ddd23a8f8e43a7070a6602c6166b6e1fbc00b",
+      "bytes": 7827
     },
     {
       "path": "src/ui/dialogs/useExportSourceReview.ts",
@@ -14311,8 +14311,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "70c3040d7808fc3804a84cb9dc5255fb98e6efc2008c261b52f7af4f2a4e43d6",
-      "bytes": 241543
+      "sha256": "d3937caf858fa86e642c464477b675ba10e54c39f6264743050b89e372cce26d",
+      "bytes": 241220
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",

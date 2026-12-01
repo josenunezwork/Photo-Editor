@@ -48,7 +48,7 @@ export function useExportPresetInventory(open: boolean, visit: ExportDialogVisit
     ownerRef.current = open && visit.active ? { visit, fingerprint } : null;
     const stale = current.replacement !== null && (current.replacement.fingerprint !== fingerprint || error !== null);
     if (!open || changedVisit || stale) publish({
-      ...current, replacement: null,
+      ...current, selected: !open || changedVisit ? null : current.selected, replacement: null,
       status: stale && open && !changedVisit ? EXPORT_WORKSPACE_COPY.replacementStale : '',
     });
   }, [error, fingerprint, open, publish, visit]);
