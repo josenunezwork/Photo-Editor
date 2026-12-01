@@ -2,10 +2,54 @@
 import unittest
 import numpy as np
 
-from donorInpaint import _has_solid_opaque_mark, donor_inpaint, edit
+from donorInpaint import _clean_donor_taps, _has_solid_opaque_mark, donor_inpaint, edit
 
 
 class DonorInpaintTest(unittest.TestCase):
+    def test_fractional_donor_rejects_a_single_excluded_tap(self):
+        invalid = np.zeros((8, 8), dtype=bool)
+        invalid[4, 4] = True
+        ys, xs = np.array([3, 3, 7]), np.array([2, 3, 7])
+        np.testing.assert_array_equal(_clean_donor_taps(invalid, ys, xs, 0.0, 0.0), [True, True, True])
+        np.testing.assert_array_equal(_clean_donor_taps(invalid, ys, xs, 0.25, 0.25), [True, False, False])
+
+    def test_repeated_bays_do_not_clone_a_separately_grounded_sticker(self):
+        yy, xx = np.mgrid[:112, :252]
+        phase = xx % 84
+        luma = 148 + 12 * np.sin(yy / 4.1) + 10 * np.cos(phase / 4.3)
+        luma -= 42 * ((phase >= 13) & (phase < 17))
+        truth = np.full((112, 252, 4), 255, dtype=np.uint8)
+        truth[..., :3] = np.rint(luma[..., None])
+        truth[:, 168:, :3] += 8
+        target = (yy >= 43) & (yy < 65) & (xx >= 111) & (xx < 139)
+        distractor = (yy >= 47) & (yy < 61) & (xx >= 33) & (xx < 49)
+        clean = truth.copy()
+        clean[target, :3] = (30, 175, 55)
+        contaminated = clean.copy()
+        contaminated[distractor, :3] = (250, 24, 224)
+        contamination = donor_inpaint(contaminated, target)
+        self.assertEqual(contamination["measurements"]["donorApplied"], 1)
+        self.assertGreater(np.count_nonzero(contamination["pixels"][target, 2] > 200), 0)
+
+        permission = np.zeros_like(truth)
+        permission[target, 3] = 255
+        permission[distractor, 0] = 255
+        assets = {"source": contaminated, "mask": permission}
+        corrected = edit(assets, {"sourceAssetId": "source"})
+        self.assertEqual(corrected["measurements"]["donorApplied"], 1)
+        self.assertEqual(np.count_nonzero(corrected["pixels"][target, 2] > 200), 0)
+        reference = donor_inpaint(clean, target)
+        residual = np.abs(corrected["pixels"][target].astype(float) - reference["pixels"][target])
+        self.assertLess(residual.mean(), 1.0)
+        np.testing.assert_array_equal(corrected["pixels"][~target], contaminated[~target])
+        np.testing.assert_array_equal(corrected["pixels"][..., 3], contaminated[..., 3])
+
+        permission[~target, 0] = 255
+        refused = edit(assets, {"sourceAssetId": "source"})
+        self.assertEqual(refused["measurements"]["donorApplied"], 0)
+        self.assertIn("No verified", refused["summary"])
+        np.testing.assert_array_equal(refused["pixels"], contaminated)
+
     def test_requires_solid_mark_support_around_enclosed_print(self):
         rgba = np.full((16, 16, 4), 255, dtype=np.uint8)
         mask = np.zeros((16, 16), dtype=bool)
@@ -131,6 +175,18 @@ class DonorInpaintTest(unittest.TestCase):
         np.testing.assert_array_equal(out[~mask], marked[~mask])
         mae = float(np.abs(out[mask, :3].astype(np.float32) - truth[mask, :3].astype(np.float32)).mean())
         self.assertLess(mae, 2.5, f"Expected clean causal periodic propagation, got MAE={mae:.3f}")
+
+        excluded = np.zeros_like(mask)
+        excluded[30:65, 16:24] = True
+        marked[excluded, :3] = (250, 24, 224)
+        contaminated = donor_inpaint(marked, mask)
+        self.assertNotIn("donorConsensusCount", contaminated["measurements"])
+        self.assertGreater(np.count_nonzero(contaminated["pixels"][mask, 2] > 220), 0)
+        clean = donor_inpaint(marked, mask, donor_exclusion=excluded)
+        self.assertNotIn("donorConsensusCount", clean["measurements"])
+        self.assertEqual(clean["measurements"]["donorApplied"], 1)
+        self.assertEqual(np.count_nonzero(clean["pixels"][mask, 2] > 220), 0)
+        np.testing.assert_array_equal(clean["pixels"][~mask], marked[~mask])
 
     def test_non_periodic_unique_scene_fails_closed_without_modifying_pixels(self):
         rng = np.random.default_rng(42)

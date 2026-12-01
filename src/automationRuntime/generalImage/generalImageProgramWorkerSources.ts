@@ -37,13 +37,49 @@ export function resolveProgramUpscaler(upscale?: GeneralImageUpscaler): GeneralI
     (await import('@/ui/canvas/segmentation-lazy/localUpscaleRuntime')).upscaleGeneralImageOnDevice(source, target, signal);
 }
 
-function namesCompositeSubject(where: MatteExpr, name: string, pick: number | null): boolean {
+function namesPositiveMattePart(where: MatteExpr, name: string, pick: number | null): boolean {
   if ('part' in where) return where.part === name;
   if ('pick' in where) return where.pick === pick;
-  if ('union' in where) return where.union.some(child => namesCompositeSubject(child, name, pick));
-  if ('intersect' in where) return where.intersect.some(child => namesCompositeSubject(child, name, pick));
-  if ('minus' in where) return namesCompositeSubject(where.minus[0], name, pick);
+  if ('union' in where) return where.union.some(child => namesPositiveMattePart(child, name, pick));
+  if ('intersect' in where) return where.intersect.some(child => namesPositiveMattePart(child, name, pick));
+  if ('minus' in where) return namesPositiveMattePart(where.minus[0], name, pick);
   return false;
+}
+
+const DONOR_COMPETING_MARK_KINDS = ['text', 'mark', 'label', 'logo'] as const;
+
+function groundedDonorExclusion(
+  scene: SceneModel,
+  stage: Parameters<RunSourceFn>[4],
+  photo: Size,
+  { rgbCrop: { roi }, alpha }: import('@/lib/automation/generalImage/sources').WorkerDonorInpaintRequest,
+): Uint8Array | undefined {
+  const atlas = stage?.atlas ?? scene.toPartAtlas();
+  const grid = stage?.grid ?? 'working';
+  const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+  if (size.width !== photo.width || size.height !== photo.height) return undefined;
+  const marks = DONOR_COMPETING_MARK_KINDS.flatMap(kind => scene.getPartsByKind(kind)).filter(part => !part.unreliable);
+  const targetMasks = new Set(marks.filter(part => stage?.where
+    && namesPositiveMattePart(stage.where, part.name, scene.getPickForPart(part.name)))
+    .map(part => part.mask.maskSha256));
+  let excluded: Uint8Array | undefined;
+  for (const part of marks) {
+    if (targetMasks.has(part.mask.maskSha256)) continue;
+    const ref = { part: part.name };
+    // The grounded ink or object footprint avoids treating the target's cleanup collar as a source defect.
+    const mask = atlas.getMarkCore?.(ref, grid) ?? (part.provenance === 'derived' ? null : atlas.getMask(ref, grid));
+    if (mask?.length !== size.width * size.height) continue;
+    const hasSeparateSupport = mask.some((value, index) => {
+      if (!value) return false;
+      const x = index % size.width - roi.x;
+      const y = Math.floor(index / size.width) - roi.y;
+      return x < 0 || y < 0 || x >= roi.width || y >= roi.height || !alpha[y * roi.width + x];
+    });
+    if (!hasSeparateSupport) continue;
+    excluded ??= new Uint8Array(mask.length);
+    for (let i = 0; i < mask.length; i += 1) if (mask[i]) excluded[i] = 255;
+  }
+  return excluded;
 }
 
 function workerSourcesForStage(
@@ -191,6 +227,7 @@ function workerSourcesForStage(
           ? { width: photo.width, height: photo.height, rgbaBase64: source.rgbaBase64 }
           : encodeGeneralImagePixels(full.width, full.height, full.data);
         if (!encodedFull) throw new SourceUnavailableError('inpaint:donor', 'Could not encode full photo for donor inpaint.');
+        const donorExclusion = sceneModel && groundedDonorExclusion(sceneModel, stage, full, req);
         const res = await worker.runLayerSource!(
           {
             version: GENERAL_IMAGE_PROTOCOL,
@@ -199,6 +236,7 @@ function workerSourcesForStage(
             fullPhoto: encodedFull,
             roi: req.rgbCrop.roi,
             alpha8Base64: bytesToBase64(req.alpha),
+            ...(donorExclusion ? { donorExclusion8Base64: bytesToBase64(donorExclusion) } : {}),
             requireVerified: true,
           },
           signal,
@@ -242,7 +280,7 @@ function workerSourcesForStage(
         const aggregatePeople = (part: typeof personParts[number]) =>
           part.provenance === 'tier1-delivery-gate' && part.label.startsWith('auto-people (');
         const targetPeople = where && sceneModel ? personParts.filter(person =>
-          !aggregatePeople(person) && namesCompositeSubject(where, person.name, sceneModel.getPickForPart(person.name))) : [];
+          !aggregatePeople(person) && namesPositiveMattePart(where, person.name, sceneModel.getPickForPart(person.name))) : [];
         if (targetPeople.length > 1) {
           throw new SourceUnavailableError('op:ground-composite', 'Ground-composite requires a single grounded subject.');
         }
