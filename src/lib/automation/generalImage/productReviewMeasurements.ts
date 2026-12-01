@@ -4,6 +4,7 @@ import { deriveClassicalSubject, estimateStudioSweepField } from './methodLocalS
 import { maskBoundingBox } from './sceneModelAnalysis';
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
 import { PRODUCT_REVIEW_COPY } from './productReviewCopy';
+import { deltaE2000Lab, srgb8ToLab, type CieLab } from '@/lib/automation/agent/agentColorDifference';
 
 export interface ProductReviewRegion {
   readonly product: Uint8Array | null;
@@ -13,6 +14,7 @@ export interface ProductReviewRegion {
   readonly paint: ResolvedMatte | null;
   readonly hardware: Uint8Array | null;
   readonly target: Rgb | null;
+  readonly targetLab?: CieLab;
   readonly floor: Uint8Array | null;
   readonly groundedPeers: readonly Uint8Array[];
 }
@@ -306,6 +308,8 @@ function measureColour(before: Raster, after: Raster, product: Uint8Array | null
   const paintTiles = new Uint32Array(tileCount ** 2);
   const remnantTiles = new Uint32Array(tileCount ** 2);
   const stride = Math.max(1, Math.floor(Math.sqrt(box.width * box.height / 80_000)));
+  const swatchStride = Math.max(stride, Math.floor(Math.sqrt(box.width * box.height / 8_000)));
+  const swatchErrors: number[] = [];
 
   for (let y = box.y; y < box.y + box.height; y += stride) {
     for (let x = box.x; x < box.x + box.width; x += stride) {
@@ -328,6 +332,9 @@ function measureColour(before: Raster, after: Raster, product: Uint8Array | null
         continue;
       }
       if (sampleResolvedMatteBuffer(matte.alpha, box, x, y, width, height) < 128) continue;
+      if (region.targetLab && (x - box.x) % swatchStride === 0 && (y - box.y) % swatchStride === 0) {
+        swatchErrors.push(deltaE2000Lab(region.targetLab, srgb8ToLab(after.data[o]!, after.data[o + 1]!, after.data[o + 2]!)));
+      }
       // Neutral highlights and dark details have no stable paint hue to compare.
       if (oldChroma < 12) continue;
       if (Math.max(oldChroma, targetChroma) < 16) continue;
@@ -346,7 +353,8 @@ function measureColour(before: Raster, after: Raster, product: Uint8Array | null
   }
   const peak = paintTiles.reduce((max, count, tile) =>
     count >= MIN_SAMPLES && remnantTiles[tile]! >= 8 ? Math.max(max, remnantTiles[tile]! / count) : max, 0);
-  return { paint, remnant, peak, hardware, shifted };
+  swatchErrors.sort((a, b) => a - b);
+  return { paint, remnant, peak, hardware, shifted, swatchError: swatchErrors[swatchErrors.length >> 1], swatchSamples: swatchErrors.length };
 }
 
 function contactContrast(image: Raster, object: Uint8Array, floor: Uint8Array, box: PixelRect) {
@@ -409,6 +417,9 @@ export function measureProductReview(
     }
   }
   const colour = measureColour(before, after, product, region);
+  if (colour?.swatchError !== undefined && colour.swatchSamples >= MIN_SAMPLES) {
+    add('paint', 'edit-effect', PRODUCT_REVIEW_COPY.swatch(colour.swatchError, colour.swatchSamples), false);
+  }
   if (colour && colour.paint >= MIN_SAMPLES) {
     const share = colour.remnant / colour.paint;
     add('paint', 'edit-effect', PRODUCT_REVIEW_COPY.paint(pct(share), pct(colour.peak), colour.paint),

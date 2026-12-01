@@ -2137,8 +2137,8 @@ export class Compositor {
    * presented/readback texture stays full-document correct.
    *
    * Space discipline: the scissor gates document-space accumulator work only.
-   * `withScissorDisabled` carves out every `applyLayerEffects` call (layer
-   * texture space + the cross-frame layerCache), and `copyTexture` keeps the
+   * `withScissorDisabled` carves out layer effect and processed mask cache
+   * fills in layer texture space, and `copyTexture` keeps the
    * scissor only while `regionReplayActive` (its doc-space pool copies are
    * confined to the replayed rect by design; everywhere else it still
    * force-disables so history snapshots can never be partial).
@@ -4915,6 +4915,12 @@ export class Compositor {
     const key = JSON.stringify([raw.storageMutationGeneration, this.sourceRevisions.get(layer.id) ?? 0, properties, layer.offset, layer.size, layer.rotation, layer.quad]);
     if (cached?.raw === raw && cached.key === key) return cached.result.texture;
     if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
+    // Replays scissor in document space, but this cache is built and reused in mask texture space.
+    return this.withScissorDisabled(() => this.buildProcessedMask(layer, raw, key));
+  }
+
+  private buildProcessedMask(layer: Layer, raw: Texture, key: string): Texture {
+    const properties = layer.maskProperties ?? {};
     const geometry = maskGeometry(layer);
     const { width, height } = raw;
     const corners = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }] as const;

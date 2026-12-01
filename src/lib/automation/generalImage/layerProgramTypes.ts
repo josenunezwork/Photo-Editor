@@ -375,7 +375,8 @@ export type StandardLayerEdgeReplay =
       fallback?: Raster;
       solverAlpha?: Uint8Array;
     }>
-  | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>;
+  | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>
+  | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';
@@ -557,6 +558,7 @@ export type RunSourceFn = {
       frame: import('./framing').GeneralImageRetainedFrame | null;
       compositeSubject?: PartRef | null;
       where?: MatteExpr;
+      recolorTarget?: import('./targetColorResolver').RecolorTarget | null;
     }>,
     signal?: AbortSignal,
   ): RgbCrop | Promise<RgbCrop>;

@@ -168,9 +168,10 @@ export interface GeneralImageProgramSession {
   steerEpoch: number;
   pendingSteerDirection: string | null;
   groundedDraftLayerIds?: ReadonlySet<string>;
+  recolorGoals?: ReadonlyMap<string, string>;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
-  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string> }>;
+  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string>; recolorGoals?: ReadonlyMap<string, string> }>;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
 }
 
@@ -199,6 +200,7 @@ export function restoreLayerProgramDraft(session: GeneralImageProgramSession, ca
   const program = Object.freeze({ ...draft.program, steerEpoch: session.steerEpoch, attempts: session.program?.attempts ?? draft.program.attempts });
   session.program = program;
   session.groundedDraftLayerIds = draft.groundedLayerIds;
+  session.recolorGoals = draft.recolorGoals;
   return {
     layerProgram: program,
     layerProgramVerdict: draft.verdict,
@@ -634,14 +636,15 @@ export function createGeneralImageProgramTask<RequestToken>(
         });
         const baseAtlas = sceneModel?.toPartAtlas(undefined, areaWriteScope?.size) ?? null;
         const hasNumberedParts = numberedParts.length > 0;
-        const fullMask = () => new Uint8Array(source.width * source.height).fill(255);
+        const fullMask = (size: Readonly<{ width: number; height: number }>) => new Uint8Array(size.width * size.height).fill(255);
         atlas = {
           workingSize: baseAtlas?.workingSize ?? { width: source.width, height: source.height },
           nativeSize: baseAtlas?.nativeSize ?? nativeSize,
           getMask: (ref, grid, roi) => {
-            if ('part' in ref && ref.part === 'whole-photo') return fullMask();
-            if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask();
-            return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask();
+            const size = roi ?? (grid === 'working' ? source : nativeSize);
+            if ('part' in ref && ref.part === 'whole-photo') return fullMask(size);
+            if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask(size);
+            return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask(size);
           },
           ...(baseAtlas?.nativeSilhouetteSize ? { nativeSilhouetteSize: baseAtlas.nativeSilhouetteSize } : {}),
           getNativeSilhouette: (ref, roi) => baseAtlas?.getNativeSilhouette?.(ref, roi) ?? null,
@@ -1541,7 +1544,21 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.framedCandidates.set(candidate.pixels, retainedFrame);
         options.onRetainedFrame?.(candidate.pixels, retainedFrame);
       }
-      drafts.set(pixels, { program: prog, verdict, groundedLayerIds: new Set(execution.traces.map(trace => trace.layerId)) });
+      const recolorGoals = new Map<string, string>();
+      for (const patch of execution.retainedPatches) {
+        const replay = patch.nativeReplay;
+        if (replay?.kind !== 'recolor') continue;
+        const { target, finish } = replay.settings;
+        recolorGoals.set(patch.layerId, `Paint it ${finish === 'preserve' ? '' : finish + ' '}rgb(${target.join(', ')})`);
+      }
+      for (const layer of [...prog.pre, ...prog.post]) {
+        if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'recolor-surface' && !recolorGoals.has(layer.id)) {
+          recolorGoals.set(layer.id, '');
+        }
+      }
+      const retainedRecolorGoals = recolorGoals.size ? recolorGoals : undefined;
+      drafts.set(pixels, { program: prog, verdict, groundedLayerIds: new Set(execution.traces.map(trace => trace.layerId)),
+        recolorGoals: retainedRecolorGoals });
       const previous = ports.view().candidates;
       if (localVariant) {
         if (!previous.some(entry => entry.id === localVariant.winnerId)) return null;
@@ -1582,6 +1599,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               }),
             ])
           : ports.view().attempts;
+      activeSession.recolorGoals = retainedRecolorGoals;
       ports.set({
         candidates: Object.freeze(nextCandidates),
         attempts: nextAttempts,
@@ -1635,7 +1653,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         return false;
       }
       const selected = ports.view().candidates.find(candidate => candidate.id === ports.view().selectedCandidateId);
-      const previousProgram = (selected && drafts.get(selected.pixels)?.program) ?? checkedProgram;
+      const selectedDraft = selected && drafts.get(selected.pixels);
+      const previousProgram = selectedDraft?.program ?? checkedProgram;
       if (!previousProgram) return false;
       const strengthBase = edit.kind === 'program-strength' && selected && canSteerProgramStrength(previousProgram)
         ? strengthBaseByPixels.get(selected.pixels) ?? previousProgram : null;
@@ -1658,13 +1677,16 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.abortWorker();
       }
       const steerAbort = new AbortController();
+      const retainedGoals = selectedDraft ? selectedDraft.recolorGoals : activeSession.recolorGoals;
+      const recolorGoal = (id: string) => retainedGoals?.get(id) ?? captured.goal;
       const execution = await executeLayerProgram({
         program: steered,
         atlas: activeSession.atlas,
         cache: activeSession.cache,
         target: 'preview',
-        workingSource: workingRaster,
         goal: captured.goal,
+        recolorGoal,
+        workingSource: workingRaster,
         resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
         runSource: runSourceFn,
         readToneReference,
@@ -1682,6 +1704,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const { measured } = measureLayerProgramExecution({
         program: steered,
         goal: captured.goal,
+        recolorGoal,
         execution,
         workingSource: workingRaster,
         scene: activeSession.scene,
@@ -1884,6 +1907,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         personMask: resolveSessionPersonMask(),
         resolvePersonMask: resolveSessionPersonMask,
         existingProgram: activeSession.program,
+        retainedRecolorGoals: activeSession.recolorGoals,
         previouslyGroundedLayerIds: activeSession.groundedDraftLayerIds ?? new Set<string>(),
         openProgram: activeSession.openProgram,
         openRecipeChecks: activeSession.openRecipeChecks,

@@ -1,6 +1,6 @@
-import { refinementMask } from '@/lib/selection/refinementMask';
+import { edgeRefinementMask, edgeRefinementSeed, refinementMask } from '@/lib/selection/refinementMask';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
-import type { Selection } from '@/model/Selection';
+import type { Selection, SelectionBounds } from '@/model/Selection';
 import { ensureSelectionBlockSummary, type SelectionBlockSummary } from '@/model/selectionBlockSummary';
 
 export type RefinementWorkerRequest =
@@ -9,18 +9,24 @@ export type RefinementWorkerRequest =
     readonly requestId: number;
     readonly sourceId: string;
     readonly source?: Selection;
-    readonly kind: Exclude<RefinementKind, 'edge'>;
+    readonly kind: RefinementKind;
     readonly radius: number;
+  }
+  | {
+    readonly type: 'finish-edge';
+    readonly requestId: number;
+    readonly sourceId: string;
+    readonly alpha: Uint8Array;
+    readonly area?: SelectionBounds | null;
   }
   | {
     readonly type: 'release';
   };
 
-export interface RefinementWorkerResponse {
-  readonly requestId: number;
-  readonly result: Selection | null;
-  readonly summary?: SelectionBlockSummary;
-}
+export type RefinementWorkerResponse =
+  | { readonly type: 'edge-seed'; readonly requestId: number; readonly seed: Uint8Array }
+  | { readonly type: 'result'; readonly requestId: number; readonly result: Selection; readonly summary: SelectionBlockSummary }
+  | { readonly type: 'result'; readonly requestId: number; readonly result: null };
 
 let cachedSourceId: string | null = null;
 let cachedSource: Selection | null = null;
@@ -31,18 +37,32 @@ self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
     cachedSource = null;
     return;
   }
-  const { requestId, sourceId, source, kind, radius } = event.data;
+  const request = event.data;
+  const { requestId, sourceId } = request;
+  const failed = { type: 'result', requestId, result: null } satisfies RefinementWorkerResponse;
   try {
-    if (source) {
+    if (request.type !== 'finish-edge' && request.source) {
       cachedSourceId = sourceId;
-      cachedSource = source;
+      cachedSource = request.source;
     }
     if (!cachedSource || cachedSourceId !== sourceId) {
-      self.postMessage({ requestId, result: null } satisfies RefinementWorkerResponse);
+      self.postMessage(failed);
       return;
     }
 
-    const computed = refinementMask(cachedSource, kind, radius);
+    let computed: Selection;
+    if (request.type === 'finish-edge') {
+      computed = edgeRefinementMask(cachedSource, request.alpha, request.area);
+    } else {
+      const { kind, radius } = request;
+      computed = refinementMask(cachedSource, kind === 'edge' ? 'feather' : kind, radius);
+      // Only the compositor needs the byte seed. The native float mask stays in the worker.
+      if (kind === 'edge' && radius > 0) {
+        const seed = edgeRefinementSeed(computed);
+        self.postMessage({ type: 'edge-seed', requestId, seed } satisfies RefinementWorkerResponse, { transfer: [seed.buffer] });
+        return;
+      }
+    }
     const summary = ensureSelectionBlockSummary(computed);
     const safeData = computed.data.buffer === cachedSource.data.buffer
       ? computed.data.slice()
@@ -62,10 +82,10 @@ self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
       transfer.push(summaryPayload.states.buffer);
     }
     self.postMessage(
-      { requestId, result, summary: summaryPayload } satisfies RefinementWorkerResponse,
+      { type: 'result', requestId, result, summary: summaryPayload } satisfies RefinementWorkerResponse,
       { transfer },
     );
   } catch {
-    self.postMessage({ requestId, result: null } satisfies RefinementWorkerResponse);
+    self.postMessage(failed);
   }
 };
