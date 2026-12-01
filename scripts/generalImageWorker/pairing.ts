@@ -5,7 +5,7 @@ export const ENGINE_PAIRING_IDLE_TTL_MS = 24 * 60 * 60_000;
 export const ENGINE_PAIRING_CAPACITY = 32;
 
 /** Origin checks precede this handshake; a nonce is not authority to run an image task. */
-export function createEnginePairing(now: () => number = Date.now) {
+export function createEnginePairing(hasPairingProof: (authorization: string) => boolean, now: () => number = Date.now, proofRequired = true) {
   const challenges = new Map<string, number>();
   const credentials = new Map<string, { lastUsed: number; inFlight: number; tasks: Map<string, () => boolean> }>();
   const busy = (session: { inFlight: number; tasks: Map<string, () => boolean> }) => { for (const [id, active] of session.tasks) if (!active()) session.tasks.delete(id); return session.inFlight > 0 || session.tasks.size > 0; };
@@ -43,7 +43,7 @@ export function createEnginePairing(now: () => number = Date.now) {
         if (challenges.size >= 8) challenges.delete(challenges.keys().next().value!);
         const challenge = randomBytes(32).toString('hex');
         challenges.set(challenge, now() + 30_000);
-        reply(200, { version: 'engine-connect-v1', challenge });
+        reply(200, { version: 'engine-connect-v1', challenge, ...(proofRequired ? { proofRequired: true } : {}) });
         return true;
       }
       if (request.url === '/v1/connect' && request.method === 'POST' && request.headers['content-type'] === 'application/json') {
@@ -54,7 +54,11 @@ export function createEnginePairing(now: () => number = Date.now) {
         }
         let challenge: unknown;
         try { const parsed = JSON.parse(body) as Record<string, unknown>; if (Object.keys(parsed).length === 1) challenge = parsed.challenge; } catch { /* Invalid input carries no authority. */ }
-        if (typeof challenge === 'string' && (challenges.get(challenge) ?? 0) > now() ) {
+        if (typeof challenge === 'string' && (challenges.get(challenge) ?? 0) > now()) {
+          if (!hasPairingProof(request.headers.authorization ?? '')) {
+            reply(403, { code: 'pairing-proof-required' });
+            return true;
+          }
           challenges.delete(challenge);
           sweep();
           if (credentials.size >= ENGINE_PAIRING_CAPACITY) {

@@ -1,7 +1,7 @@
 # Prepare a shop catalogue from local listings
 
 `catalogue:prepare` takes listing facts, local images and one presentation policy, then prepares
-staged image candidates, a listing manifest and an exception ledger. It runs unattended on the
+staged output images, a listing manifest and an exception ledger. It runs unattended on the
 device, makes zero provider requests and spends zero provider money. It never follows listing URLs,
 scrapes links, downloads a model, changes an editor document, or publishes to a shop.
 
@@ -44,8 +44,8 @@ npm run catalogue:prepare -- --listings "$BATCH_WORK/listings.json" --assets "$P
 cat "$BATCH_WORK/prepared/summary.md"
 ```
 
-Keep these JSON inputs stable for retries: rerun the final command to reuse intact candidates
-and retry errors, or add `--dry-run` to see each planned action first. The final candidate paths
+Keep these JSON inputs stable for retries: rerun the final command to reuse intact output images
+and retry errors, or add `--dry-run` to see each planned action first. The final output paths
 are in `summary.json` and `manifest.json`; do not collect stage thumbnails as deliverables.
 The 0.075 margin requests 85% fill on the whole product's longest axis (measured across matte
 bounds including thin straps, laces and glass rims). With `stages.separation: "editor"`, one
@@ -153,7 +153,7 @@ a field-specific error. Every field below is required except `stages` and `shado
   Available rules: `background`, `fill`, `size`, `aspect`, `centre`, `halo`, `fringe`, `holes`,
   `components`, `shadow`, `drift`, `subjectArea`, `subjectVisible`, `sourceFrame`, `enlargement`,
   `segmentation`, `specks`, `subjectContrast`, `backdropLeak`. Every non-pass result is recorded,
-  including advisory findings outside this list. Held image candidates remain available for review.
+  including advisory findings outside this list. Held output images remain available for review.
 - `stages` defaults to the two names shown. `CatalogueStage` and `StageRegistry` in
   `scripts/catalogue/stages.ts` are the integration hooks for new local tone and separation adapters.
   Names select only reviewed repository registrations; a spec cannot choose executable paths,
@@ -185,12 +185,12 @@ The output directory must be separate from the assets, listings, spec and mark. 
 | `exceptions.json` | Image/listing identity, stage, reason, blocking status and available evidence for every failure or non-pass QC finding |
 | `summary.md` | Counts, retained per-stage wall times, grouped exception reasons, consistency findings and unchecked claims |
 | `summary.json` | Per-image status, retained wall time, output paths, reasons and recovery steps; checkpointed after each completed image |
-| `consistency.json` | Shipped set-summary background checks, fill/centre/groundline spreads and outliers across marketplace candidates |
+| `consistency.json` | Shipped set-summary background checks, fill/centre/groundline spreads and outliers across marketplace output images |
 | `preflight.json` | The environment table for this invocation |
-| `candidates/<input-and-spec-hash>/<attempt>/…` | Named final candidates, separate from original sources and proof files |
+| `candidates/<input-and-spec-hash>/<attempt>/…` | Named final output images, separate from original sources and proof files |
 | `stages/<image-id>/attempt-000001/…` | Original snapshots, intermediate reports, size/mark proofs and a final row record |
 
-`prepared` means candidate preparation finished without a configured blocking finding. On the
+`prepared` means output preparation finished without a configured blocking finding. On the
 legacy `marketplace-cpu` stage every row retains `approvedForRelease: false` for manual review.
 On `stages.separation: "editor"`, every encoded output is re-opened from disk and checked for
 8-bit sRGB container headers, exact dimensions, border-band background purity, silhouette coverage
@@ -201,7 +201,7 @@ sets `status: "held"` and `approvedForRelease: false` with the check name and me
 Consistency is measured before marking and JPEG encoding, over the matte-defined background.
 Clutter inside that matte can pass the background check. Badges, watermarks, title/picture mismatch,
 missing parts, product-colour fidelity, post-mark quality and semantic correctness are explicitly
-unchecked. Inspect candidate photos and the retained proof pages before using them in a shop.
+unchecked. Inspect output photos and the retained proof pages before using them in a shop.
 
 ## Failure, resume and selective correction
 
@@ -217,7 +217,7 @@ the run; completed image checkpoints remain. This normalizes differing inner-too
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --dry-run
 
-# Reuse unchanged prepared/held candidates; retry errors and process new/changed rows.
+# Reuse unchanged prepared/held outputs; retry errors and process new/changed rows.
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --resume
 
@@ -233,21 +233,21 @@ npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-pre
 The resume fingerprint includes original source bytes, normalized spec, mark bytes, listing/image
 facts, planned filenames, conductor revision and segmentation revision. Saved final output hashes are checked before reuse.
 An interrupted row gets a fresh attempt; previously completed work is not overwritten. An unchanged
-failed row is retried once per invocation. Held candidates retain their QC exceptions without
+failed row is retried once per invocation. Held outputs retain their QC exceptions without
 repeating expensive work; use `--only` to force those rows. Changing the source or spec also
 invalidates its fingerprint. `--only` forces selected rows even together with `--resume`. Existing
 unselected rows retain their own presentation spec, so a selective policy change can produce a mixed
 set; consistency reports differing layout policies and the manifest shows each policy. Run a full
 resume with the desired spec to converge the whole set. Removed listings drop out of the current
-manifest; older attempt/candidate bytes remain as evidence and are never deleted automatically.
+manifest; older attempt/output bytes remain as evidence and are never deleted automatically.
 
 A writer lock prevents simultaneous work in one output directory. After a crash, inspect the PID in
 `catalogue.lock`, ensure that process stopped, then remove only that lock to resume. Do not edit saved
-candidate bytes in place: if their digest differs, resume creates a fresh attempt and retains the
+output bytes in place: if their digest differs, resume creates a fresh attempt and retains the
 damaged evidence. Keep the source folder and fix/relink its image, then select the listing again.
 Concurrent shards must use distinct output roots; there is no automatic shard-merging command.
 
-Dry-run validates the output ownership/isolation rules and hashes source and saved candidate bytes
+Dry-run validates the output ownership/isolation rules and hashes source and saved output bytes
 using the same reuse checks as execution. Each selected image prints `prepare`, `retry`, `reuse`
 or `source-error`, its source, filenames and reason. It never decodes or renders photographs and
 therefore cannot predict codec admission, segmentation, brightness or photographic quality.

@@ -1,10 +1,37 @@
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
+import type { Document } from '@/model/Document';
+
 import type { ExportMetadata } from './metadata';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
 import type { ExportPreset, ExportResize } from './exportOptions';
 
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp' | 'pdf';
+
+/** Opened-file MIME types an Export can write back in kind. AVIF stays out: its encoder is optional per browser. */
+const SOURCE_TYPE_EXPORT_FORMATS: Readonly<Record<string, ExportFormat>> = {
+  'image/jpeg': 'jpeg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/tiff': 'tiff',
+  'image/bmp': 'bmp',
+};
+
+/**
+ * The format of the photo this document was opened from, or null for a canvas with no
+ * recorded source. Export As in GIMP and Photoshop offers the opened file's type first: a shop
+ * owner who opens a JPEG product shot expects a JPEG back, not a lossless PNG several times
+ * its size. The source is the first raster layer that records one (the opened photo itself;
+ * placed images come later in the stack). It lives beside `exportFileNameDraft` so the menu bar
+ * reaches it without adding a module edge to the boot graph.
+ */
+export function sourcePhotoExportFormat(document: Pick<Document, 'layers'>): ExportFormat | null {
+  for (const layer of document.layers) {
+    if (layer.type !== 'raster' || !layer.sourceProvenance) continue;
+    return SOURCE_TYPE_EXPORT_FORMATS[layer.sourceProvenance.original.type.toLowerCase()] ?? null;
+  }
+  return null;
+}
 
 export interface PixelBuffer {
   width: number;

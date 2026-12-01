@@ -33,26 +33,36 @@ export function passedRoleProgramReplayChecks(
   return keys.length > 0 ? Object.freeze(keys) : undefined;
 }
 
+const MAX_NEW_CLIPPED_FRACTION = 0.005;
+
 function preservesExposureHeadroom(before: Raster | null, after: Raster | null, matte: ResolvedMatte | undefined): boolean {
   if (!before || !after || !matte?.reliable || before.width !== after.width || before.height !== after.height
     || before.data.length !== before.width * before.height * 4 || before.data.length !== after.data.length) return false;
 
   const { width, height } = before;
   const { roi, alpha } = matte;
-  let available = false;
+  let sampled = 0;
+  let clippedShadows = 0;
+  let clippedHighlights = 0;
   for (let y = Math.max(0, roi.y); y < Math.min(height, roi.y + roi.height); y++) {
     for (let x = Math.max(0, roi.x); x < Math.min(width, roi.x + roi.width); x++) {
       const offset = (y * width + x) * 4;
       if (before.data[offset + 3] === 0 || sampleResolvedMatteBuffer(alpha, roi, x, y, width, height) < 128) continue;
-      available = true;
+      sampled++;
+      let shadow = false;
+      let highlight = false;
       for (let channel = 0; channel < 3; channel++) {
         const original = before.data[offset + channel]!;
         const rendered = after.data[offset + channel]!;
-        if (original !== rendered && (rendered === 255 || rendered === 0)) return false;
+        shadow ||= rendered === 0 && original > 0;
+        highlight ||= rendered === 255 && original < 255;
       }
+      if (shadow) clippedShadows++;
+      if (highlight) clippedHighlights++;
     }
   }
-  return available;
+  // A quantile distinguishes sparse specular or deep-shadow pixels from lost tone detail.
+  return sampled > 0 && Math.max(clippedShadows, clippedHighlights) <= sampled * MAX_NEW_CLIPPED_FRACTION;
 }
 
 /** A changed preview alone does not show whether a saved numeric exposure lost current-photo detail. */

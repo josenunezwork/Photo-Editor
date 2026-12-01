@@ -13,7 +13,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     const result = await runMarketplaceBatch(args, { log: line => process.stdout.write(line + '\n') });
     process.stdout.write('marketplace:batch wrote ' + result.reportPath + ' (' + result.summaryLine + ')\n');
-    return 0;
+    return args.onError === 'fail' && (result.report.summary.errors || result.report.summary.failed) ? 2 : 0;
   } catch (error) {
     process.stderr.write('marketplace:batch failed: ' + (error instanceof Error ? error.message : String(error)) + '\n');
     return 2;

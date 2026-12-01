@@ -4,13 +4,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageLayerSourceRequest } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_REMOVAL_SOURCE_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME } from '@/lib/automation/generalImage/operationRemoval';
-import { GENERAL_IMAGE_RECOLOR_REPAIR_MODES } from '@/lib/automation/generalImage/operationSkillSupport';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 import { executeWorkerLayerSource } from './layerSourceExecutor';
 import { prepareMeasuredMarkRemoval } from './measuredMarkRemoval';
 import { OVERLAY_PLATE_RESTORE_PROGRAM } from './overlayPlateRestore';
-import { prepareGeneralImageWorkerSkillVariant, type WorkerLocalSkillOperation } from './operationLocalSkillProgram';
 import { GENERAL_IMAGE_HOST_PYTHON_SHA256, GENERAL_IMAGE_PYTHON_HELPER_NAMES, generalImageProgramCharacterBudget, prepareGeneralImageProgram } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
@@ -25,8 +23,6 @@ mask[(8 * 16 + 8) * 4 + 3] = 255;
 const alpha8Base64 = Buffer.from(mask.filter((_, i) => i % 4 === 3)).toString('base64');
 const source = { ...crop, role: 'source' as const, id: GENERAL_IMAGE_REMOVAL_SOURCE_ID, name: GENERAL_IMAGE_REMOVAL_SOURCE_NAME };
 const request = { version, taskId, intentEpoch: 0, program: '', assets: [source] };
-const floor = new Uint8Array(mask.length);
-floor[(9 * 16 + 8) * 4 + 3] = 255;
 const bools = [false, true];
 const boolPairs = bools.flatMap(a => bools.map(b => [a, b] as const));
 const maxPrecision = 0.12345678901234568;
@@ -76,30 +72,9 @@ describe('worker entrypoint packing', () => {
     }
   });
 
-  it('leaves headroom for local skills and every individual named helper entrypoint', () => {
+  it('leaves headroom for every individual named helper entrypoint and overlay plate restore', () => {
     for (const helper of GENERAL_IMAGE_PYTHON_HELPER_NAMES) checkHeadroom(helper, `edit = ${helper}`);
     checkHeadroom('overlay plate restore', OVERLAY_PLATE_RESTORE_PROGRAM);
-    const box = { left: 1100, top: 1200, right: 8900, bottom: 8700 };
-    const subject = { ...encodeGeneralImagePixels(16, 16, mask)!, id: 'subject-mask', name: 'Subject', role: 'mask' as const };
-    const floorAsset = { ...encodeGeneralImagePixels(16, 16, floor)!, id: 'floor-mask', name: 'Floor', role: 'reference' as const };
-    const recolor: WorkerLocalSkillOperation = {
-      kind: 'recolor-surface', parameters: { ...box, red: 255, green: 255, blue: 255 },
-      variants: [{ strength: 0.9876543210987654, featherPx: maxPrecision }, { strength: 0.5, featherPx: 0 }],
-    };
-    const ground: WorkerLocalSkillOperation = {
-      kind: 'ground-composite', parameters: { ...box, floorLeft: 0, floorTop: 8700, floorRight: 10000, floorBottom: 10000 },
-      variants: [{ harmonize: maxPrecision, contact: maxPrecision }, { harmonize: 0, contact: 0.65 }],
-    };
-    for (const scope of [undefined, [9997, 9998, 9999, 10000] as const]) {
-      for (const repairMode of [undefined, ...GENERAL_IMAGE_RECOLOR_REPAIR_MODES]) {
-        const prepared = prepareGeneralImageWorkerSkillVariant({ ...request, assets: [source, subject] }, recolor, 0, { scope, repairMode });
-        expect(prepared).not.toBeNull();
-        checkHeadroom('recolor local skill', prepared!.program);
-      }
-    }
-    const prepared = prepareGeneralImageWorkerSkillVariant({ ...request, assets: [source, subject, floorAsset] }, ground, 0);
-    expect(prepared).not.toBeNull();
-    checkHeadroom('ground local skill', prepared!.program);
   });
 
   it('rejects the reconstructed historical 33,150-character measured-removal payload', () => {

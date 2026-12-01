@@ -1,4 +1,5 @@
 import { dilateSquare } from './criticCoverageKernel';
+import { limitChromaticMarkFringe } from './markCollarRepair';
 
 export type TextBadgeColour = 'red' | 'green' | 'blue' | 'yellow' | 'orange' | 'purple';
 
@@ -454,7 +455,8 @@ export function overlayStrokeFootprint(
   const measured = measureTextOverlayDilateRadius(core, rgba, width, height);
   const floor = measureTextOverlayDilateRadius(core, null, width, height);
   const radiusPx = Math.max(1, measured > floor ? Math.max(floor, measured - 3) : Math.floor(floor * 0.75));
-  const alpha = dilateSquare(core, width, height, radiusPx);
+  const envelope = dilateSquare(core, width, height, radiusPx);
+  const alpha = permission ? envelope.slice() : envelope;
   let footprintSize = 0;
   for (let i = 0; i < count; i++) {
     if (!alpha[i]) continue;
@@ -462,5 +464,6 @@ export function overlayStrokeFootprint(
     if (alpha[i]) footprintSize++;
   }
   if (footprintSize === 0 || footprintSize > count * 0.35) return null;
+  if (colour !== null) limitChromaticMarkFringe(rgba, core, alpha, width, height, envelope);
   return { core, alpha, radiusPx };
 }

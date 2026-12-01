@@ -17,6 +17,7 @@ import { geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
 import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
+import { withImageEscalationAudit } from './imageEscalationReceipt';
 
 const model = 'gemini-nano-banana-2.1';
 const cap = GEMINI_IMAGE_MIN_RESERVATION_MICROS;
@@ -45,6 +46,28 @@ const driftSkipped = (code: number) => ({ driftDeltaEOutsideBefore: 0, driftDelt
 function service(fetcher: typeof fetch) { return createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
 
 describe('Gemini image service', () => {
+  it('records exact JSON bytes before the fixed recipient receives the image body', async () => {
+    let receipt: { requestBytes: number } | undefined;
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      expect(receipt).toMatchObject({
+        recipient: String(url), model, executionRevision: 'gemini-image-jpeg-v4', requestBytes: Buffer.byteLength(String(init.body)),
+        crop: { x: 0, y: 0, width: 2, height: 2 }, quotedMicros: expect.any(Number),
+      });
+      expect(String(init.body)).not.toContain('Private source filename');
+      return Response.json({}, { status: 500 });
+    });
+    const adapter = service(fetcher);
+    const descriptor = await adapter.status(signal());
+    await expect(withImageEscalationAudit(descriptor, async body => {
+      receipt = body;
+      return true;
+    }, () => adapter.imageEdit({ ...request, source: { ...source, name: 'Private source filename' } }, signal())))
+      .rejects.toMatchObject({ dispatch: 'sent' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(receipt).toBeDefined();
+  });
+
   it('lets a queued worker cancellation win after encoding the request and before the POST', async () => {
     const controller = new AbortController();
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? Response.json({}, { status: 500 }) : catalog());

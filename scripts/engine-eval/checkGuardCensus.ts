@@ -1,5 +1,6 @@
 /** Offline pre-live census. Run npm run engine:guards -- census --replay-dir <52 prepared cases> [--out report.json]. */
 import { readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -36,9 +37,9 @@ const cases: GuardCase[] = [];
 const workerInputs: NonNullable<ReturnType<typeof replayWorkerInput>>[] = [];
 let replayWorkerRows: ReturnType<typeof censusWorkerRows> = [];
 type RehearsalCase = import('./rehearseStructuredRemoval').RehearsalCase;
-const samDirectory = values['sam-fixtures'] ?? fileURLToPath(new URL('./rehearsal-sam-fixtures', import.meta.url));
+const samDirectory = await developmentPath(values['sam-fixtures'] ?? fileURLToPath(new URL('./rehearsal-sam-fixtures', import.meta.url)));
 const baseline: Readonly<Record<string, boolean>> | null =
-  values.baseline ? JSON.parse(await readFile(values.baseline, 'utf8')) : null;
+  values.baseline ? JSON.parse(await readFile(await developmentPath(values.baseline), 'utf8')) : null;
 
 async function observe(id: string, bank: Bank, expected: boolean | null,
   run: () => Promise<{ readonly allowed: boolean; readonly targetHit?: boolean }>) {
@@ -53,9 +54,9 @@ async function observe(id: string, bank: Bank, expected: boolean | null,
 
 try {
   if (values['replay-dir']) {
-    const directory = values['replay-dir'];
-    const bank = JSON.parse(await readFile(join(directory, 'cases.json'), 'utf8')) as RehearsalCase[];
-    if (bank.length !== 52 || new Set(bank.map(item => item.id)).size !== 52) {
+    const directory = await developmentPath(values['replay-dir']);
+    const bank = JSON.parse(await readFile(await developmentPath(join(directory, 'cases.json')), 'utf8')) as RehearsalCase[];
+    if (bank.length !== 52 || new Set(bank.map(item => item.id)).size !== 52 || bank.some(item => !/^[a-z0-9-]+$/.test(item.id))) {
       throw new Error(`Expected 52 unique replay cases, got ${bank.length}.`);
     }
     for (const item of bank) {
@@ -63,7 +64,10 @@ try {
       if (baseline && typeof baseline[id] !== 'boolean') throw new Error(`Baseline has no replay admission for ${id}.`);
       // All 52 pinned SAM inputs admitted on the main reference revision.
       await observe(id, 'replay', baseline?.[id] === false ? null : true, async () => {
-        const { grounded, working, scene } = await groundCase(item, join(directory, item.id), { kind: 'fixture', directory: samDirectory });
+        const caseDirectory = await developmentPath(join(directory, item.id));
+        const source = await developmentPath(join(caseDirectory, 'marked.png'));
+        await developmentPath(join(samDirectory, `${item.id}.json.gz`));
+        const { grounded, working, scene } = await groundCase(item, caseDirectory, { kind: 'fixture', directory: samDirectory }, source);
         if (grounded.status === 'resolved') {
           const input = replayWorkerInput(id, working, scene.toPartAtlas());
           if (input) workerInputs.push(input);
@@ -104,7 +108,7 @@ try {
 
   if (values['retained-t4-dir']) {
     for (const repeat of [3, 4]) {
-      const directory = join(values['retained-t4-dir'], `T4-mailbox-text-04__r${repeat}`);
+      const directory = await developmentPath(join(await developmentPath(values['retained-t4-dir']), `T4-mailbox-text-04__r${repeat}`));
       await observe(`retained/T4-r${repeat}`, 'retained', true, () => replayOverlayCompletion(directory));
     }
   }
@@ -164,13 +168,22 @@ try {
   const targetPositiveHits = cases.filter(item => item.targetHit).length;
   const failures = { unexpected: unexpected.length, targetPositiveHits,
     missingTargetHits: cases.filter(item => item.targetHit === false).map(item => item.id) };
-  const report = { reference: values.baseline ?? 'e68f9b9f3', failures, predicates, cases, replayWorkerRows, observations: Object.fromEntries([...trace.cases].map(([id, counts]) => [id, Object.fromEntries(counts)])) };
-  if (values.out) await writeFile(values['physics-v2-dir'] ? await developmentPath(values.out, true) : values.out,
+  const executedCells = Object.fromEntries(['overlayStrokeFootprint', 'evaluatePersonSafety', '_uot_fit_drop_shadow'].map(name => [
+    name, [...trace.cases.values()].filter(counts => [...counts].some(([id, value]) =>
+      id.endsWith(`:${name}`) && value.evaluated > 0)).length,
+  ]));
+  const requiredTargets = ['overlayStrokeFootprint', 'evaluatePersonSafety', ...(!values['controls-only'] ? ['_uot_fit_drop_shadow'] : [])];
+  const uncovered = values.only ? [] : requiredTargets.filter(name => executedCells[name] === 0);
+  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const report = { revision, reference: values.baseline ?? 'e68f9b9f3', failures, executedCells, uncovered, predicates, cases, replayWorkerRows,
+    observations: Object.fromEntries([...trace.cases].map(([id, counts]) => [id, Object.fromEntries(counts)])) };
+  if (values.out) await writeFile(await developmentPath(values.out, true),
     JSON.stringify(report) + '\n');
   else process.stdout.write(JSON.stringify(report) + '\n');
   for (const item of unexpected) process.stderr.write(JSON.stringify(item) + '\n');
   process.stderr.write(`Guard census: ${cases.length} cases, ${predicates.length} predicates, ${predicates.filter(item => item.ordinary).length} fire on ordinary inputs, ${predicates.filter(item => item.neverFired).length} never fire (${predicates.filter(item => item.unexercised).length} unexercised), ${targetPositiveHits} retained target hits.\n`);
-  if (unexpected.length || failures.missingTargetHits.length) process.exitCode = 1;
+  process.stderr.write(`Guard execution cells: ${JSON.stringify(executedCells)}. Missing: ${uncovered.join(', ') || 'none'}.\n`);
+  if (unexpected.length || failures.missingTargetHits.length || uncovered.length) process.exitCode = 1;
 } finally {
   trace.close();
 }

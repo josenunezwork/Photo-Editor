@@ -527,6 +527,13 @@ export async function renderGeneralImageScaledPreviewPngAsync(
   return pngBytes;
 }
 
+const KEEP_SOURCE_STRIP_BYTES = 8 * 1024 * 1024;
+
+/** Rows per full-width strip when Keep reads the native composite. */
+function keepSourceStripRows(width: number): number {
+  return Math.max(1, Math.floor(KEEP_SOURCE_STRIP_BYTES / (Math.max(1, width) * 4)));
+}
+
 function createDocumentRectReaderAsync(compositor: Compositor, document: Document, signal: AbortSignal) {
   let fallbackFull: { width: number; height: number; data: Uint8Array } | null = null;
   return async (rect: AreaEditRect): Promise<Uint8Array> => {
@@ -1850,7 +1857,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           try {
             const native = new Uint8Array(checkedRgba8BufferByteLength(fullWidth, fullHeight));
             const read = createDocumentRectReaderAsync(compositor, target, signal);
-            const rows = Math.max(1, Math.floor(262_144 / fullWidth));
+            // Each strip waits for its own GPU fence (a 4 ms timer floor), so 1 MiB strips cost
+            // ~95 round trips on 24 MP. 8 MiB strips, as in readTextureSrgbAsync, read the same bytes.
+            const rows = keepSourceStripRows(fullWidth);
             for (let y = 0; y < fullHeight; y += rows) {
               const strip = await read({ x: 0, y, width: fullWidth, height: Math.min(rows, fullHeight - y) });
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
@@ -1859,7 +1868,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             }
             const source = { width: fullWidth, height: fullHeight, data: native };
             if (programSteps) {
-              const { renderLayerProgramPublication } = await import('@/lib/automation/generalImage/layerProgramKeep');
+              const { renderNativeLayerProgramPublication } = await import('@/lib/automation/generalImage/layerProgramKeep');
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
               const rect = area?.plan.cropRect ?? { x: 0, y: 0, width: fullWidth, height: fullHeight };
               const programSource = area
@@ -1874,7 +1883,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 }
                 permission = cropped;
               }
-              programPublication = renderLayerProgramPublication(programSource, programSteps, permission);
+              programPublication = await renderNativeLayerProgramPublication(programSource, programSteps, signal, permission);
+              if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              if (!sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())) return Object.freeze({ status: 'stale' as const });
               if (activeCanonicalRegion) {
                 pixelLockVerdict = verifyDocumentPixelsAgainstCanonicalRegion({
                   canonicalRegion: activeCanonicalRegion, rect,
@@ -2396,6 +2407,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft) + selectionGrowth,
           historyBytes: historyBefore.estimatedMemoryBytes,
           additionalCommandHistoryBytes: candidate.byteLength + retainedMaskBytes + retainedPatchBytes,
+          // History and the document share the live selection mask: charge it once.
+          history: historyBefore,
+          afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted) return Object.freeze({ status: 'failed' as const });
         if (geometry && metadataSource) {
@@ -2701,6 +2715,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
           historyBytes: current.history.estimatedMemoryBytes,
           additionalCommandHistoryBytes: historyBytes,
+          history: current.history,
+          afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted || !generalImageSignalIsLive(signal)) return null;
         if (!installCompositionResources(bridge, layers)) return null;
@@ -2937,6 +2953,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const admission = admitPredictedDocumentByteGrowth({
           beforeDocument: target, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
           historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: compositionLayerBytes(layers),
+          history, afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted) return null;
         const prepared = native ? prepareGeneralImageNativeAdjustmentResources(target, draft, layers, hideOriginalRoots,

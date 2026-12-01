@@ -15,6 +15,8 @@ import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collection
 import type { OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
+import * as exportFiles from '@/lib/export/encode';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -37,7 +39,10 @@ vi.mock('./generalImageOriginalReferenceIntake', () => ({ generalImageOriginalRe
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { generalImageConnection } from './generalImageConnection';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { completeAskAreaMarkedGesture, cancelAskAreaPendingRequest } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -687,11 +692,11 @@ describe('GeneralImageTaskPanel', () => {
     expect(within(status).getByText(RECOVERY_COPY.guidance.failed)).toBeTruthy();
     expect(within(status).queryAllByRole('heading')).toHaveLength(0);
     expect(within(status).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
-    const actions = screen.getByRole('region', { name: ACTION_COPY.taskActions });
-    expect(within(actions).getByText(SETUP_COPY.sharingSummary('openai / test'), { exact: false })).toBeTruthy();
+    const actions = screen.getByRole('region', { name: FAILURE_COPY.title });
+    expect(within(actions).getByText(RECOVERY_COPY.retrySharing('openai / test'), { exact: false })).toBeTruthy();
     expect(within(actions).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
     const retry = within(actions).getByRole('button', { name: ACTION_COPY.tryAgain });
-    expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ACTION_COPY.tryAgain, COPY.newTask]);
+    expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ACTION_COPY.tryAgain, FAILURE_COPY.download]);
     fireEvent.click(retry);
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
     const [first, second] = vi.mocked(task.controller.start).mock.calls.map(call => call[0]);
@@ -757,7 +762,7 @@ describe('GeneralImageTaskPanel', () => {
     expect(within(status).queryByText(RECOVERY_COPY.unmet)).toBeNull();
     const guidance = within(status).getByText(RECOVERY_COPY.guidance.modelRefusal['provider-rate-limited']);
     expect(within(status).getByText(busy).compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const retry = within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: ACTION_COPY.tryAgain });
+    const retry = within(screen.getByRole('region', { name: FAILURE_COPY.title })).getByRole('button', { name: ACTION_COPY.tryAgain });
     fireEvent.click(retry);
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
   });
@@ -933,6 +938,164 @@ describe('GeneralImageTaskPanel', () => {
     expect(liveStatus().textContent).toContain(RECOVERY_COPY.safeError);
     expect(screen.queryByText(COPY.directionRefused)).toBeNull();
     expect(continuation.value).toBe('');
+  });
+
+  it.each([
+    ['worker-unavailable', COPY.pairAgain],
+    ['worker-changed', COPY.pairAgain],
+    ['publication-uncertain', COPY.newTask],
+    ['retirement-failed', COPY.pairAgain],
+  ] as const)('offers %s recovery without opening Details', async (kind, label) => {
+    const task = controller({ ...idle, taskId: 'task-1', phase: 'failed', source, notice: { kind, text: 'RAW_ENGINE_NOTICE' } });
+    await pairTask(task);
+    const action = within(screen.getByRole('region', { name: FAILURE_COPY.title })).getByRole('button', { name: label });
+    expect(action.closest('details')).toBeNull();
+    expect(document.body.textContent).not.toContain('RAW_ENGINE_NOTICE');
+    expect(task.start).not.toHaveBeenCalled();
+  });
+
+  it('offers pairing instead of retry for a lost worker transport', async () => {
+    const connection = vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'interrupted', worker: null, needsReconnect: true });
+    const task = controller({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable', error: 'RAW_TRANSPORT_ERROR' });
+    try {
+      const pairWorker = await pairTask(task);
+      const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+      expect(within(recovery).getByRole('status').textContent).toBe(RECOVERY_COPY.guidance.workerDisconnected);
+      expect(within(recovery).queryByRole('button', { name: ACTION_COPY.tryAgain })).toBeNull();
+      fireEvent.click(within(recovery).getByRole('button', { name: COPY.pairAgain }));
+      await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
+      expect(task.start).not.toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain('RAW_TRANSPORT_ERROR');
+    } finally { connection.mockRestore(); }
+  });
+
+  it('downloads a local receipt with usage and closed failure codes when the model rejects a request', async () => {
+    const privateText = 'PRIVATE_TEXT_SENTINEL';
+    const taskId = '761ca7c7-d380-41eb-9847-c793b9ab8f22';
+    const task = controller({
+      ...idle, taskId, goal: privateText, phase: 'partial', source, error: privateText,
+      terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-rejected',
+      modelReceipts: [{ taskId, intentEpoch: 0, policyId: privateText, route: 'routine', model: privateText, reservedMicros: 100, usage: null }],
+      imageReceipts: [{ chargedMicros: 0, costStatus: 'reported', upstreamFailure: { httpStatus: 403, message: privateText } }],
+    });
+    const download = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
+    try {
+      await pairTask(task);
+      const action = screen.getByRole('button', { name: FAILURE_COPY.download });
+      expect(action.closest('details')).toBeNull();
+      expect(download).not.toHaveBeenCalled();
+      fireEvent.click(action);
+      expect(download).toHaveBeenCalledTimes(1);
+      const [name, body, type] = download.mock.calls[0]!;
+      expect(name).toBe('image-engine-diagnostic.json');
+      expect(type).toBe('application/json');
+      expect(JSON.parse(body)).toMatchObject({
+        version: 'request-receipt-v1', taskId, phase: 'partial', modelRefusal: 'provider-rejected',
+        modelReceipts: [{ route: 'routine', reservedMicros: 100, estimatedCostMicros: null }],
+        imageReceipts: [{ chargedMicros: 0, httpStatus: 403 }],
+      });
+      for (const excluded of [privateText, source.name, source.rgbaBase64]) expect(body).not.toContain(excluded);
+      expect(task.keep).not.toHaveBeenCalled();
+      expect(task.start).not.toHaveBeenCalled();
+    } finally { download.mockRestore(); }
+  });
+
+  it.each([
+    ['failed', 'invalid-receipt', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-receipt']],
+    ['expired', 'expired', RESULT_COPY.timeExpired],
+    ['unsupported', 'planner-unsupported', RESULT_COPY.unsupported],
+  ] as const)('explains a %s request above Details', async (phase, terminalReason, cause) => {
+    const task = controller({ ...idle, taskId: 'task-1', phase, source, terminalReason, error: 'RAW_WORKER_ERROR' });
+    await pairTask(task);
+    const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+    expect(within(recovery).getByRole('status').textContent).toBe(cause);
+    expect(within(recovery).getByRole('button', { name: 'Change the Request' }).closest('details')).toBeNull();
+    expect(screen.queryByText('RAW_WORKER_ERROR')).toBeNull();
+  });
+
+  it('gives a timeout a next step the panel can perform', async () => {
+    const task = liveController(idle);
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'partial', source, modelRefusalCause: 'turn-deadline' }));
+    expect(document.body.textContent).not.toMatch(/choose another model/i);
+    expect(screen.getByRole('button', { name: ACTION_COPY.tryAgain }).closest('details')).toBeNull();
+  });
+
+  it.each([
+    ['heal', FAILURE_COPY.keepAndHeal],
+    ['clone', FAILURE_COPY.keepAndClone],
+  ] as const)('keeps a partial draft once, activates %s and undoes the same command', async (tool, label) => {
+    const before = useEditorStore.getState();
+    const photo = createBlankDocument(32, 24, 'Photo');
+    act(() => {
+      useEditorStore.setState({ document: photo, activeTool: 'move' });
+      useEditorStore.getState().clearHistory();
+    });
+    const view: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id };
+    const task = liveController(view);
+    vi.mocked(task.controller.keep).mockImplementation(async () => {
+      useEditorStore.getState().addLayer({ name: 'Kept result' });
+      const editor = useEditorStore.getState();
+      task.setView({ ...view, phase: 'published' });
+      return { status: 'published', layerId: editor.activeLayerId!, sourceKey: null, form: 'overlay',
+        binding: { documentId: photo.id, revision: editor.document!.revision, generation: 1 }, historyEntryId: 'kept' };
+    });
+    try {
+      await pairTask(task.controller);
+      const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+      const action = within(recovery).getByRole('button', { name: label });
+      expect(action.closest('details')).toBeNull();
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().activeTool).toBe('move');
+      expect(task.controller.keep).not.toHaveBeenCalled();
+      fireEvent.click(action);
+      await waitFor(() => expect(useEditorStore.getState().activeTool).toBe(tool));
+      expect(task.controller.keep).toHaveBeenCalledExactlyOnceWith('human');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: COPY.undoKeep }));
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().document).toEqual(photo);
+    } finally {
+      act(() => useEditorStore.setState({ document: before.document, history: before.history, activeTool: before.activeTool, activeLayerId: before.activeLayerId }));
+    }
+  });
+
+  it.each(['cancelled', 'published'] as const)('leaves the current tool selected when Keep returns %s without a History command', async status => {
+    const before = useEditorStore.getState();
+    const photo = createBlankDocument(32, 24, 'Photo');
+    act(() => useEditorStore.setState({ document: photo, activeTool: 'move' }));
+    const task = controller({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id });
+    if (status === 'published') vi.mocked(task.keep).mockResolvedValue({
+      status, layerId: 'missing-kept-layer', sourceKey: null, form: 'overlay',
+      binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, historyEntryId: 'missing-history-command',
+    });
+    try {
+      await pairTask(task);
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: FAILURE_COPY.keepAndHeal })));
+      expect(task.keep).toHaveBeenCalledTimes(1);
+      expect(useEditorStore.getState().activeTool).toBe('move');
+      expect(useEditorStore.getState().history).toBe(before.history);
+    } finally { act(() => useEditorStore.setState({ document: before.document, activeTool: before.activeTool })); }
+  });
+
+  it('keeps recovery off healthy requests and withholds tool handoffs when a partial draft fails its checks', async () => {
+    const before = useEditorStore.getState();
+    act(() => useEditorStore.setState({ document: createBlankDocument(32, 24, 'Photo') }));
+    const draft: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id };
+    const task = liveController(draft);
+    try {
+      await pairTask(task.controller);
+      expect(screen.queryByRole('region', { name: FAILURE_COPY.title })).toBeNull();
+      act(() => task.setView({ ...draft, phase: 'partial', selectedKeepCheck: 'failed' }));
+      expect(screen.getByRole('region', { name: FAILURE_COPY.title })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: FAILURE_COPY.keepAndHeal })).toBeNull();
+      expect(screen.queryByRole('button', { name: FAILURE_COPY.keepAndClone })).toBeNull();
+      expect(task.controller.keep).not.toHaveBeenCalled();
+    } finally { act(() => useEditorStore.setState({ document: before.document })); }
   });
 
   it('renders recovery notice guidance and routes recovery through the confirmation dialog', async () => {
@@ -1315,7 +1478,7 @@ describe('GeneralImageTaskPanel', () => {
       expect(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).queryByRole('button', { name: COPY.keep })).toBeNull();
       expect(keep).toHaveProperty('disabled', false);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.tryAgain }));
-      expect(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
+      expect(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
       fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
@@ -1326,11 +1489,63 @@ describe('GeneralImageTaskPanel', () => {
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 
+  it('projects a numbered grounding pick over the captured photo and answers through the waiting controller', async () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc', revision: 1 } }));
+    try {
+      const task = liveController(idle);
+      await pairTask(task.controller);
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      const pick = { pick: 2, label: 'Right subject', box: { left: 2500, top: 2000, right: 7500, bottom: 8000 } };
+      act(() => task.setView({ ...idle, taskId: 'task-pick', phase: 'needs-input', source,
+        question: { text: 'Pick the subject', options: [] }, groundingQuestion: { queryId: 'subject', noun: 'subject', picks: [pick] } }));
+      const box = within(workspace).getByRole('button', { name: CANVAS_COPY.groundingPick(pick.pick, pick.label) });
+      expect(box.style.left).toBe('25%');
+      expect(box.style.width).toBe('50%');
+      fireEvent.click(box);
+      expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith('2');
+      act(() => useEditorStore.setState(state => ({ document: { ...state.document!, revision: 2 } })));
+      expect(within(workspace).queryByRole('group', { name: CANVAS_COPY.groundingPicks })).toBeNull();
+    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('receives an engine area gesture without sending anything until the marked area is confirmed', async () => {
+    const doc = { ...createBlankDocument(4, 4, 'Photo'), id: 'doc', revision: 1 };
+    act(() => useEditorStore.setState({ document: doc }));
+    try {
+      const task = liveController({ ...idle, taskId: 'task-area', phase: 'needs-input', source,
+        question: { text: PIXEL_LOCK_COPY.showAreaHeadline, needsArea: true, options: [] } });
+      const pendingCrop = {
+        binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'src', asset: source,
+        selectionMask: { ...source, id: 'selection', role: 'mask' as const },
+        areaEdit: { documentWidth: 4, documentHeight: 4, requestWidth: 1, requestHeight: 1, cropped: true,
+          cropRect: { x: 1, y: 1, width: 1, height: 1 }, maskBounds: { x: 1, y: 1, width: 1, height: 1 },
+          scaleX: 1, scaleY: 1, linearScale: 1, pixelRetention: 1,
+          sourceAreaPixels: 1, effectiveAreaPixels: 1, effectiveAreaWidth: 1, effectiveAreaHeight: 1 },
+      };
+      const capture = vi.fn(async () => pendingCrop);
+      const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
+      render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => null)} captureCurrentPhoto={capture} /></TooltipProvider>);
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await waitFor(() => expect(screen.getByText(PIXEL_LOCK_COPY.showAreaHeadline)).toBeTruthy());
+      const alpha = new Float32Array(16); alpha[5] = 1;
+      act(() => completeAskAreaMarkedGesture({ documentId: doc.id, revision: doc.revision, width: 4, height: 4 }, alpha));
+      expect(task.controller.answer).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: PIXEL_LOCK_COPY.useMarkedArea }));
+      await waitFor(() => expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith(PIXEL_LOCK_COPY.markedAreaAnswer, [],
+        { capture: pendingCrop, taskId: 'task-area', intentRevision: 0 }));
+    } finally { act(() => { cancelAskAreaPendingRequest(); useEditorStore.setState({ document: null }); }); }
+  });
+
   it('offers the same request for other photos once a result is kept', async () => {
     const onEditCollection = vi.fn();
+    const onRepeatInProject = vi.fn();
     const task = liveController({ ...idle });
     const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="White background" onClose={vi.fn()} onEditCollection={onEditCollection} pairWorker={pairWorker}
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="White background" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onEditCollection={onEditCollection} {...{ onRepeatInProject }} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
@@ -1339,7 +1554,8 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.queryByRole('button', { name: COPY.repeat })).toBeNull();
     act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'published', goal: 'White background', source }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.repeat }));
-    expect(onEditCollection).toHaveBeenCalledExactlyOnceWith('pair', null, 'White background', worker);
+    expect(onRepeatInProject).toHaveBeenCalledExactlyOnceWith('project-1', 'White background');
+    expect(onEditCollection).not.toHaveBeenCalled();
   });
 
   describe('express start from Ask (ASK2)', () => {
@@ -1618,9 +1834,8 @@ describe('GeneralImageTaskPanel', () => {
         let words = 0;
         for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && visible(node.parentElement) && !node.parentElement.closest('[aria-live]')) words += (node.textContent ?? '').split(/\s+/).filter(Boolean).length;
         expect(inputs.length).toBeLessThanOrEqual(3);
-        const options = screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel });
-        expect(buttons.filter(button => options.contains(button)).map(button => button.textContent)).toEqual(['1', '3']);
-        expect(buttons.filter(button => !options.contains(button)).length).toBeLessThanOrEqual(4);
+        expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+        expect(buttons.length).toBeLessThanOrEqual(4);
         expect(words).toBeLessThanOrEqual(125);
       } finally { sessionStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
     });
@@ -1694,6 +1909,109 @@ it('shows a plain critic-rejected warning beside Keep, focuses the conversation 
     const visibleHeadline = body.querySelector('[data-general-image-result-headline]');
     expect(visibleHeadline?.textContent).toContain(reviewSummary);
   } finally {
+    workspace.remove();
+    act(() => useEditorStore.setState({ document: null }));
+  }
+});
+
+it('checks the live Keep decision when the selected alternate has the same id across a revision change', async () => {
+  const alternate = { ...candidate, id: 'candidate-1-runner', localVariant: { winnerId: 'candidate-1', option: 'donor' }, reviewRevision: 0 };
+  const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source,
+    candidates: [alternate], selectedCandidateId: alternate.id };
+  const task = liveController(ready);
+  await pairTask(task.controller);
+  const keep = screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
+  expect(keep.disabled).toBe(false);
+  const stale: GeneralImageTaskView = { ...ready, phase: 'planning', intentRevision: 1, selectedKeepCheck: 'failed' };
+  vi.spyOn(task.controller, 'getSnapshot').mockReturnValueOnce(stale);
+  fireEvent.click(keep);
+  expect(task.controller.keep).not.toHaveBeenCalled();
+});
+
+it.each(['', 'Keep the background'])('continues a stopped assignment with the exact on-photo correction (sidebar: %j)', async sidebar => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  const photo = createBlankDocument(1, 1, 'Photo');
+  act(() => useEditorStore.setState({ document: photo }));
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:stopped-draft');
+    static revokeObjectURL = vi.fn();
+  });
+  const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'idle', source, canContinue: true,
+    candidates: [candidate], selectedCandidateId: candidate.id };
+  const task = liveController(ready);
+  try {
+    const captureCurrentPhoto = vi.fn(async () => ({
+      asset: source, binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, sourceKey: null,
+    }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit photo" onClose={vi.fn()}
+      pairWorker={async () => ({ controller: task.controller, status: worker })}
+      readAsset={async () => null} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'fake-local' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    act(() => task.setView({ ...ready, phase: 'stopped' }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.continuationDirection }), { target: { value: sidebar } });
+    fireEvent.click(await within(workspace).findByRole('button', { name: CANVAS_COPY.tryAgain }));
+    const firstReason = GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!;
+    fireEvent.click(within(workspace).getByRole('button', { name: firstReason.label }));
+    expect(task.controller.continueAssignment).toHaveBeenCalledExactlyOnceWith(firstReason.text);
+  } finally {
+    workspace.remove();
+    act(() => useEditorStore.setState({ document: null }));
+  }
+});
+
+it('never hands Keep an undisplayed alternate after an image decode failure', async () => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  const photo = createBlankDocument(1, 1, 'Photo');
+  act(() => useEditorStore.setState({ document: photo }));
+  let urls = 0;
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:review-product-' + String(++urls));
+    static revokeObjectURL = vi.fn();
+  });
+  const winner = { ...candidate, reviewRevision: 0 };
+  const alternate = { ...winner, id: 'candidate-1-alternate', localVariant: { winnerId: winner.id, option: 'alternate' },
+    pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' } };
+  const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source,
+    candidates: [winner, alternate], selectedCandidateId: winner.id };
+  const task = liveController({ ...ready, phase: 'idle' });
+  vi.mocked(task.controller.selectCandidate).mockImplementation(id => task.setView({ ...ready, selectedCandidateId: id }));
+  try {
+    const captureCurrentPhoto = vi.fn(async () => ({
+      asset: source, binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, sourceKey: null,
+    }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit photo" onClose={vi.fn()}
+      pairWorker={async () => ({ controller: task.controller, status: worker })}
+      readAsset={async () => null} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'fake-local' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    act(() => task.setView(ready));
+    const strip = await within(workspace).findByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.drafts });
+    expect(workspace.querySelector('[data-general-image-canvas-result="candidate-1"]')).not.toBeNull();
+    const decode = vi.fn().mockRejectedValue(new DOMException('Decode failed', 'EncodingError'));
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode });
+    fireEvent.click(within(strip).getAllByRole('button')[1]!);
+    await waitFor(() => expect(decode).toHaveBeenCalled());
+    const result = workspace.querySelector<HTMLElement>('[data-general-image-canvas-result]');
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect({
+      selection: task.controller.getSnapshot().selectedCandidateId,
+      painted: result?.dataset.generalImageCanvasResult,
+      keptUnseenDraft: vi.mocked(task.controller.keep).mock.calls.length > 0
+        && task.controller.getSnapshot().selectedCandidateId === alternate.id,
+    }).toEqual({ selection: winner.id, painted: winner.id, keptUnseenDraft: false });
+  } finally {
+    Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
     workspace.remove();
     act(() => useEditorStore.setState({ document: null }));
   }

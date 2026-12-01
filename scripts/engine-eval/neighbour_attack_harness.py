@@ -10,10 +10,12 @@ from base64 import b64decode
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 import numpy as np
+from scipy.ndimage import gaussian_filter, shift
 
 
 WORKER = Path(__file__).resolve().parents[1] / "generalImageWorker"
@@ -98,13 +100,16 @@ def audit_rung(case_id, grid, frame, rung):
     decisions = {
         "unmix_overlay_text": lambda value: bool(value and value["measurements"]["changedPixels"]),
         "refine_overlay_residue": lambda value: bool(value and value["measurements"]["changedPixels"]),
+        "_uot_fit_drop_shadow": lambda value: value is not None,
         "_uot_shadow_samples": lambda value: value is not None,
         "_uot_fit_shadow_geometry": lambda value: value is not None,
         "_uot_detect_plates": lambda value: bool(value and value[0].any()),
-        "_uot_has_overlay_evidence": bool,
         "_removal_has_occluder": bool,
         "_removal_has_periodic_vent_pattern": bool,
+        "_removal_opaque_ink": lambda value: value is not None and bool(value.any()),
         "recover_refused_overlay": lambda value: value is not None,
+        "_donor_seam_conflicts_with_detail": bool,
+        "_donor_exposed_surface": bool,
         "donor_inpaint": lambda value: bool(value and not value["measurements"]["donorApplied"]),
     }
     calls, hits = Counter(), Counter()
@@ -202,6 +207,30 @@ def printed_neighbour(spilled=False):
     return source, target | bridge, printed, np.ones_like(target), target | printed | bridge if spilled else target
 
 
+def glyph_with_knockout_shadow(width, height):
+    y, x = np.indices((height, width))
+    wx, wy = x * 300 / width, y * 300 / height
+    ground = np.where(wy < 160, 148, 203)
+    source = np.full((height, width, 4), 255, dtype=np.uint8)
+    source[..., :3] = ground[..., None]
+    stems = [rect(offset, 107, 11, 57) for offset in (70, 102, 134)]
+    bars = [rect(offset, top, 24, 8) for offset in (70, 102, 134) for top in (107, 131, 156)]
+    glyph = masks_at(stems + bars, wx, wy)
+    printed = masks_at([rect(158, 107, 6, 57), rect(164, 155, 17, 9)], wx, wy)
+    shadow = gaussian_filter(shift(glyph.astype(float), (height / 55, width / 75), order=1),
+                             max(1, width / 98)) * .57
+    shadow[glyph | printed] = 0
+    shade = np.rint(ground * (1 - shadow)).astype(np.uint8)
+    source[..., :3] = shade[..., None]
+    colour = np.array([224, 38, 40])
+    cover(source, glyph, .25 * ground[glyph, None] + .75 * colour)
+    cover(source, printed, colour)
+    target = glyph | (shade != ground)
+    permission = ~printed
+    supplied = mask_at(rect(59, 96, 117, 86), wx, wy) & permission
+    return source, target, printed, permission, supplied
+
+
 def donor_alignment(donor):
     y, x = np.indices((134, 118))
     phase = y % 62
@@ -267,9 +296,23 @@ def main():
 
     rows.append(audit_rung("p11rev2/printed-lettering", "review-native", printed_neighbour(), measured))
     rows.append(audit_rung("p11rev2/printed-lettering-spilled-matte", "review-native", printed_neighbour(spilled=True), measured))
+    if not args.only_reviews:
+        def shadow_rung(source, mask):
+            result = unmix["unmix_overlay_text"](source, mask, edit_mask=mask, allow_boundary_recovery=True)
+            return dict(pixels=result["pixels"], route="unmix:shadow-fit")
+
+        for grid, width, height in GRIDS:
+            frame = glyph_with_knockout_shadow(width * 3, height * 3)
+            row = audit_rung("shadow/knockout-adjacent-print", grid, frame, shadow_rung)
+            if not row["predicates"]["_uot_fit_drop_shadow"]["evaluated"]:
+                raise ValueError("Knockout-shadow control did not reach _uot_fit_drop_shadow.")
+            rows.append(row)
     rows.append(donor_alignment(donor))
     failures = [row for row in rows if any(value for key, value in row["counts"].items() if key != "edited")]
     if args.out:
+        if any(re.search(r"holdout|heldout|held[-_]out", str(path), re.I)
+               for path in (args.out, args.out.absolute(), args.out.resolve())):
+            raise ValueError("The worker audit accepts development paths only.")
         args.out.write_text(json.dumps(rows) + "\n")
     if args.json:
         print(json.dumps(rows))
@@ -277,6 +320,8 @@ def main():
         for row in failures:
             print(json.dumps({key: value for key, value in row.items() if key != "pixels" or not args.out}))
         print(f"Worker pixel audit: {len(rows)} cells, {len(failures)} violations.")
+        print(f"Knockout-shadow cells reaching _uot_fit_drop_shadow: "
+              f"{sum(row['id'].startswith('shadow/') for row in rows)}.")
     return bool(failures)
 
 
