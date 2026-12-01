@@ -8,6 +8,7 @@ import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createSceneModelQueryResolver } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import {
   GENERAL_IMAGE_LAYER_SOURCES_HEADER,
@@ -16,6 +17,7 @@ import {
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
+import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
 import {
@@ -582,6 +584,58 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     // Flat fillMatchRing on stripes would have MAE > 25; real full-photo donorInpaint.py recovers the stripes to MAE < 6!
     expect(insideErrSum / (insideCount * 3)).toBeLessThan(6);
     controller.dispose();
+  });
+
+  it('keeps a real unverified periodic donor as a refusal in removal competition', async () => {
+    const width = 160, height = 96;
+    const roi = { x: 24, y: 16, width: 112, height: 64 };
+    const data = new Uint8Array(width * height * 4);
+    let seed = 42;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          data[offset + channel] = seed >>> 24;
+        }
+        data[offset + 3] = 255;
+        if (y >= roi.y && y < roi.y + roi.height && x >= roi.x && x < roi.x + roi.width) {
+          data.set([224, 42, 35], offset);
+        }
+      }
+    }
+    const source: GeneralImageAsset = { id: 'source', name: 'Marked texture', role: 'source',
+      ...encodeGeneralImagePixels(width, height, data)! };
+    const runner = createRealPythonRunner();
+    const originalExperiment = runner.experiment.bind(runner);
+    const reports: GeneralImageExperimentOutcome[] = [];
+    const { worker } = await startLoopbackWorker({
+      runner: { ...runner, async experiment(request, signal) {
+        const result = await originalExperiment(request, signal);
+        reports.push(result);
+        return result;
+      } },
+      propose: async () => { throw new Error('Removal competition is local.'); },
+    });
+    const signal = new AbortController().signal;
+    const runSource = createGeneralImageProgramWorkerSources(worker, {
+      source, workingBytes: data, nativeSize: { width, height }, assets: [], layerSources: ['donor'], sceneModel: null,
+      taskId: 'wide-texture', signal, dispatchGenerativeSource: async () => { throw new Error('Removal competition is local.'); },
+    });
+    const layer = { id: 'remove-mark', kind: 'patch', where: { part: 'mark' },
+      source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const length = roi.width * roi.height;
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: { width, height, data },
+      matte: { roi, alpha: new Uint8Array(length).fill(255), band: new Uint8Array(length), reliable: true },
+      proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true }), runSource, sharePreviews: false, signal,
+    });
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ kind: 'candidate', pixels: { width, height, rgbaBase64: source.rgbaBase64 },
+      report: { measurements: { donorPeriodic: 1, donorPhaseChecked: 0, donorApplied: 0, donorVerified: 0 } } });
+    expect(result?.refused).toEqual([expect.objectContaining({ sourceKind: 'inpaint:donor' })]);
+    expect(result?.winner.proposal.sourceKind).toBe('fill:match-ring');
   });
 
   it.each([false, true])('executes real recolorToTarget.py via /v1/layer-source with reframe=%s and preserves outside pixels exactly', async reframed => {
