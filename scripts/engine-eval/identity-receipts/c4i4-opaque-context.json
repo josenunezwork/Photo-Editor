@@ -29,7 +29,12 @@
       19461,
       19460
     ],
-    "minimumRemainingCharacters": 13306
+    "minimumRemainingCharacters": 13306,
+    "guard": {
+      "filesPassed": 2,
+      "testsPassed": 11,
+      "testsSkippedByFilter": 10
+    }
   },
   "developmentPhoto": {
     "path": "tests/fixtures/photos/stores/eatfishwife.com/little-sardines-1-pack-1.png",
@@ -89,5 +94,25 @@
       "6878a2df535914eb9df7b612c6e2899d2cad627eb3acccadd58362c40b6b2d40"
     ]
   },
-  "paidCalls": 0
+  "paidCalls": 0,
+  "focusedVitest": {
+    "filesPassed": 3,
+    "testsPassed": 31
+  },
+  "landingIdentity": {
+    "mode": "landing",
+    "cases": 94,
+    "workingPixelOutputs": 94,
+    "nativeKeepCases": [
+      "v2-native-3"
+    ],
+    "opaqueV1Inputs": 52,
+    "retainedReplayInputs": 14,
+    "sandboxRequestsPerArm": 97,
+    "measuredWorkerPixelReturns": 3,
+    "unexpectedDifferences": [],
+    "allowance": [],
+    "wallSeconds": 329.831514834,
+    "fullReceiptSha256": "15b12b939c24b6753cdf16d7c379a2229bfa9f226cdab49f6122872d05157332"
+  }
 }
