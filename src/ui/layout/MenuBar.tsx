@@ -4507,12 +4507,12 @@ export function MenuBar() {
             foregroundColor={foregroundColor}
             canResetWorkspace={canResetWorkspace}
             onAccentChange={setAppearanceAccent}
-            onBackgroundChange={setBackgroundColor}
-            onForegroundChange={setForegroundColor}
+            onBackgroundChange={(color) => setBackgroundColor(color, true, 'preference')}
+            onForegroundChange={(color) => setForegroundColor(color, true, 'preference')}
             onExperienceModeChange={changeExperienceMode}
             onOpenChange={setPreferencesDialogOpen}
             onThemeChange={setAppearanceTheme}
-            onResetColors={resetColors}
+            onResetColors={() => resetColors('preference')}
             onResetWorkspace={openResetWorkspaceDialog}
             onTogglePanels={togglePanels}
             onTogglePixelGrid={togglePixelGrid}
