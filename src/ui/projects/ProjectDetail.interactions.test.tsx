@@ -7,7 +7,8 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
-import { saveProject } from '@/lib/library/libraryDb';
+import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
+import * as photoNames from '@/lib/library/projectPhotoNames';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
@@ -141,6 +142,12 @@ function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = f
       </HostedAccessGate>
     </CanvasActionsProvider></Mode>,
   );
+}
+
+function RoutedProjectDetail() {
+  const shown = useLibraryStore(state => state.projects.find(item => item.id === state.hubProjectId));
+  const selectProject = useLibraryStore(state => state.selectHubProject);
+  return shown ? <ProjectDetail onBack={() => selectProject(null)} onDialogOpenChange={() => undefined} project={shown} /> : null;
 }
 
 function controlledAnimationFrames() {
@@ -1038,6 +1045,112 @@ describe('photo manager grid', () => {
     fireEvent.keyDown(document.querySelector('[data-project-photo-target]')!, { key: 'F2' });
     expect((await screen.findByRole('textbox', { name: PROJECT_GRID_COPY.pattern }) as HTMLInputElement).value).toBe('Photo {n}');
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  describe('batch rename Undo across project visits', () => {
+    const firstTitles = ['Locker', 'Blue locker', 'Mailbox'];
+    const renamedTitles = ['Survey frame 1', 'Survey frame 2', 'Survey frame 3'];
+    const makeProject = (id: string) => project(id, firstTitles.map((title, index) => ({
+      id: `ref-${index + 1}`, title, width: 1000, height: 1000, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'placeholder', reason: 'remote-handle' },
+    })));
+    const titles = async (id: string) => (await loadProjectStrict(id))?.documents.map(ref => ref.title);
+    const visit = (id: string | null) => act(() => useLibraryStore.getState().selectHubProject(id));
+    const undoButton = () => screen.queryByRole('button', { name: PROJECT_GRID_COPY.undo });
+    const openProject = async (shown: LibraryProject, ...otherProjects: LibraryProject[]) => {
+      const projects = await Promise.all([shown, ...otherProjects].map(item => saveProject(item)));
+      useLibraryStore.setState({ projects, hubProjectId: shown.id });
+      render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><RoutedProjectDetail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
+    };
+    const renameBatch = async (user: ReturnType<typeof userEvent.setup>) => {
+      const selection = PROJECT_DOCUMENT_SELECTION_COPY;
+      await user.click(screen.getByRole('button', { name: selection.selectPhotos }));
+      await user.click(screen.getByRole('button', { name: selection.selectShown }));
+      await user.click(screen.getByRole('button', { name: selection.actions }));
+      await user.click(await screen.findByRole('menuitem', { name: PROJECT_GRID_COPY.renameMenu }));
+      const input = screen.getByRole('textbox', { name: PROJECT_GRID_COPY.pattern });
+      fireEvent.change(input, { target: { value: 'Survey frame {n}' } });
+      await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.save }));
+    };
+
+    beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('reopens with Undo for the same project and restores the whole batch in one keyboard action', async () => {
+      const user = userEvent.setup();
+      const shown = makeProject('rename-return');
+      const other = makeProject('rename-other');
+      await openProject(shown, other);
+      await renameBatch(user);
+      expect(await screen.findByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeTruthy();
+      expect(await titles(shown.id)).toEqual(renamedTitles);
+
+      await user.click(document.querySelector<HTMLButtonElement>('[data-project-detail-back]')!);
+      expect(document.querySelector('[data-project-detail]')).toBeNull();
+      const rated = await mutateProject(shown.id, current => ({
+        ...current, documents: current.documents.map(ref => ref.id === 'ref-1' ? { ...ref, rating: 5 } : ref),
+      }));
+      expect(rated.status).toBe('changed');
+      visit(other.id);
+      expect(undoButton()).toBeNull();
+      expect(await titles(other.id)).toEqual(firstTitles);
+      visit(null);
+      visit(shown.id);
+      expect(undoButton()).toBeTruthy();
+      const tile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+      await user.click(tile);
+      await user.keyboard('{Meta>}z{/Meta}');
+      await waitFor(() => expect(undoButton()).toBeNull());
+      expect(await titles(shown.id)).toEqual(firstTitles);
+      expect((await loadProjectStrict(shown.id))?.documents[0]?.rating).toBe(5);
+      visit(null);
+      visit(shown.id);
+      expect(undoButton()).toBeNull();
+    });
+
+    it('refuses the whole Undo when a photo title changed while the project was closed', async () => {
+      const user = userEvent.setup();
+      const shown = makeProject('rename-conflict');
+      await openProject(shown);
+      await renameBatch(user);
+      expect(await screen.findByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeTruthy();
+      visit(null);
+      const updated = await mutateProject(shown.id, current => ({
+        ...current, documents: current.documents.map(ref => ref.id === 'ref-2' ? { ...ref, title: 'Another name' } : ref),
+      }));
+      expect(updated.status).toBe('changed');
+      visit(shown.id);
+      await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
+      expect(await screen.findByText(PROJECT_GRID_COPY.conflict)).toBeTruthy();
+      expect(await titles(shown.id)).toEqual([renamedTitles[0], 'Another name', renamedTitles[2]]);
+      expect(undoButton()).toBeNull();
+    });
+
+    it('keeps Undo for a rename that finishes after leaving the detail view', async () => {
+      const user = userEvent.setup();
+      const shown = makeProject('rename-pending');
+      await openProject(shown);
+      let finishRename!: () => void;
+      const pending = new Promise<void>(resolve => { finishRename = resolve; });
+      const apply = photoNames.renameProjectPhotos;
+      const delayed = vi.spyOn(photoNames, 'renameProjectPhotos').mockImplementationOnce(async (request, undo) => {
+        await pending;
+        return apply(request, undo);
+      });
+      try {
+        await renameBatch(user);
+        expect(delayed).toHaveBeenCalledTimes(1);
+        visit(null);
+        visit(shown.id);
+        await act(async () => { finishRename(); await delayed.mock.results[0]?.value; });
+        expect(await titles(shown.id)).toEqual(renamedTitles);
+        await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
+        await waitFor(() => expect(undoButton()).toBeNull());
+        expect(await titles(shown.id)).toEqual(firstTitles);
+      } finally {
+        delayed.mockRestore();
+      }
+    });
   });
 
   it('opens with a photo double click or Enter, while a single click only selects', async () => {
