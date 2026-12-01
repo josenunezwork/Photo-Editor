@@ -57,7 +57,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: 'c331ac947f3b082dd3e9c942919ac80177a1ca9236df904804c24abd89e74fb9',
+    equivalent: 'aa12464e75838005fcccf3ac615714a3f552f29eae56c87ab9cdf98ea1973427',
   }],
   // Placement is opt-in. The visibility advisory measures new replacement artwork without changing its native composition.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {
@@ -82,15 +82,15 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['scripts/catalogue/localMethod.ts', {
     qualified: '9302d7e6977854779cb2634e0fccddb8f76a93c63e7f6b1751829c399530af06',
-    equivalent: 'a4d9fd3295281953065ce00c0a6adb8d121c1ded12aef557ea5e796a436bc33f',
+    equivalent: '5a49e2a101acea83aea76c67aa66ba8beb9d7f0116999df3ceed05b189b166cd',
   }],
   ['scripts/catalogue/methodRun.ts', {
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
-    equivalent: '609e2d077aa140c2bbb6179b67b3c5cfa329af4ef9a4fc288dd1a486d9504fee',
+    equivalent: 'c2f2a5742bfaef566b580b6a2046f66c573c90081882319250f9a02ab167ac9d',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
-    equivalent: '9d91925cde581a928b06c00345026db5c50034b0aed491986a244e90df694259',
+    equivalent: 'befc5270180c27b1df0961092cfa753291fd79acad3f0cbecf505a1c9927886c',
   }],
   ['src/lib/marketplace/resample.ts', {
     // Area downsampling and framing resample are opt-in for on-device framing; saved Look tent resampling is unchanged.
@@ -124,6 +124,21 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
     qualified: 'fb367664ce7d0ecee2e2c9bde4afc736917eb07481294fd30f82eebd0cc71938',
     equivalent: '502f09d2a59edb125286eb07b6d754b11d9f1beed28f9cd08d87e22e88817545',
+  }],
+  ['src/lib/automation/generalImage/methodLocalFraming.ts', {
+    // Approved baseline placement is opt-in. Existing Looks keep their qualified framing path.
+    qualified: '52cfc3208a08c41d3e065fe9834a0a878c6e0eecfdd5b4ba6c864d714c2491fa',
+    equivalent: 'ab2a759bbe2c914410a47b1d536825d8df11fa6104b9649a108de2c13c779244',
+  }],
+  ['src/lib/marketplace/layout.ts', {
+    // Approved baseline placement is opt-in. Existing Looks keep their qualified framing path.
+    qualified: 'cca2ca98b08d4343938b5e5d145511e53668a13d9bd326bda7a2f5a742474c3b',
+    equivalent: '229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a',
+  }],
+  ['src/lib/marketplace/qualification.ts', {
+    // Approved baseline placement is opt-in. Existing Looks keep their qualified framing path.
+    qualified: 'fe1100a1c1192c06fd0a3679be30ebcf03d5f741a482d2f574b0a74df3f00279',
+    equivalent: '231c7eebcbfcbeec8132aa944f9a7a1c9579d560c0d6b678a4f7c02e8a066c67',
   }],
 ]);
 
