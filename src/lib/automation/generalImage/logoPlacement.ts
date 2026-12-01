@@ -4,6 +4,7 @@ import { squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import type { BrandMarkBox, BrandMarkCorner } from '@/lib/marketplace/brandMarks';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { boxBlurSeparable } from '@/lib/pixelOps/dehaze';
 import type { Point } from '@/model/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
@@ -235,6 +236,10 @@ function hasInkAlongEdge(ink: Uint8Array, width: number, height: number, a: Poin
 
 /** Derive the visible ink envelope from four supported edges, falling back to the measured ink bounds. */
 export function brandMarkInkCorners(box: BrandMarkBox, ink: Uint8Array): QuadCorners | null {
+  return inkEnvelopeCorners(box, ink, false);
+}
+
+function inkEnvelopeCorners(box: BrandMarkBox, ink: Uint8Array, panel: boolean): QuadCorners | null {
   const points: Point[] = [];
   let left = box.width, right = 0, top = box.height, bottom = 0;
   for (let y = 0; y < box.height; y++) {
@@ -256,7 +261,7 @@ export function brandMarkInkCorners(box: BrandMarkBox, ink: Uint8Array): QuadCor
   const bounds = brandMarkBoxCorners({ x: box.x + left, y: box.y + top, width: right - left, height: bottom - top });
   points.sort((a, b) => a.x - b.x || a.y - b.y);
   const hull = [...hullHalf(points), ...hullHalf(points.reverse())];
-  const outline = hull.slice();
+  const outline = panel ? [] : hull.slice();
   while (hull.length > 4) {
     let index = 0, minimum = Infinity;
     for (let i = 0; i < hull.length; i++) {
@@ -268,24 +273,135 @@ export function brandMarkInkCorners(box: BrandMarkBox, ink: Uint8Array): QuadCor
   if (hull.length !== 4) return bounds;
   // Each edge must describe the outer ink envelope to raster precision. Brevity
   // of an individual stroke or an outlying glyph must not determine perspective.
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; !panel && i < 4; i++) {
     const a = hull[i]!, b = hull[(i + 1) % 4]!;
     const length = Math.hypot(a.x - b.x, a.y - b.y);
     if (length < 3 || outline.some(p => cross(a, b, p) < -2 * length)
       || !hasInkAlongEdge(ink, box.width, box.height, a, b)) return bounds;
   }
-  // Identify the two long edges before assigning left/right. This holds for
-  // tilted wordmarks whose upper-right corner is higher than the upper-left.
+  // A wordmark follows its long edges. A panel may be any aspect ratio, so
+  // use the more horizontal pair before assigning left and right.
   const length = (i: number) => {
     const a = hull[i]!, b = hull[(i + 1) % 4]!;
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
-  const longEdge = length(0) + length(2) >= length(1) + length(3) ? 0 : 1;
+  const horizontal = (i: number) => Math.abs(hull[i]!.x - hull[(i + 1) % 4]!.x) / length(i);
+  const direction = panel ? horizontal : length;
+  const topAxis = direction(0) + direction(2) >= direction(1) + direction(3) ? 0 : 1;
   const edgeHeight = (i: number) => hull[i]!.y + hull[(i + 1) % 4]!.y;
-  const start = edgeHeight(longEdge) <= edgeHeight(longEdge + 2) ? longEdge : longEdge + 2;
+  const start = edgeHeight(topAxis) <= edgeHeight(topAxis + 2) ? topAxis : topAxis + 2;
   const a = hull[start]!, b = hull[(start + 1) % 4]!;
   if (a.x >= b.x || b.x - a.x < Math.abs(b.y - a.y)) return bounds;
   return [offset(a), offset(b), offset(hull[(start + 2) % 4]!), offset(hull[(start + 3) % 4]!)];
+}
+
+type PanelEdge = Readonly<{ normalX: number; normalY: number; offset: number }>;
+
+function fitPanelEdge(mask: Uint8Array, { width, height }: Size, start: Point, end: Point): PanelEdge | null {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const acrossRows = Math.abs(dx) < Math.abs(dy);
+  const along0 = acrossRows ? start.y : start.x;
+  const along1 = acrossRows ? end.y : end.x;
+  const cross0 = acrossRows ? start.x : start.y;
+  const cross1 = acrossRows ? end.x : end.y;
+  const alongLength = Math.abs(along1 - along0);
+  if (alongLength < 8) return null;
+  const first = Math.max(0, Math.ceil(Math.min(along0, along1) + alongLength * 0.1 - 0.5));
+  const last = Math.min(acrossRows ? height : width, Math.floor(Math.max(along0, along1) - alongLength * 0.1 - 0.5) + 1);
+  const crossLimit = acrossRows ? width : height;
+  const inward = Math.sign(acrossRows ? -dy : dx);
+  // The discrete hull may pick a run endpoint several pixels from the
+  // intersection of two almost axis-aligned edges.
+  const search = Math.min(14, 2 + alongLength * 0.15);
+  let count = 0, sumX = 0, sumY = 0, sumXX = 0, sumXY = 0, sumYY = 0;
+  for (let s = first; s < last; s++) {
+    const along = s + 0.5 - along0;
+    const predicted = cross0 + (cross1 - cross0) * along / (along1 - along0);
+    let match = Infinity;
+    const firstCross = Math.max(1, Math.ceil(predicted - search));
+    const lastCross = Math.min(crossLimit - 1, Math.floor(predicted + search));
+    for (let t = inward > 0 ? firstCross : lastCross; t >= firstCross && t <= lastCross; t += inward) {
+      const inner = inward > 0 ? t : t - 1;
+      const outer = inward > 0 ? t - 1 : t;
+      const inside = acrossRows ? s * width + inner : inner * width + s;
+      const outside = acrossRows ? s * width + outer : outer * width + s;
+      if (mask[inside] === 255 && mask[outside] === 0) {
+        match = t;
+        break;
+      }
+    }
+    if (!Number.isFinite(match)) continue;
+    const across = match - cross0;
+    count++;
+    sumX += along;
+    sumY += across;
+    sumXX += along * along;
+    sumXY += along * across;
+    sumYY += across * across;
+  }
+  if (count < Math.max(4, (last - first) * 0.85)) return null;
+  const covariance = sumXY - sumX * sumY / count;
+  const slope = covariance / (sumXX - sumX * sumX / count);
+  const meanErrorSquared = (sumYY - sumY * sumY / count - slope * covariance) / count;
+  if (!Number.isFinite(meanErrorSquared) || meanErrorSquared > 0.36) return null;
+  const intercept = cross0 + (sumY - slope * sumX) / count - slope * along0;
+  return acrossRows ? { normalX: 1, normalY: -slope, offset: intercept }
+    : { normalX: -slope, normalY: 1, offset: intercept };
+}
+
+function panelCorner(a: PanelEdge, b: PanelEdge): Point {
+  const determinant = a.normalX * b.normalY - b.normalX * a.normalY;
+  return {
+    x: (a.offset * b.normalY - b.offset * a.normalY) / determinant,
+    y: (a.normalX * b.offset - b.normalX * a.offset) / determinant,
+  };
+}
+
+/** Use all four measured matte edges. An aligned or incomplete region carries no perspective evidence. */
+export function measureSurfacePanel(size: Size, mask: Uint8Array, box: BrandMarkBox): QuadCorners | null {
+  if (box.width < 12 || box.height < 12) return null;
+  const bounds = brandMarkBoxCorners(box);
+  const leftPixel = box.x, rightPixel = box.x + box.width - 1;
+  const topRow = box.y * size.width, bottomRow = (box.y + box.height - 1) * size.width;
+  if ([topRow + leftPixel, topRow + rightPixel, bottomRow + leftPixel, bottomRow + rightPixel]
+    .every(index => mask[index] === 255)) return null;
+  const bounded = new Uint8Array(box.width * box.height);
+  for (let y = 0; y < box.height; y++) {
+    const offset = (box.y + y) * size.width + box.x;
+    bounded.set(mask.subarray(offset, offset + box.width), y * box.width);
+  }
+  const initial = inkEnvelopeCorners(box, bounded, true);
+  if (!initial || initial.every((p, i) => Math.hypot(p.x - bounds[i]!.x, p.y - bounds[i]!.y) < 2)) return null;
+  const top = fitPanelEdge(mask, size, initial[0], initial[1]);
+  const right = fitPanelEdge(mask, size, initial[1], initial[2]);
+  const bottom = fitPanelEdge(mask, size, initial[2], initial[3]);
+  const left = fitPanelEdge(mask, size, initial[3], initial[0]);
+  if (!top || !right || !bottom || !left) return null;
+  const corners: QuadCorners = [panelCorner(left, top), panelCorner(top, right), panelCorner(right, bottom), panelCorner(bottom, left)];
+  if (!homographyFromUnitSquare(corners)
+    || corners.some((p, i) => Math.hypot(p.x - initial[i]!.x, p.y - initial[i]!.y) > 14)
+    || corners.every((p, i) => Math.hypot(p.x - bounds[i]!.x, p.y - bounds[i]!.y) < 2)) return null;
+  return corners;
+}
+
+export function fitSurfaceArtwork(asset: Size, corners: QuadCorners, insetPx: number): QuadCorners | null {
+  const [tl, tr, br, bl] = corners;
+  const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+  const width = (distance(tl, tr) + distance(bl, br)) / 2;
+  const height = (distance(tl, bl) + distance(tr, br)) / 2;
+  // Inset relative to the shorter opposing edge so even the foreshortened end clears the matte.
+  const insetX = insetPx / Math.min(distance(tl, tr), distance(bl, br));
+  const insetY = insetPx / Math.min(distance(tl, bl), distance(tr, br));
+  const scale = Math.min(width * (1 - 2 * insetX) / asset.width, height * (1 - 2 * insetY) / asset.height);
+  const project = homographyFromUnitSquare(corners);
+  if (!project || !Number.isFinite(scale) || scale <= 0) return null;
+  const x = (1 - asset.width * scale / width) / 2;
+  const y = (1 - asset.height * scale / height) / 2;
+  const a = applyHomography(project, { x, y });
+  const b = applyHomography(project, { x: 1 - x, y });
+  const c = applyHomography(project, { x: 1 - x, y: 1 - y });
+  const d = applyHomography(project, { x, y: 1 - y });
+  return a && b && c && d ? [a, b, c, d] : null;
 }
 
 function cubicWeight(index: number, t: number): number {
@@ -325,6 +441,59 @@ function surfaceMean(source: RgbaImage, x: number, y: number, radius: number, ou
   if (count) for (let c = 0; c < 3; c++) out[c] /= count;
 }
 
+type SurfaceFinish = 'print' | 'decal';
+
+function measureSurfaceLight(source: RgbaImage, box: BrandMarkBox, allowed: Uint8Array) {
+  const { x, y, width, height } = box;
+  const valid = new Float32Array(width * height);
+  const observed = new Float32Array(valid.length);
+  const square = new Float32Array(valid.length);
+  for (let v = 0; v < height; v++) for (let u = 0; u < width; u++) {
+    const i = v * width + u;
+    const pixel = (y + v) * source.width + x + u;
+    if (allowed[pixel] !== 255 || source.data[pixel * 4 + 3] !== 255) continue;
+    valid[i] = 1;
+    observed[i] = linearPixelLuma(source, x + u, y + v);
+    square[i] = observed[i]! ** 2;
+  }
+  const radius = Math.max(2, Math.round(Math.min(width, height) / 14));
+  const blur = (field: Float32Array, r: number) => boxBlurSeparable(field, width, height, r);
+  const density = blur(valid, radius);
+  const mean = blur(observed, radius);
+  const variance = blur(square, radius);
+  for (let i = 0; i < valid.length; i++) {
+    if (!valid[i]) {
+      mean[i] = 0;
+      variance[i] = 0;
+      continue;
+    }
+    // Self-guided linear model. Strong substrate edges keep their local light
+    // level, while quantization and fine texture are averaged into the residual.
+    const localMean = mean[i]! / density[i]!;
+    const localVariance = Math.max(0, variance[i]! / density[i]! - localMean ** 2);
+    const noise = 0.01 + 0.04 * localMean;
+    const gain = localVariance / (localVariance + noise ** 2);
+    variance[i] = gain;
+    mean[i] = (1 - gain) * localMean;
+  }
+  const gain = blur(variance, radius);
+  const offset = blur(mean, radius);
+  const fine = blur(observed, 1);
+  const fineDensity = blur(valid, 1);
+  let sum = 0, count = 0;
+  for (let i = 0; i < valid.length; i++) {
+    if (!valid[i]) continue;
+    mean[i] = (gain[i]! * observed[i]! + offset[i]!) / density[i]!;
+    sum += observed[i]!;
+    count++;
+    // Residual beyond the local lighting band can include a hardware edge.
+    // Bound its amplitude relative to the substrate before adding it to the ink.
+    const limit = 0.01 + 0.05 * mean[i]!;
+    square[i] = clamp(observed[i]! - fine[i]! / fineDensity[i]!, -limit, limit);
+  }
+  return { smooth: mean, grain: square, reference: count ? sum / count : 0 };
+}
+
 function markPolarity(asset: RgbaImage, background: number): number | null {
   let count = 0, min = 1, max = 0;
   const stride = Math.max(1, Math.floor(asset.width * asset.height / 8192));
@@ -351,6 +520,7 @@ export function paintBrandMark(
     readonly finish?: 'stamp' | 'printed';
     readonly inkLayer?: boolean;
     readonly softness?: number;
+    readonly surface?: { readonly finish: SurfaceFinish; readonly panel: BrandMarkBox };
   } = {},
 ): RgbaImage | null {
   const box = placement.kind === 'canvas-anchor' ? brandMarkAnchorBox(source, asset, placement) : null;
@@ -366,6 +536,12 @@ export function paintBrandMark(
   if (x0 >= x1 || y0 >= y1) return null;
 
   const printed = options.finish === 'printed';
+  const panel = options.surface?.panel;
+  if (panel && (!options.allowed || panel.x < 0 || panel.y < 0 || panel.x + panel.width > source.width
+    || panel.y + panel.height > source.height || x0 < panel.x || y0 < panel.y
+    || x1 > panel.x + panel.width || y1 > panel.y + panel.height)) return null;
+  const surface = panel && options.allowed ? measureSurfaceLight(source, panel, options.allowed) : null;
+  const inkGamma = options.surface?.finish === 'decal' ? 0.8 : 1;
   const mean = new Float64Array(3);
   const local = new Float64Array(3);
   const sum = new Float64Array(4);
@@ -383,7 +559,7 @@ export function paintBrandMark(
     const i = y * source.width + x;
     const offset = i * 4;
     const allowed = options.allowed ? options.allowed[i]! / 255 : 1;
-    if (!allowed || !source.data[offset + 3]) continue;
+    if (!surface && (!allowed || !source.data[offset + 3])) continue;
     const px = x + 0.5, py = y + 0.5;
     const w = inverse[6] * px + inverse[7] * py + inverse[8];
     const u = (inverse[0] * px + inverse[1] * py + inverse[2]) / w;
@@ -400,11 +576,16 @@ export function paintBrandMark(
       if (sw <= 0 || su < 0 || su > 1 || sv < 0 || sv > 1) continue;
       sampleMark(asset, su * asset.width - 0.5, sv * asset.height - 0.5, sum, sample);
     }
+    if (surface && sum[3]! > 0 && (allowed !== 1 || source.data[offset + 3] !== 255)) return null;
     const alpha = sum[3]! / 4 * allowed * opacity;
     if (alpha < 0.5 / 255) continue;
 
     let shade = 1, grain = 0;
-    if (printed) {
+    if (surface && panel) {
+      const index = (y - panel.y) * panel.width + x - panel.x;
+      if (surface.reference >= 0.01) shade = (surface.smooth[index]! / surface.reference) ** inkGamma;
+      grain = surface.grain[index]! * inkGamma;
+    } else if (printed) {
       surfaceMean(source, x, y, radius, local);
       const smooth = luma(local[0]!, local[1]!, local[2]!);
       const observed = luma(SRGB8_TO_LINEAR[source.data[offset]!]!, SRGB8_TO_LINEAR[source.data[offset + 1]!]!, SRGB8_TO_LINEAR[source.data[offset + 2]!]!);
@@ -414,7 +595,7 @@ export function paintBrandMark(
     }
     for (let c = 0; c < 3; c++) {
       const ink = polarity ?? sum[c]! / sum[3]!;
-      const adjusted = printed ? clamp(ink * shade * cast[c]! + grain) : ink;
+      const adjusted = surface ? clamp(ink * shade + grain) : printed ? clamp(ink * shade * cast[c]! + grain) : ink;
       const background = SRGB8_TO_LINEAR[source.data[offset + c]!]!;
       data[offset + c] = encodeLinear(options.inkLayer ? adjusted : adjusted * alpha + background * (1 - alpha));
     }
