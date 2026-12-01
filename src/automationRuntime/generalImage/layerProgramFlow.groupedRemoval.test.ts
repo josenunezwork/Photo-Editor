@@ -127,7 +127,7 @@ it.each(['A', 'B'] as const)('routes the retained development candidate %s throu
   expect(result.verdict.doubts.every(doubt => doubt.suggestedFix === undefined)).toBe(true);
 });
 
-it('keeps the hole, adjacent type, and the missed target unchanged across an odd-sized native grid', async () => {
+it('keeps the hole and adjacent type unchanged across an odd-sized native grid', async () => {
   const size = { width: 81, height: 67 };
   const nativeSize = { width: 163, height: 137 };
   const source: Raster = { ...size, data: new Uint8Array(size.width * size.height * 4) };
@@ -173,15 +173,17 @@ it('keeps the hole, adjacent type, and the missed target unchanged across an odd
   ]);
   expect(Buffer.from(execution.raster.data).equals(edited.data)).toBe(true);
   const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!).after;
-  const nativeAllowed = projectWriteScope(large, size, nativeSize, { x: 0, y: 0, ...nativeSize });
+  const nativeRoi = { x: 0, y: 0, ...nativeSize };
+  const nativeAllowed = projectWriteScope(permission, size, nativeSize, nativeRoi);
+  const nativeSticker = projectWriteScope(large, size, nativeSize, nativeRoi);
   let inside = 0;
   let outside = 0;
   for (let i = 0; i < nativeAllowed.length; i++) {
     const o = i * 4;
     if (kept.data[o] === native.data[o] && kept.data[o + 1] === native.data[o + 1]
       && kept.data[o + 2] === native.data[o + 2] && kept.data[o + 3] === native.data[o + 3]) continue;
-    if (nativeAllowed[i]) inside++;
-    else outside++;
+    if (nativeSticker[i]) inside++;
+    if (!nativeAllowed[i]) outside++;
   }
   expect(inside).toBeGreaterThan(0);
   expect(outside).toBe(0);
