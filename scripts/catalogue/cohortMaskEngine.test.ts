@@ -9,7 +9,7 @@ import { outsideWrites } from '../engine-eval/removalMaskAtlas';
 import { groundCatalogueRemoval, runCatalogueRemoval } from './cohortMaskEngine';
 
 it('compares the rail with the same cohort-mask winner without a second worker pass', async () => {
-  const width = 151, height = 137;
+  const width = 421, height = 337;
   const mask = new Uint8Array(width * height);
   const protectedPixels = new Uint8Array(mask.length);
   const source: Raster = { width, height, data: new Uint8Array(mask.length * 4) };
@@ -19,14 +19,14 @@ it('compares the rail with the same cohort-mask winner without a second worker p
       const tone = Math.round(104 + 106 * Math.exp(-((v + 5) ** 2) / 6)
         - 66 * Math.exp(-((v - 1) ** 2) / 8) + 45 * Math.exp(-((v - 8) ** 2) / 5));
       const i = y * width + x;
-      const mark = x >= 45 && x < 106 && y >= 53 && y < 84;
+      const mark = (x >= 45 && x < 106 && y >= 53 && y < 84) || (x >= 348 && x < 383 && y >= 284 && y < 310);
       const productPrint = mark && y >= 80 && x >= 73 && x < 77;
       mask[i] = mark ? 255 : 0;
       protectedPixels[i] = productPrint ? 255 : 0;
       source.data.set(mark ? [219, 30, 80, 255] : [tone + 5, tone, tone - 7, 255], i * 4);
     }
   }
-  const item = { id: 'v2-catalogue-mask-0000', group: 'cohort-text', seedBox: [45, 53, 106, 84],
+  const item = { id: 'v2-catalogue-mask-0000', group: 'cohort-text', seedBox: [45, 53, 383, 310],
     grounding: 'mark-stroke', erodedSam: false } as const;
   const unavailable = async (): Promise<never> => { throw new Error('This replay cannot contact a provider.'); };
   const worker: GeneralImageWorkerPort = {

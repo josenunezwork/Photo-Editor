@@ -89,7 +89,8 @@ export function findCatalogueRailCrossings(source: Raster, matte: ResolvedMatte,
   }
   const claimed = new Uint8Array(alpha.length);
   const strips: (Strip & { writable: Uint8Array })[] = [];
-  const counts = { proposed: 0, oversized: 0, flatFlanks: 0, insufficientSupport: 0, overlapping: 0, fitCalls: 0, refused: 0 };
+  const counts = { shortGaps: 0, wideGaps: 0, proposed: 0, oversized: 0, flatFlanks: 0,
+    insufficientSupport: 0, overlapping: 0, fitCalls: 0, refused: 0 };
   let maxWindowPixels = 0;
 
   function inspect(geometry: RailGeometry) {
@@ -181,7 +182,14 @@ export function findCatalogueRailCrossings(source: Raster, matte: ResolvedMatte,
               if (occupied[i]) end = i + 1;
             }
             const span = (end - start - 1) * Math.hypot(1, slope);
-            if (span < 5 || span > MAX_RAIL_SPAN) continue;
+            if (span < 5) {
+              counts.shortGaps++;
+              continue;
+            }
+            if (span > MAX_RAIL_SPAN) {
+              counts.wideGaps++;
+              continue;
+            }
             inspect(geometryAt(horizontal, slope, line + minorOffset, start + majorOffset, end + majorOffset, radius));
           }
           for (let k = 0; k < STRIP_STEP; k++) {

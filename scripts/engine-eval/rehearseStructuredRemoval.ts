@@ -427,7 +427,6 @@ export interface RehearsalObservation {
   readonly ground?: Awaited<ReturnType<typeof groundCase>>;
   readonly signal?: AbortSignal;
   readonly substitute?: (atlas: PartAtlas) => PartAtlas;
-  readonly railExtrusion?: Parameters<typeof runLayerCompetition>[0]['railExtrusion'];
   readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
     scope: MatteWriteScope | undefined) => void;
 }
@@ -523,7 +522,6 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   const competition = await runLayerCompetition({
     ...(trace ? { sandboxConcurrency: trace.concurrency } : {}),
     layer, intent, baseRaster: working, matte, runSource,
-    railExtrusion: observation?.railExtrusion,
     signal: observation?.signal,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
