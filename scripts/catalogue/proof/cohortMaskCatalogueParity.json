@@ -1,0 +1,155 @@
+{
+  "planSha256": "b717fefd7ab3ed04cd079e253b3d21c809c692a9e905b74ab1a9637547645087",
+  "rows": [
+    {
+      "id": "v2-catalogue-mask-0002",
+      "outputPngSha256": "e3ddcb406d78d6cf0a8c62b0f7a7b602f0b5bda847811c454545dae2e4227803",
+      "serialSeconds": 83.52242037500001,
+      "shardSeconds": 64.250063917,
+      "stats": {
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0
+      }
+    },
+    {
+      "id": "v2-catalogue-mask-0003",
+      "outputPngSha256": "04837992ea04ac7f9c1a9495114ae46df6752bf3479b3a34692c68b1390dff30",
+      "serialSeconds": 55.390571834,
+      "shardSeconds": 37.432837459000005,
+      "stats": {
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0
+      }
+    },
+    {
+      "id": "v2-catalogue-mask-0005",
+      "outputPngSha256": "1f9adc2220524a10beda602fdf47a6360457bdca9dcc18f460901d7310e838f1",
+      "serialSeconds": 53.91769070800004,
+      "shardSeconds": 57.217091208,
+      "stats": {
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "fill:match-ring",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0
+      }
+    },
+    {
+      "id": "v2-catalogue-mask-0006",
+      "outputPngSha256": "cbafe99716fd483023bf9cb399b2450e4b88f044c5e3d8817a336b7bc5427c49",
+      "serialSeconds": 42.44654537500004,
+      "shardSeconds": 80.57681270900001,
+      "stats": {
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "fill:match-ring",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0
+      }
+    },
+    {
+      "id": "v2-catalogue-mask-0007",
+      "outputPngSha256": "3f0c1f35bbbf8e3dd33479284bfede7f548cfee293dd6bc2239f5ea932f6bd0b",
+      "serialSeconds": 37.20782141599996,
+      "shardSeconds": 31.231776333000003,
+      "stats": {
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "fill:match-ring",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0
+      }
+    },
+    {
+      "id": "v2-catalogue-mask-0012",
+      "outputPngSha256": "b77a48021592a143e3069523082c8b254eb0ec78987b4566d3893de1a50c5a4a",
+      "serialSeconds": 42.607228457999994,
+      "shardSeconds": 35.31155475,
+      "stats": {
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0
+      }
+    }
+  ]
+}

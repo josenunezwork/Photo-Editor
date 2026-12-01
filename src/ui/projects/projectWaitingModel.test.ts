@@ -84,7 +84,7 @@ it('offers retry after a stale run once its available results and actual checks 
   expect(projectMethodWaiting(application('interrupted'), results, looks)?.label).toBe(COPY.stopped(3, 5));
 });
 
-it('stops counting ready or needs-check items as waiting once their photo head or version count changes', () => {
+it('counts changed photo heads as checks instead of Ready results', () => {
   const job: AutomationJobRecord = {
     id: 'run-a',
     status: 'succeeded',
@@ -139,7 +139,7 @@ it('stops counting ready or needs-check items as waiting once their photo head o
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
 
-  // Photo 0 is also edited, leaving only photo 2 (needs-check) unedited -> falls through to checks(1).
+  // After the other Ready photo is edited, all three photos need a check.
   const bothReadyEdited = {
     documents: oneReadyEdited.documents.map(doc =>
       doc.id === '0'
@@ -152,11 +152,11 @@ it('stops counting ready or needs-check items as waiting once their photo head o
         : doc),
   };
   expect(projectMethodWaiting(job, items, undefined, bothReadyEdited)).toEqual({
-    label: COPY.checks(1),
+    label: COPY.checks(3),
     destination: { kind: 'review', jobId: 'run-a', section: 'checks' },
   });
 
-  // Once photo 2 is also edited (or restored with an archived version on the shelf), nothing in this run is waiting.
+  // Restoring the third photo also invalidates its earlier check receipt.
   const allEditedOrRestored = {
     documents: bothReadyEdited.documents.map(doc =>
       doc.id === '2'
@@ -166,7 +166,7 @@ it('stops counting ready or needs-check items as waiting once their photo head o
           }
         : doc),
   };
-  expect(projectMethodWaiting(job, items, undefined, allEditedOrRestored)).toBeNull();
+  expect(projectMethodWaiting(job, items, undefined, allEditedOrRestored)).toMatchObject({ label: COPY.checks(3) });
 
   // Removing a Ready photo from the project must not count it as Ready (3 -> 2 on replace, stays 2 on remove).
   const threeReadyItems = rows('changed', 'changed', 'changed');
@@ -360,6 +360,21 @@ it('keeps checks whose failure receipt names the live head and ignores a later s
   ]), undefined, { documents }).waiting).toEqual({
     label: COPY.checks(1), destination: { kind: 'review', jobId: older.id, section: 'checks' },
   });
+});
+
+it('routes an edited photo to its stale check until a compatible retry prepares the current head', () => {
+  const current = reviewPhoto('edited', 'after-edit');
+  const original = reviewPhoto('edited', 'before-edit');
+  const stale = finishedRun('stale', 2, [original]);
+  const retry = finishedRun('retry', 3, [current]);
+  const ledgers = new Map([[stale.id, reviewItems([original], 1)], [retry.id, readyItems([current])]]);
+  const project = { documents: [current] };
+  expect(selectProjectWaitingReview([stale], ledgers, undefined, project).waiting).toEqual({
+    label: COPY.checks(1), destination: { kind: 'review', jobId: stale.id, section: 'checks' },
+  });
+  const selection = selectProjectWaitingReview([stale, retry], ledgers, undefined, project);
+  expect(selection.waiting).toMatchObject({ label: COPY.ready(1), destination: { jobId: retry.id } });
+  expect(selection.secondaryWaiting).toBeNull();
 });
 
 it('keeps active and stopped recovery ahead of an earlier batch of checks', async () => {

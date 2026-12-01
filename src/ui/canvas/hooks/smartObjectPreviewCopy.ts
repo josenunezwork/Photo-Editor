@@ -9,4 +9,8 @@ export const smartObjectPreviewCopy = {
   commitConfirm: 'Flatten and Commit',
   changed: 'The contents tab changed. Open Commit Contents again.',
   parentLocked: (name: string) => `“${name}” is locked. Cancel, unlock the layer in the parent document, then return here to commit.`,
+  conflictTitle: 'Smart Object Contents Changed',
+  conflictBody: (name: string) => `The source or mask for “${name}” changed after you opened this tab. Your edits are still here. Keep editing or view the parent document.`,
+  conflictKeepEditing: 'Keep Editing',
+  conflictViewParent: 'View Parent',
 } as const;

@@ -143,6 +143,98 @@ function resetTabAndEditorStores(): void {
 }
 
 describe('useDocumentIO', () => {
+  it.each(['changed before switching', 'changed during the switch', 'unchanged'] as const)(
+    'commits Smart Object contents only to the source it opened (%s)', async (source) => {
+    resetTabAndEditorStores();
+    const parent = createBlankDocument(2, 2, 'Parent');
+    const layer = parent.layers[0]!;
+    layer.smartObject = { version: 1, name: 'Product' };
+    const original = new Uint8Array(16).fill(10);
+    const replacement = new Uint8Array(16).fill(20);
+    const edited = new Uint8Array(16).fill(30);
+    const sources = new Map<string, Uint8Array>([[layer.id, original]]);
+    const replaceSource = () => {
+      sources.set(layer.id, replacement);
+    };
+    const ports = lifecyclePorts(parent);
+    const pageLayerResource = vi.fn(async () => true);
+    const readCompositePixelsSrgb = vi.fn(() => ({ width: 2, height: 2, data: edited }));
+    const sourceMatches = vi.fn((_allowPaged?: boolean) => sources.get(layer.id) === original);
+    ports.compositorRef.current = {
+      captureLayerHistoryResourceProof: () => sourceMatches,
+      readCompositePixelsSrgb,
+      invalidate: vi.fn(),
+      resources: { pageLayerResource },
+    } as never;
+    const copyLayer = vi.fn((from: string, to: string) => { sources.set(to, sources.get(from)!); });
+    const applyImage = vi.fn((id: string, _kind: string, _width: number, _height: number, pixels: Uint8Array) => {
+      sources.set(id, pixels);
+    });
+    useEditorStore.getState().setDocument(parent);
+    useEditorStore.setState({ resourceBridge: {
+      readLayerPixels: (source: { id: string }) => ({ width: 2, height: 2, data: sources.get(source.id)! }),
+      installLayerPixelsChecked: (target: { id: string }, _width: number, _height: number, pixels: Uint8Array) => {
+        sources.set(target.id, pixels);
+        return true;
+      },
+      copyLayer,
+      replaceLayer: (from: string, to: string) => { sources.set(to, sources.get(from)!); },
+      applyImage,
+    } as never });
+    useDocumentTabsStore.getState().publish([sessionTab('parent', useEditorStore.getState().captureDocumentSession())], 'parent');
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await result.current.editSmartObjectContents();
+      const childId = useDocumentTabsStore.getState().activeTabId!;
+      expect(childId).not.toBe('parent');
+      expect(useDocumentTabsStore.getState().tabs.find(tab => tab.id === childId)?.smartObjectEdit).toBeDefined();
+      useEditorStore.getState().markDocumentDirty();
+      const child = useEditorStore.getState().document;
+      await result.current.switchDocumentTab('parent');
+      if (source === 'changed before switching') {
+        replaceSource();
+        useEditorStore.getState().commitCompletedResourceCommand('Replace contents', replaceSource, () => {
+          sources.set(layer.id, original);
+        });
+      }
+      if (source === 'unchanged') useEditorStore.getState().setLayerName(layer.id, 'Renamed product');
+      const parentHistory = useEditorStore.getState().history;
+      await result.current.switchDocumentTab(childId);
+      const childHistory = useEditorStore.getState().history;
+      if (source === 'changed during the switch') pageLayerResource.mockImplementationOnce(async () => {
+        replaceSource();
+        return true;
+      });
+
+      const outcome = await result.current.commitSmartObjectContents();
+      expect(sourceMatches.mock.calls).toEqual(source === 'changed before switching' ? [[true]] : [[true], [undefined]]);
+      if (source === 'unchanged') {
+        expect(outcome).toBeUndefined();
+        expect(sources.get(layer.id)).toBe(edited);
+        expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['parent']);
+        const state = useEditorStore.getState();
+        expect(state.history.undoStack).toHaveLength(parentHistory.undoStack.length + 1);
+        state.undo();
+        expect(sources.get(layer.id)).toBe(original);
+        expect(useEditorStore.getState().document?.layers[0]?.name).toBe('Renamed product');
+        return;
+      }
+      expect(sources.get(layer.id)).toBe(replacement);
+      expect(outcome).toBe('parent-source-changed');
+      expect(copyLayer).not.toHaveBeenCalled();
+      expect(applyImage).not.toHaveBeenCalled();
+      expect(readCompositePixelsSrgb).toHaveBeenCalledTimes(source === 'changed during the switch' ? 1 : 0);
+      expect(useEditorStore.getState()).toMatchObject({ document: child, history: childHistory, dirty: true });
+      const tabs = useDocumentTabsStore.getState();
+      expect(tabs.activeTabId).toBe(childId);
+      expect(tabs.tabs.find(tab => tab.id === childId)?.smartObjectEdit).toBeDefined();
+      expect(tabs.tabs.find(tab => tab.id === 'parent')?.session?.history).toEqual(parentHistory);
+    } finally {
+      useEditorStore.setState({ resourceBridge: null });
+      resetTabAndEditorStores();
+    }
+  });
+
   it('waits for renderer preparation before a document operation and unwinds a failed first fetch', async () => {
     resetTabAndEditorStores();
     useDocumentTabsStore.getState().publish([createEmptyDocumentTab('source')], 'source');
@@ -552,7 +644,10 @@ describe('useDocumentLifecycle Smart Object commit', () => {
     const parentTab = sessionTab('parent', useEditorStore.getState().captureDocumentSession());
     useEditorStore.getState().setDocument(child, { dirty: true });
     const childSession = useEditorStore.getState().captureDocumentSession();
-    const link = { parentTabId: parentTab.id, parentDocumentId: parent.id, layerId: target.id, layerName: target.name };
+    const link = {
+      parentTabId: parentTab.id, parentDocumentId: parent.id, layerId: target.id, layerName: target.name,
+      parentSourceMatches: () => true,
+    };
     useDocumentTabsStore.getState().publish([parentTab, { ...sessionTab('child', childSession), smartObjectEdit: link }], 'child');
     useEditorStore.setState({ resourceBridge: bridge as unknown as LayerResourceBridge });
     const { result } = renderHook(() => useDocumentLifecycle(ports));
@@ -1348,13 +1443,19 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useEditorStore.getState().document).toBe(document);
   });
 
-  it.each([true, false])('copies an inactive no-handle tab only after a successful switch=%s', async (canSwitch) => {
+  it.each([
+    { copy: 'downloaded', canSwitch: true, newerVisit: false },
+    { copy: 'failed', canSwitch: true, newerVisit: false },
+    { copy: 'downloaded', canSwitch: true, newerVisit: true },
+    { copy: 'blocked', canSwitch: false, newerVisit: false },
+  ])('settles an inactive close after a $copy copy attempt (newer visit=$newerVisit)', async ({ copy, canSwitch, newerVisit }) => {
     const target = createBlankDocument(8, 8, 'Target');
     useEditorStore.getState().setDocument(target, { dirty: true });
     const targetTab = sessionTab('target', useEditorStore.getState().captureDocumentSession());
     const source = createBlankDocument(8, 8, 'Source');
     useEditorStore.getState().setDocument(source);
-    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession()), targetTab], 'source');
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), targetTab], 'source');
     const captured: { current: CloseDocumentRequest | null } = { current: null };
     const ports = lifecyclePorts(source, vi.fn(), (request) => { captured.current = request; });
     ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn(), invalidate: vi.fn() } as never;
@@ -1362,23 +1463,33 @@ describe('useDocumentLifecycle close ordering', () => {
     const closing = result.current.closeDocumentTab('target');
     expect(captured.current!.canSaveCopy).toBe(true);
     const encodeCount = vi.mocked(createGimpshopArchive).mock.calls.length;
-    if (canSwitch) vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    if (copy === 'downloaded') vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    if (copy === 'failed') vi.mocked(createGimpshopArchive).mockRejectedValueOnce(new Error('Archive refused.'));
     ports.tabOperationBusyRef.current = !canSwitch;
     captured.current!.resolve('save-copy');
     if (canSwitch) {
-      await waitFor(() => expect(captured.current?.feedback).toBe(CLOSE_DOCUMENT_DIALOG_COPY.copyRequested));
+      const feedback = copy === 'downloaded' ? CLOSE_DOCUMENT_DIALOG_COPY.copyRequested : IO_COPY.save;
+      await waitFor(() => expect(captured.current?.feedback).toBe(feedback));
+      expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount + 1);
       expect(vi.mocked(createGimpshopArchive)).toHaveBeenLastCalledWith(expect.objectContaining({ document: target }));
       expect(useEditorStore.getState().document).toBe(target);
       expect(useEditorStore.getState().dirty).toBe(true);
-      expect(useDocumentTabsStore.getState().tabs[0]!.session!.document).toBe(source);
+      if (newerVisit) {
+        await result.current.switchDocumentTab('source');
+        await result.current.switchDocumentTab('target');
+      }
       captured.current!.resolve('cancel');
+    } else {
+      await closing;
+      expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount);
     }
     await closing;
-    if (!canSwitch) {
-      expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount);
-      expect(useEditorStore.getState().document).toBe(source);
-    }
-    expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
+    const tabs = useDocumentTabsStore.getState();
+    expect(tabs.activeTabId).toBe(newerVisit ? 'target' : 'source');
+    expect(useEditorStore.getState().document).toBe(newerVisit ? target : source);
+    expect(useEditorStore.getState().history).toBe(newerVisit ? targetTab.session!.history : sourceSession.history);
+    expect(tabs.tabs.map((tab) => tab.id)).toEqual(['source', 'target']);
+    expect(tabs.tabs[1]).toMatchObject({ dirty: true, session: { document: target, history: targetTab.session!.history } });
   });
 
   it('refuses a copy if the document changed after the close choice', async () => {

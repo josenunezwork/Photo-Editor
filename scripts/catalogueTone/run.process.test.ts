@@ -1,4 +1,5 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -99,6 +100,60 @@ describe('catalogue tone', () => {
       expect(mask.source.rgba[0]).toBe(255);
       expect(rendered[4]!.filter((_, i) => mask.source.rgba[i - i % 4] === 0 || i % 4 === 3))
         .toEqual(original.filter((_, i) => mask.source.rgba[i - i % 4] === 0 || i % 4 === 3));
+
+      const originals = await Promise.all(names.map(name => readFile(join(input, name))));
+      const labels = rows.map(([view, finish], i) => ({ path: names[i], view, finish,
+        ...(i !== 4 ? { sourceSha256: createHash('sha256').update(originals[i]!).digest('hex') } : {}),
+      }));
+      await writeFile(join(input, names[0]!), originals[2]!);
+      await writeFile(join(input, 'SKU_06.png'), originals[1]!);
+      await writeFile(join(input, 'SKU_07.png'), originals[2]!);
+      await writeFile(join(input, 'SKU_08.png'), originals[3]!);
+      await writeFile(join(input, 'SKU_09.png'), originals[2]!);
+      await writeFile(mapping, JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels: [
+        ...labels,
+        { ...labels[1], path: 'SKU_06.png' },
+        { ...labels[2], path: 'SKU_07.png', sourceSha256: '0'.repeat(64) },
+        { ...labels[3], path: 'SKU_08.png', sourceSha256: 'tampered' },
+      ] }));
+      const boundOut = join(root, 'bound');
+      const options = { input, out: boundOut, policy: sharedPaperPolicy, cohere: true, assumeSrgb: true, comparableViewsPath: mapping };
+      const bound = await runCatalogueTone(options, renderer);
+      expect(bound).toMatchObject({ failed: 0, comparableViews: { eligiblePairs: 1, subjectCorrections: 2 } });
+      const bySource = new Map(bound.results.map(row => {
+        const report = row as { source: string; comparableViewApproval?: { status: string }; regionalOperations: { id: string }[] };
+        return [report.source, report];
+      }));
+      expect([...bySource.values()].map(row => row.comparableViewApproval?.status)).toEqual([
+        'source-mismatch', 'verified', 'verified', 'verified', 'missing-digest', 'verified', 'source-mismatch', 'invalid-digest', undefined,
+      ]);
+      for (const index of [0, 1, 4, 5, 6, 7, 8]) {
+        const name = 'SKU_0' + (index + 1) + '.png';
+        expect(bySource.get(name)?.regionalOperations.map(operation => operation.id)).not.toContain('subject');
+        const decoded = decodeSource(await readFile(join(boundOut, name + '.png')));
+        const input = decodeSource(await readFile(join(options.input, name)));
+        expect(decoded.ok && decoded.source.rgba[mid]).toEqual(input.ok && input.source.rgba[mid]);
+      }
+      for (const name of names.slice(2, 4)) {
+        expect(await readFile(join(boundOut, name + '.png'))).toEqual(await readFile(join(out, name + '.png')));
+      }
+
+      let replaced = false;
+      const changingRenderer = { ...renderer, async render(...args: Parameters<typeof renderer.render>) {
+        const result = await renderer.render(...args);
+        if (!replaced && !args[2] && args[0].rgba[mid] === 102) {
+          replaced = true;
+          await writeFile(join(input, names[3]!), originals[0]!);
+        }
+        return result;
+      } };
+      const raceOut = join(root, 'race');
+      const race = await runCatalogueTone({ ...options, out: raceOut }, changingRenderer);
+      expect(replaced).toBe(true);
+      expect(race).toMatchObject({ failed: 1, comparableViews: { eligiblePairs: 0, subjectCorrections: 0 } });
+      expect(race.results[3]).toMatchObject({ source: names[3], status: 'error',
+        comparableViewApproval: { status: 'source-changed-after-analysis' } });
+      await expect(readFile(join(raceOut, names[3] + '.png'))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       await renderer.close();
       await rm(root, { recursive: true, force: true });
