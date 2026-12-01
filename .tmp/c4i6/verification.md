@@ -1,0 +1,45 @@
+# Native grounding for tiny coloured marks
+
+## Pre-mortem and checks
+
+| Failure | Control |
+| --- | --- |
+| Existing drafts change | Native read requires an eligible removal, a downsampled source, small scope and a missing working chromatic seed. The identity comparison uses identical input banks. |
+| Replay bypasses native grounding | The 52-case census attaches a counted read port. Three high-resolution controls execute the admitted native read, detector, matte projection, patch renderer and native Keep. |
+| A safety limit suppresses working removals | Working detections and the existing fallback stay available. The new controls check admission separately from no-scope, oversized, blank, touching and stalled reads. |
+| A neighbour changes | Scope, exact selection, known-part protection and the native ink footprint limit writes. The tests cover a same-colour neighbour, a protected label, a touching mark at the boundary, and an adjacent pixel sharing a preview sample. |
+| Two mechanisms hide attribution | The red case measures the missing chromatic seed. The Keep mutation independently removes the exact native write limit. |
+| A prediction becomes a pass bar | The evidence is pixel counts and paired identity against main. |
+| A model introduces noise | The new detector runs locally and adds no model turn. The browser fixture supplies a fixed plan. |
+| Measurements are too noisy | Planted glyphs have exact target pixels. Preview and Keep compare deterministic RGBA bytes. |
+| Latency or packing fails | A crop is at most 192 × 192 with a read deadline. The worker program is unchanged. The packed measured-removal program leaves 1,547–1,549 characters free across the four variants. |
+| Results lack provenance | The code and tests are committed separately from this receipt. |
+| Fresh data enters development | The replay opens named cases and the browser uses one explicitly named development fixture. Both drivers validate the resolved paths. |
+| A passing guard skips the change | The targeted tests assert native read counts and native-grounded part metadata. Packing and saved output identity establish different claims. |
+| Scope exceeds the item | The additional route is for chromatic local removal of a small scoped mark. |
+
+## Reproduction and control outcomes
+
+The pre-fix Node assertion on the working downsampler and query resolver measured 126 native seed pixels, zero working chromatic seed pixels and zero native reads. The generic contrast fallback still resolved a part. Replaying the projected repair with the normal edge fit left pigment, even with a known clean solver patch.
+
+The fixed controls used 4,003 × 3,201 sources. Query box, mirrored person selection and a protected same-colour label each read one native crop. The crops were 105 × 68, 105 × 68 and 143 × 68 respectively. Each preview changed 30 pixels within the projected footprint. Each native Keep restored all 126 ink pixels, with zero exterior or alpha changes. Widening the native Keep scope in an isolated atlas caused the exterior-write assertion to fail on a neighbouring pixel. The unmodified controls passed.
+
+Source commit `cd066e1ca` introduced the route. Test commit `609a4932a` adds the protected and shared-sample neighbours. The landing comparison uses main `7f3ac676f` and the candidate `609a4932a`.
+
+## Real browser and timing
+
+Chromium at 1,440 × 900 opened a 4,000 × 4,000 product photograph from the named `native-49` development case with three planted red glyphs and a fourth same-colour neighbour. Mouse and keyboard opened the photo and submitted the request. The regular Engine panel used an offline fixed planner and the device repair source. The first Keep control appeared in 2.645 s from Start. The one 98 × 62 crop took 22 ms and returned 24,304 RGBA bytes.
+
+The draft created zero History entries. Keep created one entry, changed exactly the 126 target pixels and preserved every exterior and alpha byte in the inspected native crop. One Undo restored that crop byte-for-byte. The browser made no off-origin requests. An earlier run using forced software rendering hit the crop deadline and continued through the existing fallback. The normal GPU run reached the native detector. See `browser.json` for the machine-readable receipt.
+
+## Integration state
+
+The lane does not contain `895870c4d`. The integrator's conflict-marker scan found zero matches in `src` and `scripts`. The lane remains pinned to its reviewed comparison base.
+
+## Verification commands
+
+- `npm run typecheck` exited 0 under Node 24.20.0 after the protected-neighbour test commit.
+- The targeted three-case command reported `Test Files 1 passed (1)` and `Tests 3 passed | 33 skipped (36)` in 9.08 s.
+- `git diff --check 7f3ac676f..HEAD` exited 0.
+- A counted grounding replay resolved 52/52 saved v1 cases. It supplied the native port to 32 scoped find queries. Thirty were already at native size. The two downsampled find cases had 750-pixel-wide seeded regions, beyond the crop cap. The other 20 cases use the separate mark-stroke query. Recorded native reads and native detections were both zero. This replay tests existing-route reach, while the planted and browser controls prove the new path.
+- Fast landing identity finished in 513.21 s with `94 removal cases. 0 unexpected differences.` Both arms returned 94 pixel outputs and the same native Keep result for `v2-native-3`. The allow-list was empty. The candidate reused the 25 matching offline sandbox replies. See `landing.json`.
