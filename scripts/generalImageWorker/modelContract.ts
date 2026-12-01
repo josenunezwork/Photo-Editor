@@ -6,7 +6,8 @@ import {
   LAYER_PROGRAM_ADJUST_PARAM_RULES,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
 } from '@/lib/automation/generalImage/layerProgramContract';
-import { GENERAL_IMAGE_LAYER_OPERATIONS, GENERAL_IMAGE_OPERATIONS, generalImageOperationAllowedForGoal, generalImageOperationPlanSchema, generalImageOperationReplyAllowed, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageLayerOperationKind, type GeneralImageOperationKind } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_LAYER_OPERATIONS, GENERAL_IMAGE_OPERATIONS, generalImageOperationAllowedForGoal, generalImageOperationPlanSchema, generalImageOperationReplyAllowed, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageOperationKind } from '@/lib/automation/generalImage/operationRegistry';
+import type { OperationKind } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageActionAdmissionOf, generalImageContinuationBase, generalImageContinuationRefusal, isGeneralImageContinuationAction, type GeneralImageContinuationBase, type GeneralImageContinuationAdmission } from '@/lib/automation/generalImage/continuationAdmission';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
@@ -2078,12 +2079,13 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       tilt: lp.scene.tilt,
       corners: lp.scene.corners,
       logoReference: lp.scene.logoReference,
+      toneReference: lp.scene.toneReference,
       upscale: lp.scene.upscale,
       ...(lp.scene.markRemoval ? { markRemoval: true as const } : {}),
       ...(lp.scene.localSkills ? { localSkills: lp.scene.localSkills } : {}),
       ...(lp.scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
     };
-    const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS) as GeneralImageLayerOperationKind[])
+    const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS) as OperationKind[])
       .filter(kind => !lp.refusedRungs.includes(`source:op:${kind}`) && GENERAL_IMAGE_LAYER_OPERATIONS[kind].available(opScene))
       .map(kind => [kind, GENERAL_IMAGE_LAYER_OPERATIONS[kind].description]));
     const hasNumberedOverlay = request.shareEvidence

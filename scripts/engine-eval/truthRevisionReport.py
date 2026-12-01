@@ -23,6 +23,7 @@ from independentTruthBank import FAMILIES, PHOTO_ROOT, SEED, dev_path, plant, sc
 REPO = Path(__file__).resolve().parents[2]
 WORKER_FILES = ("unmixOverlayText", "measuredMarkRemoval")
 GIT_SHA = re.compile(r"[a-f0-9]{40}")
+DEV_MATERIAL_TRUTH_ERROR_INCREASE = 1.0
 
 
 def git(*args):
@@ -47,6 +48,8 @@ def worker(sources):
 
 
 def measure(pair, edit):
+    if pair.clean.size != pair.marked.size or pair.clean.mode != "RGB" or pair.marked.mode != "RGB":
+        raise ValueError("Truth and marked rasters must share the same RGB pixel grid.")
     cx, cy = pair.context[:2]
     px, py = pair.patch[:2]
     before = np.array(pair.marked.crop(pair.context).convert("RGBA"))
@@ -102,7 +105,7 @@ def measure(pair, edit):
     }
 
 
-def summarize(rows):
+def summarize(rows, material_truth_error_increase=DEV_MATERIAL_TRUTH_ERROR_INCREASE):
     families = {}
     for (bank, family), cases in sorted(rows.items()):
         arms = {}
@@ -118,11 +121,21 @@ def summarize(rows):
                 "editedCases": sum(row["changed"] > 0 for row in results),
                 "methods": dict(sorted(Counter(row["method"] for row in results).items())),
             }
-        families.setdefault(bank, {})[family] = {"cases": len(cases), **arms}
+        truth_deltas = [case["candidate"]["truthError"] - case["main"]["truthError"] for case in cases]
+        exterior_deltas = [case["candidate"]["exteriorWrites"] - case["main"]["exteriorWrites"] for case in cases]
+        paired = {
+            "worstTruthErrorIncrease": max(0.0, max(truth_deltas)),
+            "materialTruthRegressions": sum(delta > material_truth_error_increase for delta in truth_deltas),
+            "worstExteriorWritesIncrease": max(0, max(exterior_deltas)),
+            "exteriorWriteRegressions": sum(delta > 0 for delta in exterior_deltas),
+        }
+        families.setdefault(bank, {})[family] = {"cases": len(cases), **arms, "paired": paired}
     return families
 
 
-def compare(revision, base, photos, seed):
+def compare(revision, base, photos, seed, material_truth_error_increase=DEV_MATERIAL_TRUTH_ERROR_INCREASE):
+    if not 0 <= material_truth_error_increase <= 255:
+        raise ValueError("Material truth error increase must be between 0 and 255 RGB levels.")
     started = perf_counter()
     main_sources = worker_sources(base)
     candidate_sources = worker_sources(revision)
@@ -158,7 +171,8 @@ def compare(revision, base, photos, seed):
         "measureEditCalls": {"main": len(case_inputs),
             "candidate": len(case_inputs) if main_edit is not candidate_edit else 0 },
         "candidateSharesIdenticalWorkerSources": main_edit is candidate_edit,
-        "coverage": dict(counts), "truth": summarize(rows),
+        "materialTruthErrorIncrease": material_truth_error_increase,
+        "coverage": dict(counts), "truth": summarize(rows, material_truth_error_increase),
         "identity": {"cases": len(case_inputs), "differentCases": changed},
         "inputs": case_inputs,
     }
@@ -197,13 +211,18 @@ def add_receipts(report, args):
 
 def print_summary(report, live):
     print(f"Revision {report['revision']} against main {report['main']}")
-    print("Bank  Family        N   Main MAE   Candidate MAE   Input MAE   Candidate exterior/protected writes")
+    print(f"Truth regressions count paired MAE increases > {report['materialTruthErrorIncrease']:g} RGB levels.")
+    print("Bank  Family        N   Main MAE   Candidate MAE   Input MAE   Candidate exterior/protected writes   "
+          "Worst MAE increase / regressions   Worst exterior increase / regressions")
     for bank, families in report["truth"].items():
         for family, row in families.items():
             candidate = row["candidate"]
+            paired = row["paired"]
             print(f"{bank:<5} {family:<12} {row['cases']:>2}   {row['main']['truthError']:>8.3f}   "
                   f"{candidate['truthError']:>13.3f}   {candidate['markedError']:>9.3f}   "
-                  f"{candidate['exteriorWrites']}/{candidate['protectedWrites']}")
+                  f"{candidate['exteriorWrites']}/{candidate['protectedWrites']}   "
+                  f"{paired['worstTruthErrorIncrease']:.3f} / {paired['materialTruthRegressions']}   "
+                  f"{paired['worstExteriorWritesIncrease']} / {paired['exteriorWriteRegressions']}")
     identity = report["identity"]
     print(f"Local worker identity {identity['cases'] - len(identity['differentCases'])}/{identity['cases']}")
     if "savedIdentity" in report:
@@ -231,6 +250,8 @@ def main():
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--photos", type=Path, default=PHOTO_ROOT)
     parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--material-truth-error-increase", type=float, default=DEV_MATERIAL_TRUTH_ERROR_INCREASE,
+                        help="count paired MAE increases above this development cutoff (default: %(default)s RGB levels)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--guards", type=Path, help="engine:guards ratchet receipt")
     parser.add_argument("--identity", type=Path, help="engine:guards identity receipt")
@@ -240,7 +261,7 @@ def main():
     if output.exists():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    report = compare(commit(args.revision), commit(args.main), args.photos, args.seed)
+    report = compare(commit(args.revision), commit(args.main), args.photos, args.seed, args.material_truth_error_increase)
     add_receipts(report, args)
     receipt = json.dumps(report, indent=2, allow_nan=False) + '\n'
     with output.open("x") as stream:

@@ -17,6 +17,7 @@ import type {
   GeneralImageModelRequest,
   GeneralImageProposal,
 } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import {
   SAM31_CHECKPOINT_SHA256,
   SAM31_MODEL_ID,
@@ -28,6 +29,8 @@ import {
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
+import { WorkerComputePool } from './computePool';
+import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
 const TEST_ORIGIN = 'http://127.0.0.1:6311';
 const TEST_TOKEN = 'f'.repeat(64);
@@ -189,7 +192,11 @@ function stubRunner(): GeneralImageComputeRunner {
   };
 }
 
-async function startLoopbackWorker(propose: (req: GeneralImageModelRequest) => GeneralImageProposal) {
+async function startLoopbackWorker(
+  propose: (req: GeneralImageModelRequest) => GeneralImageProposal,
+  runner = stubRunner(),
+  slots?: number,
+) {
   const port = await freePort();
   const requests: GeneralImageModelRequest[] = [];
   const backend: GeneralImageWorkerBackend = {
@@ -210,12 +217,15 @@ async function startLoopbackWorker(propose: (req: GeneralImageModelRequest) => G
     backend: 'mps',
     capabilities: ['interactive', 'text'],
   };
+  const computePool = slots === undefined ? undefined : new WorkerComputePool({ slots });
+  if (computePool) activeClosers.push(async () => { computePool.close(); });
   const service = createGeneralImageWorkerService({
     origin: TEST_ORIGIN,
     port,
     token: TEST_TOKEN,
     backend,
-    runner: stubRunner(),
+    runner,
+    computePool,
     sam31: {
       snapshot: () => readySamStatus,
       status: async () => readySamStatus,
@@ -252,6 +262,45 @@ async function startLoopbackWorker(propose: (req: GeneralImageModelRequest) => G
 }
 
 describe('real loopback worker path: program memory safety, slider steering safety, and competition gaps', () => {
+  it('advertises the smaller of the worker and host capacity and cancels every active source', async () => {
+    const started: AbortSignal[] = [];
+    const { client } = await startLoopbackWorker(() => { throw new Error('Planner must not run.'); }, {
+      ...stubRunner(),
+      maxConcurrentJobs: 3,
+      qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
+        imageId: `sha256:${'f'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+      }),
+      experiment: (_request, signal) => {
+        started.push(signal);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      },
+    }, 2);
+    const controller = new AbortController();
+    const status = await client.status(controller.signal);
+    expect(status.layerSourceConcurrency).toBe(2);
+    const { width, height, rgbaBase64 } = makePhotoAsset({
+      width: 96, height: 96, backdropRgb: [230, 230, 230], productRgb: [120, 120, 120],
+    });
+    const taskId = 'stop-competing-sources';
+    const requests = Promise.allSettled(Array.from({ length: status.layerSourceConcurrency! }, () =>
+      client.runLayerSource!({
+        version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'recolor-surface', crop: { width, height, rgbaBase64 },
+        alpha8Base64: Buffer.alloc(width * height, 255).toString('base64'), targetRgb: [50, 30, 150],
+        strength: 1, featherPx: 0, protectHardware: false, unmixEdges: false,
+      }, controller.signal)));
+    try {
+      await vi.waitFor(() => expect(started).toHaveLength(2));
+      await client.cancel(taskId);
+      expect(started.every(signal => signal.aborted)).toBe(true);
+      expect((await requests).every(result => result.status === 'rejected')).toBe(true);
+    } finally {
+      controller.abort();
+      await requests;
+    }
+  });
+
   it('enforces program memory admission safety end-to-end: refuses look-verdict admission, requires 2 distinct photos before 0-plan-token reuse, keeps earlier intent wording local, adapts scene-normalised tone/backdrop, and retires bad memory', async () => {
     let reviewMode: 'look' | 'clean' = 'look';
     let rejectStartingDiff = false;
