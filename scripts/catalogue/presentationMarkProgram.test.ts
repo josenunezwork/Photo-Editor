@@ -123,7 +123,8 @@ it('renders a native mark with the existing linear-light placement for every cor
         render(source) { return { raster: source, evidence: true }; },
       });
       expect(framed.continuation.program.post).toHaveLength(1);
-      const { unmarked, nativeSupport, ...actual } = await renderPresentationMark(image, mark, options, digest, framed.continuation, 'shop');
+      const { unmarked, nativeSupport, ink, ...actual } = await renderPresentationMark(image, mark, options, digest, framed.continuation, 'shop');
+      expect(ink.data).toEqual(mark.data);
       expect(actual).toEqual(expected);
       expect(unmarked).toEqual(image.data);
       expect(nativeSupport.pixels).toBeGreaterThanOrEqual(actual.visibleChangedPixels);
@@ -260,6 +261,14 @@ it('tests the exact resampled alpha and four-pixel clearance around hollow, soli
   }
   await expect(renderPresentationMark(image, artwork, options, assetSha256, framed.continuation, output.name, undefined,
     { ...checked!, productAt: (x, y) => x === placement.x && y === placement.y })).rejects.toThrow('protected product pixels');
+  const sameColour = { ...image, data: image.data.slice() };
+  const protectedAlpha = new Float32Array(output.width * output.height);
+  const protectedPixel = placement.y * output.width + placement.x;
+  sameColour.data.set([0, 0, 0, 255], protectedPixel * 4);
+  protectedAlpha[protectedPixel] = 0.02;
+  await expect(renderPresentationMark(sameColour, artwork, options, assetSha256, framed.continuation, output.name,
+    protectedAlpha)).rejects.toThrow('protected product pixels');
+  console.log('renderPresentationMark native protection reached=2 triggered=2 adversarialRejected=2');
 
   const square = { width: 21, height: 21, data: new Uint8Array(21 * 21 * 4) };
   for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {

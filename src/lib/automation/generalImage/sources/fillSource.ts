@@ -410,7 +410,7 @@ export const fillSourcePlugin: SourcePlugin = Object.freeze({
   execute(source: Source, rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) {
     if (!('fill' in source)) throw new TypeError('fillSourcePlugin received a non-fill Source.');
     if (source.fill === 'match-ring') {
-      return fillMatchRing(rgbCrop, alpha, ring);
+      return { ...fillMatchRing(rgbCrop, alpha, ring), matchRingReplay: true as const };
     }
     if (source.fill === 'continue-seam') {
       return continueSeam(rgbCrop, alpha);

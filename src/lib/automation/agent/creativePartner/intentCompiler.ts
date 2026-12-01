@@ -6,7 +6,7 @@ import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
-import { readSteeringFollowUpPhraseV1 } from './steeringPhrases';
+import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
@@ -124,6 +124,7 @@ export type CreativeAssignmentConversationV1<Snapshot = CreativeAssignmentGraphV
   firstStep?: Readonly<{ before: Snapshot; after: Snapshot }> | null;
   baselineGraph?: Snapshot | null;
   triedDirections?: readonly string[];
+  steeringTrail?: readonly Readonly<{ text: string; before: Snapshot; after: Snapshot }>[];
   earlierKeep?: CreativeAssignmentEarlierKeepV1 | null;
 }>;
 /**
@@ -175,6 +176,10 @@ function readProgramConversation(conversation: CreativeAssignmentConversationV1 
     lastChange: last ? { ...last, wordings: conversation.lastChange!.wordings } : null,
     lastStep: readStep(conversation.lastStep),
     firstStep: readStep(conversation.firstStep),
+    steeringTrail: conversation.steeringTrail?.flatMap(step => {
+      const graphs = readStep(step);
+      return graphs ? [{ ...graphs, text: step.text }] : [];
+    }),
     baselineGraph: conversation.baselineGraph ? readCreativeAssignmentProgramV1(conversation.baselineGraph) : null,
   };
 }
@@ -1420,6 +1425,69 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
   return null;
 }
 
+function steerComparativeDraft(wording: string, request: ProgramInput): ParsedItem | null {
+  const phrase = readComparativeSteeringV1(wording);
+  const conversation = request.conversation;
+  const trail = conversation?.steeringTrail;
+  if (!phrase || !trail || !conversation.lastStep || !conversation.lastChange) return null;
+  const lastStep = trail.at(-1);
+  const lastMoves = lastStep ? creativeAssignmentFieldChangesV1(lastStep.before, lastStep.after) : [];
+  const basis = creativeAssignmentFieldChangesV1(conversation.lastChange.before, conversation.lastChange.after);
+  const eligible = (change: CreativeAssignmentFieldChangeV1) => {
+    if (request.scope.kind === 'region' && !sameScope(change.scope, request.scope)) return false;
+    if (phrase.axis === 'warmth') return change.kind === 'temperature' && change.field === F_TE;
+    if (phrase.axis === 'lightness') return change.field === F_EX || change.field === F_BR;
+    if (phrase.axis === 'shadow-softness') return change.kind === 'floor-shadow' && change.field === 'softnessPermille';
+    return change.field !== 'softnessPermille' || lastMoves.length === 1;
+  };
+  const axes = lastMoves.some(eligible) ? lastMoves : basis;
+  let changes = axes.filter(eligible);
+  if (phrase.axis === 'shadow-softness' && changes.length === 0) {
+    const shadow = findOperation(request.program, 'floor-shadow', request.scope);
+    if (shadow?.kind === 'floor-shadow' && shadow.softnessPermille !== undefined) {
+      changes = [{ kind: shadow.kind, field: 'softnessPermille', scope: request.scope, from: shadow.softnessPermille, to: shadow.softnessPermille }];
+    }
+  }
+  if (changes.length !== 1) return null;
+  const { kind, field, scope } = changes[0]!;
+  const sameAxis = (change: CreativeAssignmentFieldChangeV1) =>
+    change.kind === kind && change.field === field && sameScope(change.scope, scope);
+  const allowed = kind === 'floor-shadow'
+    ? field === 'softnessPermille' ? [field, 500, 2200] as const : [field, 100, 1000] as const
+    : creativeAssignmentFieldRangesV1('local')[kind]?.find(([name]) => name === field);
+  const values = valuesOf(findOperation(request.program, kind, scope));
+  const current = values?.[field];
+  if (!allowed || !values || current === undefined || current < allowed[1] || current > allowed[2]) return null;
+  const fallback = (phrase.axis === 'reverse' || phrase.axis === 'intensity')
+    ? { operation: null, scope, support: 'needs-clarification' as const } : null;
+  // Replay only consecutive, settled steps on the same scalar. A scope change, undo, or manual
+  // strength change breaks the chain without storing any new fields in projects or recipes.
+  let lo = allowed[1], hi = allowed[2], lastDirection: -1 | 1 | null = null, expected = current;
+  for (const step of [...trail].reverse()) {
+    const moves = creativeAssignmentFieldChangesV1(step.before, step.after);
+    const move = moves.length === 1 && sameAxis(moves[0]!) ? moves[0] : undefined;
+    if (!move || move.to !== expected) break;
+    const direction = move.to > move.from ? 1 : -1;
+    lastDirection ??= direction;
+    if (direction > 0) lo = Math.max(lo, move.from + 1);
+    else hi = Math.min(hi, move.from - 1);
+    expected = move.from;
+  }
+  if (lo > current || hi < current) return fallback;
+  const baseline = basis.find(sameAxis)?.from;
+  const direction = 'direction' in phrase ? phrase.direction
+    : phrase.axis === 'reverse' ? lastDirection === null ? null : lastDirection === 1 ? -1 : 1
+      : baseline === undefined || baseline === current ? null : baseline < current ? -1 : 1;
+  if (direction === null) return fallback;
+  if (phrase.axis === 'intensity' && baseline !== undefined) {
+    if (direction < 0) lo = Math.max(lo, baseline);
+    else hi = Math.min(hi, baseline);
+  }
+  const amount = bisectSteeringIntervalV1({ lo, hi, cur: current }, direction, true).cur;
+  const operation = operationOf('local', kind, { ...values, [field]: amount });
+  return operation ? { operation, scope, support: supportAt(request, operation, scope) } : fallback;
+}
+
 /** The local product operations are whole-photo edits, even when their words name the subject. */
 function readShopOperation(wording: string, request: Pick<ProgramInput, 'program' | 'conversation'>) {
   const framing = readProductFramingIntentV1(wording);
@@ -1443,6 +1511,8 @@ function readShopOperation(wording: string, request: Pick<ProgramInput, 'program
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
+    const comparative = singleClause ? steerComparativeDraft(wording, request) : null;
+    if (comparative) return one(comparative);
     const shopOperation = readShopOperation(wording, request);
     if (shopOperation) {
       const scope = wholePhoto();
@@ -2047,7 +2117,8 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   if (!scopeProbe || (route === 'model' && attempt.origin !== 'model')) return refuse('invalid-input');
   const readyMarkedRemoval = route === 'local' && input.markRemovalReady && input.markRemovalInMarkedArea
     && readMarkRemovalRequest(input.text, { markedArea: true })?.supported;
-  const words = readyMarkedRemoval ? [input.text.trim()] : route === 'local'
+  const comparative = route === 'local' && input.conversation?.steeringTrail && readComparativeSteeringV1(input.text);
+  const words = readyMarkedRemoval || comparative ? [input.text.trim()] : route === 'local'
     ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
     : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {

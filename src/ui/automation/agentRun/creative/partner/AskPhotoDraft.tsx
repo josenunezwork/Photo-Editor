@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
+import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import type { AskKeepControl } from './useAskKeep';
@@ -53,6 +54,42 @@ function useCanvasWidth(host: HTMLElement | null): number {
   return width;
 }
 
+interface AskSpotlightPort {
+  readonly frameId: string;
+  readonly capture: (frameId: string, signal: AbortSignal) => Promise<AskSpotlightImage | null>;
+}
+
+function AskSeamLoupe({ spotlight, holding }: { spotlight: AskSpotlightPort; holding: boolean }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState<AskSpotlightImage | null | undefined>(undefined);
+  const { frameId, capture } = spotlight;
+  const dpr = useEditorStore(state => state.canvasSize.dpr) || 1;
+  useEffect(() => {
+    if (!open || result !== undefined) return undefined;
+    const abort = new AbortController();
+    void capture(frameId, abort.signal).then(
+      image => { if (!abort.signal.aborted) setResult(image); },
+      () => { if (!abort.signal.aborted) setResult(null); },
+    );
+    return () => abort.abort();
+  }, [capture, frameId, open, result]);
+
+  return <>
+    <button type="button" className={`${ASK_CONTROL_CLASS} justify-self-end`}
+      aria-label={ASK_COPY.seamLoupe} aria-pressed={open} aria-controls={id} title={ASK_COPY.seamLoupe}
+      onClick={() => {
+        if (!open && result === null) setResult(undefined);
+        setOpen(!open);
+      }}>{ASK_COPY.seamLoupeShort}</button>
+    <div id={id} hidden={!open} className="absolute left-3 top-full mt-2 rounded-md border border-border bg-panel-raised p-2 shadow-xl">
+      {result ? <img src={holding ? result.beforeUrl : result.afterUrl} alt={holding ? ASK_COPY.seamLoupeBefore : ASK_COPY.seamLoupeAfter}
+        width={result.width} height={result.height} style={{ width: result.width / dpr, height: result.height / dpr, maxWidth: 'none', imageRendering: 'pixelated' }} />
+        : <p aria-live="polite" className="text-xs text-secondary">{result === null ? ASK_COPY.seamLoupeEmpty : ASK_COPY.seamLoupeLoading}</p>}
+    </div>
+  </>;
+}
+
 export interface AskDraftBarProps {
   /** The draft in plain words: the language lane's reply line once it exists, the person's own request until then. */
   readonly name: string;
@@ -65,6 +102,7 @@ export interface AskDraftBarProps {
   readonly onHoldChange: (holding: boolean) => void;
   /** Before can be shown: a current picture of the photo without the draft is in hand. */
   readonly beforeAvailable: boolean;
+  readonly spotlight?: AskSpotlightPort;
   /** MAGIC1 A2: strength of the newest unkept request; absent when there is none to scale. */
   readonly strength?: ReactNode;
   /** The bar itself, where Esc from an empty Ask box lands so the review keys reach it. */
@@ -76,24 +114,34 @@ export interface AskDraftBarProps {
  * not part of the photo: it sits at a fixed place in the canvas area, below the canvas's own preview chip and clear of
  * the view bar, the bell, Jobs and the Next strip (all at the bottom). Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, strength = null, barRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, barRef }: AskDraftBarProps) {
   const displayName = stripDraftBarTrailingPeriod(name);
   const host = useCanvasArea();
   const showRulers = useEditorStore(state => Boolean(state.document && state.showRulers));
   const rulerInsetPx = showRulers ? VERTICAL_RULER_WIDTH_PX : 0;
   const layout = askDraftBarLayout(Math.max(0, useCanvasWidth(host) - rulerInsetPx));
   const statusId = useId();
+  const hasSpotlight = spotlight !== undefined;
   const fullNameRef = useRef<HTMLParagraphElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
   useLayoutEffect(() => {
     const label = fullNameRef.current;
     if (!label) return undefined;
-    const measure = () => setNameOverflow(label.scrollHeight > 32);
+    const name = label.nextElementSibling;
+    const measure = () => {
+      if (hasSpotlight && name instanceof HTMLElement && name.clientWidth > 0) {
+        label.style.width = `${name.clientWidth}px`;
+      } else {
+        label.style.width = '';
+      }
+      setNameOverflow(label.scrollHeight > 32);
+    };
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(label);
+    if (hasSpotlight && name) observer?.observe(name);
     return () => observer?.disconnect();
-  }, [host, displayName, layout.stacked, layout.slider, layout.percent]);
+  }, [host, displayName, layout.stacked, layout.slider, layout.percent, hasSpotlight]);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
   // A hold never outlives the bar.
@@ -128,13 +176,16 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } as CSSProperties}
     className={`pointer-events-auto absolute left-1/2 z-[9] grid focus-ring -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
-    <div className="relative grid min-w-0 leading-4" data-ask-name-truncated={nameOverflow || undefined}>
+    <div className={`relative grid min-w-0 items-center gap-x-2 leading-4 ${spotlight ? 'grid-cols-[minmax(0,1fr)_auto]' : ''}`} data-ask-name-truncated={nameOverflow || undefined}>
       <p ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
         className="pointer-events-none invisible absolute inset-x-0 top-0 break-words text-[12px] font-medium leading-4">{displayName}</p>
-      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={displayName}>
+      <p className="col-start-1 line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={displayName}>
         <span aria-hidden={nameOverflow || undefined}>{askDraftBarReply(displayName, nameOverflow)}</span>
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
+      {spotlight ? <div className="col-start-2 row-span-2 row-start-1">
+        <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} />
+      </div> : null}
       <p id={statusId} className={statusKind === 'draft' && !keep.pending ? 'w-fit rounded border border-ask bg-ask-muted px-1 text-[11px] text-primary' : 'truncate text-[11px] text-secondary'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
     <div className="flex shrink-0 items-center gap-2" data-ask-draft-controls="true">

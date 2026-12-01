@@ -28,6 +28,10 @@ _dfr_THIN = 3  # halos up to this wide define the subject's matte color, px
 _dfr_MATTE_DIST = 40.0  # wider halos farther than this from the matte are structure, 8-bit sRGB
 _dfr_KEEP = (16.0, 32.0)  # band pixel distance to the fg/bg/matte triangle: replaced .. kept
 _dfr_PAD = 12  # image-edit box padding, px
+_dfr_CL_MAX_RIM = 5  # max inward rim depth for 2-side colour-line unmixing, px
+_dfr_CHROMA_MAX_RIM = 4  # max inward rim depth for 4:2:0 JPEG chroma-bleed pullback, px
+_dfr_CL_SEP_MIN = 0.0025  # minimum linear-RGB squared separation ||F - B||^2
+_dfr_CHROMA_SEP_MIN = 0.0025  # minimum linear zero-luma chroma squared separation
 
 
 def _dfr_linear(srgb):
@@ -172,9 +176,243 @@ def _dfr_merge_boxes(boxes, pad, w, h, limit):
     return out[:limit]
 
 
+def _dfr_color_line_unmix(lin_crop, cin, d_in, d_out, callow, ccontact, segfull, alpha_prior, has_soft):
+    """Joint linear-RGB 2-side colour-line unmixing (alpha_hat, F_hat) across the 2..5 px rim.
+
+    Detects per-segment contiguous rim spill depth (1..5 px) along the local 2-side (F, B)
+    colour line while rejecting smooth curved interior shading gradients, samples clean
+    foreground immediately behind each segment's measured spill depth, solves regularized
+    straight foreground F_hat, and recomposes at true coverage alpha_prior.
+    """
+    h, w = cin.shape
+    rim_probe = cin & (d_in <= _dfr_CL_MAX_RIM + 4.5) & ~ccontact
+    rim_aa = (~cin) & (alpha_prior > 0.02) & (d_out <= 2.25) & callow & ~ccontact if has_soft else _dfr_np.zeros((h, w), bool)
+    counters = {"reached": 0, "triggered": 0, "colorLineUnmixed": 0, "adversarialRejected": 0}
+    alpha_hat = alpha_prior.astype(_dfr_np.float32, copy=True)
+    if not (rim_probe & callow).any() and not rim_aa.any():
+        return lin_crop, alpha_hat, counters
+
+    # Coarse clean anchors (d_in > 5.5, d_out > 2.0) locate per-segment contiguous spill depth.
+    coarse_fg = cin & (d_in > _dfr_CL_MAX_RIM + 0.5)
+    if int(coarse_fg.sum()) < 16:
+        coarse_fg = cin & (d_in > 2.5)
+    known_bg = (~cin) & (d_out > 2.0)
+    if int(known_bg.sum()) < 16:
+        known_bg = ~cin
+    if not coarse_fg.any() or not known_bg.any():
+        return lin_crop, alpha_hat, counters
+
+    b_ref_full = _dfr_push_pull(lin_crop, known_bg)
+    f_coarse_full = _dfr_push_pull(lin_crop, coarse_fg)
+
+    # Measure per-segment radial colour-line projection t(s, d) for d = 1..9 px inside.
+    probe_m = rim_probe & (segfull >= 0)
+    py, px = _dfr_np.nonzero(probe_m)
+    p_seg = segfull[py, px]
+    nseg = int(p_seg.max()) + 1 if p_seg.size else 1
+    max_probe_d = _dfr_CL_MAX_RIM + 4  # d = 1..9 (6..9 is clean interior beyond the 5 px rim)
+    p_depth = _dfr_np.clip(_dfr_np.ceil(d_in[py, px] - 1e-6).astype(_dfr_np.int64), 1, max_probe_d)
+    p_obs = lin_crop[py, px].astype(_dfr_np.float64)
+    p_f = f_coarse_full[py, px].astype(_dfr_np.float64)
+    p_b = b_ref_full[py, px].astype(_dfr_np.float64)
+    p_axis = p_f - p_b
+    p_sep = (p_axis * p_axis).sum(-1)
+    p_safe = _dfr_np.maximum(p_sep, 1e-9)
+    p_a_raw = ((p_obs - p_b) * p_axis).sum(-1) / p_safe
+    p_a_obs = _dfr_np.clip(p_a_raw, 0.0, 1.0)
+    p_err = (p_obs - p_b) - p_a_obs[:, None] * p_axis
+    p_perp = (p_err * p_err).sum(-1)
+    p_on = (p_sep >= _dfr_CL_SEP_MIN) & (p_a_raw >= -0.08) & (p_a_raw <= 1.08) & (p_perp <= _dfr_np.minimum(0.005, p_sep * 0.08))
+    p_at = alpha_prior[py, px].astype(_dfr_np.float64) if has_soft else _dfr_np.ones(py.size, dtype=_dfr_np.float64)
+    p_valid = p_on & (p_at >= 0.08)
+    p_spill = _dfr_np.where(p_valid, _dfr_np.clip(p_a_obs / _dfr_np.maximum(p_at, 0.08), 0.12, 1.0), 1.0)
+
+    pkey = p_seg * (max_probe_d + 1) + p_depth
+    t_sum = _dfr_np.bincount(pkey, weights=_dfr_np.where(p_valid, p_spill, 0.0), minlength=nseg * (max_probe_d + 1))
+    t_cnt = _dfr_np.bincount(pkey, weights=p_valid.astype(_dfr_np.float64), minlength=nseg * (max_probe_d + 1))
+    t_prof = _dfr_np.where(t_cnt >= 1, t_sum / _dfr_np.maximum(t_cnt, 1.0), 1.0).reshape(nseg, max_probe_d + 1)
+    t_ok = (t_cnt >= 1).reshape(nseg, max_probe_d + 1)
+
+    # Determine contiguous spill depth (0..5 px) per segment while rejecting smooth curved shading ramps.
+    active_depth = _dfr_np.zeros(nseg, dtype=_dfr_np.int64)
+    for s in range(nseg):
+        # Estimate clean interior baseline and radial slope strictly beyond the 5 px rim (d = 6..9).
+        clean_ds = [d for d in range(_dfr_CL_MAX_RIM + 1, max_probe_d + 1) if t_ok[s, d]]
+        if len(clean_ds) >= 3:
+            xs = _dfr_np.array(clean_ds, dtype=_dfr_np.float64)
+            ys = _dfr_np.array([t_prof[s, d] for d in clean_ds], dtype=_dfr_np.float64)
+            slope, intercept = (float(v) for v in _dfr_np.polyfit(xs, ys, 1))
+            base_d, base_t = float(xs[0]), float(ys[0])
+        elif clean_ds:
+            slope, base_d, base_t = 0.0, float(clean_ds[0]), float(t_prof[s, clean_ds[0]])
+        else:
+            slope, base_d, base_t = 0.0, float(_dfr_CL_MAX_RIM + 1), 1.0
+        ramp_step = max(0.0, slope)
+        steep_ramp = ramp_step >= 0.03
+        for k in range(1, _dfr_CL_MAX_RIM + 1):
+            if not t_ok[s, k]:
+                if k > 1:
+                    break
+                continue
+            expected_t = max(0.0, min(1.0, base_t - ramp_step * max(0.0, base_d - k) * 1.35))
+            drop = expected_t - t_prof[s, k]
+            if t_prof[s, k] < 0.94 and (drop >= (0.09 if steep_ramp else 0.06) or (not steep_ramp and k == 1 and t_prof[s, k] < 0.92)):
+                active_depth[s] = k
+            elif k > 1:
+                break
+
+    # Build per-pixel active depth map and sample clean foreground right behind each segment's spill rim.
+    depth_map = _dfr_np.where(segfull >= 0, active_depth[_dfr_np.maximum(segfull, 0)], 0)
+    rim_in = cin & (d_in <= _dfr_np.maximum(depth_map, 1) + 1e-6) & (depth_map > 0) & callow & ~ccontact
+    candidate = rim_in | rim_aa
+    if not candidate.any():
+        counters["reached"] = int((cin & (d_in <= _dfr_CL_MAX_RIM + 1e-6) & callow & ~ccontact).sum())
+        counters["adversarialRejected"] = int((~p_on & (p_sep >= _dfr_CL_SEP_MIN)).sum())
+        return lin_crop, alpha_hat, counters
+    counters["reached"] = int(candidate.sum())
+
+    # Tight clean foreground strictly past every neighboring segment's measured spill depth
+    # so push-pull never leaks a neighbor's fringe into f_ref.
+    depth_guard = _dfr_ndi.maximum_filter(depth_map, size=9)
+    tight_fg = cin & (d_in > _dfr_np.maximum(depth_guard, 1) + 1e-6)
+    if int(tight_fg.sum()) < 16:
+        tight_fg = coarse_fg
+    f_ref_full = _dfr_push_pull(lin_crop, tight_fg)
+
+    obs = lin_crop[candidate].astype(_dfr_np.float64)
+    f_ref = f_ref_full[candidate].astype(_dfr_np.float64)
+    b_ref = b_ref_full[candidate].astype(_dfr_np.float64)
+    a_mask = alpha_prior[candidate].astype(_dfr_np.float64)
+    in_c = cin[candidate]
+    a_target = a_mask if has_soft else _dfr_np.where(in_c, 1.0, 0.0)
+
+    axis = f_ref - b_ref
+    sep = (axis * axis).sum(-1)
+    safe_sep = _dfr_np.maximum(sep, 1e-9)
+    diff = obs - b_ref
+    a_raw = (diff * axis).sum(-1) / safe_sep
+    a_obs = _dfr_np.clip(a_raw, 0.0, 1.0)
+    err = diff - a_obs[:, None] * axis
+    perp_sq = (err * err).sum(-1)
+
+    on_line = (
+        (sep >= _dfr_CL_SEP_MIN)
+        & (a_raw >= -0.08)
+        & (a_raw <= 1.08)
+        & (perp_sq <= _dfr_np.minimum(0.005, sep * 0.08))
+    )
+    counters["adversarialRejected"] = int((~on_line & (sep >= _dfr_CL_SEP_MIN)).sum())
+
+    valid_a = on_line & (a_target >= 0.08)
+    spill_px = _dfr_np.ones_like(a_obs)
+    spill_px[valid_a] = _dfr_np.clip(a_obs[valid_a] / _dfr_np.maximum(a_target[valid_a], 0.08), 0.12, 1.0)
+
+    seg_c = _dfr_np.maximum(segfull[candidate], 0)
+    d_bin = _dfr_np.where(in_c, _dfr_np.clip(_dfr_np.ceil(d_in[candidate] - 1e-6).astype(_dfr_np.int64), 1, _dfr_CL_MAX_RIM), 0)
+    nbins = _dfr_CL_MAX_RIM + 1
+    bkey = seg_c * nbins + d_bin
+    s_sum = _dfr_np.bincount(bkey, weights=_dfr_np.where(valid_a, spill_px, 0.0), minlength=nseg * nbins)
+    s_cnt = _dfr_np.bincount(bkey, weights=valid_a.astype(_dfr_np.float64), minlength=nseg * nbins)
+    s_bin = _dfr_np.where(s_cnt >= 3, s_sum / _dfr_np.maximum(s_cnt, 1.0), 1.0)
+    spill_est = _dfr_np.where(
+        s_cnt[bkey] >= 3,
+        _dfr_np.clip(0.65 * s_bin[bkey] + 0.35 * spill_px, 0.12, 1.0),
+        spill_px,
+    )
+    trigger = valid_a & (spill_est < 0.95) & (spill_px < 0.96)
+    if not trigger.any():
+        return lin_crop, alpha_hat, counters
+
+    # Jointly solve F_hat along the exact linear 2-side colour-line projection (a_obs) with
+    # Wiener-bounded residual gain (<= 1) so bright-rim 8-bit quantization never blows up dark fg.
+    a_eff = _dfr_np.clip(a_obs, 0.08, 1.0)
+    resid = obs - a_eff[:, None] * f_ref - (1.0 - a_eff[:, None]) * b_ref
+    gain = (a_eff * a_eff) / (a_eff * a_eff + 1.5 * (1.0 - a_eff) ** 2)
+    f_hat = _dfr_np.clip(f_ref + gain[:, None] * resid, 0.0, 1.0)
+    recomp = _dfr_np.clip(a_target[:, None] * f_hat + (1.0 - a_target[:, None]) * b_ref, 0.0, 1.0)
+
+    ideal = a_target[:, None] * f_ref + (1.0 - a_target[:, None]) * b_ref
+    dist_before = ((obs - ideal) ** 2).sum(-1)
+    dist_after = ((recomp - ideal) ** 2).sum(-1)
+    accept = trigger & (dist_after < dist_before)
+
+    out_lin = lin_crop.copy()
+    if accept.any():
+        cy, cx = _dfr_np.nonzero(candidate)
+        ay, ax = cy[accept], cx[accept]
+        out_lin[ay, ax] = recomp[accept].astype(_dfr_np.float32)
+        alpha_hat[ay, ax] = a_obs[accept].astype(_dfr_np.float32)
+        counters["triggered"] = int(trigger.sum())
+        counters["colorLineUnmixed"] = int(accept.sum())
+    return out_lin, alpha_hat, counters
+
+
+def _dfr_chroma_bleed_pullback(lin_crop, cin, d_in, d_out, callow, ccontact, alpha_prior, has_soft):
+    """Pull back 2..4 px baked 4:2:0 JPEG chroma bleed inward while keeping linear luminance intact."""
+    rim = cin & (d_in <= _dfr_CHROMA_MAX_RIM + 0.25) & callow & ~ccontact
+    counters = {"reached": 0, "chromaPulledBack": 0, "adversarialRejected": 0}
+    if not rim.any():
+        return lin_crop, counters
+    counters["reached"] = int(rim.sum())
+
+    known_fg = cin & (d_in > _dfr_CL_MAX_RIM + 0.5)
+    if int(known_fg.sum()) < 16:
+        known_fg = cin & (d_in > 2.5)
+    known_bg = (~cin) & (d_out > 2.0)
+    if int(known_bg.sum()) < 16:
+        known_bg = ~cin
+    if not known_fg.any() or not known_bg.any():
+        return lin_crop, counters
+
+    f_ref = _dfr_push_pull(lin_crop, known_fg)[rim].astype(_dfr_np.float64)
+    b_ref = _dfr_push_pull(lin_crop, known_bg)[rim].astype(_dfr_np.float64)
+    obs = lin_crop[rim].astype(_dfr_np.float64)
+    a_target = alpha_prior[rim].astype(_dfr_np.float64) if has_soft else _dfr_np.ones(obs.shape[0], dtype=_dfr_np.float64)
+
+    y_f = f_ref @ _dfr_LUMA
+    y_b = b_ref @ _dfr_LUMA
+    y_i = obs @ _dfr_LUMA
+    c_f = f_ref - y_f[:, None]
+    c_b = b_ref - y_b[:, None]
+    c_i = obs - y_i[:, None]
+
+    # DC points from background chroma to foreground chroma and has zero luminance component.
+    dc = c_f - c_b
+    c_sep = (dc * dc).sum(-1)
+    safe_c = _dfr_np.maximum(c_sep, 1e-9)
+    # beta measures fraction of background chroma present inside the foreground pixel.
+    beta = ((c_i - c_f) * (-dc)).sum(-1) / safe_c
+    c_err = (c_i - c_f) - _dfr_np.clip(beta, 0.0, 1.0)[:, None] * (-dc)
+    c_perp = _dfr_np.linalg.norm(c_err, axis=-1)
+
+    luma_sep = _dfr_np.abs(y_f - y_b)
+    luma_spill = _dfr_np.where(luma_sep >= 0.04, _dfr_np.abs(y_i - y_f) / _dfr_np.maximum(luma_sep, 0.08), 0.0)
+    # Subtract any legitimate background fraction from anti-aliasing so only excess 4:2:0 bleed is pulled back.
+    expected_bg = _dfr_np.clip(1.0 - a_target, 0.0, 1.0)
+    beta_excess = beta - expected_bg
+
+    has_contrast = c_sep >= _dfr_CHROMA_SEP_MIN
+    on_chroma_line = c_perp <= _dfr_np.minimum(0.035, 0.35 * _dfr_np.sqrt(safe_c))
+    # Hallmarks of 4:2:0 chroma subsampling: chroma spills strictly further inward than luma.
+    wider_than_luma = (beta > luma_spill + 0.12) | (luma_sep < 0.05)
+    trigger = has_contrast & on_chroma_line & wider_than_luma & (beta_excess >= 0.08) & (beta <= 0.90)
+    counters["adversarialRejected"] = int((has_contrast & (~on_chroma_line | ~wider_than_luma)).sum())
+    if not trigger.any():
+        return lin_crop, counters
+
+    pull = _dfr_np.clip(beta_excess[trigger], 0.0, 0.85)[:, None]
+    pulled = _dfr_np.clip(obs[trigger] + pull * dc[trigger], 0.0, 1.0)
+    out_lin = lin_crop.copy()
+    ry, rx = _dfr_np.nonzero(rim)
+    out_lin[ry[trigger], rx[trigger]] = pulled.astype(_dfr_np.float32)
+    counters["chromaPulledBack"] = int(trigger.sum())
+    return out_lin, counters
+
+
 def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px=None, alpha_source="matting",
                            edit_mask=None, attached_mask=None, edge_softness=1.0, matting_seconds=14.0,
-                           smooth_outline="auto", speckle_px=48, hole_px=2048):
+                           smooth_outline="auto", speckle_px=48, hole_px=2048,
+                           color_line_unmix=True, chroma_pullback=True):
     """Recompose the subject boundary from clean foreground and scene colors.
 
     image_rgba: uint8 straight-alpha sRGB HxWx4 (the current composite).
@@ -514,7 +752,6 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
 
     edge_crop = cedge & callow
     outline_shift = float(_dfr_np.abs(smooth - signed)[edge_crop].max()) if edge_crop.any() else 0.0
-    del d_in, d_out
     alpha = _dfr_np.clip(0.5 + smooth / softness, 0.0, 1.0)
     if soft is not None:
         alpha = soft[y0:y1, x0:x1].copy()
@@ -587,6 +824,11 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     keep = _dfr_np.clip(_dfr_ndi.gaussian_filter(keep_map, 1.5) / _dfr_np.maximum(support, 1e-6), 0.0, 1.0)[band]
     keep[exempt] = 0.0
     kept_structure = int((keep > 0.5).sum())
+    if color_line_unmix and auto_in:
+        # Segments without an out-of-range matte halo stay intact here so 2-side linear colour-line
+        # unmixing can preserve foreground texture instead of overwriting the rim with push-pull fg.
+        no_out_of_range = (halo[bseg] == 0) & ~exempt
+        keep = _dfr_np.where(no_out_of_range, 1.0, keep)
     del keep_map, support, m8, d, t
 
     def compose(hold):
@@ -624,8 +866,44 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         restore[exempt] = 0.0
         out_rgb, result = compose(1.0 - (1.0 - keep) * (1.0 - restore))
         energy_after, bias_after = remeasure(result)
+    cl_counters = {"reached": 0, "triggered": 0, "colorLineUnmixed": 0, "chromaPulledBack": 0, "adversarialRejected": 0}
+    alpha_hat_crop = alpha.astype(_dfr_np.float32, copy=True)
+    if color_line_unmix or chroma_pullback:
+        protected_seg = _dfr_np.zeros(cin.shape, bool)
+        skip_segs = reverted | off_matte
+        if skip_segs.any():
+            protected_seg = _dfr_np.isin(segfull, _dfr_np.nonzero(skip_segs)[0])
+        cl_allow = callow & ~protected_seg
+        post_lin = _dfr_linear(result[y0:y1, x0:x1, :3].astype(_dfr_np.float32) / _dfr_np.float32(255.0))
+        lin_cur = post_lin
+        # Pull back baked 4:2:0 JPEG chroma bleed first (where chroma bleeds further inward than luma)
+        # so 2-side colour-line unmixing never mistakes pure chroma bleed for a luma+chroma mixture.
+        if chroma_pullback:
+            lin_cur, c_ch = _dfr_chroma_bleed_pullback(
+                lin_cur, cin, d_in, d_out, cl_allow, ccontact, alpha, soft is not None,
+            )
+            cl_counters["reached"] += c_ch["reached"]
+            cl_counters["chromaPulledBack"] += c_ch["chromaPulledBack"]
+            cl_counters["adversarialRejected"] += c_ch["adversarialRejected"]
+        if color_line_unmix:
+            lin_cur, alpha_hat_crop, c_cl = _dfr_color_line_unmix(
+                lin_cur, cin, d_in, d_out, cl_allow, ccontact, segfull, alpha, soft is not None,
+            )
+            cl_counters["reached"] += c_cl["reached"]
+            cl_counters["triggered"] += c_cl["triggered"]
+            cl_counters["colorLineUnmixed"] += c_cl["colorLineUnmixed"]
+            cl_counters["adversarialRejected"] += c_cl["adversarialRejected"]
+        if cl_counters["colorLineUnmixed"] or cl_counters["chromaPulledBack"]:
+            updated = _dfr_np.clip(_dfr_np.rint(_dfr_srgb(lin_cur) * 255.0), 0, 255).astype(_dfr_np.uint8)
+            mod = _dfr_np.any(lin_cur != post_lin, axis=-1) & cl_allow & ~ccontact
+            result[y0:y1, x0:x1, :3][mod] = updated[mod]
+            out_rgb = result[y0:y1, x0:x1, :3][band]
+            energy_after, bias_after = remeasure(result)
+    del d_in, d_out
     after_lin = _dfr_linear(out_rgb.astype(_dfr_np.float64) / 255.0)
-    delta = _dfr_np.abs(out_rgb.astype(_dfr_np.int16) - before_rgb.astype(_dfr_np.int16)).max(-1)
+    full_delta = _dfr_np.abs(result[y0:y1, x0:x1, :3].astype(_dfr_np.int16) - crop[..., :3].astype(_dfr_np.int16)).max(-1)
+    changed_total = int((full_delta > 0).sum())
+    max_delta_total = int(full_delta.max()) if full_delta.size else 0
 
     count = _dfr_np.bincount(eseg, minlength=nseg).astype(float)
     lo_y = _dfr_np.full(nseg, h)
@@ -673,7 +951,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     biased = [g for g in segments if g["_hit"]]
     halo_bias = (mean("bias", biased), mean("biasAfter", biased))
     widths_in = sorted(g["haloInPx"] for g in segments)
-    flat = {"changedPixels": int((delta > 0).sum()),
+    flat = {"changedPixels": changed_total,
             "haloEnergyBefore": mean("energyBefore", segments), "haloEnergyAfter": mean("energyAfter", segments),
             "haloSegments": len(segments), "residualSegmentCount": len(residual_segments),
             "haloInPxMax": widths_in[-1] if widths_in else 0,
@@ -695,7 +973,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         "pixels": result,
         "bandMode": "auto" if auto_in or auto_out else "fixed",
         "bandPixels": int(band.sum()),
-        "changedPixels": int((delta > 0).sum()),
+        "changedPixels": changed_total,
         "mattedTiles": matted,
         "fallbackTiles": fallback,
         "hardTiles": hard,
@@ -705,7 +983,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         "outlineShiftPxMax": round(outline_shift, 2),
         "residualBefore": residual(band_lin),
         "residualAfter": residual(after_lin),
-        "maxChannelDelta": int(delta.max()),
+        "maxChannelDelta": max_delta_total,
         "haloEnergyBefore": flat["haloEnergyBefore"],
         "haloEnergyAfter": flat["haloEnergyAfter"],
         "haloBiasBefore": halo_bias[0],
@@ -718,6 +996,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         "outerHaloBlockedPx": int(blocked.sum()),
         "outerHaloBlockedSegments": blocked_segments,
         "holeContoursIgnored": holes_ignored,
+        "colorLineCounters": cl_counters,
         "segments": segments,
         "residualSegments": residual_segments[:8],
         "residualBoxes": [norm(g["bbox"]) for g in worst[:4]],

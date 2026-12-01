@@ -1,8 +1,16 @@
 """Unit tests for same-photo periodic donor patching (donorInpaint.py)."""
 import unittest
 import numpy as np
+from scipy import ndimage
 
-from donorInpaint import _clean_donor_taps, _has_solid_opaque_mark, _periodic_origins, donor_inpaint, edit
+from donorInpaint import (
+    _clean_donor_taps,
+    _estimate_local_rectification,
+    _has_solid_opaque_mark,
+    _periodic_origins,
+    donor_inpaint,
+    edit,
+)
 
 
 class DonorInpaintTest(unittest.TestCase):
@@ -316,6 +324,145 @@ class DonorInpaintTest(unittest.TestCase):
         self.assertEqual(res["measurements"]["donorApplied"], 0)
         self.assertEqual(res["measurements"]["donorVerified"], 0)
         np.testing.assert_array_equal(res["pixels"], source)
+
+    def _build_perspective_louver_wall(self, a: float = -0.00058, b: float = 0.0, h: int = 340, w: int = 560):
+        """Render a multi-bay louvered panel wall under exact planar projective foreshortening."""
+        cy, cx = h * 0.5, w * 0.5
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+        xc, yc = xx - cx, yy - cy
+        denom = np.maximum(0.25, 1.0 + a * xc + b * yc)
+        # Rectified plane coordinates (u, v) where bays and louvers are strictly periodic.
+        u = xc / denom
+        v = yc / denom
+        bay_w = 88.0
+        bay_u = np.mod(u + 440.0, bay_w)
+        # Base metallic tone with smooth shading ramp across the wall.
+        base = 166.0 + 0.03 * xc + 0.02 * yc
+        # Crisp vertical door seams and top/bottom frame rails so 2-VP lines are well-defined.
+        v_seam = (bay_u < 2.2) | (bay_u > bay_w - 2.2)
+        h_rail = (np.abs(v + 128.0) < 2.4) | (np.abs(v - 128.0) < 2.4) | (np.abs(v + 4.0) < 2.0)
+        # Stamped horizontal louvers (period 12 px) inside each bay.
+        in_louver_u = (bay_u >= 14.0) & (bay_u <= bay_w - 14.0)
+        in_louver_v = ((v >= -108.0) & (v <= -18.0)) | ((v >= 18.0) & (v <= 108.0))
+        louver_phase = np.mod(v + 240.0, 12.0)
+        luma = base.copy()
+        luma = np.where(in_louver_u & in_louver_v & (louver_phase < 3.0), luma + 34.0, luma)
+        luma = np.where(in_louver_u & in_louver_v & (louver_phase >= 3.0) & (louver_phase < 6.0), luma - 54.0, luma)
+        luma = np.where(v_seam | h_rail, 48.0, luma)
+        # Uniform off-wall margin above/below the top/bottom rails.
+        on_wall = (v >= -130.5) & (v <= 130.5) & (u >= -352.0) & (u <= 352.0)
+        luma = np.where(on_wall, luma, 242.0)
+        truth = np.empty((h, w, 4), dtype=np.uint8)
+        truth[..., 0] = np.clip(np.rint(luma - 4.0), 0, 255).astype(np.uint8)
+        truth[..., 1] = np.clip(np.rint(luma), 0, 255).astype(np.uint8)
+        truth[..., 2] = np.clip(np.rint(luma + 6.0), 0, 255).astype(np.uint8)
+        truth[..., 3] = 255
+        return truth
+
+    @staticmethod
+    def _boundary_residual_step(out_rgb: np.ndarray, truth_rgb: np.ndarray, mask: np.ndarray) -> float:
+        err = out_rgb.astype(np.float32) - truth_rgb.astype(np.float32)
+        h, w = mask.shape
+        steps = []
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            y0, y1 = max(0, -dy), min(h, h - dy)
+            x0, x1 = max(0, -dx), min(w, w - dx)
+            cross = mask[y0:y1, x0:x1] & ~mask[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
+            if cross.any():
+                diff = np.abs(err[y0:y1, x0:x1][cross] - err[y0 + dy:y1 + dy, x0 + dx:x1 + dx][cross])
+                steps.append(diff.mean(axis=1))
+        return float(np.concatenate(steps).mean()) if steps else 0.0
+
+    def test_rectifies_perspective_foreshortened_louver_panel_and_cuts_seam_step(self):
+        truth = self._build_perspective_louver_wall(a=-0.00058)
+        mask = np.zeros(truth.shape[:2], dtype=bool)
+        mask[192:250, 212:278] = True
+        marked = truth.copy()
+        marked[mask, :3] = (232, 46, 52)
+
+        baseline = donor_inpaint(marked, mask, enable_rectification=False)
+        rectified = donor_inpaint(marked, mask, enable_rectification=True)
+        self.assertEqual(rectified["measurements"].get("donorRectified"), 1, rectified["measurements"])
+        self.assertEqual(rectified["measurements"]["donorVerified"], 1)
+        np.testing.assert_array_equal(rectified["pixels"][~mask], marked[~mask])
+        np.testing.assert_array_equal(rectified["pixels"][..., 3], marked[..., 3])
+
+        base_mae = float(np.abs(baseline["pixels"][mask, :3].astype(np.float32) - truth[mask, :3]).mean())
+        rect_mae = float(np.abs(rectified["pixels"][mask, :3].astype(np.float32) - truth[mask, :3]).mean())
+        self.assertLess(rect_mae, 5.5, f"Expected accurate rectified fill, got {rect_mae:.2f} vs base {base_mae:.2f}")
+        self.assertLess(rect_mae, base_mae * 0.45, f"Expected >=55% MAE drop: {base_mae:.2f} -> {rect_mae:.2f}")
+
+        base_seam = self._boundary_residual_step(baseline["pixels"][..., :3], truth[..., :3], mask)
+        rect_seam = self._boundary_residual_step(rectified["pixels"][..., :3], truth[..., :3], mask)
+        self.assertLess(rect_seam, base_seam * 0.65, f"Expected >=35% seam step drop: {base_seam:.2f} -> {rect_seam:.2f}")
+
+        # Verify sub-0.5 px vertical louver phase alignment via cross-correlation along columns.
+        pred_col = rectified["pixels"][196:246, 224:266, 1].mean(axis=1).astype(np.float64)
+        true_col = truth[196:246, 224:266, 1].mean(axis=1).astype(np.float64)
+        pred_col -= pred_col.mean()
+        true_col -= true_col.mean()
+        shifts = np.linspace(-2.0, 2.0, 41)
+        errs = [
+            float(np.mean((ndimage.shift(pred_col, s, order=1, mode="nearest")[2:-2] - true_col[2:-2]) ** 2))
+            for s in shifts
+        ]
+        phase_err = abs(float(shifts[int(np.argmin(errs))]))
+        self.assertLessEqual(phase_err, 0.5, f"Expected periodic louver phase error <= 0.5 px, got {phase_err:.2f}")
+
+    def test_rectified_donor_has_zero_exclusion_leaks(self):
+        truth = self._build_perspective_louver_wall(a=-0.00058)
+        mask = np.zeros(truth.shape[:2], dtype=bool)
+        mask[192:250, 212:278] = True
+        # Plant an adversarial separately-grounded sticker in the nearest perspective bay to the right.
+        excluded = np.zeros_like(mask)
+        excluded[194:246, 294:356] = True
+        fills = []
+        for colour in ((250, 24, 224), (2, 246, 240)):
+            marked = truth.copy()
+            marked[mask, :3] = (232, 46, 52)
+            marked[excluded, :3] = colour
+            res = donor_inpaint(marked, mask, donor_exclusion=excluded)
+            self.assertEqual(res["measurements"]["donorApplied"], 1)
+            self.assertEqual(res["measurements"]["donorVerified"], 1)
+            np.testing.assert_array_equal(res["pixels"][~mask], marked[~mask])
+            # Zero magenta/cyan leakage inside the reconstructed mask.
+            self.assertEqual(int(np.count_nonzero(res["pixels"][mask, 2] > 215)), 0)
+            fills.append(res["pixels"][mask])
+        np.testing.assert_array_equal(*fills)
+
+    def test_rectification_falls_back_to_identity_on_fronto_parallel_and_curved_adversarial_scenes(self):
+        # Fronto-parallel scene (a=0, b=0): estimator returns None and output is byte-identical.
+        fronto = self._build_perspective_louver_wall(a=0.0, b=0.0)
+        mask = np.zeros(fronto.shape[:2], dtype=bool)
+        mask[192:250, 212:278] = True
+        marked = fronto.copy()
+        marked[mask, :3] = (232, 46, 52)
+        est = _estimate_local_rectification(marked[..., :3].astype(np.float32), ~mask, mask)
+        self.assertIsNone(est)
+        base = donor_inpaint(marked, mask, enable_rectification=False)
+        auto = donor_inpaint(marked, mask, enable_rectification=True)
+        self.assertNotIn("donorRectified", auto["measurements"])
+        np.testing.assert_array_equal(auto["pixels"], base["pixels"])
+
+        # Adversarial non-planar scene (converging lines painted over unique noise): H_rect fails self-reconstruction.
+        rng = np.random.default_rng(19)
+        adv = rng.integers(30, 220, size=(240, 320, 4), dtype=np.uint8)
+        adv[..., 3] = 255
+        # Paint converging grid lines without repeating texture so H_rect is estimated but self-reconstruction rejects it.
+        yy, xx = np.mgrid[0:240, 0:320]
+        for x0 in range(30, 300, 45):
+            adv[:, x0:x0 + 2, :3] = 20
+        for slope in (-0.12, -0.06, 0.0, 0.06, 0.12):
+            line_y = np.rint(120 + slope * (xx - 650)).astype(np.int32)
+            on = np.abs(yy - line_y) <= 1
+            adv[on, :3] = 20
+        adv_mask = np.zeros((240, 320), dtype=bool)
+        adv_mask[96:144, 128:192] = True
+        adv[adv_mask, :3] = (240, 40, 40)
+        adv_res = donor_inpaint(adv, adv_mask, require_verified=True)
+        self.assertEqual(adv_res["measurements"]["donorApplied"], 0)
+        self.assertNotIn("donorRectified", adv_res["measurements"])
+        np.testing.assert_array_equal(adv_res["pixels"], adv)
 
 
 if __name__ == "__main__":

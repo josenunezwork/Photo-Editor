@@ -9,6 +9,20 @@ import { SourceUnavailableError } from './sources/types';
 const PRODUCT = { part: 'product' };
 const LIGHT_FLOOR = 175;
 const BACKDROP_TOLERANCE = 18;
+const AMBIENT_FLOOR = 0.04;
+const SQRT2 = Math.SQRT2;
+const LUMA_R = 0.2126;
+const LUMA_G = 0.7152;
+const LUMA_B = 0.0722;
+
+/** Abramowitz & Stegun 7.1.26 erf approximation (max error 1.5e-7) for analytic penumbra convolution. */
+function erfApprox(x: number): number {
+  const sign = x < 0 ? -1 : 1;
+  const ax = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * ax);
+  const poly = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+  return sign * (1 - poly * Math.exp(-ax * ax));
+}
 
 function subjectCrop(atlas: PartAtlas, grid: MatteGrid, image: Raster): { roi: PixelRect; alpha: Uint8Array } | null {
   if (!atlas.isReliable(PRODUCT)) return null;
@@ -53,15 +67,17 @@ function groundSupports(traced: Int32Array, scale: number) {
   // A sharp height jump identifies a raised part of the silhouette, such as a cabinet over its feet.
   // Keep the continuous slopes near the lowest credible support and the separate feet on that plane.
   const raw = new Int32Array(traced.length).fill(-1);
+  const kept: { start: number; end: number }[] = [];
   let first = traced.length, last = -1, count = 0;
   for (const { start, end, bottom } of segments) {
     if (deepest - bottom > scale * 0.18) continue;
     raw.set(traced.subarray(start, end), start);
+    kept.push({ start, end });
     first = Math.min(first, start);
     last = Math.max(last, end - 1);
     count += end - start;
   }
-  return count >= Math.max(5, scale * 0.05) ? { raw, first, last } : null;
+  return count >= Math.max(5, scale * 0.05) ? { raw, kept, first, last } : null;
 }
 
 function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
@@ -84,7 +100,7 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
   }
   const supports = groundSupports(traced, scale);
   if (!supports) return null;
-  const { raw, first, last } = supports;
+  const { raw, kept, first, last } = supports;
 
   // The diffuse shadow bridges the gaps between feet. The contact shadow stays at the nearest foot.
   const prefix = new Float64Array(box.width + 1);
@@ -107,41 +123,72 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
     const hi = Math.min(last + 1, x + radius + 1);
     curve[x] = (prefix[hi]! - prefix[lo]!) / (hi - lo);
   }
-  return { raw, curve, nearest, first, last, x: roi.x + box.x, scale };
+  return { raw, curve, nearest, segments: kept, first, last, x: roi.x + box.x, scale };
 }
 
-function sampleBackdrop(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>): Rgb | null {
+interface FloorEnvironment {
+  readonly backdrop: Rgb;
+  readonly clippedFraction: number;
+  readonly ambientTint: readonly [number, number, number];
+}
+
+function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>): FloorEnvironment | null {
   const samples: [number[], number[], number[]] = [[], [], []];
+  const linSamples: { y: number; r: number; g: number; b: number }[] = [];
+  let clipped = 0;
   const stride = Math.max(1, Math.floor((base.last - base.first) / 40));
   for (let x = base.first; x <= base.last; x += stride) {
     if (base.raw[x]! < 0) continue;
-    for (const fraction of [0.045, 0.09]) {
-      const y = base.raw[x]! + Math.max(2, Math.round(base.scale * fraction));
+    for (const fraction of [0.06, 0.12, 0.18]) {
+      const y = base.raw[x]! + Math.max(3, Math.round(base.scale * fraction));
       if (y >= image.height) continue;
       const p = (y * image.width + base.x + x) * 4;
       if (image.data[p + 3] !== 255) continue;
-      samples[0].push(image.data[p]!);
-      samples[1].push(image.data[p + 1]!);
-      samples[2].push(image.data[p + 2]!);
+      const r = image.data[p]!, g = image.data[p + 1]!, b = image.data[p + 2]!;
+      samples[0].push(r);
+      samples[1].push(g);
+      samples[2].push(b);
+      if (Math.min(r, g, b) >= 253) clipped++;
+      const lr = SRGB8_TO_LINEAR[r]!, lg = SRGB8_TO_LINEAR[g]!, lb = SRGB8_TO_LINEAR[b]!;
+      linSamples.push({ y: LUMA_R * lr + LUMA_G * lg + LUMA_B * lb, r: lr, g: lg, b: lb });
     }
   }
   const count = samples[0].length;
   if (count < 8) return null;
   const channels = samples.map(channel => {
-    channel.sort((a, b) => a - b);
-    const low = channel[Math.floor(count * 0.25)]!;
-    const high = channel[Math.floor(count * 0.75)]!;
+    const sorted = channel.slice().sort((a, b) => a - b);
+    const low = sorted[Math.floor(count * 0.25)]!;
+    const high = sorted[Math.floor(count * 0.75)]!;
     return low >= LIGHT_FLOOR && high - low <= BACKDROP_TOLERANCE ? high : null;
   });
   const [red, green, blue] = channels;
-  return red != null && green != null && blue != null ? [red, green, blue] : null;
+  if (red == null || green == null || blue == null) return null;
+
+  // Sample ambient shadow chromaticity C_sh when existing floor shading provides lit vs shaded contrast.
+  let ambientTint: readonly [number, number, number] = [1, 1, 1];
+  if (linSamples.length >= 16) {
+    linSamples.sort((a, b) => a.y - b.y);
+    const band = Math.max(4, Math.floor(linSamples.length * 0.2));
+    const darkMid = linSamples[Math.floor(band * 0.5)]!;
+    const litMid = linSamples[linSamples.length - 1 - Math.floor(band * 0.5)]!;
+    if (litMid.y - darkMid.y >= 0.025) {
+      const attR = 1 - Math.max(0.05, Math.min(0.99, darkMid.r / Math.max(litMid.r, 1e-4)));
+      const attG = 1 - Math.max(0.05, Math.min(0.99, darkMid.g / Math.max(litMid.g, 1e-4)));
+      const attB = 1 - Math.max(0.05, Math.min(0.99, darkMid.b / Math.max(litMid.b, 1e-4)));
+      const denom = LUMA_R * attR + LUMA_G * attG + LUMA_B * attB;
+      if (denom > 1e-4) {
+        const wr = Math.max(0.75, Math.min(1.25, attR / denom));
+        const wg = Math.max(0.75, Math.min(1.25, attG / denom));
+        const wb = Math.max(0.75, Math.min(1.25, attB / denom));
+        const norm = LUMA_R * wr + LUMA_G * wg + LUMA_B * wb;
+        ambientTint = [wr / norm, wg / norm, wb / norm];
+      }
+    }
+  }
+  return { backdrop: [red, green, blue], clippedFraction: clipped / count, ambientTint };
 }
 
-function gaussian(distance: number): number {
-  return distance > 3.5 || distance < -3.5 ? 0 : Math.exp(-0.5 * distance * distance);
-}
-
-/** Darkens measured floor pixels around the product's lower silhouette on the current photo grid. */
+/** Darkens measured floor pixels around the product's lower silhouette using a two-component linear-light shadow model. */
 export function renderStudioShadowPatch(
   source: Extract<Source, { op: string }>,
   crop: RgbCrop,
@@ -155,30 +202,39 @@ export function renderStudioShadowPatch(
   if (!subject) throw refuse();
   const base = baseContour(subject.alpha, subject.roi, image.height);
   if (!base) throw refuse();
-  const backdrop = sampleBackdrop(image, base);
-  if (!backdrop) throw refuse();
+  const env = sampleFloorEnvironment(image, base);
+  if (!env) throw refuse();
+  const { backdrop, clippedFraction, ambientTint } = env;
 
   const { light, strength } = (source.params ?? {}) as { light?: string; strength?: number };
   const power = typeof strength === 'number' && Number.isFinite(strength)
     ? Math.max(0.1, Math.min(1, strength)) : GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS.strength;
-  const shift = light === 'front-left' ? 0.07 : light === 'front-right' ? -0.07 : 0;
-  const contactY = Math.max(1.2, base.scale * 0.012);
-  const contactX = Math.max(1.2, base.scale * 0.018);
-  const dropY = Math.max(2.5, base.scale * 0.036);
-  const dropX = Math.max(2.5, base.scale * 0.06);
-  const dropOffsetY = dropY * 0.85;
-  const dropOffsetX = shift * base.scale;
+  // Two-component linear-light model: tight 0-4 px foot-contact AO plus perspective-sheared cast
+  // shadow with distance-linear penumbra sigma(d) = sigma_0 + k*d.
+  const shearX = light === 'front-left' ? 0.55 : light === 'front-right' ? -0.55 : 0;
+  const sigmaAoY = Math.max(1.4, Math.min(3.8, base.scale * 0.025));
+  const sigmaAoX = Math.max(1.8, Math.min(5.2, base.scale * 0.035));
+  const castLen = Math.max(6.5, Math.min(20.0, base.scale * 0.125));
+  const sigma0 = Math.max(1.6, Math.min(4.0, base.scale * 0.024));
+  const kPen = 0.28;
+  const maxCastY = Math.ceil(2.6 * castLen);
+  const maxSigma = sigma0 + kPen * maxCastY;
+  const maxShear = Math.abs(shearX) * maxCastY;
+  const sweepEv = clippedFraction >= 0.55 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.55) / 0.25) : 1;
+
   const data = crop.data.slice();
   const { roi } = crop;
-  const firstX = Math.max(0, Math.floor(base.x + base.first - 3.5 * dropX + Math.min(0, dropOffsetX) - roi.x));
-  const endX = Math.min(roi.width, Math.ceil(base.x + base.last + 3.5 * dropX + Math.max(0, dropOffsetX) - roi.x));
+  const padX = Math.ceil(3.5 * maxSigma + maxShear);
+  const firstX = Math.max(0, Math.floor(base.x + base.first - padX - roi.x));
+  const endX = Math.min(roi.width, Math.ceil(base.x + base.last + padX - roi.x));
   let top = image.height, bottom = 0;
   for (let x = base.first; x <= base.last; x++) {
     top = Math.min(top, base.curve[x]!);
     bottom = Math.max(bottom, base.curve[x]!);
   }
-  const firstY = Math.max(0, Math.floor(top + dropOffsetY - 3.5 * dropY) - roi.y);
-  const endY = Math.min(roi.height, Math.ceil(bottom + dropOffsetY + 3.5 * dropY) - roi.y);
+  const padUp = Math.ceil(3.5 * Math.max(sigmaAoY, sigma0));
+  const firstY = Math.max(0, Math.floor(top - padUp) - roi.y);
+  const endY = Math.min(roi.height, Math.ceil(bottom + maxCastY) - roi.y);
   if (firstX >= endX || firstY >= endY) throw refuse();
   const width = endX - firstX;
   const height = endY - firstY;
@@ -187,20 +243,18 @@ export function renderStudioShadowPatch(
   if (protect?.length !== width * height) throw refuse();
   const alpha = new Uint8Array(allowed.length);
   let changed = false;
+  const castSigmaY = 0.62 * castLen;
 
   for (let x = firstX; x < endX; x++) {
     const globalX = roi.x + x;
     const relative = globalX - base.x;
-    const contact = base.nearest[Math.max(base.first, Math.min(base.last, relative))]!;
-    const shifted = relative - dropOffsetX;
-    const drop = Math.max(base.first, Math.min(base.last, Math.round(shifted)));
+    const clampedRel = Math.max(base.first, Math.min(base.last, relative));
+    const contact = base.nearest[clampedRel]!;
     const contactBase = base.curve[contact]!;
-    const dropBase = base.curve[drop]! + dropOffsetY;
-    const contactWeight = 0.26 * gaussian((relative - contact) / contactX);
-    const dropWeight = 0.25 * gaussian((shifted - drop) / dropX);
+    const dxContact = (relative - contact) / sigmaAoX;
     const floor = base.raw[relative] ?? -1;
-    const startY = Math.max(firstY, Math.floor(Math.min(contactBase - 3.5 * contactY, dropBase - 3.5 * dropY)) - roi.y);
-    const stopY = Math.min(endY, Math.ceil(Math.max(contactBase + 3.5 * contactY, dropBase + 3.5 * dropY)) - roi.y);
+    const startY = Math.max(firstY, Math.floor(contactBase - padUp) - roi.y);
+    const stopY = Math.min(endY, Math.ceil(contactBase + maxCastY) - roi.y);
 
     for (let y = startY; y < stopY; y++) {
       const i = y * roi.width + x;
@@ -216,12 +270,41 @@ export function renderStudioShadowPatch(
       const delta = Math.max(Math.abs(red - backdrop[0]), Math.abs(green - backdrop[1]), Math.abs(blue - backdrop[2]));
       if (delta >= BACKDROP_TOLERANCE) continue;
       const floorWeight = Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
-      const contactOpacity = contactWeight * gaussian((globalY - contactBase - 1) / contactY);
-      const dropOpacity = dropWeight * gaussian((globalY - dropBase) / dropY);
-      const lightRemaining = 1 - power * floorWeight * (contactOpacity + dropOpacity);
-      data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * lightRemaining);
-      data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * lightRemaining);
-      data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * lightRemaining);
+
+      const dy = globalY - contactBase;
+      const aboveFeather = dy < 0 ? Math.exp(-0.5 * (dy / sigmaAoY) ** 2) : 1;
+      const dyPos = Math.max(0, dy - 0.5);
+      const aoDistSq = dxContact * dxContact + (dyPos / sigmaAoY) ** 2;
+      const alphaAo = aoDistSq < 12.25 ? power * 0.42 * Math.exp(-0.5 * aoDistSq) * aboveFeather : 0;
+
+      let alphaCast = 0;
+      if (dy >= -2.5 * sigma0 && dy <= maxCastY) {
+        const dCast = Math.max(0, dy);
+        const sigmaD = sigma0 + kPen * dCast;
+        const invDenom = 1 / (SQRT2 * sigmaD);
+        const xSrc = relative - dCast * shearX;
+        let horizCov = 0;
+        for (const seg of base.segments) {
+          const cov = 0.5 * (erfApprox((xSrc - seg.start) * invDenom) - erfApprox((xSrc - seg.end) * invDenom));
+          if (cov > horizCov) horizCov = cov;
+        }
+        if (horizCov > 1e-4) {
+          const castEntry = dy < 0 ? Math.exp(-0.5 * (dy / sigma0) ** 2) : 1;
+          const sigmaY = castSigmaY + 0.12 * dCast;
+          const vertDecay = Math.exp(-0.5 * (dCast / sigmaY) ** 2) * Math.exp(-0.5 * (dCast / (1.05 * castLen)) ** 2);
+          alphaCast = power * 0.38 * horizCov * vertDecay * castEntry;
+        }
+      }
+
+      let combined = 1 - (1 - alphaAo) * (1 - alphaCast);
+      if (sweepEv > 1) {
+        combined = Math.max(0, 1 - sweepEv * (1 - combined));
+      }
+      const eff = floorWeight * combined;
+      if (eff <= 1e-4) continue;
+      data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[0]));
+      data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[1]));
+      data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[2]));
       if (data[p] !== red || data[p + 1] !== green || data[p + 2] !== blue) {
         alpha[i] = coverage;
         changed = true;

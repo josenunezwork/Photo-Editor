@@ -6,14 +6,18 @@ import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, MatteExpr, PartAtlas, PixelRect, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { parseGeneralImageLayerSourceRequest } from '@/lib/automation/generalImage/layerSourceProtocol';
+import * as logoPlacement from '@/lib/automation/generalImage/logoPlacement';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
+import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { deltaE2000Srgb8, srgbLuma709 } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
@@ -23,8 +27,10 @@ import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
 
 const exec = promisify(execFile);
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
-const families = ['surface-graphic-add', 'mark-replace', 'cutout-composite-blend', 'layer-paste-harmonize'] as const;
-const routes = ['assetSource', 'ground-composite', 'studio-shadow', 'match-reference-look', 'masked-tone'] as const;
+const perspective = 'perspective-insertion';
+const legacyFamilies = ['surface-graphic-add', 'mark-replace', 'cutout-composite-blend', 'layer-paste-harmonize'] as const;
+const families = [...legacyFamilies, perspective] as const;
+const routes = ['assetSource', perspective, 'ground-composite', 'studio-shadow', 'match-reference-look', 'masked-tone'] as const;
 type Family = typeof families[number];
 type Route = typeof routes[number];
 type Split = 'fit' | 'test';
@@ -41,6 +47,8 @@ interface Item {
   readonly layout: Readonly<Record<string, Span>>;
   readonly parameters: {
     readonly corners?: readonly Point[];
+    readonly panelCorners?: readonly Point[];
+    readonly edit?: 'surface-graphic-add' | 'mark-replace';
     readonly assetFitBox?: readonly [number, number, number, number];
     readonly exposureEv?: number;
   };
@@ -98,29 +106,43 @@ async function developmentPath(raw: string, newFile = false): Promise<string> {
 
 function readManifest(data: Buffer): Manifest {
   const manifest = JSON.parse(data.toString('utf8')) as Manifest;
+  const perspectiveBank = manifest.cases?.length === 80;
   if (manifest.schema !== 1 || manifest.width !== 320 || manifest.height !== 256
-    || manifest.assetWidth !== 96 || manifest.assetHeight !== 48 || manifest.cases.length !== 160) {
-    throw new Error('Expected the 160-case insertion blend bank.');
+    || manifest.assetWidth !== 96 || manifest.assetHeight !== 48
+    || (!perspectiveBank && manifest.cases?.length !== 160)) {
+    throw new Error('Expected the insertion blend bank or its 80-case perspective extension.');
   }
   const ids = new Set<string>();
   const photoSplits = new Map<string, Split>();
   const counts = new Map<string, number>();
   for (const item of manifest.cases) {
-    if (!/^\d{2}-(surface-graphic-add|mark-replace|cutout-composite-blend|layer-paste-harmonize)-[0-3]$/u.test(item.id)
+    const id = perspectiveBank
+      ? /^\d{2}-perspective-insertion-(surface-graphic-add|mark-replace)-[0-3]$/u
+      : /^\d{2}-(surface-graphic-add|mark-replace|cutout-composite-blend|layer-paste-harmonize)-[0-3]$/u;
+    if (!id.test(item.id)
       || item.file !== `${item.id}.bin` || ids.has(item.id) || !families.includes(item.family)
       || !item.id.includes(item.family) || !['fit', 'test'].includes(item.split)
       || !['vendor', 'native'].includes(item.regime) || !/^[a-f0-9]{64}$/u.test(item.sourceSha256)) {
       throw new Error('Invalid insertion blend case registration.');
+    }
+    if (perspectiveBank) {
+      const { edit, panelCorners, corners } = item.parameters;
+      if (item.family !== perspective || edit !== item.id.split('-').slice(3, -1).join('-')
+        || ![panelCorners, corners].every(quad => quad?.length === 4
+          && quad.every(point => point.length === 2 && point.every(Number.isFinite)))
+        || Object.hasOwn(item.layout, 'oldMark') !== (edit === 'mark-replace')) {
+        throw new Error('Invalid perspective geometry or replacement mask registration.');
+      }
     }
     if (photoSplits.has(item.sourceSha256) && photoSplits.get(item.sourceSha256) !== item.split) {
       throw new Error('An insertion blend source crossed splits.');
     }
     photoSplits.set(item.sourceSha256, item.split);
     ids.add(item.id);
-    const cell = `${item.split}/${item.regime}/${item.family}`;
+    const cell = `${item.split}/${item.regime}/${item.family}/${item.parameters.edit ?? ''}`;
     counts.set(cell, (counts.get(cell) ?? 0) + 1);
   }
-  if (counts.size !== 16 || [...counts.values()].some(count => count !== 10)) {
+  if (counts.size !== (perspectiveBank ? 8 : 16) || [...counts.values()].some(count => count !== 10)) {
     throw new Error('The insertion bank must be balanced by split, size regime and family.');
   }
   return manifest;
@@ -194,6 +216,8 @@ const routeCalls = {
   assetSource: 0, workerRequests: 0, workerPrograms: 0, workerGroundApplied: 0,
   studioShadow: 0, studioLook: 0, toneReferenceReads: 0, maskedTone: 0,
 };
+const perspectiveCalls = { preview: 0, coldNative: 0, surfacePreview: 0, surfaceColdNative: 0,
+  retainedNative: 0, removeOldPreview: 0, removeOldNative: 0 };
 const compute: GeneralImageComputeRunner = {
   available: async () => true,
   cancel: async () => {},
@@ -245,21 +269,25 @@ function percentile95(values: number[]): number | null {
   return values[Math.ceil(.95 * values.length) - 1]!;
 }
 
-function placementError(item: Item, asset: Size): number | null {
-  const { corners, assetFitBox } = item.parameters;
-  if (!corners || !assetFitBox) return null;
-  const [left, top, right, bottom] = assetFitBox;
-  const width = right - left;
-  const height = bottom - top;
-  // The asset Source exposes pixels only. Recover its contain rectangle from
-  // the supplied slot and asset dimensions, without inferring it from RGB.
+function flatPlacement(box: PixelRect, asset: Size) {
+  const { x: left, y: top, width, height } = box;
   const scale = Math.min(width / asset.width, height / asset.height);
   const w = Math.floor(asset.width * scale);
   const h = Math.floor(asset.height * scale);
   const x = left + Math.floor((width - w) / 2);
   const y = top + Math.floor((height - h) / 2);
-  const fitted = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] as const;
+  return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] as const;
+}
+
+function cornerError(corners: readonly Point[], fitted: readonly Point[]) {
   return Math.max(...corners.map(([u, v], i) => Math.hypot(u - fitted[i]![0], v - fitted[i]![1])));
+}
+
+function placementError(item: Item, asset: Size): number | null {
+  const { corners, assetFitBox } = item.parameters;
+  if (!corners || !assetFitBox) return null;
+  const [x, y, right, bottom] = assetFitBox;
+  return cornerError(corners, flatPlacement({ x, y, width: right - x, height: bottom - y }, asset));
 }
 
 function encodedSpill(source: RgbaImage, image: RgbaImage, protect: Uint8Array) {
@@ -282,7 +310,8 @@ function encodedSpill(source: RgbaImage, image: RgbaImage, protect: Uint8Array) 
 function score(
   source: RgbaImage, image: RgbaImage, truth: RgbaImage,
   masks: { allowed: Uint8Array; inside: Uint8Array; protect: Uint8Array | null; halo: Uint8Array | null;
-    shadow: Uint8Array | null; grain: Uint8Array | null },
+    shadow: Uint8Array | null; grain: Uint8Array | null; oldOnly?: Uint8Array },
+  checkEncoded = true,
 ) {
   if (image.data.length !== truth.data.length || image.width !== truth.width || image.height !== truth.height) {
     throw new Error('Candidate changed the truth grid.');
@@ -296,6 +325,8 @@ function score(
   const steps: number[] = [];
   let insideError = 0, inputError = 0, insideCount = 0, haloError = 0, haloCount = 0, shadowError = 0, shadowCount = 0;
   let outsideMax = 0, protectedMax = 0, alphaMax = 0, observedBand = 0, expectedBand = 0;
+  let outsideChangedPixels = 0, protectedChangedPixels = 0;
+  let blankPanelChangedPixels = 0, oldOnlyError = 0, oldOnlyCount = 0;
   const luma = (data: Uint8Array, i: number) => srgbLuma709(data[4 * i]!, data[4 * i + 1]!, data[4 * i + 2]!);
   for (let i = 0; i < allowed.length; i++) {
     const p = 4 * i;
@@ -306,13 +337,25 @@ function score(
     const sourceMax = Math.max(Math.abs(r - base[p]!), Math.abs(g - base[p + 1]!), Math.abs(b - base[p + 2]!));
     const alpha = Math.abs(actual[p + 3]! - base[p + 3]!);
     alphaMax = Math.max(alphaMax, alpha);
-    if (!allowed[i]) outsideMax = Math.max(outsideMax, sourceMax, alpha);
-    if (protect?.[i]) protectedMax = Math.max(protectedMax, sourceMax, alpha);
+    if (!allowed[i]) {
+      outsideMax = Math.max(outsideMax, sourceMax, alpha);
+      outsideChangedPixels += Number(sourceMax > 0 || alpha > 0);
+    }
+    if (protect?.[i]) {
+      protectedMax = Math.max(protectedMax, sourceMax, alpha);
+      protectedChangedPixels += Number(sourceMax > 0 || alpha > 0);
+    }
     if (inside[i]) {
       insideError += abs;
       inputError += Math.abs(base[p]! - tr) + Math.abs(base[p + 1]! - tg) + Math.abs(base[p + 2]! - tb);
       insideCount++;
       deltaE.push(abs ? deltaE2000Srgb8(tr, tg, tb, r, g, b) : 0);
+    } else if (allowed[i] && (sourceMax > 0 || alpha > 0)) {
+      blankPanelChangedPixels++;
+    }
+    if (masks.oldOnly?.[i]) {
+      oldOnlyError += abs;
+      oldOnlyCount++;
     }
     if (halo?.[i]) {
       haloError += dr * dr + dg * dg + db * db;
@@ -344,12 +387,131 @@ function score(
     haloRms: haloCount ? Math.sqrt(haloError / (3 * haloCount)) : null,
     shadowProfileMae: shadowCount ? shadowError / (3 * shadowCount) : null,
     grainRatioError: expectedBand > 0 ? Math.abs(Math.sqrt(observedBand / expectedBand) - 1) : null,
-    encodedBlockProductSpillPx: protect ? encodedSpill(source, image, protect) : null,
+    encodedBlockProductSpillPx: protect && checkEncoded ? encodedSpill(source, image, protect) : null,
     outsideAuthorizedMaxDelta: outsideMax, protectedMaxDelta: protect ? protectedMax : null, alphaMaxDelta: alphaMax,
+    outsideChangedPixels, protectedChangedPixels, blankPanelChangedPixels,
+    oldOnlyRgbMae: oldOnlyCount ? oldOnlyError / (3 * oldOnlyCount) : null,
   };
 }
 
-async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route) {
+async function replayPerspective(item: Item, packet: Packet, size: Size, assetSize: Size, inspectPrefix?: string) {
+  const source = packet.raster('source');
+  const truth = packet.raster('truth');
+  const asset = packet.raster('asset', assetSize);
+  const inputSha256 = digest(source.data);
+  const allowed = packet.mask('authorized');
+  const old = packet.optionalMask('oldMark');
+  const subject = packet.mask('subject');
+  const oldOnly = old?.map((value, i) => subject[i] ? 0 : value);
+  const nativeMasks = { allowed, inside: packet.mask('inside'), protect: packet.mask('protected'),
+    grain: packet.mask('grain'), halo: null, shadow: null, oldOnly };
+  const workingSize = { width: 213, height: 171 };
+  const resize = (image: RgbaImage) => resampleRgbaCatmullRom(image, workingSize.width, workingSize.height);
+  const downMask = (mask: Uint8Array) => Uint8Array.from({ length: workingSize.width * workingSize.height }, (_, i) => {
+    const x = Math.floor((i % workingSize.width + .5) * size.width / workingSize.width);
+    const y = Math.floor((Math.floor(i / workingSize.width) + .5) * size.height / workingSize.height);
+    return mask[y * size.width + x]!;
+  });
+  const working = resize(source);
+  const workingMasks = { allowed: downMask(allowed), inside: downMask(nativeMasks.inside),
+    protect: downMask(nativeMasks.protect), grain: downMask(nativeMasks.grain), halo: null, shadow: null,
+    oldOnly: oldOnly && downMask(oldOnly) };
+  const nativeParts: Record<string, Uint8Array> = { panel: allowed };
+  const workingParts: Record<string, Uint8Array> = { panel: workingMasks.allowed };
+  if (old) {
+    nativeParts['old-mark'] = old;
+    workingParts['old-mark'] = downMask(old);
+  }
+  const atlas: PartAtlas = {
+    workingSize, nativeSize: size, listParts: () => Object.keys(nativeParts),
+    listPicks: () => [], isReliable: ref => 'part' in ref && Object.hasOwn(nativeParts, ref.part),
+    getMask(ref, grid, roi) {
+      if (!('part' in ref)) return null;
+      const native = grid === 'native-roi';
+      const mask = (native ? nativeParts : workingParts)[ref.part];
+      return mask ? cropMask(mask, native ? size.width : workingSize.width, roi) : null;
+    },
+  };
+  const assetId = old ? 'bank-replacement-artwork' : 'bank-supplied-artwork';
+  const program: LayerProgram = {
+    programId: item.id, sourceSha256: inputSha256, steerEpoch: 0, intent: [], queries: [], attempts: [],
+    reframe: null, post: [],
+    pre: [
+      ...(old ? [{ id: 'remove-old', kind: 'patch', where: { part: 'old-mark' },
+        source: { inpaint: 'donor' }, detail: 'none' } as const] : []),
+      { id: 'insert', kind: 'patch', where: { part: 'panel' },
+        source: { asset: assetId, fit: 'contain' }, detail: 'none' },
+    ],
+  };
+  const signal = AbortSignal.timeout(30_000);
+  const corners = item.parameters.corners!;
+  const observations: Partial<Record<'preview' | 'coldNative', { route: 'surface' | 'flat'; cornerError: number }>> = {};
+  const execute = (target: 'preview' | 'native-keep') => {
+    const preview = target === 'preview';
+    const key = preview ? 'preview' : 'coldNative';
+    const run: RunSourceFn = async (op, crop, alpha, ring, stage) => {
+      if (!('asset' in op)) {
+        perspectiveCalls[preview ? 'removeOldPreview' : 'removeOldNative']++;
+        return runSourceWithContext(op, crop, alpha, ring, { fullPhoto: stage?.raster });
+      }
+      perspectiveCalls[key]++;
+      const result = await runSourceWithContext(op, crop, alpha, ring, { resolveAsset: id => id === assetId ? asset : null });
+      const box = maskBoundingBox(alpha, crop.width, crop.height, 1);
+      if (!box) throw new Error(`Empty asset matte for ${item.id}.`);
+      // The same driver runs against main, which has the flat asset source.
+      const panel = logoPlacement.measureSurfacePanel?.(crop, alpha, box);
+      const fitted = panel && logoPlacement.fitSurfaceArtwork?.(asset, panel, 2);
+      if (fitted) {
+        const witness = logoPlacement.paintBrandMark(crop, asset, { kind: 'surface-quad', corners: fitted },
+          { allowed: alpha, surface: { finish: 'print', panel: box } });
+        if (!witness || digest(witness.data) !== digest(result.data)) {
+          throw new Error(`The observed perspective placement did not reproduce the actual source result for ${item.id}.`);
+        }
+        perspectiveCalls[preview ? 'surfacePreview' : 'surfaceColdNative']++;
+      }
+      const local = fitted ? fitted.map(({ x, y }) => [x, y] as const) : flatPlacement(box, asset);
+      const grid = preview ? workingSize : size;
+      const placed = local.map(([x, y]) => [(x + crop.roi.x) * size.width / grid.width,
+        (y + crop.roi.y) * size.height / grid.height] as const);
+      observations[key] = { route: fitted ? 'surface' : 'flat', cornerError: cornerError(corners, placed) };
+      return result;
+    };
+    return executeLayerProgram({ program, atlas, workingSource: working, nativeSource: source,
+      cache: createLayerRenderCache(), target, signal, resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size, alpha: allowed } });
+  };
+  try {
+    const draft = await execute('preview');
+    const retained = buildLayerProgramOperationRaster(draft);
+    perspectiveCalls.retainedNative++;
+    const publication = await renderNativeLayerProgramPublication(source, retained.programSteps!, signal, allowed);
+    const cold = await execute('native-keep');
+    if (!observations.preview || !observations.coldNative) throw new Error(`Asset route did not execute for ${item.id}.`);
+    if (inspectPrefix) {
+      for (const [stage, raster] of Object.entries({ source, truth, preview: draft.raster, kept: publication.after, cold: cold.raster })) {
+        const file = await developmentPath(`${inspectPrefix}-${stage}.png`, true);
+        await writeFile(file, encodeRgba8Png(raster), { flag: 'wx' });
+      }
+    }
+    return {
+      status: 'rendered' as const, inputSha256, observations,
+      preview: score(working, draft.raster, resize(truth), workingMasks, false),
+      native: score(source, publication.after, truth, nativeMasks, false),
+      coldNative: score(source, cold.raster, truth, nativeMasks, false),
+      previewSha256: digest(draft.raster.data), nativeSha256: digest(publication.after.data),
+      coldNativeSha256: digest(cold.raster.data),
+      previewChangedPixels: draft.traces.reduce((sum, trace) => sum + trace.changedPixels, 0),
+      placementCornerPxError: observations.coldNative.cornerError,
+    };
+  } catch (error) {
+    if (!(error instanceof SourceUnavailableError)) throw error;
+    return { status: 'refused' as const, reason: error.message, inputSha256,
+      inputRgbMae: score(source, source, truth, nativeMasks, false).inputRgbMae };
+  }
+}
+
+async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route, inspectPrefix?: string) {
+  if (route === perspective) return replayPerspective(item, packet, size, assetSize, inspectPrefix);
   const source = packet.raster(route === 'studio-shadow' ? 'studio' : 'source', size);
   const inputSha256 = digest(source.data);
   const truth = packet.raster('truth', size);
@@ -449,7 +611,9 @@ async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, r
 }
 
 type Result = Awaited<ReturnType<typeof replay>>;
-type Row = Result & Pick<Item, 'id' | 'family' | 'split' | 'regime' | 'sourceSha256'> & { route: Route };
+type Row = Result & Pick<Item, 'id' | 'family' | 'split' | 'regime' | 'sourceSha256'> & {
+  route: Route; edit?: Item['parameters']['edit'];
+};
 
 function mean(values: (number | null)[]) {
   const measured = values.filter((value): value is number => value !== null);
@@ -459,7 +623,7 @@ function mean(values: (number | null)[]) {
 function summary(rows: readonly Row[]) {
   const grouped = new Map<string, Row[]>();
   for (const row of rows) {
-    const key = `${row.split}/${row.family}/${row.route}`;
+    const key = `${row.split}/${row.edit ?? row.family}/${row.route}`;
     const group = grouped.get(key) ?? [];
     group.push(row);
     grouped.set(key, group);
@@ -473,17 +637,25 @@ function summary(rows: readonly Row[]) {
       inputMae: mean(group.map(row => row.status === 'refused' ? row.inputRgbMae : row.preview.inputRgbMae)),
       previewMae: mean(rendered.map(row => row.preview.insideRgbMae)),
       nativeMae: mean(rendered.map(row => row.native.insideRgbMae)),
+      ...(first.edit ? {
+        edit: first.edit, nativeDeltaE00P95Mean: mean(rendered.map(row => row.native.insideDeltaE00P95)),
+        nativeDeltaE00P95Max: rendered.length ? Math.max(...rendered.map(row => row.native.insideDeltaE00P95 ?? 0)) : null,
+        coldNativeMae: mean(rendered.map(row => 'coldNative' in row ? row.coldNative.insideRgbMae : null)),
+        maxPlacementCornerPx: rendered.length ? Math.max(...rendered.map(row => row.placementCornerPxError ?? 0)) : null,
+      } : {}),
       maxOutside: rendered.length ? Math.max(...rendered.flatMap(row => [
         row.preview.outsideAuthorizedMaxDelta, row.native.outsideAuthorizedMaxDelta,
       ])) : null,
-      previewNativeDigestMatches: rendered.filter(row => row.previewSha256 === row.nativeSha256).length,
+      ...(!first.edit ? { previewNativeDigestMatches: rendered.filter(row => row.previewSha256 === row.nativeSha256).length } : {}),
     };
   }).sort((a, b) => `${a.split}${a.family}${a.route}`.localeCompare(`${b.split}${b.family}${b.route}`));
 }
 
 async function main() {
-  const [bankArg, receiptArg, ...extra] = process.argv.slice(2);
-  if (!bankArg || !receiptArg || extra.length) throw new Error('Supply the insertion bank directory and receipt path.');
+  const [bankArg, receiptArg, inspectFlag, inspectId, ...extra] = process.argv.slice(2);
+  if (!bankArg || !receiptArg || extra.length || (inspectFlag !== undefined && (inspectFlag !== '--inspect' || !inspectId))) {
+    throw new Error('Supply the insertion bank directory and receipt path, optionally followed by --inspect <perspective case ID>.');
+  }
   const bank = await developmentPath(bankArg);
   const receipt = await developmentPath(receiptArg, true);
   if (dirname(receipt) === bank && /^(?:manifest\.json|.+\.bin)$/u.test(receipt.split(sep).at(-1)!)) {
@@ -493,6 +665,9 @@ async function main() {
   if (manifestPath !== join(bank, 'manifest.json')) throw new Error('Manifest escaped the insertion bank.');
   const manifestBytes = await readFile(manifestPath);
   const manifest = readManifest(manifestBytes);
+  if (inspectId && !manifest.cases.some(item => item.id === inspectId && item.family === perspective)) {
+    throw new Error('The inspection case must be a registered perspective input.');
+  }
   const repo = resolve(import.meta.dirname, '../..');
   const git = async (args: string[]) => (await exec('git', args, { cwd: repo })).stdout.trim();
   const head = await git(['rev-parse', 'HEAD']);
@@ -510,26 +685,28 @@ async function main() {
     const bytes = await readFile(file);
     const packet = openPacket(bytes, item, size);
     const primary = item.family === 'cutout-composite-blend' ? 'ground-composite'
-      : item.family === 'layer-paste-harmonize' ? 'match-reference-look' : 'assetSource';
+      : item.family === 'layer-paste-harmonize' ? 'match-reference-look'
+        : item.family === perspective ? perspective : 'assetSource';
     const caseRoutes: Route[] = item.family === 'cutout-composite-blend' ? [primary, 'studio-shadow']
       : item.family === 'layer-paste-harmonize' ? [primary, 'masked-tone'] : [primary];
     const { id, family, split, regime, sourceSha256 } = item;
     for (const route of caseRoutes) {
-      const result = await replay(item, packet, size, assetSize, route);
+      const result = await replay(item, packet, size, assetSize, route,
+        inspectId === item.id ? `${receipt}-${item.id}` : undefined);
       if (digest(packet.raster(route === 'studio-shadow' ? 'studio' : 'source').data) !== result.inputSha256
         || digest(bytes) !== item.sha256) throw new Error(`Replay mutated the saved input for ${id}.`);
-      rows.push({ id, family, split, regime, sourceSha256, route, ...result });
+      rows.push({ id, family, split, regime, sourceSha256, route, edit: item.parameters.edit, ...result });
     }
   }
   const table = summary(rows);
   const label = engineDiff ? 'candidate' : 'main';
   console.log(`${label} ${label === 'main' ? mainRevision : head}, bank ${digest(manifestBytes)}`);
   console.table(table);
-  console.log(JSON.stringify({ routeCalls, paths: pathCounts }));
+  console.log(JSON.stringify({ routeCalls, perspectiveCalls, paths: pathCounts }));
   await writeFile(receipt, JSON.stringify({
     schema: 1, label, head, mainRevision, engineDiff: engineDiff ? engineDiff.split('\n') : [],
     bankSha256: digest(manifestBytes), workerHelperSha256: GENERAL_IMAGE_HOST_PYTHON_SHA256,
-    routeCalls, paths: pathCounts, table, rows,
+    routeCalls, perspectiveCalls, paths: pathCounts, table, rows,
   }, null, 2) + '\n', { flag: 'wx' });
 }
 

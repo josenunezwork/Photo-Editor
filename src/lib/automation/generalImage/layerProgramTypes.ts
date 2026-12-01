@@ -361,11 +361,20 @@ export interface PartAtlas {
   getGridCell?(row: number, col: number, gridId?: string): PartGridCell | null;
 }
 
+export interface SurfaceAssetReplay {
+  readonly asset: RgbaImage;
+  readonly finish: 'print' | 'decal';
+  readonly insetPx: number;
+}
+
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
 export interface RgbCrop extends RgbaImage {
   readonly roi: PixelRect;
   readonly seamContinuation?: import('./sources/seamContinuation').SeamContinuation;
   readonly railExtrusion?: import('./sources/railExtrusion').RailExtrusion;
+  readonly surfaceAsset?: SurfaceAssetReplay;
+  readonly matchRingReplay?: true;
+  readonly deviceDonorReplay?: true;
 }
 
 /** Full-frame straight-RGBA raster produced by `render`. */
@@ -390,7 +399,24 @@ export type StandardLayerEdgeReplay =
   | Readonly<{ kind: 'seam'; continuation: NonNullable<RgbCrop['seamContinuation']> }>
   | Readonly<{ kind: 'rail'; extrusion: NonNullable<RgbCrop['railExtrusion']>; excluded: Uint8Array }>
   | Readonly<{ kind: 'smooth-surface'; witness: import('./sources/fillSource').SmoothSurfaceWitness }>
-  | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>;
+  | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>
+  | Readonly<{
+      kind: 'surface-asset';
+      asset: RgbaImage;
+      finish: 'print' | 'decal';
+      insetPx: number;
+      resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
+    }>
+  | Readonly<{
+      kind: 'match-ring';
+      limitAlphaByWriteLimit?: boolean;
+      resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
+    }>
+  | Readonly<{
+      kind: 'device-donor';
+      limitAlphaByWriteLimit?: boolean;
+      resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
+    }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';

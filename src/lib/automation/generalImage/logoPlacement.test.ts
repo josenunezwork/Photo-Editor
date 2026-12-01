@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
-import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot, paintBrandMark, prepareBrandMark,
-  replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
+  measureSurfacePanel, replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 
 function flat(width: number, height: number, rgba: readonly number[]): RgbaImage {
   const data = new Uint8Array(width * height * 4);
@@ -72,6 +72,125 @@ describe('brand mark placement', () => {
       inside(box.x + i % box.width, box.y + Math.floor(i / box.width)) ? 255 : 0);
     const detected = brandMarkInkCorners(box, ink)!;
     expect(Math.max(...detected.map((p, i) => Math.hypot(p.x - corners[i]!.x, p.y - corners[i]!.y)))).toBeLessThan(2);
+  });
+
+  it('fits the four matte crossings at subpixel accuracy for wide and tall planes', () => {
+    const planes: QuadCorners[] = [
+      corners,
+      [{ x: 18.2, y: 21.8 }, { x: 126.4, y: 35.8 }, { x: 118.6, y: 83.4 }, { x: 24.2, y: 97.6 }],
+      [{ x: 40.8, y: 10.2 }, { x: 71.4, y: 15.6 }, { x: 83.6, y: 99.4 }, { x: 33.8, y: 105.1 }],
+      [{ x: 18.3, y: 36.4 }, { x: 1129.7, y: 47.6 }, { x: 1094.2, y: 183.5 }, { x: 62.6, y: 180.3 }],
+    ];
+    let worst = 0;
+    for (const plane of planes) {
+      const box = bounds(plane);
+      const size = { width: box.x + box.width + 3, height: box.y + box.height + 3 };
+      const toPlane = invertHomography(homographyFromUnitSquare(plane)!)!;
+      const mask = Uint8Array.from({ length: size.width * size.height }, (_, i) => {
+        const point = applyHomography(toPlane, { x: i % size.width + 0.5, y: Math.floor(i / size.width) + 0.5 });
+        return point && point.x >= 0 && point.x < 1 && point.y >= 0 && point.y < 1 ? 255 : 0;
+      });
+      const measured = measureSurfacePanel(size, mask, box);
+      expect(measured).not.toBeNull();
+      for (const [i, point] of measured!.entries()) worst = Math.max(worst, Math.hypot(point.x - plane[i]!.x, point.y - plane[i]!.y));
+    }
+    expect(worst).toBeLessThanOrEqual(1);
+    console.log(`measureSurfacePanel reached=${planes.length} triggered=${planes.length} cornerMaxPx=${worst.toFixed(3)}`);
+  });
+
+  it('does not interpret a rectangular selection with a clipped corner or a curved footprint as perspective', () => {
+    const size = { width: 120, height: 80 };
+    const box = { x: 10, y: 10, width: 100, height: 60 };
+    let rejected = 0;
+    for (const form of ['excluded corner', 'ellipse']) {
+      const mask = Uint8Array.from({ length: size.width * size.height }, (_, i) => {
+        const x = i % size.width - box.x, y = Math.floor(i / size.width) - box.y;
+        if (x < 0 || y < 0 || x >= box.width || y >= box.height) return 0;
+        const admitted = form === 'ellipse' ? Math.hypot((x - 49.5) / 50, (y - 29.5) / 30) < 1 : x >= 12 || y >= 13;
+        return admitted ? 255 : 0;
+      });
+      expect(measureSurfacePanel(size, mask, box)).toBeNull();
+      rejected++;
+    }
+    console.log(`measureSurfacePanel no-evidence reached=2 triggered=2 adversarialRejected=${rejected}`);
+  });
+
+  it('transfers smooth light and fine substrate grain independently through opaque ink', () => {
+    const box = { x: 8, y: 8, width: 100, height: 60 };
+    const mark = { kind: 'surface-quad', corners: brandMarkBoxCorners(box) } as const;
+    const ink = flat(10, 6, [145, 145, 145, 255]);
+    const source = flat(116, 76, [0, 0, 0, 255]);
+    const allowed = new Uint8Array(source.width * source.height);
+    const clean = source.data.slice();
+    for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) {
+      const p = y * source.width + x;
+      const light = 0.34 + (x - 57.5) * 0.004;
+      const grit = y % 2 ? 0.009 : -0.009;
+      allowed[p] = 255;
+      clean.fill(encodeLinear(light), p * 4, p * 4 + 3);
+      source.data.fill(encodeLinear(light + grit), p * 4, p * 4 + 3);
+    }
+    const paint = (image: RgbaImage, finish: 'print' | 'decal') =>
+      paintBrandMark(image, ink, mark, { allowed, surface: { finish, panel: box } })!.data;
+    const printedSmooth = paint({ ...source, data: clean }, 'print');
+    const printed = paint(source, 'print');
+    const decal = paint(source, 'decal');
+    const plain = paintBrandMark(source, ink, mark, { allowed })!.data;
+    let flatMae = 0, printMae = 0, grainCovariance = 0, count = 0;
+    for (let y = 22; y < 50; y++) for (let x = 23; x < 92; x++) {
+      const p = (y * source.width + x) * 4;
+      const expected = encodeLinear(SRGB8_TO_LINEAR[145]! * (0.34 + (x - 57.5) * 0.004) / 0.34);
+      flatMae += Math.abs(plain[p]! - expected);
+      printMae += Math.abs(printedSmooth[p]! - expected);
+      grainCovariance += (y % 2 ? 1 : -1) * (printed[p]! - printedSmooth[p]!);
+      count++;
+    }
+    const dark = (40 * source.width + 25) * 4, light = (40 * source.width + 90) * 4;
+    expect(printed[dark]).toBeLessThan(decal[dark]!);
+    expect(printed[light]).toBeGreaterThan(decal[light]!);
+    expect(printMae / count).toBeLessThan(1);
+    expect(flatMae / count).toBeGreaterThan(5);
+    expect(grainCovariance / count).toBeGreaterThan(1);
+    console.log(`paintBrandMark pixels=${count} shadingMae=${(flatMae / count).toFixed(3)}→${(printMae / count).toFixed(3)} grainTransfer=${(grainCovariance / count).toFixed(3)}`);
+  });
+
+  it('keeps fine dark-metal texture from being amplified by light ink', () => {
+    const width = 64, height = 48;
+    const source = flat(width, height, [0, 0, 0, 255]);
+    const asset = flat(16, 12, [190, 190, 190, 255]);
+    const panel = { x: 0, y: 0, width, height };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      source.data.fill(encodeLinear(0.034 + (y % 2 ? 0.014 : -0.014)), i, i + 3);
+    }
+    const finish = paintBrandMark(source, asset, { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+      allowed: new Uint8Array(width * height).fill(255), surface: { finish: 'print', panel },
+    })!;
+    const dark = finish.data[(22 * width + 30) * 4]!, light = finish.data[(23 * width + 30) * 4]!;
+    expect(light - dark).toBeGreaterThan(2);
+    expect(light - dark).toBeLessThan(8);
+    expect((dark + light) / 2).toBeCloseTo(190, 0);
+  });
+
+  it('preserves bright highlight radiance on anti-aliased surface edges without premature pre-alpha clipping', () => {
+    const width = 96, height = 64;
+    const panel = { x: 4, y: 4, width: 88, height: 56 };
+    const source = flat(width, height, [40, 40, 40, 255]);
+    const allowed = new Uint8Array(width * height);
+    for (let y = panel.y; y < panel.y + panel.height; y++) for (let x = panel.x; x < panel.x + panel.width; x++) {
+      allowed[y * width + x] = 255;
+      // Bright specular band on the right creates shade > 2 over dark panel mean.
+      const lumaVal = x > 56 ? 0.5 : 0.03;
+      source.data.fill(encodeLinear(lumaVal), (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+    const asset = flat(24, 16, [220, 220, 220, 128]);
+    const out = paintBrandMark(source, asset, { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+      allowed, surface: { finish: 'print', panel },
+    })!;
+    // At x = 75 (deep in highlight, shade > 2.5, bg = 0.5, alpha ≈ 0.5),
+    // unclipped linear radiance 0.5*0.5 + 0.72*2.5*0.5 saturates at 255, whereas pre-clamping caps near 225.
+    const highlightSample = out.data[(32 * width + 75) * 4]!;
+    expect(highlightSample).toBeGreaterThan(245);
   });
 
   it('keeps a horizontal wordmark level when its trademark is the only right-edge ink', () => {
