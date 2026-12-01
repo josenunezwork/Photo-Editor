@@ -413,10 +413,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         .toBe(mode === 'agentic' ? 'agent-image-task' : 'project-method-contracts');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodLocalOperations.ts', mode))
         .toBe('agent-set-pixels');
+      // The bridge reads the method job and command contracts during startup.
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/projectMethodTypes.ts', mode))
-        .toBeUndefined();
+        .toBe('AutomationRoot');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/recipe/localMethodCommand.ts', mode))
-        .toBeUndefined();
+        .toBe('AutomationRoot');
     }
   });
 
@@ -1062,6 +1063,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/discovery.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/glassContentsIntent.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/localFrameRequest.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/markedSpotHealContract.ts': ['AutomationRoot', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodCapabilitySessions.ts': ['project-method', 'agent-image-task'],
