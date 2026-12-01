@@ -1462,7 +1462,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       detail: competed.winner.proposal.detail,
                     });
                     const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
-                    const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
+                    const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
                     cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
@@ -1492,8 +1492,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
-                  runSource: (source, crop, alpha, band, prefixStage) =>
-                    runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
+                  runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'cacheKey'>>(
+                    (source, crop, alpha, band, prefixStage) =>
+                      runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
+                    { cacheKey: runSource.cacheKey },
+                  ),
                   userPermissionMask: sectionPermissionMask,
                   writePermissionMask,
                   signal,

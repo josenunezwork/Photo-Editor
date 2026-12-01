@@ -1,6 +1,7 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { MatteExpr, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import type { ScenePart } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { SourceExecutionContext } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageWorkerLayerSourceKind } from '@/lib/automation/generalImage/layerSourceProtocol';
@@ -28,7 +29,12 @@ interface ProgramWorkerSources {
 }
 
 export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorkerPort, input: ProgramWorkerSources): RunSourceFn {
-  return (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage)(src, crop, matte, ring);
+  const run: RunSourceFn = (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage)(src, crop, matte, ring);
+  const { sceneModel } = input;
+  if (!sceneModel || !worker.runLayerSource || !input.layerSources.includes('donor')) return run;
+  return Object.assign(run, {
+    cacheKey: (src: Parameters<RunSourceFn>[0]) => 'inpaint' in src && src.inpaint === 'donor' ? donorReadCacheKey(sceneModel) : undefined,
+  });
 }
 
 export function resolveProgramUpscaler(upscale?: GeneralImageUpscaler): GeneralImageUpscaler | undefined {
@@ -47,6 +53,24 @@ function namesPositiveMattePart(where: MatteExpr, name: string, pick: number | n
 }
 
 const DONOR_COMPETING_MARK_KINDS = ['text', 'mark', 'label', 'logo'] as const;
+const donorPartIdentities = new WeakMap<ScenePart, number>();
+let nextDonorPartIdentity = 0;
+
+function groundedDonorParts(scene: SceneModel): readonly ScenePart[] {
+  return DONOR_COMPETING_MARK_KINDS.flatMap(kind => scene.getPartsByKind(kind)).filter(part => !part.unreliable);
+}
+
+function donorReadCacheKey(scene: SceneModel): string {
+  // A newly grounded mark can invalidate donor pixels even when the destination matte is byte-identical.
+  return groundedDonorParts(scene).map(part => {
+    let identity = donorPartIdentities.get(part);
+    if (identity === undefined) {
+      identity = ++nextDonorPartIdentity;
+      donorPartIdentities.set(part, identity);
+    }
+    return identity;
+  }).join(',');
+}
 
 function groundedDonorExclusion(
   scene: SceneModel,
@@ -58,13 +82,13 @@ function groundedDonorExclusion(
   const grid = stage?.grid ?? 'working';
   const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
   if (size.width !== photo.width || size.height !== photo.height) return undefined;
-  const marks = DONOR_COMPETING_MARK_KINDS.flatMap(kind => scene.getPartsByKind(kind)).filter(part => !part.unreliable);
+  const marks = groundedDonorParts(scene);
   const targetMasks = new Set(marks.filter(part => stage?.where
     && namesPositiveMattePart(stage.where, part.name, scene.getPickForPart(part.name)))
-    .map(part => part.mask.maskSha256));
+    .map(part => part.mask));
   let excluded: Uint8Array | undefined;
   for (const part of marks) {
-    if (targetMasks.has(part.mask.maskSha256)) continue;
+    if (targetMasks.has(part.mask)) continue;
     const ref = { part: part.name };
     // The grounded ink or object footprint avoids treating the target's cleanup collar as a source defect.
     const mask = atlas.getMarkCore?.(ref, grid) ?? (part.provenance === 'derived' ? null : atlas.getMask(ref, grid));

@@ -648,7 +648,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       source, workingBytes: working.data, nativeSize, assets: [source], layerSources: ['donor'], sceneModel: scene,
       taskId: 'donor-read-exclusion', signal: new AbortController().signal, dispatchGenerativeSource: vi.fn(),
     });
-    const execution = await executeLayerProgram({
+    const cache = createLayerRenderCache();
+    const render = () => executeLayerProgram({
       program: {
         programId: 'donor-read-exclusion', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
         intent: [{ id: 'remove', say: 'Remove the target sticker.', layerId: 'remove' }],
@@ -656,9 +657,10 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
         pre: [{ id: 'remove', kind: 'patch', where: { pick: scene.getPickForPart(selected.name)! }, protect: { part: 'adjacent-ink' },
           source: { inpaint: 'donor' }, detail: 'none' }],
       },
-      atlas: scene.toPartAtlas(), cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+      atlas: scene.toPartAtlas(), cache, target: 'preview', workingSource: working,
       resolveMatte: adaptResolveMatteForRunner(), runSource,
     });
+    const execution = await render();
     expect(wire).toHaveBeenCalledTimes(1);
     expect(experiment).toHaveBeenCalledTimes(1);
     const req = wire.mock.calls[0]![0];
@@ -694,6 +696,16 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     };
     verify(working, execution.raster, 1);
     verify(native, kept, 2);
+
+    await render();
+    expect(wire).toHaveBeenCalledTimes(1);
+    const lateMark = { x: 182, y: 4, width: 4, height: 4 };
+    register('late-mark', 'mark', lateMark);
+    await render();
+    expect(wire).toHaveBeenCalledTimes(2);
+    const updated = wire.mock.calls[1]![0];
+    if (updated.kind !== 'donor') throw new Error('Expected a donor request.');
+    expect(Buffer.from(updated.donorExclusion8Base64!, 'base64')[lateMark.y * size.width + lateMark.x]).toBe(255);
   });
 
   it.each([false, true])('executes real recolorToTarget.py via /v1/layer-source with reframe=%s and preserves outside pixels exactly', async reframed => {

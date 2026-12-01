@@ -524,19 +524,22 @@ export type ResolveMatteFn = (
   confirmation?: MatteGroundingContext,
 ) => ResolvedMatte;
 
-export type RunSourceFn = (
-  source: Source,
-  rgbCrop: RgbCrop,
-  alpha: Uint8Array,
-  ring: Uint8Array,
-  stage?: Readonly<{
-    raster: Raster;
-    atlas: PartAtlas;
-    grid: MatteGrid;
-    frame: import('./framing').GeneralImageRetainedFrame | null;
-    where?: MatteExpr;
-  }>,
-) => RgbCrop | Promise<RgbCrop>;
+export type RunSourceFn = {
+  (
+    source: Source,
+    rgbCrop: RgbCrop,
+    alpha: Uint8Array,
+    ring: Uint8Array,
+    stage?: Readonly<{
+      raster: Raster;
+      atlas: PartAtlas;
+      grid: MatteGrid;
+      frame: import('./framing').GeneralImageRetainedFrame | null;
+      where?: MatteExpr;
+    }>,
+  ): RgbCrop | Promise<RgbCrop>;
+  readonly cacheKey?: (source: Source) => string | undefined;
+};
 
 export type RenderProgramFn = (
   program: LayerProgram,
