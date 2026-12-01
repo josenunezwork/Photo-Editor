@@ -47,4 +47,8 @@ The exploratory native-crop search ran outside the shared test slot. The Vitest 
 - The selected catalogue test file reported `✓ scripts/catalogue/roleProgramParity.test.ts (4 tests | 2 skipped) 336925ms`. Both selected tests matched 30/30 digests. The session restart interrupted the runner's closing summary. The temporary config increased only the two test deadlines.
 - The direct two-folder Vitest run reported `Test Files 1 failed | 186 passed (187)` and `Tests 1 failed | 2435 passed (2436)`. The runtime folder passed 559/559. The worker folder passed 1,876/1,877. `service.layerProgram.process.test.ts` timed out in the user-masked native reframe case at 30 seconds.
 
-The isolated reframe comparison and the fast landing identity check were still waiting for shared test slots when these receipts were recorded.
+The fast landing check completed in 485.35 seconds with an empty allow-list and `94 removal cases. 0 unexpected differences.` It checked 14 retained requests, all 52 v1 cases and all 28 physics v2 cases, with a 16 MP native Keep replay on `v2-native-3`. Each arm executed 97 sandbox requests. Across those three groups, `_removal_surface_faithful_fill` and `_removal_directional_grain` were reached 0/14, 0/52 and 0/28 times. The three recorded candidate worker outcomes were overlay unmixes on `R12-see-through-inventory-caption`, `v2-native-3` and `v2-r12-see-through-inventory-caption`.
+
+A separately added fixture from the named 16 MP development photo used the same Docker image and driver as the guard. It logged `Grain reach ["development-photo-grain-witness", 1, 1, 1]` for one uniform fill, one transfer attempt and one applied transfer. The packed worker returned method 1, with zero exterior writes and zero alpha writes. See [landing identity](identity.json) and [sandbox witness](identity-positive.log).
+
+The isolated reframe comparison was still waiting for a shared test slot when this receipt was updated.
