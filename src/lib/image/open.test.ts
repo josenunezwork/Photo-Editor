@@ -335,6 +335,39 @@ describe('colour-profile notice on open', () => {
 });
 
 describe('hover warmup and progressive document open', () => {
+  it.each([
+    { width: 4, height: 3 },
+    { width: 3, height: 4 },
+  ])('reuses the browser size ($width × $height) when opening a small EXIF WebP', async size => {
+    const imageLoads = vi.fn();
+    vi.stubGlobal('Image', class extends FakeImageElement {
+      override naturalWidth = size.width;
+      override naturalHeight = size.height;
+
+      override set src(value: string) {
+        imageLoads();
+        super.src = value;
+      }
+    });
+    const bitmap = { ...size, close: vi.fn() };
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
+    // A lossless 4 × 3 WebP with orientation 6 in the trailing EXIF chunk.
+    const bytes = Buffer.from('UklGRlIAAABXRUJQVlA4WAoAAAAIAAAAAwAAAgAAVlA4TBEAAAAvA4AAAAdQxuKVpP+BiOh/AABFWElGGgAAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA', 'base64');
+    const file = new File([bytes], 'turned.webp', { type: 'image/webp' });
+    const upload = vi.fn();
+    const uploadPreview = vi.fn();
+
+    const opened = await decodeToDocument(file, resourcesStub(), upload, {
+      progressive: true, uploadPreviewToLayer: uploadPreview,
+    });
+
+    expect(opened.document).toMatchObject(size);
+    expect(opened.document.layers[0]?.size).toEqual({ w: size.width, h: size.height });
+    expect(imageLoads).toHaveBeenCalledOnce();
+    expect(uploadPreview).not.toHaveBeenCalled();
+    expect(upload).toHaveBeenCalledWith(opened.document.layers[0]!.id, bitmap);
+  });
+
   function jpegWithDimensions(width: number, height: number): Uint8Array {
     const bytes = new Uint8Array(15);
     const view = new DataView(bytes.buffer);

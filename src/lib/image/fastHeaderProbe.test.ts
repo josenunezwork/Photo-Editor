@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { parseImageDisplayDimensionsFromPrefix, probeImageDimensionsFast } from './fastHeaderProbe';
+import {
+  parseImageDisplayDimensionsFromPrefix,
+  parseImageMetadataDimensionsFromPrefix,
+  probeImageDimensionsFast,
+  probeImageMetadataDimensionsFast,
+} from './fastHeaderProbe';
 
 function buildExifTiffOrientation(orientation: number, littleEndian: boolean): Uint8Array {
   const bytes = new Uint8Array(26);
@@ -89,7 +94,70 @@ function buildPngHeader(width: number, height: number, orientation: number | nul
   return result;
 }
 
+function buildWebp(orientation: number | null, lossless: boolean, framePadding = 0): Uint8Array<ArrayBuffer> {
+  const width = 400;
+  const height = 300;
+  const frameHeader = new Uint8Array(lossless ? 5 : 10);
+  const view = new DataView(frameHeader.buffer);
+  if (lossless) {
+    frameHeader[0] = 0x2f;
+    view.setUint32(1, (width - 1) | ((height - 1) << 14), true);
+  } else {
+    frameHeader.set([0x9d, 0x01, 0x2a], 3);
+    view.setUint16(6, width, true);
+    view.setUint16(8, height, true);
+  }
+  const canvas = Uint8Array.of(0x08, 0, 0, 0, (width - 1) & 0xff, (width - 1) >> 8, 0,
+    (height - 1) & 0xff, (height - 1) >> 8, 0);
+  const frame = new Uint8Array(frameHeader.length + framePadding);
+  frame.set(frameHeader);
+  const imageChunk = [lossless ? 'VP8L' : 'VP8 ', frame] as const;
+  const chunks = orientation === null ? [imageChunk] : [
+    ['VP8X', canvas] as const,
+    imageChunk,
+    ['EXIF', buildExifTiffOrientation(orientation, true)] as const,
+  ];
+  const size = 12 + chunks.reduce((total, [, payload]) => total + 8 + payload.length + (payload.length % 2), 0);
+  const bytes = new Uint8Array(size);
+  const riff = new DataView(bytes.buffer);
+  bytes.set([0x52, 0x49, 0x46, 0x46], 0);
+  riff.setUint32(4, size - 8, true);
+  bytes.set([0x57, 0x45, 0x42, 0x50], 8);
+  let offset = 12;
+  for (const [type, payload] of chunks) {
+    bytes.set(Array.from(type, character => character.charCodeAt(0)), offset);
+    riff.setUint32(offset + 4, payload.length, true);
+    bytes.set(payload, offset + 8);
+    offset += 8 + payload.length + (payload.length % 2);
+  }
+  return bytes;
+}
+
 describe('fastHeaderProbe', () => {
+  describe.each([false, true])('WebP (lossless: %s)', lossless => {
+    it.each([5, 6, 7, 8])('defers EXIF orientation %i to the browser decoder', orientation => {
+      const header = buildWebp(orientation, lossless);
+      expect(parseImageDisplayDimensionsFromPrefix(header)).toBeNull();
+      expect(parseImageMetadataDimensionsFromPrefix(header)).toEqual({ width: 300, height: 400 });
+    });
+
+    it.each([null, 1, 2, 3, 4])('reports the canvas size for EXIF orientation %s', orientation => {
+      expect(parseImageDisplayDimensionsFromPrefix(buildWebp(orientation, lossless))).toEqual({ width: 400, height: 300 });
+    });
+  });
+
+  it('separates display and dimension-limit probes for a tagged WebP Blob', async () => {
+    const blob = new Blob([buildWebp(6, false)], { type: 'image/webp' });
+    expect(await probeImageDimensionsFast(blob)).toBeNull();
+    expect(await probeImageMetadataDimensionsFast(blob)).toEqual({ width: 300, height: 400 });
+  });
+
+  it('does not infer display dimensions when WebP EXIF lies past the bounded prefix', async () => {
+    const blob = new Blob([buildWebp(6, true, 512 * 1024)], { type: 'image/webp' });
+    expect(await probeImageDimensionsFast(blob)).toBeNull();
+    expect(await probeImageMetadataDimensionsFast(blob)).toBeNull();
+  });
+
   it('parses JPEG display dimensions and swaps axes for EXIF orientations 5..8', async () => {
     const unrotated = buildJpegWithExif(8000, 6000, 1);
     expect(parseImageDisplayDimensionsFromPrefix(unrotated)).toEqual({ width: 8000, height: 6000 });
