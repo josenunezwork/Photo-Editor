@@ -5,7 +5,15 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import {
+  generalImageFrameMarginPixels,
+  generalImageFramePreviewSize,
+  layerPhotoReframeSize,
+  layerPhotoReframeUsesWorkingGrid,
+  parseGeneralImageFrameTransform,
+  planGeneralImageExpansion,
+  type GeneralImageRetainedFrame,
+} from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
@@ -324,17 +332,19 @@ export function computeLayerHash(layer: Layer, matteDigest: string, target: Rend
   });
 }
 
-/** Stable cache key hash for one `ReframeSpec`, optional subject matte digest, and target grid. */
+/** Stable cache key for the resolved reframe, subject matte and preview grid choice. */
 export function computeReframeHash(
   reframe: ReframeSpec,
   subjectMatteDigest: string | null,
   target: RenderTarget,
+  workingGrid = false,
 ): string {
   return canonicalJson({
     v: 1,
     target,
     reframe,
     subjectMatteDigest,
+    ...(workingGrid ? { workingGrid } : {}),
   });
 }
 
@@ -467,10 +477,9 @@ function planLayerSubjectFrame(
   native: Size,
 ) {
   const sourceSize: Size = { width: source.width, height: source.height };
-  const requestedSize = subjectFrameSize(reframe, native);
-  const outputSize = target === 'preview'
-    ? subjectFrameSize(reframe, sourceSize, true)
-    : requestedSize;
+  const requestedSize = layerPhotoReframeSize(reframe, native);
+  const outputSize = layerPhotoReframeOutput(reframe, sourceSize, requestedSize, target);
+  if (!outputSize) throw new Error('Could not plan subject frame for requested dimensions.');
 
   const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
   const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
@@ -545,22 +554,21 @@ function planLayerSubjectFrame(
   };
 }
 
-function subjectFrameSize(reframe: Extract<ReframeSpec, { kind: 'frame' }>, basis: Size, preview = false): Size {
-  const short = Math.min(basis.width, basis.height);
-  const size = reframe.width > 0 && reframe.height > 0 ? { width: reframe.width, height: reframe.height }
-    : reframe.square ? { width: short, height: short } : { width: basis.width, height: basis.height };
-  return preview ? generalImageFramePreviewSize(size) ?? size : size;
+function layerPhotoReframeOutput(
+  reframe: Extract<ReframeSpec, { kind: 'frame' | 'straighten' }>, source: Size, requested: Size, target: RenderTarget,
+): Size | null {
+  const preview = generalImageFramePreviewSize(requested);
+  if (!preview) return null;
+  if (target === 'native-keep') return requested;
+  return layerPhotoReframeUsesWorkingGrid(reframe, source) ? source : preview;
 }
 
 function planLayerStraightenFrame(
   source: Size, reframe: Extract<ReframeSpec, { kind: 'straighten' }>, target: RenderTarget, native: Size,
 ): GeneralImageRetainedFrame | null {
-  const requestedSize = {
-    width: reframe.width || native.width,
-    height: reframe.height || native.height,
-  };
-  const previewSize = { width: reframe.width || source.width, height: reframe.height || source.height };
-  const output = target === 'preview' ? generalImageFramePreviewSize(previewSize) ?? previewSize : requestedSize;
+  const requestedSize = layerPhotoReframeSize(reframe, native);
+  const output = layerPhotoReframeOutput(reframe, source, requestedSize, target);
+  if (!output) return null;
   const transform = planGeneralImageFrame(source, output,
     { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
     null, target === 'native-keep');
@@ -1215,12 +1223,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
     const spec = program.reframe;
+    const expansion = spec.kind === 'frame' && spec.expand;
     const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
-      : spec.kind === 'straighten' ? { ...spec, width: spec.width || atlas.nativeSize.width, height: spec.height || atlas.nativeSize.height }
-      : spec.expand ? spec
-      : { ...spec, ...subjectFrameSize(spec, atlas.nativeSize) };
+      : expansion ? spec : { ...spec, ...layerPhotoReframeSize(spec, atlas.nativeSize) };
+    const workingGrid = target === 'preview' && spec.kind !== 'upscale' && !expansion
+      && layerPhotoReframeUsesWorkingGrid(spec, preReframe);
     const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
-    const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target);
+    const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid);
     const reframeHash = model ? `${baseHash}:model` : baseHash;
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
