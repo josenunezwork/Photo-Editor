@@ -121,6 +121,45 @@ describe('native composite product protection', () => {
     expect(execution.traces[0]?.changedPixels).toBeGreaterThan(0);
   });
 
+  it.each([
+    ['Brighten the product without changing the floor shadow.', 'grade'],
+    ['Previous request: Blend the product into the room.\nFollow-up: Make the product brighter.', 'grade'],
+    ['Match the locker colour to the navy swatch.', 'recolor'],
+    ['Clean up the rough edges of the red sticker on the locker.', 'clean'],
+  ])('renders ordinary product edits unchanged by composite wording at preview and native Keep (%s)', async (goal, edit) => {
+    const layer = edit === 'grade' ? { ...program.pre[1]!, where: { part: 'product' } } as const : {
+      id: edit, kind: 'patch', where: { part: edit === 'clean' ? 'mark' : 'product' }, detail: 'none',
+      source: edit === 'clean' ? { fill: 'match-ring' } : { op: 'recolor-surface', params: {} },
+    } as const;
+    const mark = rectangle({ x: 125, y: 70, width: 35, height: 25 });
+    const editAtlas: PartAtlas = {
+      ...atlas,
+      getMask(ref, grid, roi) {
+        const size = grid === 'working' ? workingSize : nativeSize;
+        return 'part' in ref && ref.part === 'mark'
+          ? projectWriteScope(mark, nativeSize, size, roi ?? rect(size))
+          : atlas.getMask(ref, grid, roi);
+      },
+      listParts: () => [...atlas.listParts(), 'mark'],
+    };
+    for (const target of ['preview', 'native-keep'] as const) {
+      const run = (request: string) => executeLayerProgram({
+        program: { ...program, pre: [layer] },
+        atlas: editAtlas, cache: createLayerRenderCache(), target, workingSource: working, nativeSource: native,
+        goal: request, resolveMatte: adaptResolveMatteForRunner(),
+        runSource: (_source, crop) => ({
+          ...crop, data: Uint8Array.from(crop.data, (value, i) => i % 4 === 3 ? value : 60),
+        }),
+      });
+      const control = await run('Apply this edit.');
+      const result = await run(goal);
+      expect(control.traces[0]?.changedPixels).toBeGreaterThan(0);
+      expect(result.traces[0]?.changedPixels).toBe(control.traces[0]?.changedPixels);
+      expect(result.raster.data).toEqual(control.raster.data);
+      expect(result.productInterior).toBeUndefined();
+    }
+  });
+
   it('restores source RGBA at the publication boundary even if a step drops its limit', async () => {
     const execution = await executeLayerProgram({
       program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
