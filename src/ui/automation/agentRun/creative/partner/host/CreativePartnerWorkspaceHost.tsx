@@ -1762,8 +1762,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || readLocalFrameRequest(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
-      if (typeof perspective === 'object' && perspective && (generalImageSessionSetup.get() || generalImageSessionSetup.getOffer())) {
-        setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+      if (perspective && typeof perspective === 'object') {
+        retireInitialRequest();
+        setInstantUnserved(null);
+        setFailure(null);
+        if (generalImageSessionSetup.get() || generalImageSessionSetup.getOffer()) {
+          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        } else {
+          openEngine(input.text);
+        }
         changeDraft({ text: '', context: null });
         return { code: 'accepted' as const };
       }

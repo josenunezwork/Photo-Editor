@@ -18,6 +18,11 @@ const goal = 'Straighten the verticals and brighten the photo.';
 const standalone = 'Straighten the verticals.';
 const toneFirst = 'Brighten the photo, then straighten the verticals.';
 const cropGoal = 'Straighten the verticals, then crop to 201 × 151 pixels.';
+const dropPerspective = 'Keep brightening without straightening the verticals.';
+const reviseTone = 'Keep the existing frame and set a stronger exposure.';
+const replaceCrop = 'Correct the perspective, then crop to 179 × 131 pixels.';
+const cropSteer = { kind: 'perspective', width: 179, height: 131 } as const;
+const regionalSteer = 'Brighten just the shelf and keep the corrected perspective.';
 const perspective = { kind: 'perspective', width: 0, height: 0 } as const;
 
 // Offline planner reply for the compound route. The labelled real scene used for
@@ -75,6 +80,20 @@ async function fixture({ selected = false, invalidTone = null }: { selected?: bo
   };
   const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
     if (request.role === 'critic') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'The requested edit is visible.' });
+    if (request.layerProgram?.mode === 'diff') {
+      const direction = request.layerProgram.steer?.direction;
+      if (direction === replaceCrop) return generalImageTestTurn(request, {
+        kind: 'layer-program-diff', queries: [], removeLayerIds: ['exposure'], upsertPre: [], upsertPost: [],
+        keepReframe: false, reframe: cropSteer, intent: [cropReply.intent[0]], summary: 'Adjusted the perspective crop.',
+      });
+      const drop = direction === dropPerspective;
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-diff', queries: [], removeLayerIds: [], upsertPre: [],
+        upsertPost: [{ ...toneReply.post[0], where: { part: direction === regionalSteer ? 'shelf' : 'whole-photo' },
+          node: { type: 'exposure', params: { exposure: drop ? 0.6 : 0.8 } } }],
+        keepReframe: !drop, reframe: null, intent: [toneReply.intent[1]], summary: 'Adjusted the exposure.',
+      });
+    }
     if (request.goal === cropGoal) return generalImageTestTurn(request, cropReply);
     if (invalidTone === 'missing') return generalImageTestTurn(request, { ...toneReply, intent: toneReply.intent.slice(0, 1), post: [] });
     if (invalidTone === 'regional') return generalImageTestTurn(request, {
@@ -158,7 +177,7 @@ describe('compound perspective planning', () => {
   it('does not call the planner without a model allowance', async () => {
     const { controller, worker, publish, start } = await fixture();
     await start(goal, false, 0);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', candidates: [] });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: PERSPECTIVE_STRAIGHTEN_COPY.plannerRequired, candidates: [] });
     expect(worker.propose).not.toHaveBeenCalled();
     expect(worker.status).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
@@ -170,6 +189,55 @@ describe('compound perspective planning', () => {
     const planner = worker.propose.mock.calls.filter(([request]) => request.role === 'planner');
     expect(planner).toHaveLength(1);
     expect(parseGeneralImageModelRequest(planner[0]![0])).toMatchObject({ goal, shareEvidence: false, previews: [] });
+  });
+
+  it('lets follow-ups retain and then remove perspective without reasserting the initial compound', async () => {
+    const { controller, worker, publish, start, originalDoc } = await fixture();
+    await start(goal);
+    expect(controller.getSnapshot().layerProgram?.reframe).toEqual(perspective);
+    for (const direction of [reviseTone, dropPerspective, reviseTone]) await controller.correct(direction);
+    const diffs = worker.propose.mock.calls.map(([request]) => parseGeneralImageModelRequest(request)?.layerProgram)
+      .filter(context => context?.mode === 'diff');
+    expect(diffs).toHaveLength(3);
+    expect(diffs.map(diff => diff?.currentProgram?.reframe)).toEqual([perspective, perspective, null]);
+    expect(diffs.map(diff => diff?.scene.perspective)).toEqual([true, true, undefined]);
+    for (const diff of diffs) expect(diff?.scene).not.toHaveProperty('perspectiveCompound');
+    expect(controller.getSnapshot().layerProgram).toMatchObject({ reframe: null, post: [{ id: 'exposure' }] });
+    expect(useEditorStore.getState().document).toBe(originalDoc);
+    expect(publish).not.toHaveBeenCalled();
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('admits an explicit replacement compound using the follow-up dimensions', async () => {
+    const { controller, worker, start } = await fixture();
+    await start(goal);
+    await controller.correct(replaceCrop);
+    const diff = worker.propose.mock.calls.find(([request]) => request.layerProgram?.mode === 'diff')?.[0];
+    expect(diff?.layerProgram?.scene.perspectiveCompound).toEqual({ kind: 'output-crop', width: 179, height: 131 });
+    expect(controller.getSnapshot().layerProgram).toMatchObject({ reframe: cropSteer, pre: [], post: [] });
+  });
+
+  it('keeps the existing draft when a follow-up diff adds a regional edit to retained perspective', async () => {
+    const { controller, worker, start, publish } = await fixture();
+    await start(goal);
+    const draftIds = controller.getSnapshot().candidates.map(draft => draft.id);
+    expect(draftIds).toHaveLength(1);
+    await controller.correct(regionalSteer);
+    expect(worker.propose.mock.calls.filter(([request]) => request.layerProgram?.mode === 'diff')).toHaveLength(1);
+    expect(controller.getSnapshot().candidates.map(draft => draft.id)).toEqual(draftIds);
+    expect(controller.getSnapshot().layerProgram?.post).toMatchObject(toneReply.post);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not substitute the old crop for an explicit full-view correction', async () => {
+    const { controller, worker, start } = await fixture();
+    await start(goal);
+    const draftIds = controller.getSnapshot().candidates.map(draft => draft.id);
+    expect(draftIds).toHaveLength(1);
+    await controller.correct('Straighten the verticals without cropping, with transparent padding.');
+    const diff = worker.propose.mock.calls.find(([request]) => request.layerProgram?.mode === 'diff')?.[0];
+    expect(diff?.layerProgram?.scene).not.toHaveProperty('perspective');
+    expect(controller.getSnapshot().candidates.map(draft => draft.id)).toEqual(draftIds);
   });
 
   it.each(['missing', 'regional', 'wrong-side'] as const)('refuses a reply with %s tone', async invalidTone => {

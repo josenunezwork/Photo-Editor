@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
@@ -141,27 +141,22 @@ it.each([
 it.each([
   ['Remove this', 'mark'],
   ['Remove this text', 'text'],
-] as const)('says why the area the person marked was not repaired for “%s”', async (text, target) => {
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+] as const)('says why the area the person marked was not repaired for “%s”', (text, target) => {
   const photoDocument = createBlankDocument(20, 10);
   useEditorStore.setState({ document: photoDocument });
   const mask = new Float32Array(20 * 10).fill(1, 40, 60);
   setAskMarkedArea({ documentId: photoDocument.id, revision: photoDocument.revision, width: 20, height: 10 }, mask);
   try {
-    const description = 'Sharper, +90 %';
-    const initial = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
-    const priorRequest = { ...request, text: 'make it sharper', replyDrafted: true, reply: description };
     const tools = [
       { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
       { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
     ];
-    const clause = { ...checked.brief!.clauses[0]!, wording: text, support: 'unsupported' as const, operation: null };
-    const failure = { ...initial, reply: null, refusal: 'mark-removal-not-isolated' as const,
-      brief: { ...checked.brief!, clauses: [clause] }, viewRevision: initial.viewRevision + 1 };
+    const failure = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'mark-removal-not-isolated' });
     render(<AskExperience {...input(failure)} editorCommands={tools} getEditorCommands={() => tools}
-      messages={[priorRequest, { id: 'area', role: 'user', text, replyDrafted: false }]} />);
+      messages={[{ id: 'area', role: 'user', text, replyDrafted: false }]} />);
     expect(document.querySelector('[data-ask-reply]')?.textContent)
       .toBe(`${ASK_COPY.markedAreaRemovalDeclined} ${ASK_COPY.retouchTools(target, false)}`);
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
   } finally {
     resetAskAreaState();
     useEditorStore.setState({ document: null });

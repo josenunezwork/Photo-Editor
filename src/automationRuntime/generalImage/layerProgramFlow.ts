@@ -19,6 +19,7 @@ import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
 import { warpRetainedFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
+import { perspectiveProgramScopeAllowed, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   describeLayerProgramRejection,
@@ -695,7 +696,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     sourceSha256,
     workingSource,
     nativeSource,
-    scene,
     atlas,
     pace,
     sharePreviews,
@@ -714,6 +714,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     onDraftArrived,
     onVerdict,
   } = input;
+  let scene = input.scene;
+  if (input.steerDirection && scene.perspective) {
+    // The initial compound describes one turn. A later turn can retain the frame, replace it, or drop it.
+    const { perspective: _perspective, perspectiveCompound: _compound, ...facts } = scene;
+    const requested = readPerspectiveStraightenRequest(input.steerDirection);
+    const keepsPerspectiveAvailable = requested === null && input.existingProgram?.reframe?.kind === 'perspective';
+    const compound = requested && typeof requested === 'object' ? requested : null;
+    scene = Object.freeze({ ...facts,
+      ...(keepsPerspectiveAvailable || requested === 'crop' || compound ? { perspective: true as const } : {}),
+      ...(compound ? { perspectiveCompound: compound } : {}),
+    });
+  }
   const groundQuery: PartQueryResolver = userPermissionMask || input.writePermissionMask || personMask
     ? (entry, signal, context) => input.groundQuery(entry, signal, { ...context, hasExternalWriteScope: true })
     : input.groundQuery;
@@ -923,8 +935,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     : input.retainedRecolorGoals?.get(id) ?? input.goal;
   if (program && input.steerDirection) {
     // Try 0-token parametric follow-up first (§3.1).
-    const parametric = tryParametricFollowupDiff(program, input.steerDirection, steerEpoch);
-    if (parametric) {
+    const mentionsPerspectiveGeometry = input.scene.perspective
+      && /\b(?:perspective|keyston\w*|verticals?|straighten\w*|crop\w*)\b/iu.test(input.steerDirection);
+    const parametric = mentionsPerspectiveGeometry ? null : tryParametricFollowupDiff(program, input.steerDirection, steerEpoch);
+    if (parametric && perspectiveProgramScopeAllowed(parametric)) {
       program = parametric;
       onProgram?.(program);
     } else {
