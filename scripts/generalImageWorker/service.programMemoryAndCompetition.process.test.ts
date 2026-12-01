@@ -695,10 +695,11 @@ describe('real loopback worker path: program memory safety, slider steering safe
     controller.dispose();
   });
 
-  it.each(['clean', 'skipped', 'unboxed', 'control flaw'] as const)('uses rank boxes only to localize reported doubts after %s review', async review => {
+  it.each(['clean', 'skipped', 'unboxed', 'control flaw', 'protected crossover'] as const)('checks rank admission and box localization with %s', async review => {
     const rankRequests: GeneralImageModelRequest[] = [];
     const reviewRequests: GeneralImageModelRequest[] = [];
     const planRequests: GeneralImageModelRequest[] = [];
+    const crossesProtectedPanel = review === 'protected crossover';
 
     const { client } = await startLoopbackWorker(req => {
       if (req.layerProgram?.mode === 'review' && req.layerProgram.review?.candidateLabels) {
@@ -738,7 +739,9 @@ describe('real loopback worker path: program memory safety, slider steering safe
       const plan: GeneralImageLayerProgramPlanReply = {
         kind: 'layer-program-plan',
         intent: [{ id: 'i-rm', layerId: 'l-mark', say: 'Remove the red mark from the striped surface.' }],
-        queries: [{ id: 'q-mark', query: { kind: 'mark-stroke', near: { left: 1000, top: 4000, right: 9000, bottom: 6000 } } }],
+        queries: [{ id: 'q-mark', query: { kind: 'mark-stroke', near: crossesProtectedPanel
+          ? { left: 1000, top: 4000, right: 9000, bottom: 6000 }
+          : { left: 2450, top: 4500, right: 7550, bottom: 5200 } } }],
         pre: [{ id: 'l-mark', kind: 'patch', where: { part: 'q-mark' }, source: { fill: 'match-ring' }, detail: 'none' }],
         reframe: null,
         post: [],
@@ -747,16 +750,15 @@ describe('real loopback worker path: program memory safety, slider steering safe
       return plan;
     });
 
-    // Large 460×460 striped photo with a wide thin 340×24 red mark:
-    // - tile width = 340 + 40 pad = 380 px -> 3-tile contact sheet width = 3*380 + 32 = 1172 px (> 1024 px!)
-    // - mark height = 24 px < 96 px search pad so device donor inpaint finds a clean vertical shift and competes!
+    // Keep the wide, thin mark within the striped panel so the donor can compete without touching protected product.
+    // Three 380 px tiles still exceed the 1024 px preview width.
     const largeStripedPhoto = makePhotoAsset({
-      width: 460,
+      width: crossesProtectedPanel ? 460 : 680,
       height: 460,
       backdropRgb: [240, 240, 240],
       productRgb: [120, 125, 130],
       periodicSubject: true,
-      markBox: { x0: 60, y0: 210, x1: 400, y1: 234 },
+      markBox: crossesProtectedPanel ? { x0: 60, y0: 210, x1: 400, y1: 234 } : { x0: 170, y0: 210, x1: 510, y1: 234 },
     });
 
     const controller = createGeneralImageTaskController(client, makeCanvas(largeStripedPhoto), {
@@ -776,6 +778,12 @@ describe('real loopback worker path: program memory safety, slider steering safe
     // 1. Both ranking and review ran over real HTTP /v1/turn billed as role: 'critic', route: 'critic' (never 'planner'/'routine').
     expect(planRequests.length).toBe(1);
     expect(planRequests[0]?.role).toBe('planner');
+    if (crossesProtectedPanel) {
+      // The donor has no writable mark pixels after the product and clean-surface limits.
+      expect(rankRequests).toHaveLength(0);
+      controller.dispose();
+      return;
+    }
     expect(rankRequests.length).toBe(1);
     expect(rankRequests[0]?.role).toBe('critic');
     expect(rankRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
