@@ -51,7 +51,8 @@ describe('provider-neutral admitted model contract', () => {
     expect(validateGeneralImageModelProposal({ proposal: backdropOnly(true) }, attached)).toMatchObject({
       pre: [{ source: { op: 'match-reference-look', params: { backdropOnly: true } } }],
     });
-    expect(validateGeneralImageModelProposal({ proposal: backdropOnly('true') }, attached)).toBeNull();
+    expect(() => validateGeneralImageModelProposal({ proposal: backdropOnly('true') }, attached))
+      .toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
   });
 
   it('admits branch confidence only with paired native crops and a clean individual verdict', async () => {
