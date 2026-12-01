@@ -37,6 +37,18 @@ export interface LayoutOptions {
 
 export const DEFAULT_GROUNDLINE = 0.92;
 
+function groundlineTranslation(scale: number, sourceY: number, canvasY: number): number {
+  return canvasY - scale * sourceY;
+}
+
+/** Move an existing fit vertically without changing its scale or horizontal placement. */
+export function placeLayoutOnGroundline(layout: LayoutTransform, sourceY: number, canvasY: number): LayoutTransform {
+  const translateY = groundlineTranslation(layout.scale, sourceY, canvasY);
+  const offset = translateY - layout.translateY;
+  const { top, bottom } = layout.placedBox;
+  return { ...layout, mode: 'groundline', translateY, placedBox: { ...layout.placedBox, top: top + offset, bottom: bottom + offset } };
+}
+
 /** Integer bbox of `alpha ≥ threshold`, or `null` when nothing reaches it. */
 export function alphaBoundingBox(alpha: ArrayLike<number>, size: Size, threshold = 0.5): Rect | null {
   let minX = size.width, minY = size.height, maxX = -1, maxY = -1;
@@ -100,7 +112,7 @@ export function planLayout(bbox: Rect, sourceSize: Size, profile: Pick<Marketpla
   if (mode === 'groundline') {
     const groundline = options.groundline ?? DEFAULT_GROUNDLINE;
     if (!(groundline > 0 && groundline <= 1)) throw new RangeError('Groundline must be in (0, 1].');
-    translateY = groundline * canvas.height - scale * (bbox.y + bbox.height);
+    translateY = groundlineTranslation(scale, bbox.y + bbox.height, groundline * canvas.height);
   } else {
     translateY = canvas.height / 2 - scale * (bbox.y + bbox.height / 2);
   }

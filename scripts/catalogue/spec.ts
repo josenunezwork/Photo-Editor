@@ -12,7 +12,7 @@ export interface PresentationSpec {
   sizes: { name: string; width: number; height: number }[];
   format: 'png' | 'jpeg';
   quality: number;
-  framing: { rule: 'centre'; margin: number };
+  framing: { rule: 'centre'; margin: number; baseline?: { fraction: number; role: string; view: string } };
   mark: null | { file: string; anchor: Anchor; inset: number; opacity: number };
   filename: string;
   blockingQc: string[];
@@ -79,9 +79,17 @@ export function parseSpec(value: unknown): PresentationSpec {
   if (new Set(sizes.map(size => size.name.toLowerCase())).size !== sizes.length) throw new CatalogueUsageError('spec.sizes: duplicate name');
   if (s.format !== 'png' && s.format !== 'jpeg') throw new CatalogueUsageError('spec.format: expected png or jpeg');
   const quality = number(s.quality, 'spec.quality', 1, 100, true);
-  const framing = object(s.framing, 'spec.framing', ['rule', 'margin']);
-  if (framing.rule !== 'centre') throw new CatalogueUsageError('spec.framing.rule: shipped marketplace stage supports centre only');
+  const framing = object(s.framing, 'spec.framing', ['rule', 'margin'], ['baseline']);
+  if (framing.rule !== 'centre') throw new CatalogueUsageError('spec.framing.rule: expected centre');
   const margin = number(framing.margin, 'spec.framing.margin', 0, 0.475);
+  let baseline: PresentationSpec['framing']['baseline'];
+  if (framing.baseline !== undefined) {
+    if (separation !== 'editor') throw new CatalogueUsageError('spec.framing.baseline requires editor separation to frame each output size directly');
+    const raw = object(framing.baseline, 'spec.framing.baseline', ['fraction', 'role', 'view']);
+    const fraction = number(raw.fraction, 'spec.framing.baseline.fraction', 0, 1);
+    if (fraction === 0) throw new CatalogueUsageError('spec.framing.baseline.fraction must be greater than zero');
+    baseline = { fraction, role: text(raw.role, 'spec.framing.baseline.role'), view: text(raw.view, 'spec.framing.baseline.view') };
+  }
   let mark: PresentationSpec['mark'] = null;
   if (s.mark !== null) {
     const m = object(s.mark, 'spec.mark', ['file', 'anchor', 'inset', 'opacity']);
@@ -102,7 +110,7 @@ export function parseSpec(value: unknown): PresentationSpec {
     sizes,
     format: s.format,
     quality,
-    framing: { rule: 'centre', margin },
+    framing: { rule: 'centre', margin, ...(baseline ? { baseline } : {}) },
     mark,
     filename,
     blockingQc: s.blockingQc as string[],

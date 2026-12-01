@@ -54,6 +54,8 @@ export interface QualifyEncodedProductInput {
   readonly expectedSize: Size;
   readonly backgroundRgb: readonly [number, number, number];
   readonly targetFill: number;
+  /** Expected vertical subject centre after an approved baseline placement. */
+  readonly expectedSubjectCenterY?: number;
   /** Resampled product matte (`0..1`) on the output canvas grid. */
   readonly canvasAlpha: Float32Array;
   /** `1` where a kept or rebuilt contact shadow intentionally darkens the background. */
@@ -310,6 +312,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     expectedSize,
     backgroundRgb,
     targetFill,
+    expectedSubjectCenterY = 0.5,
     canvasAlpha,
     segmentationStatus,
     segmentationReason = null,
@@ -547,7 +550,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
   const bbox = wholeProductBounds(u8Alpha, { width: W, height: H });
   const fillLongest = bbox ? Math.max(bbox.width / W, bbox.height / H) : 0;
   const centreOffsetMax = bbox
-    ? Math.max(Math.abs((bbox.x + bbox.width / 2) / W - 0.5), Math.abs((bbox.y + bbox.height / 2) / H - 0.5))
+    ? Math.max(Math.abs((bbox.x + bbox.width / 2) / W - 0.5), Math.abs((bbox.y + bbox.height / 2) / H - expectedSubjectCenterY))
     : 1;
   let outputBorderClippedPixels = 0;
   for (let x = 0; x < W; x += 1) {
@@ -579,7 +582,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     check: 'framing',
     passed: framingPassed,
     value: Number(fillLongest.toFixed(4)),
-    limit: `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0`,
+    limit: `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025${expectedSubjectCenterY !== 0.5 ? ` (target Y=${expectedSubjectCenterY.toFixed(3)})` : ''}, sourceBorder<=0.025, outputClipped=0`,
     detail: framingDetailParts.join(','),
   });
 

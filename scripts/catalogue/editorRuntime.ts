@@ -42,6 +42,7 @@ import {
   type ProductToneSample,
 } from './toneMatch';
 import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
+import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
 
 export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
@@ -73,6 +74,7 @@ export interface RenderSizeSpec {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  readonly markBox?: Rect | null;
   readonly rgbaPutUrl: string;
   readonly alphaPutUrl: string;
   readonly footprintPutUrl: string;
@@ -85,6 +87,7 @@ export interface RenderCandidateRequest {
   readonly backgroundHex: string;
   readonly shadow: ContactShadowPolicy;
   readonly margin: number;
+  readonly baseline?: number;
   readonly sizes: readonly RenderSizeSpec[];
   readonly toneAdjustment: ImageToneAdjustment | null;
   readonly markBinding: PresentationMarkBinding | null;
@@ -96,6 +99,8 @@ export interface RenderCandidateSizeResult {
   readonly height: number;
   readonly marketplaceOutput: MarketplaceReportOutput;
   readonly continuation: PresentationFrameContinuation;
+  readonly baseline?: BaselineEvidence;
+  readonly expectedSubjectCenterY?: number;
 }
 
 export interface RenderCandidateResponse {
@@ -666,7 +671,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         shadow: shadow === 'none' ? 'remove' : shadow === 'rebuild' ? 'add' : 'keep',
         toneSync: request.toneAdjustment ? 'set-median' : 'preserve',
         mark: request.markBinding,
-        render(source, frame, policies) {
+        ...(request.baseline !== undefined ? { baseline: { fraction: request.baseline, admitted: cached.cutoutMethod !== 'none' && cached.segmentationStatus === 'ok',
+          clipped: sourceBorderContact > 0.025, markBox: target.markBox } } : {}),
+        render(source, frame, policies, transform) {
           const padding = frame.padding;
           if (typeof padding === 'string') throw new Error('Presentation background must be a colour.');
           const evidence = frameSubjectOnBackground({
@@ -680,6 +687,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
             toneLuts,
             targetSize: { width: frame.width, height: frame.height },
             targetFill: 1 - 2 * (frame.margin ?? request.margin),
+            ...(transform ? { transform } : {}),
           });
           return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
         },
@@ -717,7 +725,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         shadowFootprint: framed.shadowFootprint,
         shadowPresetId,
         profiles: [profile],
-        layoutMode: 'centre',
+        layoutMode: framed.transform.mode,
         subject: subjectEv,
       });
 
@@ -732,6 +740,10 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         width: target.width,
         height: target.height,
         continuation: renderedProgram.continuation,
+        ...(renderedProgram.baseline ? { baseline: renderedProgram.baseline } : {}),
+        ...(framed.transform.mode === 'groundline' ? {
+          expectedSubjectCenterY: (framed.transform.placedBox.top + framed.transform.placedBox.bottom) / (2 * target.height),
+        } : {}),
         marketplaceOutput: {
           profileId: profile.id,
           path: `candidates/${target.name}`,

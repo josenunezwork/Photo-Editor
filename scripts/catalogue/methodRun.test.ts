@@ -41,6 +41,17 @@ async function setup() {
   await writeFile(join(input, 'product.png'), bytes);
   return { root, input, out, source, bytes, jobs: 1, execute: executeMethodWork, method: await localMethodFixture() };
 }
+
+it('runs only an explicitly approved baseline and binds it to resumable saved-look output', async () => {
+  const fixture = await setup();
+  const options = { ...fixture, baseline: 0.85, brandMarks: 'off' as const };
+  const result = await runMethodFiles(options);
+  expect(result.baseline).toBe(0.85);
+  expect(result.rows[0]).toMatchObject({ status: 'written', originalUnchanged: true,
+    execution: { baseline: { requested: 0.85, sourceContactY: expect.any(Number) } } });
+  expect(await runMethodFiles({ ...options, resume: true })).toEqual(result);
+  await expect(runMethodFiles({ ...options, baseline: 0.9, resume: true })).rejects.toThrow('The look, settings or prepared inputs changed');
+});
 it('executes identical method bytes through the command parser and CLI with verified PNG/native hashes, no provider, and unchanged originals', async () => {
   const fixture = await setup(), before = await readFile(join(fixture.input, 'product.png'));
   const executeProgram = vi.spyOn(layerProgramRunner, 'executeLayerProgram');

@@ -5,6 +5,10 @@ import type { LayerProgram, PartAtlas, PixelRect, Raster, ReframeSpec, Rgb } fro
 import type { MarkOptions } from '../studioAssets/pixels/contract';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { runSource } from '@/lib/automation/generalImage/sources/runSource';
+import { alignApprovedBaseline, measureProductContactY, validBaselineFraction, type BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
+import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
+import type { Rect } from '@/lib/marketplace/types';
+import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 
 type Frame = Extract<ReframeSpec, { kind: 'frame' }>;
 export interface PresentationMarkBinding {
@@ -28,10 +32,24 @@ export async function runPresentationFrame<T>(input: {
   readonly shadow: NonNullable<RoleProgramPolicies['shadow']>;
   readonly toneSync: NonNullable<RoleProgramPolicies['toneSync']>;
   readonly mark?: PresentationMarkBinding | null;
-  readonly render: (source: Raster, frame: Frame, policies: RoleProgramPolicies) => Promise<{ raster: Raster; evidence: T }> | { raster: Raster; evidence: T };
-}): Promise<{ raster: Raster; evidence: T; continuation: PresentationFrameContinuation }> {
+  readonly baseline?: { readonly fraction: number; readonly admitted: boolean; readonly clipped: boolean; readonly markBox?: Rect | null };
+  readonly render: (source: Raster, frame: Frame, policies: RoleProgramPolicies, transform?: LayoutTransform) => Promise<{ raster: Raster; evidence: T }> | { raster: Raster; evidence: T };
+}): Promise<{ raster: Raster; evidence: T; continuation: PresentationFrameContinuation; baseline?: BaselineEvidence }> {
   const size = { width: input.source.width, height: input.source.height };
   if (input.subject.length !== size.width * size.height) throw new Error('Presentation subject dimensions do not match the source.');
+  const baseline = input.baseline;
+  if (baseline && !validBaselineFraction(baseline.fraction)) throw new Error('Invalid presentation baseline.');
+  let placement: ReturnType<typeof alignApprovedBaseline> | undefined;
+  if (baseline) {
+    const box = wholeProductBounds(input.subject, size);
+    if (!box) throw new Error('Presentation subject is empty.');
+    const canvas = { width: input.width, height: input.height };
+    const centred = planLayout(box, size, { exportCanvas: canvas,
+      fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * input.margin } });
+    const clipped = baseline.clipped || box.x === 0 || box.y === 0 || box.x + box.width === size.width || box.y + box.height === size.height;
+    const contactY = baseline.admitted && !clipped ? measureProductContactY(input.subject, size, box) : null;
+    placement = alignApprovedBaseline(centred, baseline.fraction, contactY, input.margin, baseline.markBox, clipped);
+  }
   const atlas: PartAtlas = {
     workingSize: size,
     nativeSize: size,
@@ -83,11 +101,12 @@ export async function runPresentationFrame<T>(input: {
     runSource,
     executeReframe: async (source, frame) => {
       if (frame.kind !== 'frame') throw new Error('Expected a presentation frame.');
-      const rendered = await input.render(source, frame, template.policies);
+      const rendered = await input.render(source, frame, template.policies, placement?.transform);
       captured.evidence = rendered.evidence;
       return { raster: rendered.raster, frame: null };
     },
   });
   if (result.aborted || captured.evidence === undefined) throw new Error('Presentation framing did not produce evidence.');
-  return { raster: result.raster, evidence: captured.evidence, continuation: { program: compiled.program, mark: input.mark ?? null } };
+  return { raster: result.raster, evidence: captured.evidence, continuation: { program: compiled.program, mark: input.mark ?? null },
+    ...(placement ? { baseline: placement.evidence } : {}) };
 }

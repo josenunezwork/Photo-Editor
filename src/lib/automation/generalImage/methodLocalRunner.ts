@@ -65,13 +65,17 @@ import {
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
 import {
+  alignApprovedBaseline,
   isLocalMethodMarginAdjusted,
   keepSizeMeetsMinimumFill,
   localMethodClippedEdges,
   measureLocalMethodPlacement,
+  measureProductContactY,
   METHOD_CLIPPED_CONTACT,
   overlapsMarkClearance,
   planLocalMethodLayout,
+  validBaselineFraction,
+  type BaselineEvidence,
   type LocalMethodFramingOptions,
 } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
@@ -233,6 +237,8 @@ export interface LocalMethodCapabilitySessionHandle {
 }
 export interface LocalMethodRunOptions {
   readonly roleProgram?: RoleProgram;
+  /** Caller-approved line measured from the top of the canvas for this comparable view. */
+  readonly baseline?: number;
   readonly onProgramRendered?: (program: LayerProgram) => void;
   readonly photoAnalysis?: LocalMethodPhotoAnalysis;
   readonly readClassical?: PreparedClassicalReader;
@@ -278,6 +284,7 @@ export interface LocalMethodReceipt {
   readonly pixelDigest: string | null;
   readonly source: Omit<LocalMethodSource, 'rgba' | 'evidence' | 'toneEvidence' | 'markEvidence'>;
   readonly failures: readonly string[];
+  readonly baseline?: BaselineEvidence;
   readonly checks: readonly LocalMethodCheckResult[];
   readonly subject?: Omit<LocalSubjectEvidence, 'alpha'>;
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
@@ -1026,6 +1033,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   const start = performance.now();
   const ownedCapabilitySessions: CapabilitySandboxSession[] = [];
   const localCapabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
+  const baseline = options?.baseline;
+  if (baseline !== undefined && !validBaselineFraction(baseline)) return refuse('invalid-baseline');
   try {
     const markEvidenceSnapshot = options?.photoAnalysis ? input.markEvidence : cloneMarkEvidence(input.markEvidence);
     const clonedExcludedMasks = Array.isArray(input.evidence?.excludedMasks)
@@ -1425,6 +1434,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       receipt = { ...receipt, subject: summary };
     }
     if (requiresSubject && !subject?.alpha) {
+      if (baseline !== undefined && subject?.reason === 'cropped-at-source-frame') {
+        receipt = { ...receipt, baseline: { status: 'unavailable', requested: baseline, reason: 'source-clip', sourceContactY: null } };
+      }
       if (input.evidence?.failedCapability && !receipt.failedCapability) {
         receipt = { ...receipt, failedCapability: input.evidence.failedCapability };
       }
@@ -1463,13 +1475,26 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const maxEnlargement = artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
     const whenTooSmall = artifact.whenTooSmall ?? 'needs-check';
     const reservedMark = logosPolicy === 'replace' ? replacementLogo?.box ?? null : keptMarkBox;
-    const framingOptions: LocalMethodFramingOptions | undefined = reservedMark || whenTooSmall !== 'needs-check'
-      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box, ...(markCleared && reservedMark ? { preferVerticalClearance: true } : {}) }
+    const sourceClipped = (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT || box.x === 0 || box.y === 0
+      || box.x + box.width === source.width || box.y + box.height === source.height;
+    const contactY = baseline !== undefined && frame && subject?.alpha && !sourceClipped && subject.confidence >= 0.95
+      ? measureProductContactY(mask, source, box) : null;
+    const contact = baseline !== undefined && contactY !== null ? { fraction: baseline, contactY } : undefined;
+    const framingOptions: LocalMethodFramingOptions | undefined = reservedMark || whenTooSmall !== 'needs-check' || contact
+      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box, ...(markCleared && reservedMark ? { preferVerticalClearance: true } : {}),
+          ...(contact ? { baseline: contact } : {}) }
       : undefined;
-    const transform = framingOptions
+    const originalTransform = framingOptions
       ? planLocalMethodLayout(box, source, target, margin, clippedEdges, framingOptions)
       : planLocalMethodLayout(box, source, target, margin, clippedEdges);
-    if (!transform) return refuse('cropped-at-source-frame');
+    if (!originalTransform) {
+      if (baseline !== undefined) receipt = { ...receipt, baseline: { status: 'unavailable', requested: baseline, reason: 'source-clip', sourceContactY: null } };
+      return refuse('cropped-at-source-frame');
+    }
+    const baselinePlacement = baseline === undefined ? null
+      : alignApprovedBaseline(originalTransform, baseline, contactY, margin, reservedMark, sourceClipped);
+    if (baselinePlacement) receipt = { ...receipt, baseline: baselinePlacement.evidence };
+    const transform = baselinePlacement?.transform ?? originalTransform;
     if (reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target)) return refuse('mark-overlap');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
     if (transform.scale > maxEnlargement + 0.000001) {

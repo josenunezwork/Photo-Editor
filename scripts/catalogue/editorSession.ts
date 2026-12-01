@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import type { ContactShadowPolicy } from '@/lib/selection/subjectBackgroundFill';
 import type {
   AnalyzeSourceResponse,
+  RenderCandidateRequest,
   RenderCandidateResponse,
   RenderCandidateSizeResult,
 } from './editorRuntime';
@@ -39,7 +40,8 @@ export interface CatalogueEditorSession {
     readonly backgroundHex: string;
     readonly shadow: ContactShadowPolicy;
     readonly margin: number;
-    readonly sizes: readonly { name: string; width: number; height: number }[];
+    readonly sizes: readonly Omit<RenderCandidateRequest['sizes'][number], 'rgbaPutUrl' | 'alphaPutUrl' | 'footprintPutUrl'>[];
+    readonly baseline?: number;
     readonly toneAdjustment: ImageToneAdjustment | null;
     readonly markBinding: PresentationMarkBinding | null;
   }): Promise<RenderedCandidatePayload>;
@@ -222,6 +224,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
           name: size.name,
           width: size.width,
           height: size.height,
+          ...(size.markBox !== undefined ? { markBox: size.markBox } : {}),
           rgbaKey: `${base}-rgba`,
           alphaKey: `${base}-alpha`,
           footprintKey: `${base}-footprint`,
@@ -243,10 +246,12 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
           backgroundHex: input.backgroundHex,
           shadow: input.shadow,
           margin: input.margin,
+          ...(input.baseline !== undefined ? { baseline: input.baseline } : {}),
           sizes: sizeTokens.map(s => ({
             name: s.name,
             width: s.width,
             height: s.height,
+            ...(s.markBox !== undefined ? { markBox: s.markBox } : {}),
             rgbaPutUrl: s.rgbaPutUrl,
             alphaPutUrl: s.alphaPutUrl,
             footprintPutUrl: s.footprintPutUrl,
