@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyLayerReframe, reframeLayerProgramPermission } from './layerProgramRunner';
-import type { SelectiveCropSpec } from './layerProgramTypes';
+import { applyLayerReframe, createLayerRenderCache, executeLayerProgram, reframeLayerProgramPermission } from './layerProgramRunner';
+import type { LayerProgram, NormRect, PartAtlasPartMeta, SelectiveCropSpec } from './layerProgramTypes';
 import { renderRetainedOperationFrame } from './operationPlanRunner';
-import { planSelectiveCrop } from './selectiveCrop';
+import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
 
 const base = {
   kind: 'crop', width: 0, height: 0, margin: 0, padding: 'refuse',
@@ -35,6 +35,71 @@ describe('selective crop geometry and retained replay', () => {
     expect(geometry).toMatchObject({
       status: 'fits', transform: { output: { width: 35, height: 35 }, centerX: 82.5, scale: 1 },
     });
+  });
+
+  it('moves a square crop past a clipped caption without growing it', () => {
+    const source = { width: 100, height: 100 };
+    const box = { left: 3000, top: 3500, right: 7000, bottom: 6500 };
+    const caption = { left: 4900, top: 6600, right: 5800, bottom: 7200 };
+    const spec = { ...base, box, width: 1, height: 1, native: true };
+    expect(planSelectiveCrop(source, spec)).toMatchObject({ transform: { centerY: 50 } });
+    expect(planSelectiveCrop(source, spec, [caption])).toMatchObject({
+      status: 'fits', transform: { centerY: 46, output: { width: 40, height: 40 } },
+    });
+    expect(planSelectiveCrop(source, spec, [{ ...caption, top: 8000, bottom: 9000 }])).toEqual(planSelectiveCrop(source, spec));
+  });
+
+  it('includes the complete grounded mark touching the subject at preview and native Keep', async () => {
+    const source = { width: 101, height: 79, data: new Uint8Array(101 * 79 * 4).fill(255) };
+    const box = { left: 2000, top: 2000, right: 6000, bottom: 6000 };
+    const mark = { left: 5742, top: 3900, right: 6500, bottom: 5100 };
+    const parts: PartAtlasPartMeta[] = [
+      { id: 'logo', kind: 'logo', reliable: true, coverage: 1, dominantRgb: [42, 62, 82], label: 'Logo', box: mark },
+      { id: 'guess', kind: 'text', reliable: false, coverage: 1, dominantRgb: [0, 0, 0], label: 'Possible caption',
+        box: { ...mark, right: 8500 } },
+    ];
+    const paint = (bounds: NormRect) => {
+      for (let y = Math.floor(bounds.top * 79 / 10_000); y < Math.ceil(bounds.bottom * 79 / 10_000); y++) {
+        for (let x = Math.floor(bounds.left * 101 / 10_000); x < Math.ceil(bounds.right * 101 / 10_000); x++) {
+          source.data.set([42, 62, 82, 255], (y * 101 + x) * 4);
+        }
+      }
+    };
+    paint(box);
+    paint(mark);
+    const original = source.data.slice();
+    const reframe = { ...base, box, width: 1, height: 1, native: true };
+    const program: LayerProgram = {
+      programId: 'grounded-crop', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [], post: [], queries: [], attempts: [], intent: [], reframe,
+    };
+    const cache = createLayerRenderCache();
+    const render = (parts: readonly PartAtlasPartMeta[]) => executeLayerProgram({
+      program, cache, target: 'preview', workingSource: source,
+      atlas: { workingSize: source, nativeSize: source, getMask: () => null, isReliable: () => true,
+        listPicks: () => [], listParts: () => [], listPartMeta: () => parts },
+      resolveMatte: () => { throw new Error('Unexpected matte'); },
+      runSource: () => { throw new Error('Unexpected Source'); },
+    });
+    expect(groundedCropMarks(parts)).toEqual([mark]);
+    expect((await render([])).raster).toMatchObject({ width: 41, height: 41 });
+    const preview = await render(parts);
+    expect(preview.raster).toMatchObject({ width: 46, height: 46 });
+    const frame = preview.reframeFrame!;
+    const keep = renderRetainedOperationFrame(source, frame.requestedSize!, frame);
+    const { centerX, centerY } = frame.crop!.transform;
+    const left = centerX - 23;
+    const top = centerY - 23;
+    expect(left).toBe(20);
+    expect(left + keep.width).toBe(66);
+    const expected = new Uint8Array(46 * 46 * 4);
+    for (let row = 0; row < 46; row++) {
+      const offset = ((row + top) * source.width + left) * 4;
+      expected.set(original.subarray(offset, offset + 46 * 4), row * 46 * 4);
+    }
+    expect(preview.raster.data).toEqual(expected);
+    expect(keep.data).toEqual(expected);
+    expect(source.data).toEqual(original);
   });
 
   it('returns a separate refusal for an oversized output', () => {

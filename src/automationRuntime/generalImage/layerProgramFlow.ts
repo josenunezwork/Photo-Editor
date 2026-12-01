@@ -1,4 +1,4 @@
-import { planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
+import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -518,6 +518,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     postUserPermissionMask: postPermission,
     requestedOutputSize: postFrame?.requestedSize ?? null,
     nativeSourceSize: atlas.nativeSize,
+    cropMarks: program.reframe?.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? []) : undefined,
     subjectBoxAfter,
     requireCenteredFrame: input.requireCenteredFrame,
     resolveProductReview: (layer, before, matte, post) =>
@@ -1287,7 +1288,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
 
       if (activeProgram.reframe?.kind === 'crop') {
-        const crop = planSelectiveCrop(atlas.nativeSize, activeProgram.reframe);
+        const crop = planSelectiveCrop(atlas.nativeSize, activeProgram.reframe, groundedCropMarks(atlas.listPartMeta?.() ?? []));
         if (!('transform' in crop)) {
           const reason = crop.status === 'cannot-fit' ? COPY.cropCannotFit : COPY.cropTooLarge;
           const retained = retainDraft(reason);

@@ -817,6 +817,7 @@ export interface ProgramMeasuredVerificationInput {
   /** Native requested output size when `after` is a working preview of a reframed program. */
   readonly requestedOutputSize?: Readonly<{ width: number; height: number }> | null;
   readonly nativeSourceSize?: { readonly width: number; readonly height: number };
+  readonly cropMarks?: readonly NormRect[];
   /** Optional binary person mask on the same grid as `before`/`preReframe` for fail-closed person protection. */
   readonly personMask?: Uint8Array | null;
   readonly postPersonMask?: Uint8Array | null;
@@ -846,8 +847,9 @@ export interface ProgramMeasuredVerificationResult {
   }>;
 }
 
-function expectedCropSize(source: Pick<Raster, 'width' | 'height'>, spec: Extract<ReframeSpec, { kind: 'crop' }>) {
-  const geometry = planSelectiveCrop(source, spec);
+function expectedCropSize(source: Pick<Raster, 'width' | 'height'>, spec: Extract<ReframeSpec, { kind: 'crop' }>,
+  marks: readonly NormRect[] | undefined) {
+  const geometry = planSelectiveCrop(source, spec, marks);
   return 'transform' in geometry ? geometry.transform.output : null;
 }
 
@@ -1081,7 +1083,7 @@ export function evaluateProgramMeasuredChecks(
       width: nativeSource.width + expansion.left + expansion.right,
       height: nativeSource.height + expansion.top + expansion.bottom,
     } : reframe.kind === 'upscale' ? expectedUpscaleSize(nativeSource, reframe, input.requestedOutputSize)
-      : reframe.kind === 'crop' ? expectedCropSize(nativeSource, reframe)
+      : reframe.kind === 'crop' ? expectedCropSize(nativeSource, reframe, input.cropMarks)
         : layerPhotoReframeSize(reframe, nativeSource);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;

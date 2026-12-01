@@ -15,7 +15,7 @@ import {
   type GeneralImageRetainedFrame,
 } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
-import { planSelectiveCrop } from './selectiveCrop';
+import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -40,6 +40,7 @@ import type {
   MatteExpr,
   MatteGrid,
   MatteWriteScope,
+  NormRect,
   PartAtlas,
   PartAtlasPartMeta,
   PartRef,
@@ -346,13 +347,14 @@ export function computeReframeHash(
   target: RenderTarget,
   workingGrid = false,
   native?: Size,
+  cropMarks: readonly NormRect[] = [],
 ): string {
   return canonicalJson({
     v: 1,
     target,
     reframe,
     subjectMatteDigest,
-    ...(reframe.kind === 'crop' && native ? { native } : {}),
+    ...(reframe.kind === 'crop' && native ? { native, cropMarks } : {}),
     ...(workingGrid ? { workingGrid } : {}),
   });
 }
@@ -611,8 +613,8 @@ function upscaleFrameSize(reframe: Extract<ReframeSpec, { kind: 'upscale' }>, na
   };
 }
 
-function requireCropGeometry(native: Size, spec: SelectiveCropSpec) {
-  const geometry = planSelectiveCrop(native, spec);
+function requireCropGeometry(native: Size, spec: SelectiveCropSpec, cropMarks: readonly NormRect[]) {
+  const geometry = planSelectiveCrop(native, spec, cropMarks);
   if (!('transform' in geometry)) {
     throw new LayerSourceRefusedError('reframe', 'reframe:crop',
       geometry.status === 'cannot-fit' ? COPY.cropCannotFit : COPY.cropTooLarge);
@@ -620,8 +622,9 @@ function requireCropGeometry(native: Size, spec: SelectiveCropSpec) {
   return geometry;
 }
 
-function planLayerCropFrame(source: Raster, spec: SelectiveCropSpec, target: RenderTarget, native: Size): GeneralImageRetainedFrame {
-  const geometry = requireCropGeometry(native, spec);
+function planLayerCropFrame(source: Raster, spec: SelectiveCropSpec, target: RenderTarget, native: Size,
+  cropMarks: readonly NormRect[]): GeneralImageRetainedFrame {
+  const geometry = requireCropGeometry(native, spec, cropMarks);
   const { transform: nativeTransform } = geometry;
   const output = target === 'preview' ? geometry.previewSize : nativeTransform.output;
   const padding = geometry.status === 'pads'
@@ -651,9 +654,10 @@ function planLayerReframeFrame(
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
   native: Size,
+  cropMarks: readonly NormRect[] = [],
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
-  if (reframe.kind === 'crop') return planLayerCropFrame(source, reframe, target, native);
+  if (reframe.kind === 'crop') return planLayerCropFrame(source, reframe, target, native, cropMarks);
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
     const previewSize = generalImageFramePreviewSize(requestedSize);
@@ -752,7 +756,7 @@ export function resolveGenerativeProgramRegion(
   if (post.length === 0) return alpha;
   const spec = program.reframe;
   const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
-    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize));
+    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize, spec.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? []) : []));
   if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
   const postAlpha = frame
     ? unwarpRetainedFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working'),
@@ -782,11 +786,12 @@ export function applyLayerReframe(
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
   native: Size = source,
+  cropMarks: readonly NormRect[] = [],
 ): Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }> {
   const sourceSize: Size = { width: source.width, height: source.height };
 
   if (reframe.kind === 'crop') {
-    const frame = planLayerCropFrame(source, reframe, target, native);
+    const frame = planLayerCropFrame(source, reframe, target, native, cropMarks);
     const output = frame.transform.output;
     return { raster: { ...output, data: renderSelectiveCrop(source, output, frame.crop!) }, frame };
   }
@@ -952,7 +957,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
   }
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
-  if (program.reframe?.kind === 'crop') requireCropGeometry(atlas.nativeSize, program.reframe);
+  const cropMarks = program.reframe?.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? []) : [];
+  if (program.reframe?.kind === 'crop') requireCropGeometry(atlas.nativeSize, program.reframe, cropMarks);
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
   const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
@@ -1282,14 +1288,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const workingGrid = target === 'preview' && spec.kind !== 'upscale' && spec.kind !== 'crop' && !expansion
       && layerPhotoReframeUsesWorkingGrid(spec, preReframe);
     const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
-    const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid, atlas.nativeSize);
+    const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid, atlas.nativeSize, cropMarks);
     const reframeHash = model ? `${baseHash}:model` : baseHash;
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
+      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize, cropMarks);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
@@ -1301,7 +1307,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
         reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
       } else if (model && !input.executeReframe) {
-        const frame = planLayerReframeFrame(preReframe, program.reframe, null, target, atlas.nativeSize);
+        const frame = planLayerReframeFrame(preReframe, program.reframe, null, target, atlas.nativeSize, cropMarks);
         if (!frame?.requestedSize) throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.size);
         const raster = await renderLayerUpscaleRaster(preReframe, frame.requestedSize, model, signal ?? new AbortController().signal);
         retainLayerUpscale(frame, preReframe, raster, model);
@@ -1309,7 +1315,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
-          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
+          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize, cropMarks);
       }
       reframeFrame = reframed.frame;
       if (!input.executeReframe && !retained && !isStale()) {
