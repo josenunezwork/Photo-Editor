@@ -85,7 +85,10 @@ it.each([
     await user.click(button);
     expect(openEditor).toHaveBeenCalledExactlyOnceWith(opened, button);
     expect(notified).not.toHaveBeenCalled();
-    if (adjusted) records[0] = { ...records[0]!, status: 'succeeded', needsCheck: false };
+    if (adjusted) {
+      const { needsCheck: _needsCheck, ...processed } = records[0]!;
+      records[0] = { ...processed, status: 'succeeded' };
+    }
     original.unmount();
     const returned = mount();
     await screen.findByRole('region', { name: COPY.checksSection(adjusted ? 1 : 2) });

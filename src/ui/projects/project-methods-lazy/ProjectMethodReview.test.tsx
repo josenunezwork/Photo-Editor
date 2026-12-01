@@ -179,7 +179,7 @@ it('reports the original bulk selection and reveals the photo that failed its fu
   fireEvent.click(bulk);
   const checks = await screen.findByRole('region', { name: COPY.checksSection(2) });
   const summary = await footer.findByText(COPY.bulkKeepSummary(2, 1, 1, 1));
-  expect(summary).toHaveAttribute('role', 'status');
+  expect(summary.getAttribute('role')).toBe('status');
   const card = within(checks).getByRole('heading', { name: 'Photo c' }).closest('li')!;
   const group = card.closest('details')!;
   group.open = false;
