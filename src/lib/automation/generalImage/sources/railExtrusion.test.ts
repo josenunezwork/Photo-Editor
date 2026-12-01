@@ -16,7 +16,7 @@ const layer = {
 } as const;
 const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: false, inpaintLamaAvailable: false });
 
-function fixture(angle: number, width = 151, height = 137, pattern: 'rail' | 'corner' | 'terminated' | 'flat' = 'rail') {
+function fixture(angle: number, width = 151, height = 137, pattern: 'rail' | 'corner' | 'terminated' | 'flat' | 'shifted' = 'rail') {
   const truth: Raster = { width, height, data: new Uint8Array(width * height * 4) };
   const marked = { ...truth, data: truth.data.slice() };
   const alpha = new Uint8Array(width * height);
@@ -25,7 +25,8 @@ function fixture(angle: number, width = 151, height = 137, pattern: 'rail' | 'co
       const px = (x + 0.5) * 151 / width - 75.5;
       const py = (y + 0.5) * 137 / height - 68.5;
       const u = px * Math.cos(angle) + py * Math.sin(angle);
-      const v = py * Math.cos(angle) - px * Math.sin(angle) - 0.013 * u;
+      const phase = pattern === 'shifted' ? 1.5 * Math.max(0, Math.min(1, (u + 31) / 62)) : 0.013 * u;
+      const v = py * Math.cos(angle) - px * Math.sin(angle) - phase;
       const section = 104 + 106 * Math.exp(-((v + 5) ** 2) / 6)
         - 66 * Math.exp(-((v - 1) ** 2) / 8) + 45 * Math.exp(-((v - 8) ** 2) / 5);
       const hasRail = pattern !== 'flat' && (pattern !== 'terminated' || u < 4);
@@ -73,6 +74,16 @@ function exteriorWrites(before: Raster, after: Raster, permit: Uint8Array) {
   return after.data.reduce((count, byte, index) =>
     count + Number((permit[index >> 2] !== 255 || index % 4 === 3) && byte !== before.data[index]), 0);
 }
+
+it('fits a fractional transverse shift between clean flanks', () => {
+  const { marked, truth, matte } = fixture(0, 151, 137, 'shifted');
+  const crop = { ...marked, roi: matte.roi };
+  const model = railExtrusion.fitRailExtrusion(crop, matte.alpha);
+  expect(model).not.toBeNull();
+  expect(Math.abs(model!.shift)).toBeGreaterThan(1);
+  expect(Math.abs(model!.shift)).toBeLessThan(2);
+  expect(truthError(railExtrusion.renderRailExtrusion(crop, matte.alpha, model!), truth, matte.alpha)).toBeLessThan(3);
+});
 
 it('rejects a perpendicular corner with a bilateral profile that would otherwise qualify', async () => {
   const { marked, matte } = fixture(0, 151, 137, 'corner');
