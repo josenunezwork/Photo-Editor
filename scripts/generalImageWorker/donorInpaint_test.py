@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 
-from donorInpaint import _clean_donor_taps, _has_solid_opaque_mark, donor_inpaint, edit
+from donorInpaint import _clean_donor_taps, _has_solid_opaque_mark, _periodic_origins, donor_inpaint, edit
 
 
 class DonorInpaintTest(unittest.TestCase):
@@ -12,6 +12,14 @@ class DonorInpaintTest(unittest.TestCase):
         ys, xs = np.array([3, 3, 7]), np.array([2, 3, 7])
         np.testing.assert_array_equal(_clean_donor_taps(invalid, ys, xs, 0.0, 0.0), [True, True, True])
         np.testing.assert_array_equal(_clean_donor_taps(invalid, ys, xs, 0.25, 0.25), [True, False, False])
+
+    def test_periodic_rays_cannot_cross_an_excluded_relay(self):
+        mask = np.array([[False, True, True, True, False]])
+        excluded = np.array([[False, False, True, False, False]])
+        ys, xs = np.nonzero(mask)
+        np.testing.assert_array_equal(_periodic_origins(mask, xs, ys, xs, 0, 1, None), [4, 4, 4])
+        np.testing.assert_array_equal(_periodic_origins(mask | excluded, xs, ys, xs, 0, 1, excluded), [-1, 4, 4])
+        np.testing.assert_array_equal(_periodic_origins(mask | excluded, xs, ys, xs, 0, -1, excluded), [0, 0, -1])
 
     def test_repeated_bays_do_not_clone_a_separately_grounded_sticker(self):
         yy, xx = np.mgrid[:112, :252]
@@ -206,12 +214,20 @@ class DonorInpaintTest(unittest.TestCase):
         excluded = np.zeros_like(mask)
         excluded[30:65, 16:24] = True
         marked[excluded, :3] = (250, 24, 224)
-        contaminated = donor_inpaint(marked, mask)
+        strict = donor_inpaint(marked, mask)
+        self.assertEqual(strict["measurements"]["donorPhaseChecked"], 1)
+        self.assertEqual(strict["measurements"]["donorApplied"], 0)
+        np.testing.assert_array_equal(strict["pixels"], marked)
+
+        # The diagnostic route isolates read exclusions when phase verification refuses the fill.
+        contaminated = donor_inpaint(marked, mask, require_verified=False)
         self.assertNotIn("donorConsensusCount", contaminated["measurements"])
+        self.assertEqual(contaminated["measurements"]["donorVerified"], 0)
         self.assertGreater(np.count_nonzero(contaminated["pixels"][mask, 2] > 220), 0)
-        clean = donor_inpaint(marked, mask, donor_exclusion=excluded)
+        clean = donor_inpaint(marked, mask, require_verified=False, donor_exclusion=excluded)
         self.assertNotIn("donorConsensusCount", clean["measurements"])
         self.assertEqual(clean["measurements"]["donorApplied"], 1)
+        self.assertEqual(clean["measurements"]["donorVerified"], 0)
         self.assertEqual(np.count_nonzero(clean["pixels"][mask, 2] > 220), 0)
         np.testing.assert_array_equal(clean["pixels"][~mask], marked[~mask])
 
