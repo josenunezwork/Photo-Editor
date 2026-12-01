@@ -316,6 +316,20 @@ export class CompositorReadback {
     return readback.readTextureSrgbAsync(this.asyncReadbackPorts(), texture, width, height, maskOnly, signal, linearDownsample);
   }
 
+  async readResolvedTextureSrgbAsync(
+    resolveSource: () => Texture | null,
+    maskOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<ReadbackPixels | null> {
+    const readback = await import('./asyncTextureReadback').catch(() => null);
+    if (!readback || this.disposed || signal?.aborted) return null;
+    // Resolve pooled textures after the import so they cannot be recycled before submission.
+    const texture = resolveSource();
+    return texture
+      ? readback.readTextureSrgbAsync(this.asyncReadbackPorts(), texture, texture.width, texture.height, maskOnly, signal)
+      : null;
+  }
+
   /**
    * Loads the async readback helper before resolving a composite or direct layer
    * texture so no asynchronous import separates `composite(document)` from the

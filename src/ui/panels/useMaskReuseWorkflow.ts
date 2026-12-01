@@ -41,6 +41,7 @@ interface Visit {
   review: MaskReuseReview;
   owner: Owner | null;
   departed: boolean;
+  selectionAbort: AbortController;
   dispatch: ((state: Context, previous: Context, live: Context) => boolean) | null;
   content: WeakRef<HTMLElement> | null;
   opener: WeakRef<HTMLButtonElement>;
@@ -215,7 +216,7 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     const visit: Visit = {
       review: { visit: {}, phase: 'source', documentName: state.document.name, sourceId: source.id,
         sourceName: source.name, sourcePath: sourcePath(state.document, source), sourceEnabled: source.maskEnabled, message: null, destinationPath: null },
-      owner, departed: false, dispatch: null, content: null, opener: new WeakRef(opener),
+      owner, departed: false, selectionAbort: new AbortController(), dispatch: null, content: null, opener: new WeakRef(opener),
       drain: () => undefined, dispose: () => undefined,
     };
     visitRef.current = visit;
@@ -277,6 +278,7 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     dom.addEventListener('visibilitychange', visibility);
     dom.defaultView?.addEventListener('blur', blur);
     visit.dispose = () => {
+      visit.selectionAbort.abort();
       unsubscribe(); observer.disconnect();
       dom.removeEventListener('pointerdown', gesture, true);
       dom.removeEventListener('keydown', gesture, true);
@@ -313,7 +315,7 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     return visit;
   };
 
-  const runCommand = (visit: Visit, kind: 'selection' | 'mask'): boolean => {
+  const runCommand = async (visit: Visit, kind: 'selection' | 'mask'): Promise<boolean> => {
     const before = useEditorStore.getState(), document = before.document, owner = visit.owner;
     if (!document || !owner) return false;
     const beforeHistory = { ...before.history, undoStack: [...before.history.undoStack], redoStack: [...before.history.redoStack] };
@@ -349,9 +351,9 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
       trace.last = next;
       return true;
     };
-    let result: ReturnType<Context['selectFromActiveLayerMask']> | null = null;
+    let result: Awaited<ReturnType<Context['selectFromActiveLayerMask']>> | null = null;
     try {
-      if (kind === 'selection') result = before.selectFromActiveLayerMask();
+      if (kind === 'selection') result = await before.selectFromActiveLayerMask(undefined, visit.selectionAbort.signal);
       else before.addLayerMask('selection');
     } catch { /* Exact native publication, not a returned exception, settles the outcome. */ }
     visit.drain();
@@ -370,11 +372,11 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     }
     return false;
   };
-  const makeSelection = () => {
+  const makeSelection = async () => {
     const visit = admitted('source');
-    if (visit && runCommand(visit, 'selection')) publish(visit, { phase: 'destination', message: COPY.selectionMade });
+    if (visit && await runCommand(visit, 'selection')) publish(visit, { phase: 'destination', message: COPY.selectionMade });
   };
-  const addMask = (destinationId: string, destinationPath: string) => {
+  const addMask = async (destinationId: string, destinationPath: string) => {
     const visit = admitted('destination');
     if (!visit) return;
     const before = useEditorStore.getState(), document = before.document, owner = visit.owner;
@@ -409,7 +411,7 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
     }
     visit.owner = capture(after);
     if (!current(visit.owner, useEditorStore.getState())) { retire(visit); return; }
-    if (runCommand(visit, 'mask')) publish(visit, { phase: 'complete', destinationPath, message: COPY.complete });
+    if (await runCommand(visit, 'mask')) publish(visit, { phase: 'complete', destinationPath, message: COPY.complete });
   };
   const bindContent = (node: HTMLElement | null) => {
     const visit = visitRef.current;

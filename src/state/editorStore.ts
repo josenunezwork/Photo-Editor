@@ -1,4 +1,6 @@
 import { maskCompositeGeometry, maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
+import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
+import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
@@ -415,7 +417,8 @@ export interface LayerResourceBridge {
   /** Legacy GL row order retained for existing automation resource contracts. */
   uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
   /** Canonical top-left source-grid readback for explicit local mask/selection workflows. */
-  readEffectiveMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  readEffectiveMaskPixelsAsync?: (layer: Layer, signal: AbortSignal) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
+  isDocumentEditActive?: () => boolean;
   readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   /** Canonical top-left source-grid color readback for explicit local selection workflows. */
   readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
@@ -1353,7 +1356,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
    * that does not want it — and 'empty' is returned BEFORE any commit, so a
    * mask with no coverage leaves the current selection and History alone.
    */
-  selectFromActiveLayerMask: (mode?: SelectionCombineMode) => AlphaToSelectionResult;
+  selectFromActiveLayerMask: (mode?: SelectionCombineMode, signal?: AbortSignal) => Promise<AlphaToSelectionResult | 'superseded'>;
   selectLuminosity: () => AlphaToSelectionResult;
   groupActiveLayer: (includeSelection?: boolean, name?: string) => void;
   ungroupLayer: (layerId: string) => void;
@@ -1550,6 +1553,7 @@ interface SavedSelectionMetadataPublication {
 
 export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const savedSelectionHistory = createSavedSelectionHistory();
+  let pendingMaskSelection: AbortController | null = null;
   const cleanHistory = createDocumentCleanHistory();
   const createDocumentHistory = (clean: boolean): HistoryState => {
     const history = createHistoryState();
@@ -5055,6 +5059,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().setSelectionDirect(createFullSelection(document.width, document.height), 'Select all');
     },
     selectNone: () => {
+      pendingMaskSelection?.abort();
       get().setSelectionDirect(null, 'Select none');
     },
     invertSelection: () => {
@@ -7662,8 +7667,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         else if (target.type === 'raster') live.deleteMask(targetId); else live.disposeLayer(targetId);
       }, undefined, mapped.data.byteLength + (previousData?.byteLength ?? 0));
     },
-    selectFromActiveLayerMask: (mode) => {
-      const document = get().document;
+    selectFromActiveLayerMask: async (mode, callerSignal) => {
+      if (callerSignal?.aborted) return 'superseded';
+      try { flushPendingRasterCommit(); } catch { return 'unavailable'; }
+      const before = get();
+      const { document, history, resourceBridge: bridge } = before;
 
       if (!document) {
         return 'no-document';
@@ -7675,31 +7683,56 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return 'no-layer';
       }
 
-      const bridge = get().resourceBridge;
-      const readback = bridge?.readEffectiveMaskPixels ? bridge.readEffectiveMaskPixels(layer) : bridge?.readMaskPixels?.(layer);
-
-      if (!readback) {
+      if (!bridge || (!bridge.readEffectiveMaskPixelsAsync && !bridge.readMaskPixels)) {
         return 'unavailable';
       }
+      if (bridge.isDocumentEditActive?.()) return 'superseded';
 
-      const data = new Float32Array(readback.width * readback.height);
-      for (let index = 0; index < data.length; index += 1) data[index] = (readback.data[index * 4] ?? 0) / 255;
-      const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
-      const selection = sourceSelectionToDocument(sourceSelection, maskCompositeGeometry(layer), document);
+      pendingMaskSelection?.abort();
+      const controller = new AbortController();
+      pendingMaskSelection = controller;
+      const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
+      const isCurrent = (state: EditorState) => state.document === document && state.history === history
+        && state.resourceBridge === bridge && state.documentReplacementEpoch === before.documentReplacementEpoch
+        && state.hubOpen === before.hubOpen && state.quickMaskActive === before.quickMaskActive
+        && state.effectDraft === before.effectDraft && state.opacityDraft === before.opacityDraft
+        && state.automationDocumentIsolationActive === before.automationDocumentIsolationActive;
+      // A round trip through a different document or bridge also invalidates this capture.
+      const unsubscribe = api.subscribe(state => {
+        if (!isCurrent(state)) controller.abort();
+      });
 
-      // An all-black mask, and a layer that maps entirely off the canvas, both
-      // arrive here as a bounds-less selection. Committing it wiped the
-      // selection the user already had, dropped the HUD and left a History
-      // entry, all without a word — so the check happens BEFORE the commit.
-      // One check, not two: `sourceSelectionToDocument` already answers empty
-      // for an empty source, so an earlier guard would be an unprovable twin.
-      if (!selection.bounds && mode === undefined) {
-        return 'empty';
+      try {
+        assertDocumentMutationAllowed();
+        const pixels = bridge.readEffectiveMaskPixelsAsync
+          ? await bridge.readEffectiveMaskPixelsAsync(layer, signal)
+          : bridge.readMaskPixels?.(layer);
+        if (signal.aborted) return 'superseded';
+        if (!pixels) return 'unavailable';
+
+        const geometry = maskCompositeGeometry(layer);
+        const { offset, rotation, size, sourceSize, quad } = geometry;
+        const prepared = await prepareMaskSelection({
+          pixels, geometry: { offset, rotation, size, sourceSize, quad },
+          width: document.width, height: document.height, current: document.selection, mode,
+        }, signal);
+        if (signal.aborted || !isCurrent(get()) || hasPendingRasterCommit() || bridge.isDocumentEditActive?.()) {
+          return 'superseded';
+        }
+        if (!prepared) return 'unavailable';
+        if (prepared === 'empty') return 'empty';
+
+        const { selection, summary } = prepared;
+        if (selection && summary) attachSelectionBlockSummary(selection, summary);
+        unsubscribe();
+        get().setSelectionDirect(selection, 'Mask to selection');
+        return 'applied';
+      } catch {
+        return signal.aborted ? 'superseded' : 'unavailable';
+      } finally {
+        unsubscribe();
+        if (pendingMaskSelection === controller) pendingMaskSelection = null;
       }
-
-      get().applySelection(selection, mode ?? 'replace', 'Mask to selection');
-
-      return 'applied';
     },
     selectLuminosity: () => {
       const document = get().document;

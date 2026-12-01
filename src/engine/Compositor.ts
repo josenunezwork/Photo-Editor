@@ -4944,9 +4944,11 @@ export class Compositor {
     finally { if (blurred) this.ops.release(blurred); }
   }
 
-  readEffectiveMaskPixelsSrgb(layer: Layer): ReadbackPixels | null {
-    const texture = this.effectiveMask(layer);
-    return texture ? this.readTextureSrgb(texture, texture.width, texture.height, true) : null;
+  readEffectiveMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal, canRead?: () => boolean): Promise<ReadbackPixels | null> {
+    return this.readback.readResolvedTextureSrgbAsync(() => {
+      if (this.isContextLost() || canRead?.() === false) return null;
+      return this.withGlState(() => this.withScissorDisabled(() => this.effectiveMask(layer)));
+    }, true, signal);
   }
 
   captureEffectiveMaskSample(layer: Layer, maxEdge: number): ReadbackPixels | null {
