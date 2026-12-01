@@ -12,7 +12,7 @@ import {
 import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_OPEN_SESSION_COPY, projectOpenSessionState } from './projectOpenSessionCopy';
-import { projectOpenSessionIndex } from './projectOpenSessionModel';
+import { projectOpenSessionIndex, projectOpenSessionTargetMatches } from './projectOpenSessionModel';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -78,6 +78,20 @@ afterEach(() => {
 });
 
 describe('projectCollectionSaveState', () => {
+  it('confirms an open session across a metadata refresh while rejecting a replaced photo or project', () => {
+    const ref = makeRef();
+    const project = makeProject(ref);
+    const opened = createBlankDocument(100, 100, 'shoe.jpg');
+    rememberProjectDocumentLink(opened.id, projectDocumentLink(project.id, ref, opened.revision, project.createdAt));
+    const tabs = { tabs: [makeTab('tab-1', opened)], activeTabId: 'tab-1', savedDocumentByTabId: new Map() };
+    const target = projectOpenSessionIndex(project, tabs, opened, true).get(ref.id)![0]!;
+    const refreshed = { ...project, documents: [{ ...ref, openCount: 1 }] };
+    expect(projectOpenSessionTargetMatches(target, [refreshed], tabs, opened)).toBe(true);
+    expect(projectOpenSessionTargetMatches(target, [makeProject(makeRef('replaced'))], tabs, opened)).toBe(false);
+    expect(projectOpenSessionTargetMatches(target, [{ ...refreshed, createdAt: 900 }], tabs, opened)).toBe(false);
+    expect(projectOpenSessionTargetMatches(target, [refreshed], tabs, { ...opened })).toBe(false);
+  });
+
   it('shows the exact opened project head as saved even while a tab still carries a dirty flag', () => {
     const project = makeProject(makeRef());
     const opened = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
