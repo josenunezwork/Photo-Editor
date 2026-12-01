@@ -4,6 +4,7 @@ import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
@@ -467,9 +468,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (shadowOp && shadowOp.kind === 'floor-shadow' && changes.some(change => change.kind === 'floor-shadow')) {
     if (shadowOp.softnessPermille !== undefined) {
       const previous = before.operations.find(op => op.kind === 'floor-shadow');
-      if (previous?.softnessPermille !== undefined) {
-        if (shadowOp.softnessPermille !== previous.softnessPermille) {
-          return reply(shadowOp.softnessPermille > previous.softnessPermille ? copy.contactShadowSofter : copy.contactShadowSharper, false);
+      if (previous?.kind === 'floor-shadow') {
+        const previousSoftness = previous.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1;
+        if (shadowOp.softnessPermille !== previousSoftness) {
+          return reply(shadowOp.softnessPermille > previousSoftness ? copy.contactShadowSofter : copy.contactShadowSharper, false);
         }
         return reply(shadowOp.strengthPermille > previous.strengthPermille ? copy.contactShadowDarker : copy.contactShadowLighter, false);
       }
