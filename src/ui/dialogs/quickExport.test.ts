@@ -42,6 +42,22 @@ describe('Quick Export', () => {
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().document?.revision).toBe(before.document?.revision);
   });
+  it('treats a legacy remembered long edge as a maximum for a smaller photo', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(320, 320, 'Photo'));
+    localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({
+      ...QUICK_EXPORT_PRESETS[2], scope: 'document', size: { kind: 'long-edge', pixels: 400 },
+    }));
+    const actions = actionsFor();
+    await runQuickExport(actions, vi.fn());
+    expect(actions.exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scale: 1 }));
+  });
+  it.each([.5, 1.25])('reuses the remembered %s scale on the new photo', async (value) => {
+    useEditorStore.getState().setDocument(createBlankDocument(320, 320, 'Photo'));
+    expect(saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[2]!, size: { kind: 'scale', value } })).toBe(true);
+    const actions = actionsFor();
+    await runQuickExport(actions, vi.fn());
+    expect(actions.exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scale: value }));
+  });
   it('ignores legacy Last used metadata even when the current photo has the same name', async () => {
     useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));
     localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({

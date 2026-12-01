@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "23631593cc06a6f2afb1ae0ef6ac7a5f43635262",
-  "editorRevision": "23631593cc06a6f2afb1ae0ef6ac7a5f43635262",
+  "qualifiedBase": "3ee19017888e19e0deb20d6b84f01864bd0323d2",
+  "editorRevision": "3ee19017888e19e0deb20d6b84f01864bd0323d2",
   "files": [
     {
       "path": "index.html",
@@ -8021,8 +8021,8 @@
     },
     {
       "path": "src/lib/export/quickPresets.ts",
-      "sha256": "bab91ed6df735eeb5e64fe226df6c61aafe4e649b8004ec431a323f5f48d7d63",
-      "bytes": 6729
+      "sha256": "0b8afff3fe711297ee13670a4a7d25415d4b483bc53e0cca50fc562ced92a70c",
+      "bytes": 7588
     },
     {
       "path": "src/lib/export/resize.ts",
@@ -8841,8 +8841,8 @@
     },
     {
       "path": "src/lib/marketplace/toneAnchors.ts",
-      "sha256": "f16b4e24554d468e073c097665a72f2c8d5f606bc04cb84e7bac1f8cd92b3aae",
-      "bytes": 17228
+      "sha256": "4ab2dad585494dc99b5c5aaf51ec656a2940121398455e55f2a41323dbd3f4bc",
+      "bytes": 18144
     },
     {
       "path": "src/lib/marketplace/toneCompactHardware.ts",
@@ -8856,8 +8856,8 @@
     },
     {
       "path": "src/lib/marketplace/toneSampling.ts",
-      "sha256": "1f4c15b10c8b9f09b3bbef3710e4e6e3f21bc817ba038db746031f32f76ba053",
-      "bytes": 8574
+      "sha256": "ac5a371f9ca89a1d83ef637d6c71b956d493aa12c0b5389abdfb6b8a0ba9f00e",
+      "bytes": 9108
     },
     {
       "path": "src/lib/marketplace/types.ts",
@@ -10131,8 +10131,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "0506ad989c5c2b583fa6f105428a16e3532da7893fcbb2d055c5ba1f7fd1f737",
-      "bytes": 374062
+      "sha256": "56448955f730a430ac47f3185bab810424be0d6c143ed4548419bae9383f2474",
+      "bytes": 374329
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -13656,8 +13656,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "82bf3ce8edba45d9f0d488ea2ae9701924b42b6ebc6ff8f4c3d1f5855ebdc3cc",
-      "bytes": 127310
+      "sha256": "081ffafd11862de4d9f1365ee92dd396bf2e5609000fcff6e084ac622654c71b",
+      "bytes": 128397
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -13946,8 +13946,8 @@
     },
     {
       "path": "src/ui/dialogs/exportFormatSetModel.ts",
-      "sha256": "8b13c661e9f3f6f7ee5dd0b0038e7146aa184b5a3c6af1222ef2127f8110b65b",
-      "bytes": 4896
+      "sha256": "3dd8c4d6f7e2c1736e7cf0f943f805fc7c2a63f365e86ad49e3287c7e2f5e8b9",
+      "bytes": 5098
     },
     {
       "path": "src/ui/dialogs/exportMoreOptions.ts",
@@ -14421,8 +14421,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "f81ffd4d9d47384ee7b0380bf4f074c721e78d469bfe42e3c667f35592b6ff8d",
-      "bytes": 241766
+      "sha256": "9939ef846b0a71b7eb07972c36b343dd77831ef524885757d59c2f4d23717db1",
+      "bytes": 241803
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
