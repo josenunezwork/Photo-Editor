@@ -95,33 +95,33 @@ describe('Ask review keys', () => {
     expect(onKeep).not.toHaveBeenCalled();
   });
 
-  it('Esc discards the draft from Ask’s controls; in an empty box it only leaves the box, onto the bar', async () => {
+  it('Esc leaves the box for the draft bar and a separate press there discards the photo draft', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onInput = vi.fn();
-    const rendered = render(<AskExperience {...props(checked, { onInput })} />);
+    const onDraftChange = vi.fn();
+    const draft = { text: 'cooler', context: checked.inputContext };
+    render(<AskExperience {...props(checked, { onInput, onDraftChange, draft })} />);
     composer().focus();
     fireEvent.keyDown(composer(), { key: 'Escape' });
+    expect(onDraftChange).not.toHaveBeenCalled();
     expect(onInput).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(bar());
+    expect(fireEvent.keyDown(bar(), { key: 'Escape', repeat: true })).toBe(false);
+    expect(onInput).not.toHaveBeenCalled();
     fireEvent.keyDown(bar(), { key: 'Escape' });
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'dismiss-preview' });
     expect(document.activeElement).toBe(composer());
-    // Words in the box are the box's: Esc clears them through the composer and touches no draft.
-    onInput.mockClear();
-    const onDraftChange = vi.fn();
-    rendered.rerender(<AskExperience {...props(checked, { onInput, onDraftChange, draft: { text: 'cooler', context: checked.inputContext } })} />);
-    fireEvent.keyDown(composer(), { key: 'Escape' });
-    expect(onDraftChange).toHaveBeenCalledWith(expect.objectContaining({ text: '' }));
-    expect(onInput).not.toHaveBeenCalled();
   });
 
-  it('Esc in the empty box with nothing on the photo returns the keyboard to the canvas', () => {
+  it.each(['', 'Preserve the original shadows\nand texture.'])('Esc returns the keyboard to the canvas with unsent text %j', (text) => {
     workspace.tabIndex = -1;
     const onInput = vi.fn();
-    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput })} />);
+    const onDraftChange = vi.fn();
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, onDraftChange, draft: { text, context: null } })} />);
     composer().focus();
     expect(fireEvent.keyDown(composer(), { key: 'Escape' })).toBe(false);
     expect(document.activeElement).toBe(workspace);
+    expect(onDraftChange).not.toHaveBeenCalled();
     expect(onInput).not.toHaveBeenCalled();
   });
 

@@ -108,13 +108,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           event.stopPropagation();
           return;
         }
-        if (event.key === 'Escape' && text.length === 0) return;
+        if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) return;
         event.stopPropagation();
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          recalled.current = null;
-          onChange('');
-        } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+        if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
           && event.key === 'ArrowUp' && requestCount > 0
           && (text.length === 0 || recalled.current?.text === text)) {
           event.preventDefault();
