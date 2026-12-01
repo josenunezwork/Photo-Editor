@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6b7b545a35c8be206b96c82a93febe4c224dbbe5",
-  "editorRevision": "6b7b545a35c8be206b96c82a93febe4c224dbbe5",
+  "qualifiedBase": "f87ec866398f58b7f69f699d8ad66261c920795b",
+  "editorRevision": "f87ec866398f58b7f69f699d8ad66261c920795b",
   "files": [
     {
       "path": "index.html",
@@ -5881,8 +5881,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/neutralOverlayGrounding.ts",
-      "sha256": "3f6e17ec27fb7fc755f28ea97c8e1f453a6725f488fbfc684fbe93e56e85b5e8",
-      "bytes": 11707
+      "sha256": "7d1457f8ba3f2afd386f1d2159e61591eb69410ae5a6c9140fb19665c579572a",
+      "bytes": 39720
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
@@ -5956,8 +5956,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/overlayStrokeFootprint.ts",
-      "sha256": "2f60cfb9f742b4459903a7d2a312be801d1ecb4b859823aaae2b1ed5e8128041",
-      "bytes": 17976
+      "sha256": "31155c4bb673ba3a6b3afef6dd61f752de3cd3637b80d95568e5ff41af37e175",
+      "bytes": 31679
     },
     {
       "path": "src/lib/automation/generalImage/overlayTextGuard.ts",
@@ -6211,13 +6211,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
-      "sha256": "a3422a9962708cc06a76fb3d98da66fb99e30cad1ae74cf3b5a90da6fb998e9c",
-      "bytes": 47491
+      "sha256": "deaa6a8508a13375c9767b4c044a1ec6678ed07641b3940720e1455e4ee61d95",
+      "bytes": 51247
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "b3f65e3f0c566354f350c99a2f3569a2461877632f4d626ec62baed801c08d01",
-      "bytes": 144336
+      "sha256": "c90e940619d29512769528418f56e3454a69b354838b557010fd787b77e93a3a",
+      "bytes": 147221
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
