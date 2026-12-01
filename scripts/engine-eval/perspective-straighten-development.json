@@ -1,0 +1,508 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "7b87da9b4a393073c8b3a995e807b3a314300a75",
+  "implementationCommit": "5cac1f799aabf8267420dc0f94db5226099a71e2",
+  "photos": [
+    {
+      "id": "S30",
+      "relative": "smb/lockers/60-Business_Lockers2.jpg",
+      "source": [
+        1742,
+        1067
+      ],
+      "working": [
+        1742,
+        1067
+      ],
+      "preview": [
+        1707,
+        1046
+      ],
+      "kept": [
+        1707,
+        1046
+      ],
+      "verticalLines": 7,
+      "horizontalLines": 11,
+      "beforeDegrees": 0.3923102861435227,
+      "afterDegrees": 0.17470856666318585,
+      "unfilledPixels": 0,
+      "measureMs": 363,
+      "previewMs": 7880,
+      "nativeMs": 6858,
+      "sourceJpegSha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103"
+    },
+    {
+      "id": "band",
+      "relative": "smb/lockers/69-Band_lockers_DesignerGear.jpg",
+      "source": [
+        1380,
+        527
+      ],
+      "working": [
+        1380,
+        527
+      ],
+      "preview": [
+        1335,
+        509
+      ],
+      "kept": [
+        1335,
+        509
+      ],
+      "verticalLines": 8,
+      "horizontalLines": 2,
+      "beforeDegrees": 0.5701871188229315,
+      "afterDegrees": 0.27552194688636616,
+      "unfilledPixels": 0,
+      "measureMs": 979,
+      "previewMs": 2692,
+      "nativeMs": 3783,
+      "sourceJpegSha256": "e17f4376e9395093fd47d53f2915d99385f5b772c83295c9e22f82dbc3560e62"
+    },
+    {
+      "id": "locker-room",
+      "relative": "smb/lockers/70-Locker-Room_v5.jpg",
+      "source": [
+        1000,
+        667
+      ],
+      "working": [
+        1000,
+        667
+      ],
+      "preview": [
+        994,
+        663
+      ],
+      "kept": [
+        994,
+        663
+      ],
+      "verticalLines": 10,
+      "horizontalLines": 6,
+      "beforeDegrees": 0.5111199269162775,
+      "afterDegrees": 0.36658259894471007,
+      "unfilledPixels": 0,
+      "measureMs": 723,
+      "previewMs": 2645,
+      "nativeMs": 3417,
+      "sourceJpegSha256": "469859e10f30fcf19fe9c9b32688f5ae53c027f00f611863b9a8f963f372a651"
+    },
+    {
+      "id": "wood",
+      "relative": "smb/lockers/71-WoodLockers_Premier_FogLockers.jpg",
+      "source": [
+        800,
+        528
+      ],
+      "working": [
+        800,
+        528
+      ],
+      "preview": [
+        794,
+        524
+      ],
+      "kept": [
+        794,
+        524
+      ],
+      "verticalLines": 12,
+      "horizontalLines": 4,
+      "beforeDegrees": 0.35978042630421186,
+      "afterDegrees": 0.2392089164896438,
+      "unfilledPixels": 0,
+      "measureMs": 88,
+      "previewMs": 1751,
+      "nativeMs": 1630,
+      "sourceJpegSha256": "a507cee8e8f1a49f986fddfc1688e778ff49779075d3c9f358558fe1593edce7"
+    },
+    {
+      "id": "country-club",
+      "relative": "smb/lockers/72-Country_Club_2.jpg",
+      "source": [
+        2000,
+        1341
+      ],
+      "working": [
+        2000,
+        1341
+      ],
+      "preview": [
+        1982,
+        1329
+      ],
+      "kept": [
+        1982,
+        1329
+      ],
+      "verticalLines": 14,
+      "horizontalLines": 10,
+      "beforeDegrees": 0.464578120819651,
+      "afterDegrees": 0.3521892607056608,
+      "unfilledPixels": 0,
+      "measureMs": 1112,
+      "previewMs": 14115,
+      "nativeMs": 16848,
+      "sourceJpegSha256": "d42fb6e12a9331a792e8674abe2e891b42401dac8321cecb65f373a036bd3790"
+    },
+    {
+      "id": "high-school",
+      "relative": "smb/lockers/59-High_School_3_Tier.jpg",
+      "source": [
+        1775,
+        1087
+      ],
+      "working": [
+        1775,
+        1087
+      ],
+      "preview": [
+        1765,
+        1081
+      ],
+      "kept": [
+        1765,
+        1081
+      ],
+      "verticalLines": 14,
+      "horizontalLines": 15,
+      "beforeDegrees": 0.5111086495081769,
+      "afterDegrees": 0.4244079116151134,
+      "unfilledPixels": 0,
+      "measureMs": 504,
+      "previewMs": 10490,
+      "nativeMs": 10661,
+      "sourceJpegSha256": "b64a44f4753617d34d23e01845f495d015924cfe876c2355b65f3093a1ecd16b"
+    }
+  ],
+  "angleMeasurement": "Worst measured inlier angle in image pixel coordinates, using the retained projective crop.",
+  "refusalControls": {
+    "flat": 1,
+    "singleRail": 1,
+    "alreadyPlumb": 1,
+    "whiteBackdropProduct": 1
+  },
+  "scopeGuardMutation": {
+    "removedCheck": "writePermissionMask in executeLayerProgram",
+    "withoutGuard": "1 failed",
+    "restored": "1 passed"
+  },
+  "removalReplay": {
+    "savedCases": 52,
+    "changedCaseAllowList": [],
+    "comparison": "Source inspection. The saved replay uses frame: null and the legacy affine renderer body matches the base."
+  },
+  "focusedVitest": {
+    "testFilesPassed": 7,
+    "testsPassed": 135
+  },
+  "developmentPhotoVitest": {
+    "testFilesPassed": 1,
+    "testsPassed": 6
+  },
+  "paidCalls": 0,
+  "largePhotoCpuRender": {
+    "id": "S31",
+    "path": "open/product/woman-reaches-for-a-cosmetic-product-in-a-display.jpg",
+    "source": [
+      4032,
+      6048
+    ],
+    "working": [
+      1365,
+      2047
+    ],
+    "preview": [
+      1364,
+      2047
+    ],
+    "output": [
+      3633,
+      5450
+    ],
+    "verticalLines": 3,
+    "horizontalLines": 3,
+    "beforeDegrees": 4.055931291784562,
+    "afterDegrees": 0.17710737857733794,
+    "measureMs": 302,
+    "previewMs": 9367,
+    "nativeMs": 74786,
+    "missingPixels": 0,
+    "sourceJpegSha256": "b912470df1588520c7103a42a9c54a8d25c88fb405869aaba78de16986a70119"
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "externalRequests": 0,
+    "errors": [],
+    "receipts": [
+      {
+        "id": "S30",
+        "copy": "Straightened verticals and cropped to 1707 \u00d7 1046 px using the original photo.",
+        "before": [
+          1742,
+          1067
+        ],
+        "kept": [
+          1707,
+          1046
+        ],
+        "readyMs": 5517,
+        "keepMs": 4082,
+        "historyAddedOnPreview": 0,
+        "historyAddedOnKeep": 1,
+        "exactUndo": true,
+        "originalSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57",
+        "restoredSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57"
+      },
+      {
+        "id": "S31",
+        "copy": "Straightened verticals and cropped to 3634 \u00d7 5451 px using the original photo.",
+        "before": [
+          4032,
+          6048
+        ],
+        "kept": [
+          3634,
+          5451
+        ],
+        "readyMs": 2409,
+        "keepMs": 6638,
+        "historyAddedOnPreview": 0,
+        "historyAddedOnKeep": 1,
+        "exactUndo": true,
+        "originalSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d",
+        "restoredSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d"
+      },
+      {
+        "id": "S29",
+        "refusal": true,
+        "before": [
+          3120,
+          4160
+        ],
+        "historyAdded": 0,
+        "originalSha256": "fd039355ae577eba7b0f7dc515bee4336bdf559c54bf5a1292f3ee7efce21d0a",
+        "refusedMs": 3827
+      }
+    ],
+    "implementationCommit": "bd0e7a5f6a9ed7bafa02021a2e6ff59f43431210"
+  },
+  "verification": {
+    "node": "24.20.0",
+    "isolatedPythonNumpy": "1.26.4",
+    "typecheck": "passed",
+    "scriptTypecheck": "passed",
+    "appTypecheckAtHead": "passed",
+    "finalRouteVitest": {
+      "filesPassed": 2,
+      "testsPassed": 3,
+      "testsSkipped": 40
+    },
+    "runtimeVitest": {
+      "filesPassed": 38,
+      "testsPassed": 531
+    },
+    "generalImageUiVitest": {
+      "filesPassed": 89,
+      "testsPassed": 795
+    },
+    "workerVitest": {
+      "filesPassed": 143,
+      "filesFailed": 3,
+      "testsPassed": 1863,
+      "testsFailed": 11,
+      "failuresReproducedAtBase": 9,
+      "targetedCandidateRerunPassed": 3
+    },
+    "finalLibraryAndAskHostVitest": {
+      "filesPassed": 179,
+      "filesFailed": 4,
+      "filesSkipped": 1,
+      "testsPassed": 1799,
+      "testsFailed": 7,
+      "testsSkipped": 6,
+      "testsTodo": 1,
+      "failuresReproducedAtBase": 7,
+      "excludedPreviouslyRunFile": "methodLocalMarginText.catalogue.test.ts"
+    },
+    "catalogueDigestParity": {
+      "savedLookMatched": 30,
+      "roleProgramMatched": 30,
+      "testsPassed": 2,
+      "testsSkipped": 2,
+      "isolatedTimeoutMs": 900000,
+      "providerCalls": 0
+    },
+    "plannerSchemaBytes": {
+      "ordinary": 40250,
+      "perspective": 40628,
+      "added": 378,
+      "headroomTo55KiB": 15692
+    },
+    "workerPacking": {
+      "testsPassed": 10,
+      "testsFailed": 1,
+      "testsSkipped": 10,
+      "removalHeadroomCharacters": 1479,
+      "requiredHeadroomCharacters": 1500,
+      "sameFailureAtBase": true,
+      "addedPythonCharacters": 0
+    }
+  },
+  "relandVerification": {
+    "base": "eacd3cdfbe05bcc8e3bfe9504eac83cdd0566139",
+    "implementation": "fac9399803dff70fc50d04c5c1dc2b00afd65988",
+    "node": "24.20.0",
+    "typecheck": "passed",
+    "focused": {
+      "filesPassed": 10,
+      "testsPassed": 217
+    },
+    "perspectiveScope": {
+      "guardedOperations": [
+        "preview",
+        "native-keep"
+      ],
+      "deniedCases": 6,
+      "disabledGuardFailures": 2,
+      "restoredGuardPasses": 2
+    },
+    "developmentRooms": {
+      "ids": [
+        "S30",
+        "band",
+        "locker-room",
+        "wood",
+        "country-club",
+        "high-school"
+      ],
+      "lowerMeasuredVerticalError": 6,
+      "worstResidualDegrees": 0.4244079116151134,
+      "unfilledNativePixels": 0,
+      "measurementMs": [
+        26,
+        161
+      ]
+    },
+    "identity": {
+      "mode": "landing",
+      "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+      "banks": [
+        "retained",
+        "v1",
+        "physics-v2"
+      ],
+      "wallSeconds": 392.31023737500004,
+      "removals": 94,
+      "nativeKeep": "v2-native-3",
+      "unexpectedDifferences": [],
+      "allowedDifferences": []
+    },
+    "catalogue": {
+      "files": 33,
+      "testsPassed": 213,
+      "timeouts": 3,
+      "timeoutsReproducedAtBase": 3,
+      "casesPassedOnExtendedRerun": 3,
+      "savedLookDigestsMatched": 30,
+      "roleProgramDigestsMatched": 30,
+      "insetTimeoutMsOnRerun": 120000,
+      "e15TimeoutMsOnRerun": 900000
+    },
+    "runtime": {
+      "files": 41,
+      "testsPassed": 562
+    },
+    "worker": {
+      "files": 146,
+      "testsPassed": 1874,
+      "failures": 3,
+      "isolatedCriticTiming": {
+        "candidate": "passed",
+        "base": "passed"
+      },
+      "isolatedNativeKeepAndUndo": {
+        "candidate": "passed",
+        "candidateMs": 17536,
+        "base": "passed",
+        "baseMs": 14318
+      }
+    },
+    "packing": {
+      "testsPassed": 10,
+      "failures": 1,
+      "skipped": 10,
+      "removalHeadroomCharacters": 1479,
+      "requiredHeadroomCharacters": 1500,
+      "addedPythonCharacters": 0,
+      "sameFailureAtBase": true
+    },
+    "browser": {
+      "commit": "fac9399803dff70fc50d04c5c1dc2b00afd65988",
+      "viewport": [
+        1440,
+        900
+      ],
+      "externalRequests": 0,
+      "errors": [],
+      "receipts": [
+        {
+          "id": "S30",
+          "copy": "Straightened verticals and cropped to 1707 × 1046 px using the original photo.",
+          "before": [
+            1742,
+            1067
+          ],
+          "kept": [
+            1707,
+            1046
+          ],
+          "readyMs": 2775,
+          "keepMs": 1585,
+          "historyAddedOnPreview": 0,
+          "historyAddedOnKeep": 1,
+          "exactUndo": true,
+          "originalSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57",
+          "restoredSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57"
+        },
+        {
+          "id": "S31",
+          "copy": "Straightened verticals and cropped to 3634 × 5451 px using the original photo.",
+          "before": [
+            4032,
+            6048
+          ],
+          "kept": [
+            3634,
+            5451
+          ],
+          "readyMs": 2681,
+          "keepMs": 4815,
+          "historyAddedOnPreview": 0,
+          "historyAddedOnKeep": 1,
+          "exactUndo": true,
+          "originalSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d",
+          "restoredSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d"
+        },
+        {
+          "id": "S29",
+          "refusal": true,
+          "before": [
+            3120,
+            4160
+          ],
+          "historyAdded": 0,
+          "originalSha256": "fd039355ae577eba7b0f7dc515bee4336bdf559c54bf5a1292f3ee7efce21d0a",
+          "refusedMs": 2610
+        }
+      ]
+    },
+    "paidCalls": 0
+  }
+}
