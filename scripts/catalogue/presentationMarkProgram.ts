@@ -4,10 +4,11 @@ import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTran
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
 import type { EncodedMarkReference } from '@/lib/marketplace/qualification';
+import type { Rect, Size } from '@/lib/marketplace/types';
 import { markPlacement, type MarkResult } from '../studioAssets/pixels/mark';
 import { AssetHold, markOptions, raster, VISIBILITY_RULE, type MarkOptions } from '../studioAssets/pixels/contract';
 import { encodeOutput, JPEG_SUBSAMPLING, redecode, type ExportedImage } from '../marketplaceBatch/exportImage';
-import { relativeMarkVariant, type PresentationFrameContinuation } from './presentationFrameProgram';
+import { relativeMarkVariant, type MarkProductAt, type PresentationFrameContinuation } from './presentationFrameProgram';
 
 export interface PresentationMarkResult extends MarkResult {
   readonly unmarked: Uint8Array;
@@ -19,6 +20,44 @@ export interface ApprovedPresentationMark {
   readonly raster: Raster;
 }
 
+export interface CheckedMarkClearance {
+  readonly assetSha256: string;
+  readonly placement: Rect;
+  readonly ink: Raster;
+  readonly productAt: MarkProductAt;
+}
+
+function renderMarkInk(mark: Raster, placement: Rect): Raster {
+  return mark.width === placement.width && mark.height === placement.height ? mark
+    : resampleRgbaCatmullRom(mark, placement.width, placement.height);
+}
+
+export function checkPresentationMarkInkClearance(
+  mark: ApprovedPresentationMark, placement: Rect, output: Size, productAt: MarkProductAt, pad = 0,
+): CheckedMarkClearance | null {
+  const ink = renderMarkInk(mark.raster, placement);
+  // Check runs of nonzero alpha before opacity and byte rounding can hide ink
+  // over a product of the same colour. Test the buffer around each run as well.
+  for (let y = 0; y < ink.height; y++) {
+    const top = Math.max(0, placement.y + y - pad);
+    const bottom = Math.min(output.height, placement.y + y + 1 + pad);
+    let x = 0;
+    while (x < ink.width) {
+      if (ink.data[(y * ink.width + x) * 4 + 3] === 0) {
+        x++;
+        continue;
+      }
+      const left = Math.max(0, placement.x + x - pad);
+      do { x++; } while (x < ink.width && ink.data[(y * ink.width + x) * 4 + 3] !== 0);
+      const right = Math.min(output.width, placement.x + x + pad);
+      for (let py = top; py < bottom; py++) {
+        for (let px = left; px < right; px++) if (productAt(px, py)) return null;
+      }
+    }
+  }
+  return { assetSha256: mark.sha256, placement, ink, productAt };
+}
+
 export async function renderFramedPresentationMark(
   image: Raster,
   mark: ApprovedPresentationMark,
@@ -27,6 +66,7 @@ export async function renderFramedPresentationMark(
   output: { name: string; width: number; height: number },
   sourceSha256: string | null | undefined,
   protectedAlpha?: Float32Array,
+  checkedClearance?: CheckedMarkClearance,
 ): Promise<PresentationMarkResult> {
   const frame = continuation.program.reframe;
   if (continuation.program.sourceSha256 !== sourceSha256 || frame?.kind !== 'frame'
@@ -34,7 +74,7 @@ export async function renderFramedPresentationMark(
     || frame.width !== image.width || frame.height !== image.height) {
     throw new Error('Presentation mark does not match its planned binding.');
   }
-  return renderPresentationMark(image, mark.raster, options, mark.sha256, continuation, output.name, protectedAlpha);
+  return renderPresentationMark(image, mark.raster, options, mark.sha256, continuation, output.name, protectedAlpha, checkedClearance);
 }
 
 export async function renderPresentationMark(
@@ -45,6 +85,7 @@ export async function renderPresentationMark(
   continuation: PresentationFrameContinuation,
   outputName: string,
   protectedAlpha?: Float32Array,
+  checkedClearance?: CheckedMarkClearance,
 ): Promise<PresentationMarkResult> {
   markOptions(options);
   const binding = continuation.mark;
@@ -70,12 +111,18 @@ export async function renderPresentationMark(
   }
   const relativePlacement = relative?.placement;
   if (relative && !relativePlacement) throw new AssetHold('placement-out-of-bounds');
-  const ink = relativePlacement && (mark.width !== relativePlacement.width || mark.height !== relativePlacement.height)
-    ? resampleRgbaCatmullRom(mark, relativePlacement.width, relativePlacement.height) : mark;
+  const placement = relativePlacement ?? markPlacement(image, mark, options);
+  if (checkedClearance) {
+    const checked = checkedClearance.placement;
+    if (checkedClearance.assetSha256 !== assetSha256 || checked.x !== placement.x || checked.y !== placement.y
+      || checked.width !== placement.width || checked.height !== placement.height) {
+      throw new Error('Presentation mark clearance does not match its planned binding.');
+    }
+  }
+  const ink = checkedClearance?.ink ?? renderMarkInk(mark, placement);
   let coveredPixels = 0;
   for (let i = 3; i < ink.data.length; i += 4) if (ink.data[i] !== 0) coveredPixels++;
   if (coveredPixels === 0) throw new AssetHold('empty-mark');
-  const placement = relativePlacement ?? markPlacement(image, mark, options);
   const size = { width: image.width, height: image.height };
   const mask = new Uint8Array(size.width * size.height);
   for (let y = placement.y; y < placement.y + placement.height; y++) {
@@ -128,7 +175,9 @@ export async function renderPresentationMark(
       if (mx < 0 || mx >= ink.width || my < 0 || my >= ink.height || !ink.data[(my * ink.width + mx) * 4 + 3]) {
         throw new Error('Presentation mark writes outside the supplied artwork.');
       }
-      if (protectedAlpha && protectedAlpha[pixel]! > 0) throw new Error('Presentation mark changes protected product pixels.');
+      if (protectedAlpha ? protectedAlpha[pixel]! > 0 : checkedClearance?.productAt(x, y)) {
+        throw new Error('Presentation mark changes protected product pixels.');
+      }
       changedPixels++;
       left = Math.min(left, x); top = Math.min(top, y);
       right = Math.max(right, x + 1); bottom = Math.max(bottom, y + 1);

@@ -23,8 +23,9 @@ import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 import { approvalReason, effectiveComparableView, readComparableViewLabels, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
-import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
-import { presentationMarkReference, type ApprovedPresentationMark } from './presentationMarkProgram';
+import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, presentationMarkClearance, presentationMarkOverlapsSubject,
+  presentationMarkPlacement, PRESENTATION_MARK_CLEARANCE_PX, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
+import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
@@ -77,6 +78,9 @@ function identityFor(
     ...(spec.stages.separation === 'editor' && spec.mark ? {
       markQualification: spec.format === 'jpeg' ? 'encoded-product-protection-v1' : 'encoded-footprint-v1',
     } : {}),
+    ...(spec.mark && (spec.mark.mode === 'relative'
+      || (spec.stages.separation === 'editor' && reviewsAspectVariantsSeparately(spec)))
+      ? { markClearance: 'artwork-alpha-v1' } : {}),
     sourceSha256,
     sourceError,
     specSha256,
@@ -262,10 +266,10 @@ function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string)
 
 async function prepareRelativeMark<T>(
   plan: ReturnType<typeof relativeMarkPlan>,
-  clearance: (box: Rect) => string | null, render: () => Promise<T>,
+  clearance: (box: Rect, placement: Rect) => string | null, render: () => Promise<T>,
 ) {
   const markBox = relativeMarkClearance(plan);
-  let reviewReason = markBox ? clearance(markBox) : 'placement-out-of-bounds';
+  let reviewReason = markBox && plan.placement ? clearance(markBox, plan.placement) : 'placement-out-of-bounds';
   let output: T | null = null;
   let visibility: unknown = null;
   if (!reviewReason) {
@@ -423,9 +427,22 @@ async function processRow(
           }
           // Variant review defers mark fit from preflight for every row, even when this photo has no crop approval.
           const reviewFixedMark = reviewVariantsSeparately && markBinding && !markBinding.relative;
+          let checkedClearance: CheckedMarkClearance | undefined;
+          const inkClears = (placement: Rect) => {
+            if (!approvedMark) return false;
+            checkedClearance = checkPresentationMarkInkClearance(approvedMark, placement, renderedSize,
+              (x, y) => renderedSize.canvasAlpha[y * renderedSize.width + x]! > 0, PRESENTATION_MARK_CLEARANCE_PX) ?? undefined;
+            return checkedClearance !== undefined;
+          };
           const markBox = reviewFixedMark ? presentationMarkClearance(renderedSize, markBinding, markSize) : null;
-          const markBlocked = !relativePlan && (baselineMarkBlocked || Boolean(reviewFixedMark && (!markBox
-            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox))));
+          let markBlocked = !relativePlan && baselineMarkBlocked;
+          if (reviewFixedMark && !markBlocked) {
+            markBlocked = !markBox;
+            if (markBox && presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox)) {
+              const placement = presentationMarkPlacement(renderedSize, markBinding, markSize);
+              markBlocked = !placement || !inkClears(placement);
+            }
+          }
           if (markBlocked && !baselineMarkBlocked && !cropReportedMarkClearance) {
             exception(row, cropAnchor ? 'qc' : 'framing', cropAnchor ? 'crop-anchor:mark-clearance' : 'mark-clearance',
               { size: renderedSize.name, markBox });
@@ -433,14 +450,15 @@ async function processRow(
 
           const applyMark = () => timed('mark', () => {
             if (!approvedMark || !markFile) throw new StageFailure('mark', 'missing-presentation-plan', { size: renderedSize.name });
-            return markFramedOutput(renderedSize, approvedMark, markFile, context);
+            return markFramedOutput(renderedSize, approvedMark, markFile, context, checkedClearance);
           });
           let marked: Awaited<ReturnType<typeof markFramedOutput>> | null = null;
           let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
           if (relativePlan) {
             // Crop and baseline receipts describe rejected geometry. The retained frame has its own product matte.
-            const prepared = await prepareRelativeMark(relativePlan, box =>
-              presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
+            const prepared = await prepareRelativeMark(relativePlan, (box, placement) =>
+              presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) && !inkClears(placement)
+                ? 'mark-clearance' : null, applyMark);
             marked = prepared.output;
             markPolicy = prepared.evidence;
             reportRelativeMarkReview(row, markPolicy, baselineMarkBlocked || cropReportedMarkClearance);
@@ -564,12 +582,18 @@ async function processRow(
           continue;
         }
         try {
-          const applyMark = () => timed('mark', () => markOutput(itemOutput, context));
+          let checkedClearance: CheckedMarkClearance | undefined;
+          const applyMark = () => timed('mark', () => markOutput(itemOutput, context, checkedClearance));
           const markMaster = context.packedMarkMaster;
           const fit = itemOutput.fit;
-          const prepared = relativePlan ? await prepareRelativeMark(relativePlan, box => {
+          const prepared = relativePlan ? await prepareRelativeMark(relativePlan, (box, placement) => {
             if (!markMaster || !fit) return 'mark-clearance-unverified';
-            return packedMarkOverlapsSubject(markMaster, fit.transform, box) ? 'mark-clearance' : null;
+            if (!packedMarkOverlapsSubject(markMaster, fit.transform, box)) return null;
+            if (approvedMark) {
+              checkedClearance = checkPresentationMarkInkClearance(approvedMark, placement, fit.transform.canvas,
+                packedMarkProductAt(markMaster, fit.transform, box), PRESENTATION_MARK_CLEARANCE_PX) ?? undefined;
+            }
+            return checkedClearance ? null : 'mark-clearance';
           }, applyMark) : null;
           if (prepared) reportRelativeMarkReview(row, prepared.evidence);
           const marked = prepared ? prepared.output ?? itemOutput : await applyMark();
