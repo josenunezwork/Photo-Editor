@@ -34,8 +34,8 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
 import { groundNativeChromaticMark, nativeMarkMaskInRoi } from './nativeMarkGrounding';
-import { explicitAchromaticCaption, isNeutralOverlayQuery, measureNeutralOverlay, nativeOverlayCropAllowed, remeasureNativeOverlay,
-  type AchromaticCaptionColour } from './neutralOverlayGrounding';
+import { detectNeutralOverlayStrokes, explicitAchromaticCaption, isNeutralOverlayQuery, measureNeutralOverlay,
+  nativeOverlayCropAllowed, remeasureNativeOverlay, type AchromaticCaptionColour } from './neutralOverlayGrounding';
 import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
 import { decodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
@@ -104,6 +104,7 @@ const ALIAS_MARK_PROTECTED_KINDS: ReadonlySet<ScenePartKind> = new Set([
   'logo', 'label', 'hardware', 'glass-pane', 'product-subpart', 'person',
 ]);
 const PRINTED_PRODUCT_LABEL = /\b(?:printed\s+(?:product\s+)?(?:brand(?:ing)?|labels?|logos?)|product\s+(?:branding|labels?|logos?)|brand\s+print)\b/i;
+const EXPLICIT_NEUTRAL_OVERLAY_NOUN = /\b(?:white|gr[ae]y|black|silver|neutral|achromatic|emboss\w*|engrav\w*|bevel\w*|translucent|semi-?transparent|faint)\b(?:\s+[\w'-]+){0,2}\s+\b(?:texts?|lettering|words?|watermarks?|overlays?|captions?|badges?|stickers?|seals?|logos?|emblems?|marks?|labels?|stamps?)\b/i;
 const WHOLE_PRODUCT_NOUN = /^(?:(?:whole|entire)\s+\S.*|[\p{L}\p{N} -]+\s(?:unit|assembly))$/iu;
 const PART_OR_GROUP_NOUN = /\bof\b|\b(?:badge|caption|decal|door|drawer|handle|label|logo|mark|pane|panel|sticker|text|watermark)s?$/i;
 const CORNER_SPECK_MIN_DIFF = 4;
@@ -932,6 +933,21 @@ class SceneModelImpl implements SceneModel {
             scoreKind: best.scoreKind, provenance: 'tier1-sam', regionId: best.regionId,
             alreadyGrown: best.alreadyGrown, writeScope,
           });
+        }
+        if (!part && colour === null && permission) {
+          const neutral = detectNeutralOverlayStrokes(this.source, {
+            permission,
+            allowChromatic: false,
+            requireStructuredOverlay: true,
+          });
+          if (neutral) {
+            part = this.makePartFromWorkingAlpha({
+              name: 'text:overlay', kind: 'text', label: 'neutral overlay text strokes', tier: 1,
+              alpha: neutral.alpha, markCore: neutral.core, confidence: 0.86, scoreKind: 'classical',
+              provenance: 'tier1-mark-stroke', alreadyGrown: true, writeScope,
+              metadata: { neutralOverlay: true },
+            });
+          }
         }
         activeSignal.throwIfAborted();
         if (revision < this.appliedOverlayRevision) return [];
@@ -2217,6 +2233,51 @@ class SceneModelImpl implements SceneModel {
             scoreKind: 'classical',
             provenance: 'tier1-mark-stroke',
             alreadyGrown: true,
+            ...(withinPart ? { parentName: withinPart.name } : {}),
+          });
+          if (part) return bind([part]);
+        }
+      }
+    }
+
+    // 2b. Unseeded neutral/embossed overlay stroke detector when saturated chroma seeds are absent.
+    if (overlayColour === null && (nearBox || (withinMask && EXPLICIT_NEUTRAL_OVERLAY_NOUN.test(query.noun)))) {
+      const explicitNeutral = EXPLICIT_NEUTRAL_OVERLAY_NOUN.test(query.noun);
+      if (explicitNeutral) {
+        let permMask: Uint8Array | undefined;
+        if (withinMask && nearBox) {
+          permMask = new Uint8Array(this.workingSize.width * this.workingSize.height);
+          for (let y = nearBox.y; y < nearBox.y + nearBox.height; y++) {
+            const row = y * this.workingSize.width;
+            for (let x = nearBox.x; x < nearBox.x + nearBox.width; x++) {
+              if (withinMask[row + x]! >= 128) permMask[row + x] = 255;
+            }
+          }
+        } else if (withinMask) {
+          permMask = withinMask;
+        } else if (nearBox) {
+          permMask = boxToWorkingMask(nearBox, this.workingSize);
+        }
+        const scopedPerm = this.overlayWritePermission(permMask);
+        const neutral = detectNeutralOverlayStrokes(this.source, {
+          box: nearBox ?? undefined,
+          permission: scopedPerm ?? null,
+          allowChromatic: false,
+          requireStructuredOverlay: !nearBox,
+        });
+        if (neutral && neutral.alpha.some(v => v > 0)) {
+          const part = makePart({
+            name: id,
+            kind: 'text',
+            label: query.noun,
+            tier: 1,
+            alpha: neutral.alpha,
+            markCore: neutral.core,
+            confidence: 0.86,
+            scoreKind: 'classical',
+            provenance: 'tier1-mark-stroke',
+            alreadyGrown: true,
+            metadata: { neutralOverlay: true },
             ...(withinPart ? { parentName: withinPart.name } : {}),
           });
           if (part) return bind([part]);

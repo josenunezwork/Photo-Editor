@@ -422,10 +422,369 @@ export function growTextOverlayMask(
 }
 
 
+export interface OverlayStrokeCompletionOptions {
+  readonly maxGapPx?: number;
+  readonly colour?: TextBadgeColour | null;
+  readonly permission?: Uint8Array | null;
+  readonly sigmaFlat?: number | null;
+}
+
+export interface OverlayStrokeCompletionStats {
+  readonly candidatesEvaluated: number;
+  readonly bridgedPixels: number;
+  readonly hardwareRejected: number;
+  readonly outwardRejected: number;
+}
+
+export interface OverlayStrokeCompletionResult {
+  readonly core: Uint8Array;
+  readonly stats: OverlayStrokeCompletionStats;
+}
+
+const COMPLETION_AXES: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0, 1],
+  [1, 1],
+  [1, -1],
+];
+
+/**
+ * Closed-envelope <= 4 px interior gap completion for verified overlay strokes.
+ * Bridges non-core pixels strictly spanned on opposite directions by verified ink transitions
+ * (e.g. JPEG-desaturated stroke breaks or outlined character interiors) while excluding dark
+ * stamped hardware/locks and never expanding outward beyond verified ink anchors (ADR 0180).
+ */
+export function completeOverlayStrokes(
+  rgba: Uint8Array,
+  core: Uint8Array,
+  width: number,
+  height: number,
+  options?: OverlayStrokeCompletionOptions,
+): OverlayStrokeCompletionResult {
+  const count = width * height;
+  const completed = core.slice();
+  if (width < 1 || height < 1 || rgba.length !== count * 4 || core.length !== count) {
+    return {
+      core: completed,
+      stats: { candidatesEvaluated: 0, bridgedPixels: 0, hardwareRejected: 0, outwardRejected: 0 },
+    };
+  }
+  const permission = options?.permission && options.permission.length === count ? options.permission : null;
+  const colour = options?.colour ?? null;
+  const maxGap = Math.max(1, Math.min(4, Math.floor(options?.maxGapPx ?? 4)));
+
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      if (core[idx]! < 128 || (permission && permission[idx] === 0)) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < minX || maxY < minY) {
+    return {
+      core: completed,
+      stats: { candidatesEvaluated: 0, bridgedPixels: 0, hardwareRejected: 0, outwardRejected: 0 },
+    };
+  }
+
+  // Build local summed-area tables of non-core opaque pixels so each interior gap gets an O(1) background estimate.
+  const pad = maxGap + 6;
+  const bx0 = Math.max(0, minX - pad);
+  const by0 = Math.max(0, minY - pad);
+  const bx1 = Math.min(width, maxX + pad + 1);
+  const by1 = Math.min(height, maxY + pad + 1);
+  const bw = bx1 - bx0;
+  const bh = by1 - by0;
+  const stride = bw + 1;
+  const satR = new Float64Array((bw + 1) * (bh + 1));
+  const satG = new Float64Array((bw + 1) * (bh + 1));
+  const satB = new Float64Array((bw + 1) * (bh + 1));
+  const satC = new Int32Array((bw + 1) * (bh + 1));
+
+  for (let ly = 0; ly < bh; ly += 1) {
+    const gy = by0 + ly;
+    const row = gy * width;
+    const dstRow = (ly + 1) * stride;
+    const prevRow = ly * stride;
+    let runR = 0;
+    let runG = 0;
+    let runB = 0;
+    let runC = 0;
+    for (let lx = 0; lx < bw; lx += 1) {
+      const idx = row + bx0 + lx;
+      const off = idx * 4;
+      if (core[idx]! < 128 && rgba[off + 3]! >= 128) {
+        runR += rgba[off]!;
+        runG += rgba[off + 1]!;
+        runB += rgba[off + 2]!;
+        runC += 1;
+      }
+      const di = dstRow + lx + 1;
+      const pi = prevRow + lx + 1;
+      satR[di] = satR[pi]! + runR;
+      satG[di] = satG[pi]! + runG;
+      satB[di] = satB[pi]! + runB;
+      satC[di] = satC[pi]! + runC;
+    }
+  }
+
+  const totalNonCore = satC[bh * stride + bw]!;
+  if (totalNonCore < 4) {
+    return {
+      core: completed,
+      stats: { candidatesEvaluated: 0, bridgedPixels: 0, hardwareRejected: 0, outwardRejected: 0 },
+    };
+  }
+  const fallbackBgR = satR[bh * stride + bw]! / totalNonCore;
+  const fallbackBgG = satG[bh * stride + bw]! / totalNonCore;
+  const fallbackBgB = satB[bh * stride + bw]! / totalNonCore;
+
+  const localBgRadius = 8;
+  const noiseFloor = Math.max(8, (options?.sigmaFlat ?? 1.8) * 3.5);
+  let candidatesEvaluated = 0;
+  let bridgedPixels = 0;
+  let hardwareRejected = 0;
+  let outwardRejected = 0;
+
+  const isCoreAllowed = (x: number, y: number): boolean => {
+    if (x < 0 || x >= width || y < 0 || y >= height) return false;
+    const idx = y * width + x;
+    return core[idx]! >= 128 && (!permission || permission[idx]! > 0);
+  };
+
+  for (let y = minY; y <= maxY; y += 1) {
+    const row = y * width;
+    for (let x = minX; x <= maxX; x += 1) {
+      const idx = row + x;
+      if (core[idx]! >= 128) continue;
+      if (permission && permission[idx] === 0) continue;
+      const off = idx * 4;
+      if (rgba[off + 3]! < 128) continue;
+
+      let spannedCardinal = 0;
+      let spannedDiagonal = 0;
+      let hasHorizSpan = false;
+      let hasVertSpan = false;
+      let minGapLen = maxGap + 1;
+      let anchorR = 0;
+      let anchorG = 0;
+      let anchorB = 0;
+      let anchorSamples = 0;
+      let minAnchorLuma = 255;
+
+      for (let axisIndex = 0; axisIndex < COMPLETION_AXES.length; axisIndex += 1) {
+        const [dx, dy] = COMPLETION_AXES[axisIndex]!;
+        let posIdx = -1;
+        let dPos = 0;
+        for (let step = 1; step <= maxGap; step += 1) {
+          const nx = x + dx * step;
+          const ny = y + dy * step;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
+          const nIdx = ny * width + nx;
+          if (permission && permission[nIdx] === 0) break;
+          if (core[nIdx]! >= 128) {
+            posIdx = nIdx;
+            dPos = step;
+            break;
+          }
+        }
+        if (posIdx < 0) continue;
+
+        let negIdx = -1;
+        let dNeg = 0;
+        const maxNeg = maxGap + 1 - dPos;
+        for (let step = 1; step <= maxNeg; step += 1) {
+          const nx = x - dx * step;
+          const ny = y - dy * step;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
+          const nIdx = ny * width + nx;
+          if (permission && permission[nIdx] === 0) break;
+          if (core[nIdx]! >= 128) {
+            negIdx = nIdx;
+            dNeg = step;
+            break;
+          }
+        }
+        if (negIdx < 0) continue;
+
+        const gapLen = dPos + dNeg - 1;
+        if (gapLen > maxGap) continue;
+        if (axisIndex === 0) {
+          spannedCardinal += 1;
+          hasHorizSpan = true;
+        } else if (axisIndex === 1) {
+          spannedCardinal += 1;
+          hasVertSpan = true;
+        } else {
+          spannedDiagonal += 1;
+        }
+        if (gapLen < minGapLen) minGapLen = gapLen;
+
+        const pOff = posIdx * 4;
+        const nOff = negIdx * 4;
+        const pr = rgba[pOff]!;
+        const pg = rgba[pOff + 1]!;
+        const pb = rgba[pOff + 2]!;
+        const nr = rgba[nOff]!;
+        const ng = rgba[nOff + 1]!;
+        const nb = rgba[nOff + 2]!;
+        anchorR += pr + nr;
+        anchorG += pg + ng;
+        anchorB += pb + nb;
+        anchorSamples += 2;
+        const pLuma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+        const nLuma = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb;
+        if (pLuma < minAnchorLuma) minAnchorLuma = pLuma;
+        if (nLuma < minAnchorLuma) minAnchorLuma = nLuma;
+      }
+
+      const spannedAxes = spannedCardinal + spannedDiagonal;
+      if (spannedAxes === 0) {
+        if (isCoreAllowed(x - 1, y) || isCoreAllowed(x + 1, y) || isCoreAllowed(x, y - 1) || isCoreAllowed(x, y + 1)) {
+          outwardRejected += 1;
+        }
+        continue;
+      }
+      candidatesEvaluated += 1;
+
+      // Reject an open 90-degree L-corner bridged only across a single diagonal (e.g. inside a 'C' glyph).
+      if (spannedCardinal === 0 && spannedDiagonal === 1) {
+        const left = isCoreAllowed(x - 1, y);
+        const right = isCoreAllowed(x + 1, y);
+        const up = isCoreAllowed(x, y - 1);
+        const down = isCoreAllowed(x, y + 1);
+        if ((left !== right) && (up !== down)) {
+          outwardRejected += 1;
+          continue;
+        }
+      }
+
+      const wx0 = Math.max(0, x - bx0 - localBgRadius);
+      const wy0 = Math.max(0, y - by0 - localBgRadius);
+      const wx1 = Math.min(bw, x - bx0 + localBgRadius + 1);
+      const wy1 = Math.min(bh, y - by0 + localBgRadius + 1);
+      const i11 = wy1 * stride + wx1;
+      const i01 = wy1 * stride + wx0;
+      const i10 = wy0 * stride + wx1;
+      const i00 = wy0 * stride + wx0;
+      const bgCnt = satC[i11]! - satC[i01]! - satC[i10]! + satC[i00]!;
+      const bgR = bgCnt >= 4 ? (satR[i11]! - satR[i01]! - satR[i10]! + satR[i00]!) / bgCnt : fallbackBgR;
+      const bgG = bgCnt >= 4 ? (satG[i11]! - satG[i01]! - satG[i10]! + satG[i00]!) / bgCnt : fallbackBgG;
+      const bgB = bgCnt >= 4 ? (satB[i11]! - satB[i01]! - satB[i10]! + satB[i00]!) / bgCnt : fallbackBgB;
+      const bgLuma = 0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB;
+
+      const r = rgba[off]!;
+      const g = rgba[off + 1]!;
+      const b = rgba[off + 2]!;
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+
+      const inkR = anchorR / anchorSamples;
+      const inkG = anchorG / anchorSamples;
+      const inkB = anchorB / anchorSamples;
+      const inkLuma = 0.2126 * inkR + 0.7152 * inkG + 0.0722 * inkB;
+      const inkChroma = Math.max(inkR, inkG, inkB) - Math.min(inkR, inkG, inkB);
+
+      // Exclude dark stamped hardware, keyholes, and recessed locks spanned between ink strokes.
+      const isDarkChromaticHardware = colour !== null && luma < 78 && chroma < 24 && luma < bgLuma - 18;
+      const isDarkRecessHardware = luma < 55 && chroma < 20 && luma < minAnchorLuma - 12 && luma < bgLuma - 20;
+      if (isDarkChromaticHardware || isDarkRecessHardware) {
+        hardwareRejected += 1;
+        continue;
+      }
+
+      // Veto contrasting-hue product features passing between strokes unless enclosed on both cardinal axes.
+      if (colour !== null || inkChroma >= 28) {
+        const hueDot = (r - g) * (inkR - inkG) + (g - b) * (inkG - inkB) + (b - r) * (inkB - inkR);
+        if (chroma >= 28 && hueDot < 0 && spannedCardinal < 2) continue;
+      }
+
+      const bgDiff = Math.max(Math.abs(r - bgR), Math.abs(g - bgG), Math.abs(b - bgB));
+      const lumaDiff = Math.abs(luma - bgLuma);
+
+      // Verify departure from the immediate non-core pixels outside the stroke along an unspanned cardinal axis,
+      // preventing an adjacent contrasting feature (e.g. a nearby brand logo) from skewing the local box mean.
+      let matchesOutsideBg = false;
+      if (spannedCardinal < 2) {
+        const probeAxes: readonly (readonly [number, number])[] = !hasHorizSpan && !hasVertSpan
+          ? [[0, 1], [1, 0]]
+          : hasHorizSpan
+            ? [[0, 1]]
+            : [[1, 0]];
+        const maxProbe = Math.min(64, Math.max(16, maxX - minX + 4, maxY - minY + 4));
+        for (const [pdx, pdy] of probeAxes) {
+          let closeMatch = 0;
+          for (const dir of [-1, 1] as const) {
+            for (let step = 1; step <= maxProbe; step += 1) {
+              const px = x + pdx * dir * step;
+              const py = y + pdy * dir * step;
+              if (px < bx0 || px >= bx1 || py < by0 || py >= by1) break;
+              const pIdx = py * width + px;
+              if (core[pIdx]! >= 128) break;
+              if (px >= minX && px <= maxX && py >= minY && py <= maxY) continue;
+              const pOff = pIdx * 4;
+              if (rgba[pOff + 3]! < 128) break;
+              const d = Math.max(
+                Math.abs(r - rgba[pOff]!),
+                Math.abs(g - rgba[pOff + 1]!),
+                Math.abs(b - rgba[pOff + 2]!),
+              );
+              if (d <= Math.max(6, noiseFloor * 0.75)) closeMatch += 1;
+              break;
+            }
+          }
+          if (closeMatch >= 2) {
+            matchesOutsideBg = true;
+            break;
+          }
+        }
+      }
+      if (matchesOutsideBg) continue;
+
+      const vr = inkR - bgR;
+      const vg = inkG - bgG;
+      const vb = inkB - bgB;
+      const v2 = vr * vr + vg * vg + vb * vb;
+      const proj = v2 > 16 ? ((r - bgR) * vr + (g - bgG) * vg + (b - bgB) * vb) / v2 : 0;
+      const perp = Math.hypot((r - bgR) - proj * vr, (g - bgG) - proj * vg, (b - bgB) - proj * vb);
+      const hasResidualChroma = colour === null || chroma >= 6;
+      const matchesInkTransition = hasResidualChroma && v2 > 144 && proj >= 0.18 && proj <= 1.35
+        && perp <= Math.max(30, noiseFloor * 3.2) && bgDiff >= Math.max(10, noiseFloor);
+
+      const enclosedInterior = (spannedCardinal === 2 && bgDiff >= Math.max(12, noiseFloor))
+        || (spannedCardinal >= 1 && spannedAxes >= 2 && bgDiff >= Math.max(16, noiseFloor * 1.4));
+
+      const neutralTransition = colour === null && inkChroma < 28 && (
+        ((luma - bgLuma) * (inkLuma - bgLuma) > 0 && lumaDiff >= Math.max(10, noiseFloor))
+        || (minGapLen <= 3 && lumaDiff >= Math.max(16, noiseFloor * 1.8) && Math.abs(inkLuma - bgLuma) >= 16)
+      );
+
+      if (matchesInkTransition || enclosedInterior || neutralTransition) {
+        completed[idx] = 255;
+        bridgedPixels += 1;
+      }
+    }
+  }
+
+  return {
+    core: completed,
+    stats: { candidatesEvaluated, bridgedPixels, hardwareRejected, outwardRejected },
+  };
+}
+
 export interface OverlayStrokeFootprint {
   readonly core: Uint8Array;
   readonly alpha: Uint8Array;
   readonly radiusPx: number;
+  readonly completionStats?: OverlayStrokeCompletionStats;
 }
 
 /** Start from source chroma or a detector's stroke mask. An approval or repair rectangle only clips that evidence. */
@@ -442,14 +801,21 @@ export function overlayStrokeFootprint(
     || (permission && permission.length !== count)) return null;
   const detected = colour === null ? detectedStrokes : extractChromaStrokeMask(rgba, width, height, colour)?.alpha;
   if (!detected) return null;
-  const core = new Uint8Array(count);
+  const rawCore = new Uint8Array(count);
   let coreSize = 0;
   for (let i = 0; i < count; i++) {
     if (detected[i]! < 128 || permission?.[i] === 0) continue;
-    core[i] = 255;
+    rawCore[i] = 255;
     coreSize++;
   }
   if (coreSize === 0 || coreSize > count * 0.2) return null;
+  const completed = completeOverlayStrokes(rgba, rawCore, width, height, {
+    colour,
+    permission: permission ?? null,
+  });
+  const core = completed.core;
+  coreSize += completed.stats.bridgedPixels;
+  if (coreSize > count * 0.25) return null;
   // The generic region includes extra working room for segmentation and repair. Paid edits use the measured
   // tail without that margin, or the smaller antialias collar when there is no confirmed shadow.
   const measured = measureTextOverlayDilateRadius(core, rgba, width, height);
@@ -465,5 +831,5 @@ export function overlayStrokeFootprint(
   }
   if (footprintSize === 0 || footprintSize > count * 0.35) return null;
   if (colour !== null) limitChromaticMarkFringe(rgba, core, alpha, width, height, envelope);
-  return { core, alpha, radiusPx };
+  return { core, alpha, radiusPx, completionStats: completed.stats };
 }
