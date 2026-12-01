@@ -25,7 +25,7 @@ const inside = (root: string, path: string) => { const rel = relative(root, path
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 const escapeHtml = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 interface SourceRow { path: string; product: string; sha256: string; captureIdentity?: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
-interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; toneReferences?: ReturnType<typeof toneReferenceCounts>; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
@@ -225,15 +225,18 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
         ? consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement)) : null;
       const comparable = measured.filter(({ measurement }) => (measurement.exposure !== null && (toneScope === 'whole-set' || measurement.exposureBasis !== 'frame'))
         || (measurement.whiteBalance && (toneScope === 'whole-set' || !measurement.clippedBackdrop)));
-      const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, toneReferences: toneReferenceCounts(captures, comparable),
-        localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
-      if (hardware) {
-        const plan = anchorPlan(rows);
-        report.toneReferences = plan.toneReferences;
-        report.toneAnchors = hardwareToneReceipt(plan);
+      const anchors = hardware ? anchorPlan(rows) : null;
+      const toneReferences = anchors?.toneReferences ?? toneReferenceCounts(captures, comparable);
+      const bindCaptures = hardware && toneReferences.captureCount < toneReferences.rowCount;
+      const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget,
+        localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {},
+        rows: rows.map(({ captureIdentity, ...row }) => ({ ...row, ...(bindCaptures && captureIdentity ? { captureIdentity } : {}),
+          flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
+      if (anchors) {
+        report.toneAnchors = hardwareToneReceipt(anchors);
         for (const row of report.rows) {
           row.anchorEvidence ??= NO_HARDWARE_EVIDENCE;
-          row.anchorAdjustment = plan.adjustments.get(row.path);
+          row.anchorAdjustment = anchors.adjustments.get(row.path);
         }
       }
       report.setMeasurements = Object.fromEntries(Object.keys(sets).map(product => {
@@ -241,6 +244,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
         return [product, { ...summarizeMeasurements(group.flatMap(row => row.measurement ? [row.measurement] : [])), flaggedImages: group.filter(row => row.flags.length > 0).length, flags: group.reduce((n, row) => n + row.flags.length, 0), outlierPaths: group.filter(row => row.flags.length > 0).map(row => row.path) }];
       }));
       await batchJson(out, 'report.json', report);
+      await batchJson(out, 'tone-references.json', toneReferences);
       await batchWrite(out, 'contact-sheet.html', contactSheet(report));
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
       const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));
@@ -338,7 +342,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           }),
         });
       }
-      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(report.toneReferences ? { toneReferences: report.toneReferences } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
+      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
       const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));

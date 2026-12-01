@@ -21,11 +21,11 @@ async function fixture(background = [255, 255, 255]) {
 const policy = { width: 80, height: 100, margin: 0.1 };
 
 interface CaptureReport {
-  toneReferences: { rowCount: number; captureCount: number; comparablePeerCount: number };
   sets: unknown;
   backdropTarget: unknown;
-  rows: { path: string; captureIdentity: string }[];
+  rows: { path: string; captureIdentity?: string }[];
 }
+interface ReferenceCounts { rowCount: number; captureCount: number; comparablePeerCount: number }
 interface FixedCaptureRow { path: string; output: string | null; outputSha256: string | null; operations: unknown; anchorAdjustment?: unknown }
 
 it.each([false, true])('keeps independent output bytes with re-encoded copies and resume (hardware=%s)', async hardware => {
@@ -41,27 +41,32 @@ it.each([false, true])('keeps independent output bytes with re-encoded copies an
   const rear = PNG.sync.read(original);
   rear.data[(20 * 64 + 25) * 4 + 1] = 130;
   await writeFile(join(input, 'product-a/paint.png'), PNG.sync.write(paint));
-  await writeFile(join(input, 'product-a/detail.png'), PNG.sync.write(detail));
+  await writeFile(join(input, 'product-a/detail.png'), encodeRgba8Png(detail));
   await writeFile(join(input, 'product-a/rear.png'), PNG.sync.write(rear));
   const measurement = join(root, 'measure'), output = join(root, 'fix');
   const readReport = (name: string) => readFile(join(root, name, 'report.json'), 'utf8').then(bytes => JSON.parse(bytes) as CaptureReport);
+  const readReferences = (name: string) => readFile(join(root, name, 'tone-references.json'), 'utf8').then(bytes => JSON.parse(bytes) as ReferenceCounts);
   const readManifest = (name: string) => readFile(join(root, name, 'manifest.json'), 'utf8').then(bytes => JSON.parse(bytes) as { rows: FixedCaptureRow[] });
   const signature = (row: FixedCaptureRow) => [row.outputSha256, row.operations, row.anchorAdjustment];
   try {
     await reportCatalogue(input, measurement, policy, 'product-groups', hardware);
     const first = await readReport('measure');
-    expect(first.toneReferences).toMatchObject({ rowCount: 6, captureCount: 6 });
+    const firstReferences = await readReferences('measure');
+    expect(firstReferences).toMatchObject({ rowCount: 6, captureCount: 6 });
     await fixCatalogue(join(measurement, 'report.json'), output);
     const baseline = await readManifest('fix');
     for (let i = 0; i < 4; i++) await writeFile(join(input, 'product-a', `0-copy-${i}.png`), reencoded);
     for (const [measured, fixed, resume] of [['measure', 'fix', true], ['fresh-measure', 'fresh-fix', false]] as const) {
       await reportCatalogue(input, join(root, measured), policy, 'product-groups', hardware, resume);
       const report = await readReport(measured);
-      expect(report.toneReferences).toEqual({ ...first.toneReferences, rowCount: 10 });
+      expect(await readReferences(measured)).toEqual({ ...firstReferences, rowCount: 10 });
       expect(report.sets).toEqual(first.sets);
       expect(report.backdropTarget).toEqual(first.backdropTarget);
-      const capture = report.rows.find(row => row.path === photo)!.captureIdentity;
-      expect(report.rows.filter(row => row.captureIdentity === capture)).toHaveLength(5);
+      if (hardware) {
+        const capture = report.rows.find(row => row.path === photo)!.captureIdentity;
+        expect(capture).toBeDefined();
+        expect(report.rows.filter(row => row.captureIdentity === capture)).toHaveLength(5);
+      }
       await fixCatalogue(join(root, measured, 'report.json'), join(root, fixed), resume);
       const result = await readManifest(fixed);
       expect(result.rows.every(row => row.output)).toBe(true);

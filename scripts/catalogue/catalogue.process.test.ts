@@ -134,8 +134,9 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
   expect(sku3.approvedForRelease).toBe(false);
   const tonePlan = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as {
     schema: string; groups: Record<string, { referenceCount: number }>; adjustments: Record<string, { exposureEv: number }>;
-    toneReferences: { rowCount: number; captureCount: number; comparablePeerCount: number };
   };
+  const readReferences = () => readFile(join(out, 'tone-references.json'), 'utf8').then(bytes => JSON.parse(bytes) as { rowCount: number; captureCount: number; comparablePeerCount: number });
+  const beforeReferences = await readReferences();
   expect(tonePlan).toMatchObject({ schema: 'catalogue-tone-plan-v1', scope: 'product-groups' });
   expect(tonePlan.groups['sku:sku-005']?.referenceCount).toBe(2);
   expect(tonePlan.adjustments[sku6.imageId]?.exposureEv).toBe(0);
@@ -148,7 +149,7 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
   await writeFile(listingsFile, JSON.stringify(sourceListings));
   await cli(out, ['--resume', '--only', 'SKU-003', 'SKU-005', 'SKU-006'], specFile, listingsFile);
   const repeated = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as typeof tonePlan;
-  expect(repeated.toneReferences).toEqual({ ...tonePlan.toneReferences, rowCount: tonePlan.toneReferences.rowCount + 4 });
+  expect(await readReferences()).toEqual({ ...beforeReferences, rowCount: beforeReferences.rowCount + 4 });
   expect(repeated.groups).toEqual(tonePlan.groups);
   const resumed = await read(out);
   const skuRows = resumed.rows.filter(row => row.listingId === 'SKU-005');

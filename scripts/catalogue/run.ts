@@ -619,12 +619,12 @@ export async function runCatalogue(
       }
       const plan = planAnchorToneMatch(samples);
       for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
+      await atomic(root, 'tone-references.json', plan.toneReferences);
       await atomic(root, 'tone-plan.json', {
         schema: 'catalogue-tone-plan-v1',
         scope: 'product-groups',
         toneAnchors: hardwareToneReceipt(plan),
-        toneReferences: plan.toneReferences,
-        anchorEvidence: Object.fromEntries(samples.map(sample => [sample.id, sample])),
+        anchorEvidence: Object.fromEntries(samples.map(({ captureIdentity: _captureIdentity, ...sample }) => [sample.id, sample])),
         adjustments: Object.fromEntries(plan.adjustments),
       });
     } else if (spec.stages.tone === 'match' && editorSession) {
@@ -651,13 +651,15 @@ export async function runCatalogue(
       }
       const plan = planSetToneMatch(samples, { scope: options.toneScope });
       for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
+      await atomic(root, 'tone-references.json', {
+        ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - samples.length,
+      });
       await atomic(root, 'tone-plan.json', {
         schema: 'catalogue-tone-plan-v1',
         scope: options.toneScope ?? 'product-groups',
         targetLuminance: plan.targetLuminance,
         targetNeutralPoint: plan.targetNeutralPoint,
         referenceCount: plan.referenceCount,
-        toneReferences: { ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - samples.length },
         backdropTarget: plan.backdropTarget,
         backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
         groups: Object.fromEntries(plan.groups),
