@@ -97,5 +97,49 @@
     "catalogue": { "savedLook": "30/30", "roleProgram": "30/30", "tests": 4 },
     "firstIdentityRun": { "allowList": [], "main": "timed out on retained case", "candidate": "timed out on retained case" },
     "scopedIdentityRetry": { "allowList": [], "candidate": "timed out on v2-native-4", "main": "stopped after the candidate timed out", "comparisonReceiptProduced": false }
+  },
+  "stopRestartAccounting": {
+    "mergedBaseline": "12f23dc0c2d0bf8d62580e464945606a781e7777",
+    "testedRevision": "c3d0b330dc6926d239acf6b94dadde42788f5a0d",
+    "stopThenNormal": {
+      "baseline": { "normalReplies": 3, "firstFailure": "sam31-unavailable", "failedCycle": 4 },
+      "candidate": { "inFlightStops": 5, "exactNormalReplies": 5 }
+    },
+    "crashCap": {
+      "baseline": "A Stop after three crashes prevents the next requested replacement.",
+      "candidate": "A Stop after three crashes allows a clean replacement. The next unexpected exit exhausts crash recovery."
+    },
+    "framedCallerDeadline": {
+      "clock": "virtual",
+      "frameAllowanceMs": 90000,
+      "callerDeadlineMs": 4000,
+      "removalConfirmedMs": 4000,
+      "subsequentFrameDurationMs": 31000,
+      "subsequentFrameExactReply": true,
+      "scope": "Docker supervisor with scripted CLI. The loopback HTTP Stop and disconnect tests passed separately."
+    },
+    "verification": {
+      "node": "24.20.0",
+      "python": "3.11.12",
+      "numpy": "1.26.4",
+      "typecheck": "passed",
+      "typecheckScripts": "passed",
+      "runtime": { "passed": 528, "files": 38 },
+      "worker": { "passed": 1883, "failed": 5, "files": 146, "failedFiles": 2, "nativeTimeouts": 3, "nativeCaptureFailures": 1, "packingFailures": 1 },
+      "combinedVitestSummary": ["Test Files  2 failed | 182 passed (184)", "Tests  5 failed | 2411 passed (2416)", "Duration  344.67s"],
+      "packing": {
+        "minimumRequired": 1500,
+        "minimumOnNode24BaselineAndCandidate": 1479,
+        "minimumOnNode26BaselineAndCandidate": 1547
+      },
+      "catalogueDefaultTestLimits": {
+        "passed": 2,
+        "timedOut": 2,
+        "savedLookTimeoutMs": 180000,
+        "roleProgramTimeoutMs": 90000,
+        "savedLookMatchingArtifactDigests": 20,
+        "roleProgramMatchingArtifactDigests": 14
+      }
+    }
   }
 }
