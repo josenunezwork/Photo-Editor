@@ -537,7 +537,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       active: [{ reservationId: 'res-stranded-1', taskId: 'task-crashed', reservedMicros: 1_500_000, heldAt: 1_700_000_000_000 }],
     }), 'utf8');
 
-    const f = await startFixture({ ledgerPath });
+    const f = await startFixture({ ledgerPath, skipInitialTask: true });
     expect(f.service.unconfirmedOnStartup?.()).toEqual([
       expect.objectContaining({ reservationId: 'res-stranded-1', taskId: 'task-crashed', reservedMicros: 1_500_000, status: 'unconfirmed' }),
     ]);
@@ -545,6 +545,11 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const afterRaw = JSON.parse(await readFile(ledgerPath, 'utf8')) as { version: number; records: readonly { reservationId: string; status: string }[] };
     expect(afterRaw.version).toBe(2);
     expect(afterRaw.records).toContainEqual(expect.objectContaining({ reservationId: 'res-stranded-1', status: 'unconfirmed' }));
+
+    await f.admitTask('task-after-migration', 'asg-after-migration', 2_000_000);
+    const afterModel = JSON.parse(await readFile(ledgerPath, 'utf8')) as typeof afterRaw;
+    expect(afterModel.version).toBe(5);
+    expect(afterModel.records).toContainEqual(expect.objectContaining({ reservationId: 'res-stranded-1', status: 'unconfirmed' }));
   });
 
   it('Ruling 1 & 4: refuses paid calls on a corrupt ledger until explicit reset-unreadable, and parses actual usage snapshots through the shared parser', async () => {

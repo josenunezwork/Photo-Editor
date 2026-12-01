@@ -33,7 +33,8 @@ export const REPLAY_ENGINE_LABEL = 'Replay engine — no real generation';
 
 /** A separate, credential-free HTTP peer reuses the recorded e2e scenario; it has no provider or sandbox dispatch. */
 export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string; criticVerdict?: 'accept' | 'revise'; criticSummary?: string }>) {
-  const pairing = createEnginePairing();
+  // This fixture-only peer cannot dispatch a provider or run the sandbox.
+  const pairing = createEnginePairing(() => true, Date.now, false);
   const imageCache = new ImagePacketCache();
   const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean; wholePhotoGrant?: Readonly<{ turnId: number; expiresAt: number }> }>();
   const server = createServer((request, response) => {
