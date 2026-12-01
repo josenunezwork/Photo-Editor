@@ -19,6 +19,7 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 import { LayerMaskReviewDialogHost } from '@/ui/dialogs/LayerMaskReviewDialogHost';
 import { closeLayerMaskReview } from '@/ui/dialogs/layerMaskReviewStore';
@@ -1297,6 +1298,33 @@ describe('LayersPanel groups, filters, and rename', () => {
 });
 
 describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
+  it('guards context-menu rasterization before it activates another text layer', async () => {
+    const active = {
+      ...createRasterLayer({ name: 'Headline', width: 120, height: 60 }),
+      text: createTextContent(120, 60),
+    };
+    const neighbor = {
+      ...createRasterLayer({ name: 'Caption', width: 120, height: 60 }),
+      text: createTextContent(120, 60),
+    };
+    installDocument(createDocument({ activeLayerId: active.id, layers: [active, neighbor], name: 'Poster', width: 120, height: 60 }));
+    const hasInlineTextDraft = vi.fn(() => true);
+    const showToast = vi.fn();
+    renderPanel({ hasInlineTextDraft, showToast });
+    const user = userEvent.setup();
+    const before = useEditorStore.getState();
+    await openContextMenu(neighbor.name);
+    await openContextSubmenu('Text');
+    await user.click(screen.getByRole('menuitem', { name: 'Rasterize text' }));
+
+    expect(hasInlineTextDraft.mock.calls).toEqual([[before.document?.id], [before.document?.id]]);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(useEditorStore.getState().activeLayerId).toBe(active.id);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(textPlacementCopy.finishCanvasDraft, 'info', undefined, undefined,
+      expect.objectContaining({ ending: { kind: 'condition', key: 'inline-text-draft' } }));
+  });
+
   it('adds the first layer and group from the empty-stack state and enables footer actions', async () => {
     installDocument(createDocument({ id: 'empty-document', layers: [], name: 'Empty Stack', width: 100, height: 80 }));
     const user = userEvent.setup();
