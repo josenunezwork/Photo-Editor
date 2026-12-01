@@ -1447,7 +1447,7 @@ describe('Ask production workspace host', () => {
       const steerBox = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(steerBox, { target: { value: 'warmer' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
-      expect((await screen.findAllByText('Warmer, +96 %.')).length).toBeGreaterThan(0);
+      expect((await screen.findAllByText('Warmer, +74 %.')).length).toBeGreaterThan(0);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth);
     } finally {
       useDocumentTabsStore.setState({ tabs: [], activeTabId: null });

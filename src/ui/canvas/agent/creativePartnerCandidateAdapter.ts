@@ -8,6 +8,8 @@
 // 7. Preview Cleanup — audition leases, dismissal, and disposal.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
+import { ASK_RISK_EDIT, ASK_RISK_PROTECTED, centerAskRiskWindow, computePeakRiskWindows, type AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import {
   commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from '@/ui/canvas/agent/partner/creativePartnerProductDraft';
@@ -153,6 +155,7 @@ export interface CreativePartnerCandidateAdapterV1 {
   readonly native: CreativeAssignmentNativePortV1;
   /** Original/reference both mean the immutable admitted original, not a regional protection reference. */
   captureProviderImage(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; role: 'original' | 'reference' | 'derived'; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<CreativePartnerNativeProviderCaptureV1 | CreativeAssignmentRefusedV1>;
+  captureSpotlight?(frame: CreativeAssignmentFrameV1, signal: AbortSignal): Promise<AskSpotlightImage | null>;
   captureComparison(frame: CreativeAssignmentFrameV1, signal: AbortSignal, retainedBytes: number): Promise<CreativePartnerComparisonCaptureV1 | CreativeAssignmentRefusedV1>;
   admitDraftGraph(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'admitted'; capability: 'admitted'; protection: 'compatible' }> | CreativeAssignmentRefusedV1>;
   readOnlyKeptGraph(): CreativePartnerKeptGraphSnapshotV1 | null;
@@ -223,6 +226,7 @@ interface Candidate {
   readonly model: string;
   lease: string | null;
   displayed: DisplayedTransientFrameV1 | null;
+  spotlightDocument: Document | null;
   frame: CreativeAssignmentFrameV1 | null;
   proof: CreativePartnerNativeProofV1 | Readonly<{ nativeDigest: string | null; proofDigest: string; kinds: readonly ['native-operations'] }> | null;
   releasedForKeep: boolean;
@@ -688,6 +692,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         || displayed.documentId !== anchor.document.id || displayed.sourceRevision !== anchor.document.revision
         || !displayedTransientFrameIsLiveV1(displayed, ports.liveFrame())) { clearVisit(); return refused('stale-frame'); }
       c.displayed = displayed;
+      c.spotlightDocument = previewDocument;
       c.frame = restore ? restore.frame : Object.freeze({ frameId: createId('cp-frame'), branchId: c.draft.branchId, graphDigest: c.draft.graphDigest,
         attempt: c.attempt, renderGeneration: initialContextGeneration, quality: 'exact' });
       const proofCurrent = () => visitCurrent() && displayedCurrent(c);
@@ -995,7 +1000,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     subjectBackgroundRegions = regions; subjectBackgroundCapability = capability;
     return Object.freeze({ code: 'accepted', region, capability });
   }
-  const adapter: CreativePartnerCandidateAdapterV1 = {
+  const adapter: CreativePartnerCandidateAdapterV1 & Required<Pick<CreativePartnerCandidateAdapterV1, 'captureSpotlight'>> = {
     inspectAcceptedRegion: reviewedInspection.inspect,
     async prepareMarkRemoval(attempt, target, signal, markedArea = null) {
       if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
@@ -1088,7 +1093,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const frameEffectLayerId = orderedCreativeAssignmentFrameV1(draft.graph) && !localMaskedCrop(split) ? createId('cp-frame-effects') : null;
         const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, frameEffectLayerId, subjectFrameContext, markRepair, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: creativePartnerDocumentModelV1(compiled.document),
-          lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, suspended: false, visit: 0, resourceWitnesses: [] };
+          lease: null, displayed: null, spotlightDocument: null, frame: null, proof: null, releasedForKeep: false, suspended: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
@@ -1225,6 +1230,83 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           digest, width: pixels.width, height: pixels.height, bytes: png.length });
         return Object.freeze({ code: 'captured', part, capture: Object.freeze({ partId, dataUrl: pngDataUrl(png) }), isCurrent });
       } catch { return refused('proof-unavailable'); }
+    },
+    async captureSpotlight(frame, signal) {
+      const c = frames.get(frame);
+      const draft = c?.spotlightDocument;
+      const before = anchor.document;
+      if (!c || !draft || signal.aborted || !adapter.isFrameCurrent(frame)
+        || draft.width !== before.width || draft.height !== before.height || c.split.crop || c.split.straighten || c.split.frameSubject) return null;
+      const { width, height } = before;
+      const patch = c.markRepair?.patch;
+      const protectedRegion = c.protection?.binding.regionId;
+      const masks = c.masks.filter(({ region }) => region.width === width && region.height === height
+        && (region.regionId === protectedRegion || c.draft.graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)));
+      if (!patch && masks.length === 0) return null;
+      const scopeAt = (x: number, y: number) => {
+        let flags = 0;
+        for (const { alpha8, region } of masks) {
+          if (alpha8[y * width + x]! >= 128) flags |= region.regionId === protectedRegion ? ASK_RISK_PROTECTED : ASK_RISK_EDIT;
+        }
+        if (patch && x >= patch.x && y >= patch.y && x < patch.x + patch.width && y < patch.y + patch.height
+          && patch.core[(y - patch.y) * patch.width + x - patch.x]) flags |= ASK_RISK_EDIT;
+        return flags;
+      };
+      const currentFrame = () => !signal.aborted && adapter.isFrameCurrent(frame);
+      const region = (document: Document, rect: { x: number; y: number; width: number; height: number }) => {
+        if (!currentFrame()) return null;
+        return renderer.readCompositeRegionPixelsSrgbAsync(document, { x: rect.x, y: rect.y, w: rect.width, h: rect.height }, signal);
+      };
+      const sample = (document: Document) => {
+        renderer.invalidate();
+        return renderer.captureCompositeSampleAsync(document, 768, signal, currentFrame);
+      };
+      try {
+        const scout = await sample(before);
+        if (!scout || !currentFrame()) return null;
+        const noise = computePhotoPhysicsProfile(scout).sigmaFlat ?? 0;
+        let top: { score: number; x: number; y: number } | null = null;
+        if (patch && patch.width <= 768 && patch.height <= 768) {
+          const x = Math.max(0, patch.x - 2), y = Math.max(0, patch.y - 2);
+          const w = Math.min(width - x, patch.x + patch.width + 2 - x);
+          const h = Math.min(height - y, patch.y + patch.height + 2 - y);
+          const bounds = { x, y, width: w, height: h };
+          const original = await region(before, bounds), edited = await region(draft, bounds);
+          if (!original || !edited) return null;
+          const risk = computePeakRiskWindows({ before: original, after: edited,
+            sigmaFlat: computePhotoPhysicsProfile(original).sigmaFlat ?? noise,
+            scopeAt: (px, py) => scopeAt(x + px, y + py) })[0];
+          if (risk) top = { score: risk.score, x: x + risk.peak.x, y: y + risk.peak.y };
+        } else {
+          const edited = await sample(draft);
+          if (!edited || !currentFrame()) return null;
+          const nativeX = (x: number) => Math.min(width - 1, Math.floor((x + 0.5) * width / scout.width));
+          const nativeY = (y: number) => Math.min(height - 1, Math.floor((y + 0.5) * height / scout.height));
+          // A downsampled search nominates tiles. Native comparisons choose the final centre.
+          const searches = computePeakRiskWindows({ before: scout, after: edited, sigmaFlat: noise, edge: 64,
+            scopeAt: (x, y) => scopeAt(nativeX(x), nativeY(y)) }).slice(0, 4)
+            .map(({ peak }) => centerAskRiskWindow(nativeX(peak.x), nativeY(peak.y), width, height, 64));
+          const originals = [];
+          for (const search of searches) originals.push(await region(before, search));
+          for (const [index, search] of searches.entries()) {
+            const original = originals[index];
+            const edited = await region(draft, search);
+            if (!original || !edited) continue;
+            const risk = computePeakRiskWindows({ before: original, after: edited,
+              sigmaFlat: computePhotoPhysicsProfile(original).sigmaFlat ?? noise,
+              scopeAt: (x, y) => scopeAt(search.x + x, search.y + y) })[0];
+            if (risk && risk.score > (top?.score ?? 0)) top = { score: risk.score, x: search.x + risk.peak.x, y: search.y + risk.peak.y };
+          }
+        }
+        if (!top || !currentFrame()) return null;
+        const window = centerAskRiskWindow(top.x, top.y, width, height);
+        const original = await region(before, window);
+        const edited = await region(draft, window);
+        if (!original || !edited || !currentFrame()) return null;
+        return { width: window.width, height: window.height,
+          beforeUrl: pngDataUrl(encodeRgba8Png(original)), afterUrl: pngDataUrl(encodeRgba8Png(edited)) };
+      } catch { return null; }
+      finally { ports.markDirty(); }
     },
     async captureComparison(frame, signal, retainedBytes) {
       const c = frames.get(frame);
@@ -1629,6 +1711,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     acceptManualDemonstration: reviewedInspection.work(adapter.acceptManualDemonstration),
     captureProviderImage: reviewedInspection.work(adapter.captureProviderImage),
     captureComparison: reviewedInspection.work(adapter.captureComparison),
+    captureSpotlight: reviewedInspection.work(adapter.captureSpotlight),
     admitDraftGraph: reviewedInspection.work(adapter.admitDraftGraph),
     adoptRegion: reviewedInspection.work(adapter.adoptRegion),
     adoptLocalSubjectBackground: reviewedInspection.work(adapter.adoptLocalSubjectBackground),
