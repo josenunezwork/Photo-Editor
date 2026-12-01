@@ -28,6 +28,7 @@ import {
   partitionProgramAroundLayer,
   parseGeneralImageLayerProgramReply,
   parseLayerProgram,
+  parsePartRef,
   type GeneralImageLayerProgramContext,
   type GeneralImageLayerProgramRepairReply,
   type LayerProgramRepairFinding,
@@ -43,6 +44,7 @@ import {
   groundLayerProgramQueries,
   type GroundedQueryOutcome,
   type PartQueryResolver,
+  type SceneGroundingChoice,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import {
   applyHostRepairStep,
@@ -145,7 +147,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
-import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+import type { GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
@@ -155,12 +157,46 @@ import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } fr
 // Search for "── N." to jump.
 
 // ── 1. Flow contracts and measurements ──────────────────────────────────────
-export interface LayerProgramFlowGroundingQuestion {
+export interface LayerProgramFlowGroundingQuestion extends GeneralImageGroundingQuestion {
   readonly text: string;
   readonly options: readonly string[];
-  readonly queryId: string;
-  readonly noun: string;
-  readonly picks: readonly Readonly<{ pick: number; label: string; box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } }>[];
+  readonly choices?: ReadonlyMap<number, SceneGroundingChoice>;
+  readonly overflow?: true;
+}
+
+function localGroundingQuestion(
+  ambiguity: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>,
+  program: LayerProgram,
+  atlas: PartAtlas,
+): LayerProgramFlowGroundingQuestion {
+  if (!ambiguity.sceneChoices) return formatGroundingQuestion(ambiguity);
+  const usable = ambiguity.overflow ? ambiguity.sceneChoices.filter(({ candidate, part }) =>
+    atlas.isReliable({ pick: candidate.pick }) && parsePartRef({ part: part.name })
+    && part.name !== 'whole-photo' && part.name !== 'full-frame'
+    && !program.queries.some(query => query.id !== ambiguity.id && query.id === part.name)) : ambiguity.sceneChoices;
+  const choices = new Map<number, SceneGroundingChoice>();
+  const shownBoxes = new Set<string>();
+  for (const choice of usable) {
+    const { candidate } = choice;
+    const { left, top, right, bottom } = candidate.box;
+    const boxKey = [left, top, right, bottom].join(',');
+    if (ambiguity.overflow && (shownBoxes.has(boxKey) || right <= left || bottom <= top)) continue;
+    shownBoxes.add(boxKey);
+    choices.set(ambiguity.overflow ? choices.size + 1 : candidate.pick, choice);
+    if (choices.size === 4) break;
+  }
+  if (ambiguity.overflow && choices.size < 2) {
+    return Object.freeze({
+      text: COPY.groundingPointPrompt(ambiguity.noun), options: Object.freeze([]),
+      queryId: ambiguity.id, noun: ambiguity.noun, picks: Object.freeze([]), point: true, overflow: true,
+      choices: new Map(usable.map(choice => [choice.candidate.pick, choice])),
+    });
+  }
+  const candidates = [...choices].map(([pick, choice]) => Object.freeze({ ...choice.candidate, pick }));
+  return Object.freeze({
+    ...formatGroundingQuestion(ambiguity, candidates), choices,
+    ...(ambiguity.overflow ? { overflow: true as const } : {}),
+  });
 }
 
 export interface LayerProgramDraftArrival {
@@ -230,6 +266,7 @@ export interface LayerProgramFlowInput {
   readonly cache?: LayerRenderCache;
   readonly pace: GeneralImagePace;
   readonly sharePreviews: boolean;
+  readonly allowSharedGroundingQuestion?: boolean;
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly imageServicesAllowed: boolean;
   /** A scope-check proposal can ask for a whole-photo grant before any source work. */
@@ -1200,17 +1237,22 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       // ── Ground ($0) ──
       onPhase?.('experimenting', COPY.groundingStatus);
       const replayingRecipe = activeOpenMemoryCandidate && input.openRecipeChecks !== undefined;
+      const mayAskPerson = !replayingRecipe && pace !== 'until-complete' && (!sharePreviews || input.allowSharedGroundingQuestion);
       const goalForLayer = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
         : (activeOpenMemoryCandidate && !replayingRecipe) || retainedLayerIds.has(id) ? undefined : input.goal;
       const queryGrounding = await groundLayerProgramQueries(program, groundQuery, signal, goalForLayer,
         (id, layers, framed) => retainedQueryIds.has(id) && atlas.isReliable({ part: id })
-          && layers.every(layer => retainedLayerIds.has(layer.id)) && (!framed || !steeredLayerIds.has('reframe')));
+          && layers.every(layer => retainedLayerIds.has(layer.id)) && (!framed || !steeredLayerIds.has('reframe')),
+        mayAskPerson);
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 
-      if (queryGrounding.ambiguous && !replayingRecipe && !sharePreviews && pace !== 'until-complete') {
-        const formatted = formatGroundingQuestion(queryGrounding.ambiguous);
-        const retained = retainDraft(formatted.text, true);
+      const localAmbiguity = sharePreviews
+        ? queryGrounding.ambiguities.find(ambiguity => ambiguity.overflow)
+        : queryGrounding.ambiguous;
+      if (mayAskPerson && localAmbiguity) {
+        const formatted = localGroundingQuestion(localAmbiguity, program, atlas);
+        const retained = formatted.overflow ? null : retainDraft(formatted.text, true);
         if (retained) return retained;
         return Object.freeze({
           status: 'needs-input' as const,
@@ -2883,28 +2925,28 @@ export function createSceneModelQueryResolver(sceneModel: SceneModel, nativeMark
     }
     if (result.status === 'ambiguous') {
       const noun = entry.query.kind === 'find' ? entry.query.noun : entry.id;
-      const candidates = result.candidates.flatMap(part => {
+      const sceneChoices = result.candidates.flatMap(part => {
         const pick = sceneModel.getPickForPart(part.name);
-        if (pick === null || pick > GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxSceneParts) return [];
+        if (pick === null) return [];
         return [Object.freeze({
-        pick,
-        label: part.label,
-        box: Object.freeze({
-          left: part.bounds.normalized.left,
-          top: part.bounds.normalized.top,
-          right: part.bounds.normalized.right,
-          bottom: part.bounds.normalized.bottom,
-        }),
+          part,
+          candidate: Object.freeze({ pick, label: part.label, box: Object.freeze({ ...part.bounds.normalized }) }),
         })];
       });
-      if (candidates.length < 2) return { kind: 'missing', id: entry.id, query: entry.query, noun, reason: result.reason };
+      const wireChoices = sceneChoices.filter(({ candidate }) => candidate.pick <= GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxSceneParts);
+      const overflow = wireChoices.length < 2 && sceneChoices.some(({ candidate }) => candidate.pick > GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxSceneParts);
+      if (wireChoices.length < 2 && !(overflow && context?.mayAskPerson)) {
+        return { kind: 'missing', id: entry.id, query: entry.query, noun, reason: result.reason };
+      }
       return Object.freeze({
         kind: 'ambiguous' as const,
         id: entry.id,
         query: entry.query,
         noun,
         reason: result.reason,
-        candidates: Object.freeze(candidates),
+        candidates: Object.freeze(wireChoices.map(({ candidate }) => candidate)),
+        ...(context?.mayAskPerson ? { sceneChoices: Object.freeze(overflow ? sceneChoices : wireChoices) } : {}),
+        ...(overflow ? { overflow: true as const } : {}),
       });
     }
     const noun = entry.query.kind === 'find' ? entry.query.noun : entry.id;

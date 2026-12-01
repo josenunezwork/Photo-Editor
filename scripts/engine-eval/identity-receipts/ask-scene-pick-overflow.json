@@ -1,0 +1,181 @@
+{
+  "item": "plan-codex-7 item 4",
+  "implementation": "b187734dc6323fb738ef1616a99b47e978c82613",
+  "verifiedSource": "c841f2f016d33584aa70ff977548159af20a7f19",
+  "base": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
+  "adapterControls": [
+    {
+      "scenePicks": [
+        9,
+        10
+      ],
+      "main": "ambiguous",
+      "ask": "ambiguous"
+    },
+    {
+      "scenePicks": [
+        31,
+        34
+      ],
+      "main": "missing",
+      "ask": "ambiguous"
+    },
+    {
+      "scenePicks": [
+        33,
+        34
+      ],
+      "main": "missing",
+      "ask": "ambiguous"
+    }
+  ],
+  "focusedScene": {
+    "ordinaryQuestions": 1,
+    "ordinarySelections": 1,
+    "overflowQuestionsIncludingRefreshedDecision": 4,
+    "overflowSelections": 3,
+    "requiresAnotherAnswerAfterReplacement": true,
+    "rejectsEvictedPartAfterSameNameIsRegisteredAgain": true,
+    "workingSize": [
+      160,
+      160
+    ],
+    "nativeSize": [
+      321,
+      323
+    ],
+    "changedPixelsOutsideSelectedBounds": 0,
+    "selectedPreviewAndNativeKeepBytesIdenticalAcrossChoices": true,
+    "sharedAskCoveredByFixture": true
+  },
+  "browser": {
+    "implementation": "b187734dc6323fb738ef1616a99b47e978c82613",
+    "developmentPhoto": "lockers-1000/46-CustomCellPhoneLockers.jpg",
+    "photoSha256": "9e57dba88c4796da1dc72447d089510181ae250daeb3df830bd192c71bc2b8e1",
+    "photoSize": [
+      1000,
+      1000
+    ],
+    "scenePicks": [
+      38,
+      39
+    ],
+    "cases": [
+      {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "mode": "overflow",
+        "input": "mouse",
+        "target": {
+          "part": "number-tag-2"
+        },
+        "choiceToDraftMs": 158,
+        "fixturePlannerCalls": 1,
+        "publications": 0,
+        "offOriginRequests": 0
+      },
+      {
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        },
+        "mode": "overflow",
+        "input": "keyboard",
+        "target": {
+          "part": "number-tag-2"
+        },
+        "choiceToDraftMs": 88,
+        "fixturePlannerCalls": 1,
+        "publications": 0,
+        "offOriginRequests": 0
+      },
+      {
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        },
+        "mode": "point",
+        "input": "mouse",
+        "target": {
+          "part": "number-tag-2"
+        },
+        "choiceToDraftMs": 125,
+        "fixturePlannerCalls": 1,
+        "publications": 0,
+        "offOriginRequests": 0
+      }
+    ],
+    "sha256": {
+      "browser.json": "383a1344155983d997082b78b0e36e4b46bdb4e8c80c47d1c1669715b143535b",
+      "overflow-question.png": "e8d2402dc99253ab33d71fc158990ba35c266abd5d2817f0f195ee9aa43d7af1",
+      "overflow-draft.png": "d2ff60077c93b193536a4d86d19ced59a3b078d268fdff854d8c8fbbfc93d36d"
+    }
+  },
+  "identity": {
+    "command": "npx --no-install vite-node --script scripts/engine-eval/checkMainIdentity.ts --landing",
+    "workerImage": "sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3",
+    "casesPerArm": 94,
+    "historicalReplayCasesPerArm": 52,
+    "interactiveAnswerPathExercised": false,
+    "nativeKeepWitness": "v2-native-3",
+    "nativeKeepGrid": [
+      4000,
+      4000
+    ],
+    "unexpectedDifferences": [],
+    "allowedDifferences": [],
+    "wallSeconds": 308.17,
+    "sha256": "7c02c5cfa6119c0894b85fc528435854020a6185fe34e28058edff3e2b4a987f"
+  },
+  "checks": {
+    "node": "24.20.0",
+    "typecheck": "passed",
+    "touched": {
+      "files": 8,
+      "passed": 357,
+      "sha256": "4d51e9cce3615119dafde1405c9b85a034676e7064ee8b92ea3af593e70fa790"
+    },
+    "packing": {
+      "files": 2,
+      "passed": 11,
+      "skippedByFilter": 14,
+      "requiredRemainingWorkerCharacters": 1500
+    },
+    "completeFolders": {
+      "runtime": {
+        "files": 43,
+        "tests": 638,
+        "passed": 638,
+        "failed": 0
+      },
+      "worker": {
+        "files": 151,
+        "tests": 1942,
+        "passed": 1941,
+        "failed": 1
+      },
+      "sha256": "45c03ad6713ff6e35d955889589d9fc71d3633261553fa794bf5741ef49d19d1"
+    },
+    "isolatedWorkerTimeoutRetry": {
+      "location": "scripts/generalImageWorker/service.layerProgram.process.test.ts",
+      "case": "whole-photo adjust then generative patch",
+      "folderTimeoutMs": 30000,
+      "candidate": {
+        "passed": 1,
+        "testSeconds": 11.72,
+        "sha256": "5e4b1fa0f1409254bd28c558a28d22e95d7b5e1e59e97210c75f37b3e82b6616"
+      },
+      "base": {
+        "passed": 1,
+        "testSeconds": 11.47,
+        "sha256": "05345173f83b147b35f16239cfb6b03d903ed276331639cea3ec0ce6e7fa2b95"
+      }
+    },
+    "conflictMarkerScan": "passed",
+    "diffCheck": "passed"
+  },
+  "paidCalls": 0,
+  "freshQualificationRun": false
+}

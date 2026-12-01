@@ -66,6 +66,85 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog', () => {
+  it.each(['all', 'shown', 'stopped-before-first-photo'] as const)('requires a scope choice when a review has nothing finished (%s)', async first => {
+    const user = userEvent.setup();
+    const photos = [...docs, { ...docs[0]!, id: 'c', title: 'third.jpg' }];
+    const onConfirm = vi.fn();
+    const picker = vi.fn();
+    vi.stubGlobal('showDirectoryPicker', picker);
+    const scopes = PROJECT_COPY.photoScopes;
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={photos} scope={scopes.all}
+        lookStates={first === 'stopped-before-first-photo' ? new Map() : new Map([['a', 'ready'], ['b', 'needs-check']])}
+        hasLookReview={first === 'stopped-before-first-photo'}
+        onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+        scopeOptions={[
+          ...(first === 'shown' ? [{ id: 'shown' as const, documents: docs }] : []),
+          { id: 'all', documents: photos },
+          { id: 'edited-kept', documents: [] },
+        ]}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+
+    const confirm = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
+    expect(confirm().disabled).toBe(true);
+    await user.click(confirm());
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(picker).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent)
+      .toContain(COPY.scopeOption(scopes['edited-kept'], 0));
+    expect(screen.getByText(COPY.noFinishedPhotos)).toBeTruthy();
+
+    const chosen = first === 'shown' ? docs : photos;
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(first === 'shown' ? scopes.shown : scopes.all, chosen.length));
+    expect(screen.getByText(COPY.unchangedPhotos(chosen.length))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(0) })).toBeNull();
+    expect(confirm().disabled).toBe(false);
+    await user.click(confirm());
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents: chosen,
+      destination: { kind: first === 'shown' ? 'downloads' : 'zip' },
+      names: planConfiguredBatchExportNames(chosen, 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS),
+    }));
+  });
+
+  it('requires an explicit scope when the look state could not be read, including for folder delivery', async () => {
+    const user = userEvent.setup();
+    const photos = [...docs, { ...docs[0]!, id: 'c', title: 'third.jpg' }];
+    const directory = { name: 'Destination' };
+    const picker = vi.fn(async () => directory);
+    const onConfirm = vi.fn();
+    vi.stubGlobal('showDirectoryPicker', picker);
+    const scopes = PROJECT_COPY.photoScopes;
+    render(
+      <ProjectBatchExportReviewDialog
+        {...reviewScope} documents={photos} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+        lookStatus="unavailable"
+        scopeOptions={[{ id: 'all', documents: photos }, { id: 'edited-kept', documents: photos }]}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+
+    expect(screen.getByText(COPY.lookStatus.unavailable)).toBeTruthy();
+    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
+    const zip = screen.getByRole<HTMLButtonElement>('button', { name: COPY.zip(3) });
+    expect(folder.disabled).toBe(true);
+    expect(zip.disabled).toBe(true);
+    await user.click(folder);
+    await user.click(zip);
+    expect(picker).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes.all, 3));
+    await user.click(folder);
+    expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' });
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents: photos, destination: { kind: 'folder', directory },
+    }));
+  });
+
   it('defaults a mixed project to its 13 edited or kept photos and confirms only those photos', async () => {
     const photos = Array.from({ length: 30 }, (_, index) => ({ ...docs[0]!, id: String(index) }));
     const kept = photos.slice(0, 13);

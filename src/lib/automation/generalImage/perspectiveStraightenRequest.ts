@@ -9,6 +9,10 @@ export type PerspectiveCompoundRequest =
 
 export const PERSPECTIVE_STRAIGHTEN_COPY = {
   draft: (width: number, height: number) => `Straightened verticals and cropped to ${dimensionText(width, height)} using the original photo.`,
+  fullViewDraft: (width: number, height: number) => `Straightened verticals and kept the full photo on a ${dimensionText(width, height)} canvas with transparent padding.`,
+  fullViewChoice: 'Keeping the full photo after straightening needs room for transparent padding. Can I enlarge the canvas, or would you prefer a clean crop?',
+  fullViewTooLarge: 'The straightened photo would need a canvas larger than the editor supports. I left the photo as it was.',
+  fullViewScope: 'Keeping the full photo after straightening changes the whole canvas. Clear the selection or ask for it on its own.',
   unavailable: 'I couldn’t find enough tilted vertical lines that agree. I left the photo as it was.',
   outputUnavailable: 'I couldn’t make a clean perspective crop at that size. I left the photo as it was.',
   scope: 'Perspective straightening crops the whole photo. Clear the selection or ask for it on its own.',
@@ -23,6 +27,11 @@ const PROTECTED = /\b(?:except|only|protect|preserv(?:e|ing))\b|\b(?:without|do 
 const COMPOUND_SEPARATOR = /,\s*(?:and (?:then )?|then )?|[;.!?]\s+|\s+(?:and (?:then |also )?|then )(?=(?:please\s+)?(?:(?:slightly|gently)\s+)?(?:straighten|align|level|make|set|fix|correct|adjust|reduce|undo|crop|brighten|darken|raise|increase|lower|lift)\b)/u;
 const CONSTRAINT = /\b(?:but|keep|retain|leave|without|selection|selected|marked (?:area|region)|do not|don't|no)\b/u;
 const CLEAN_CROP_SUFFIX = /\s+and crop (?:cleanly )?(?:with no blank corners|to avoid blank corners)$/u;
+const FULL_VIEW = /\b(?:without cropping|(?:with )?no (?:cropping|crop)|(?:do not|don't) crop(?: anything)?|(?:while )?(?:keep(?:ing)?|retain(?:ing)?|preserv(?:e|ing)) (?:the )?(?:full (?:photo|image|frame|field of view)|whole (?:photo|image)|entire (?:photo|image|field of view)))\b/u;
+const TRANSPARENT_ROOM = /(?:(?:with|using|allow|use|add) transparent (?:padding|corners)(?: if needed)?|(?:leave|keep) (?:the )?corners transparent|transparent (?:padding|corners) (?:is|are) (?:fine|okay|ok|allowed)|(?:you can |you may |it's (?:fine|okay|ok) to )?(?:enlarge|expand|extend) (?:the )?canvas(?: if needed)?|a larger canvas is (?:fine|okay|ok|allowed))/u;
+const FIXED_FRAME = /(?:(?:keep|retain|preserve) (?:the )?(?:(?:same|original|current|existing) )?(?:frame|framing|dimensions|canvas size|size|aspect ratio)(?: unchanged)?|(?:without|do not|don't) (?:resizing|enlarging|expanding|resize|enlarge|expand) (?:the )?canvas|no (?:canvas enlargement|blank corners|transparent (?:padding|corners))(?: allowed)?)/u;
+const VIEW_SUFFIX = new RegExp(`(?:[,.!?;]\\s*|\\s+)(?:(?:and|but)\\s+)?(?:(?<full>${FULL_VIEW.source})|(?<padding>${TRANSPARENT_ROOM.source})|(?<fixed>${FIXED_FRAME.source}))$`, 'u');
+const FULL_VIEW_EXTRA_ACTION = /\b(?:and|then|also|but|before|after|while)\s+(?:please\s+)?(?:blur|sharpen|smooth|erase|mask|export|save|show|avoid|shift|flip|mirror|zoom|desaturate|saturate)\b/u;
 // A description of the existing tilt can follow the request without adding a second edit.
 const TILT_REASON = /(?:,\s*(?:because )?| because )(?:the|my|our|this|these) (?:[\p{L}'-]+ ){1,8}(?:(?:is|are|looks?|appear(?:s)?) (?:(?:slightly|visibly) )?(?:leaning|tilted|slanted|crooked|not straight)|lean(?:s)?|slant(?:s)?)(?: (?:inward|outward|to the (?:left|right)))?$/u;
 const WHOLE_PHOTO_TONE = /^(?:(?:slightly |gently )?(?:brighten|darken)(?: (?:it|(?:the |this )?(?:whole |entire )?(?:photo|image)))?|(?:raise|increase|reduce|lower|lift) (?:the )?(?:overall )?(?:brightness|exposure|contrast|shadows|highlights))(?: (?:a little|slightly))?$/u;
@@ -31,12 +40,27 @@ const OUTPUT_CROP = /^crop(?: (?:it|(?:the |this )?(?:photo|image)))? to (\d{1,5
 const explicitPerspective = (text: string) => (ALIGN.test(text) && VERTICALS.test(text)) || FIX.test(text);
 const blocked = (text: string) => EXCLUDED.test(text) || PROTECTED.test(text) || CONSTRAINT.test(text) || ANOTHER_ACTION.test(text);
 
-export function readPerspectiveStraightenRequest(text: string): 'crop' | 'unsupported-scope' | PerspectiveCompoundRequest | null {
-  const words = stripConversationalEdgesV1(text).replace(CLEAN_CROP_SUFFIX, '');
+export function readPerspectiveStraightenRequest(text: string): 'crop' | 'full-view' | 'full-view-choice' | 'unsupported-scope' | PerspectiveCompoundRequest | null {
+  const normalized = stripConversationalEdgesV1(text);
+  const words = normalized.replace(CLEAN_CROP_SUFFIX, '');
   const edit = words.replace(TILT_REASON, reason => blocked(reason) ? reason : '');
   const clauses = edit.split(COMPOUND_SEPARATOR).map(clause => clause.replace(/^please\s+/u, ''));
   const geometryIndex = clauses.findIndex(explicitPerspective);
   if (geometryIndex < 0 && !explicitPerspective(words)) return null;
+  if (FULL_VIEW.test(normalized)) {
+    let geometry = normalized;
+    let full = false, padding = false, fixed = false;
+    for (let suffix = VIEW_SUFFIX.exec(geometry); suffix; suffix = VIEW_SUFFIX.exec(geometry)) {
+      full ||= !!suffix.groups?.full;
+      padding ||= !!suffix.groups?.padding;
+      fixed ||= !!suffix.groups?.fixed;
+      geometry = geometry.slice(0, suffix.index).trimEnd();
+    }
+    geometry = geometry.replace(TILT_REASON, reason => blocked(reason) ? reason : '');
+    if (!full || !explicitPerspective(geometry) || /[;,.!?]/u.test(geometry) || blocked(geometry)
+      || FULL_VIEW_EXTRA_ACTION.test(geometry)) return 'unsupported-scope';
+    return padding && !fixed ? 'full-view' : 'full-view-choice';
+  }
   if (clauses.length === 1) {
     return /[;,.!?]/u.test(edit) || blocked(words) ? 'unsupported-scope' : 'crop';
   }

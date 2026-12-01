@@ -1439,6 +1439,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       documents: exportableProjectDocuments,
       scope: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
       lookStates: photoLookStates,
+      hasLookReview: waiting?.destination.kind === 'review' || secondaryWaiting?.destination.kind === 'review',
       scopeOptions,
     });
   };

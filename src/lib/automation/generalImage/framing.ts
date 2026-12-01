@@ -1,6 +1,6 @@
 import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { applyHomography, invertHomography, type Homography } from '@/lib/homography';
+import { applyHomography, invertHomography, quadSignedArea, type Homography } from '@/lib/homography';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageByteLength } from './pixels';
 import { openaiEditAdmissible } from './wholePhotoScale';
@@ -69,17 +69,34 @@ export function parseGeneralImageFrameOperation(program: string): GeneralImageFr
     ? { kind: 'crop', centerX: crop.centerX, centerY: crop.centerY, zoom: crop.zoom, rotation: crop.rotation } : null;
 }
 
-export function parseGeneralImageFrameTransform(value: unknown, native = false, allowPerspective = false): GeneralImageFrameTransform | null {
+const UNIT_CORNERS = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] as const;
+
+function perspectiveCoversFullView(forward: Homography, output: Size): boolean {
+  const corners = UNIT_CORNERS.map(corner => applyHomography(forward, corner));
+  const [tl, tr, br, bl] = corners;
+  if (!tl || !tr || !br || !bl || quadSignedArea([tl, tr, br, bl]) <= 0) return false;
+  // The fitted rectangle may include up to one native pixel of outward rounding on each side.
+  const slack = 1e-9;
+  if (![tl, tr, br, bl].every(({ x, y }) => bounded(x, -slack, 1 + slack) && bounded(y, -slack, 1 + slack))) return false;
+  const x = [tl.x, tr.x, br.x, bl.x], y = [tl.y, tr.y, br.y, bl.y];
+  return Math.min(...x) <= 1 / output.width + slack && Math.max(...x) >= 1 - 1 / output.width - slack
+    && Math.min(...y) <= 1 / output.height + slack && Math.max(...y) >= 1 - 1 / output.height - slack;
+}
+
+export function parseGeneralImageFrameTransform(value: unknown, native = false, allowPerspective: boolean | 'full-view' = false): GeneralImageFrameTransform | null {
   const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'],
     optional: allowPerspective ? ['perspective'] : [] });
   const source = v && frameSize(v.source, native), output = v && frameSize(v.output, native);
   const matrix = v?.perspective === undefined ? undefined : readDenseDataArray(v.perspective, 9);
   if (matrix !== undefined && (!matrix || matrix.length !== 9 || !matrix.every(n => bounded(n, -4, 4)))) return null;
   const perspective = matrix ? Object.freeze([...matrix]) as unknown as Homography : undefined;
-  if (perspective && (!invertHomography(perspective) || ![{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }].every(corner => {
-    const point = applyHomography(perspective, corner);
-    return point && bounded(point.x, 0, 1) && bounded(point.y, 0, 1);
-  }))) return null;
+  if (perspective) {
+    const forward = invertHomography(perspective);
+    const cornersMapped = UNIT_CORNERS.map(corner => applyHomography(perspective, corner));
+    if (!forward || !output || (allowPerspective === 'full-view'
+      ? !cornersMapped.every(Boolean) || !perspectiveCoversFullView(forward, output)
+      : !cornersMapped.every(point => point && bounded(point.x, 0, 1) && bounded(point.y, 0, 1)))) return null;
+  } else if (allowPerspective === 'full-view') return null;
   return v && source && output && bounded(v.centerX, 0, source.width) && bounded(v.centerY, 0, source.height)
     && bounded(v.scale, 0.25 / Math.max(source.width, source.height), 4 * Math.max(output.width, output.height)) && bounded(v.rotation, -45, 45)
     ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation,
@@ -142,6 +159,8 @@ export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
+  /** Local Ask binds the padding choice through Keep without exposing it to the worker. */
+  readonly perspectiveFullView?: true;
   /** The native grid for a full-frame resample, whose rounded axes can have different scales. */
   readonly resizeSource?: Size;
   readonly nativeExpansion?: import('./layerProgramTypes').LayerFrameExpansion;
@@ -188,6 +207,12 @@ export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding
     || !sameFrameSize(source, keep.transform.source) || !sameFrameSize(pixels, keep.transform.output)) return false;
   const expansion = keep.operationRaster?.programSteps?.find(step => step.kind === 'frame')?.frame.nativeExpansion;
   const requested = keep.requestedSize;
+  if (keep.perspectiveFullView) {
+    const preview = requested && generalImagePerspectivePreviewSize(source, requested);
+    return !!preview && sameFrameSize(pixels, preview) && !keep.subjectMask && !keep.operationRaster && !keep.resizeSource
+      && !keep.crop && !keep.localRaster && !keep.nativeExpansion && !keep.generativeRegionScope
+      && !!parseGeneralImageFrameTransform({ ...keep.transform, output: requested }, true, 'full-view');
+  }
   if (keep.resizeSource) {
     if (!requested || requested.width > keep.resizeSource.width || requested.height > keep.resizeSource.height
       || sameFrameSize(requested, keep.resizeSource)) return false;
@@ -200,7 +225,8 @@ export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding
   }, expansion);
   if (keep.transform.perspective) {
     const preview = requested && generalImagePerspectivePreviewSize(source, requested);
-    return !!preview && sameFrameSize(pixels, preview) && !keep.subjectMask;
+    return !!preview && sameFrameSize(pixels, preview) && !keep.subjectMask
+      && !!parseGeneralImageFrameTransform(keep.transform, false, true);
   }
   return (expansion ? Boolean(expansionPreview && sameGeneralImageFrameTransform(keep.transform, expansionPreview))
       : !requested || sameFrameSize(pixels, generalImageFramePreviewSize(requested) ?? { width: 0, height: 0 })
@@ -283,7 +309,7 @@ export function generalImageResizePreviewSize(source: Size, requested: Size): Si
   return { width: Math.max(1, Math.round(requested.width * scale)), height: Math.max(1, Math.round(requested.height * scale)) };
 }
 
-/** A perspective preview uses the same crop as Keep within the captured sampling grid. */
+/** A perspective preview uses the same placement as Keep within the captured sampling grid. */
 export function generalImagePerspectivePreviewSize(source: Size, requested: Size): Size | null {
   const limit = generalImageFramePreviewSize(requested);
   if (!limit) return null;
