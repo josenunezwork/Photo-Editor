@@ -5566,7 +5566,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
+    const transformLayer = activeTool === 'transform' ? activeRasterLayer(document) : null;
+    const transformStartCorners = transformLayer && transformCorners(transformLayer);
+    const transformHandle = transformStartCorners && hitTransformHandle(transformStartCorners, docPoint, viewport.zoom);
+    const outsideDocument = docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height;
+    // The transform overlay can extend past the image. A hit there owns the
+    // press, while empty workspace must never start the box-scale fallback.
+    if (outsideDocument && !transformHandle) {
       return;
     }
 
@@ -6050,14 +6056,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      const layer = activeRasterLayer(document);
+      const layer = transformLayer;
+      const corners = transformStartCorners;
 
-      if (!layer) {
+      if (!layer || !corners) {
         return;
       }
 
-      const corners = transformCorners(layer);
-      const handle = hitTransformHandle(corners, docPoint, viewport.zoom);
+      const handle = transformHandle;
 
       // No handle under the pointer: keep the pre-quad behavior of rubber-banding
       // the layer box from a click anywhere. On a quad layer the box is superseded,
