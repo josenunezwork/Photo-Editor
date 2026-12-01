@@ -1,0 +1,464 @@
+{
+  "node": "24.20.0",
+  "combined": {
+    "baseline": "ade0947a41dc7bca02c8ac03b8d9921b3bd7bcb9",
+    "revision": "50204736a23ff9b19bab6aaa8865aeb20927a8ff",
+    "typecheckPassed": true,
+    "touched": {
+      "exit": 1,
+      "files": "2 failed | 5 passed (7)",
+      "tests": "3 failed | 178 passed (181)",
+      "duration": "75.93s (transform 5.81s, setup 70ms, collect 9.15s, tests 65.63s, environment 1ms, prepare 248ms)",
+      "failures": [
+        "src/automationRuntime/generalImage/generalImageTaskController.layerProgram.test.ts > generalImageTaskController LayerProgram integration > selects the cached local draft and uses its source-bound replay for one Keep",
+        "src/automationRuntime/generalImage/generalImageTaskController.layerProgram.test.ts > rejects a selected marked-area alternate after its request revision changes",
+        "src/automationRuntime/generalImage/layerProgramFlow.test.ts > runLayerProgramFlow > competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false"
+      ]
+    },
+    "isolatedFiles": {
+      "scripts/catalogue/roleProgramParity.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 299,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "2 failed | 2 passed (4)",
+          "duration": "298.42s (transform 3.05s, setup 23ms, collect 3.86s, tests 294.15s, environment 0ms, prepare 36ms)",
+          "failures": [
+            "scripts/catalogue/roleProgramParity.test.ts > E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/photo) > runs the default saved-look entrypoint across the 30 E15 trials",
+            "scripts/catalogue/roleProgramParity.test.ts > E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/photo) > achieves 30/30 deterministic parity across 3 repeats of the 10 real E15 catalogue photos at 0 tokens per photo"
+          ]
+        },
+        "main": {
+          "elapsedSeconds": 313,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "2 failed | 2 passed (4)",
+          "duration": "311.89s (transform 3.96s, setup 32ms, collect 5.69s, tests 305.82s, environment 0ms, prepare 42ms)",
+          "failures": [
+            "scripts/catalogue/roleProgramParity.test.ts > E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/photo) > runs the default saved-look entrypoint across the 30 E15 trials",
+            "scripts/catalogue/roleProgramParity.test.ts > E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/photo) > achieves 30/30 deterministic parity across 3 repeats of the 10 real E15 catalogue photos at 0 tokens per photo"
+          ]
+        },
+        "classification": "reproduced-on-baseline"
+      },
+      "scripts/generalImageWorker/codexCliProcess.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 15,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "15 passed (15)",
+          "duration": "12.93s (transform 2.33s, setup 29ms, collect 3.42s, tests 8.80s, environment 0ms, prepare 57ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 13,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "15 passed (15)",
+          "duration": "12.50s (transform 1.90s, setup 19ms, collect 2.95s, tests 8.71s, environment 0ms, prepare 48ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/engineSmoke.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 16,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "8 passed (8)",
+          "duration": "14.02s (transform 2.07s, setup 58ms, collect 3.03s, tests 10.44s, environment 0ms, prepare 74ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 15,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "8 passed (8)",
+          "duration": "13.87s (transform 1.76s, setup 25ms, collect 2.43s, tests 10.81s, environment 0ms, prepare 38ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/geminiImageService.collateralGate.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 29,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "11 passed (11)",
+          "duration": "27.84s (transform 2.22s, setup 69ms, collect 3.74s, tests 23.59s, environment 0ms, prepare 41ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 25,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "11 passed (11)",
+          "duration": "24.53s (transform 1.70s, setup 23ms, collect 2.53s, tests 21.75s, environment 0ms, prepare 46ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/geminiImageService.focusWindow.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 22,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "10 passed (10)",
+          "duration": "20.34s (transform 1.61s, setup 19ms, collect 2.33s, tests 17.46s, environment 0ms, prepare 47ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 39,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "10 passed (10)",
+          "duration": "38.35s (transform 1.66s, setup 19ms, collect 2.56s, tests 35.16s, environment 0ms, prepare 34ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/geminiImageService.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 39,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "43 passed (43)",
+          "duration": "37.92s (transform 2.40s, setup 36ms, collect 3.67s, tests 33.25s, environment 0ms, prepare 95ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 38,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "43 passed (43)",
+          "duration": "36.20s (transform 2.09s, setup 31ms, collect 3.84s, tests 31.93s, environment 0ms, prepare 76ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/identityGate.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 41,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "25 passed (25)",
+          "duration": "39.03s (transform 195ms, setup 43ms, collect 216ms, tests 38.34s, environment 0ms, prepare 57ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 32,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "25 passed (25)",
+          "duration": "30.62s (transform 227ms, setup 26ms, collect 232ms, tests 29.88s, environment 0ms, prepare 68ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/localCritic.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 4,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "26 passed (26)",
+          "duration": "3.57s (transform 120ms, setup 28ms, collect 126ms, tests 3.04s, environment 0ms, prepare 45ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 6,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "26 passed (26)",
+          "duration": "4.56s (transform 107ms, setup 23ms, collect 136ms, tests 4.03s, environment 0ms, prepare 40ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/service.layerProgram.process.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 116,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "36 passed (36)",
+          "duration": "115.51s (transform 3.84s, setup 21ms, collect 5.69s, tests 109.29s, environment 0ms, prepare 39ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 130,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "36 passed (36)",
+          "duration": "129.27s (transform 3.32s, setup 21ms, collect 4.82s, tests 124.07s, environment 0ms, prepare 67ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/service.layerSource.process.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 54,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "13 passed (13)",
+          "duration": "52.72s (transform 2.57s, setup 27ms, collect 3.61s, tests 48.86s, environment 0ms, prepare 61ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 41,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "13 passed (13)",
+          "duration": "40.27s (transform 2.92s, setup 35ms, collect 4.17s, tests 35.83s, environment 0ms, prepare 44ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "scripts/generalImageWorker/workerPacking.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 4,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed | 3 passed (4)",
+          "duration": "2.65s (transform 1.31s, setup 31ms, collect 2.35s, tests 37ms, environment 0ms, prepare 68ms)",
+          "failures": [
+            "scripts/generalImageWorker/workerPacking.test.ts > worker entrypoint packing > leaves headroom in the programs emitted by both measured removal entrypoints and all layer source flag combinations"
+          ]
+        },
+        "main": {
+          "elapsedSeconds": 3,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed | 3 passed (4)",
+          "duration": "2.74s (transform 1.32s, setup 44ms, collect 2.07s, tests 42ms, environment 0ms, prepare 70ms)",
+          "failures": [
+            "scripts/generalImageWorker/workerPacking.test.ts > worker entrypoint packing > leaves headroom in the programs emitted by both measured removal entrypoints and all layer source flag combinations"
+          ]
+        },
+        "classification": "reproduced-on-baseline"
+      },
+      "src/automationRuntime/generalImage/generalImageTaskController.layerProgram.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 7,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "2 failed | 17 passed (19)",
+          "duration": "6.00s (transform 2.39s, setup 21ms, collect 2.91s, tests 2.66s, environment 0ms, prepare 31ms)",
+          "failures": [
+            "src/automationRuntime/generalImage/generalImageTaskController.layerProgram.test.ts > generalImageTaskController LayerProgram integration > selects the cached local draft and uses its source-bound replay for one Keep",
+            "src/automationRuntime/generalImage/generalImageTaskController.layerProgram.test.ts > rejects a selected marked-area alternate after its request revision changes"
+          ]
+        },
+        "main": {
+          "elapsedSeconds": 7,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "19 passed (19)",
+          "duration": "6.34s (transform 2.72s, setup 44ms, collect 3.28s, tests 2.73s, environment 0ms, prepare 47ms)",
+          "failures": []
+        },
+        "classification": "candidate-only"
+      },
+      "src/lib/automation/generalImage/layerProgramRunner.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 47,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "47 passed (47)",
+          "duration": "45.66s (transform 1.19s, setup 43ms, collect 1.46s, tests 43.94s, environment 0ms, prepare 83ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 81,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "47 passed (47)",
+          "duration": "79.61s (transform 1.47s, setup 54ms, collect 1.68s, tests 77.67s, environment 0ms, prepare 49ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "src/lib/automation/generalImage/layerProgramTypes.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 1,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed | 1 passed (2)",
+          "duration": "368ms (transform 34ms, setup 26ms, collect 11ms, tests 4ms, environment 0ms, prepare 40ms)",
+          "failures": [
+            "src/lib/automation/generalImage/layerProgramTypes.test.ts > layerProgramTypes contract > stays strictly types-only with zero runtime exports"
+          ]
+        },
+        "main": {
+          "elapsedSeconds": 2,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed | 1 passed (2)",
+          "duration": "805ms (transform 42ms, setup 23ms, collect 7ms, tests 5ms, environment 0ms, prepare 62ms)",
+          "failures": [
+            "src/lib/automation/generalImage/layerProgramTypes.test.ts > layerProgramTypes contract > stays strictly types-only with zero runtime exports"
+          ]
+        },
+        "classification": "reproduced-on-baseline"
+      },
+      "src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 185,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed (1)",
+          "duration": "183.68s (transform 1.84s, setup 23ms, collect 2.15s, tests 180.79s, environment 0ms, prepare 41ms)",
+          "failures": [
+            "src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts > Ruling 6: looks without capabilities remain byte-identical on real SMB photos > matches pinned main output digests and runs all real SMB lockers and mailboxes with zero capability invocation or receipt drift"
+          ]
+        },
+        "main": {
+          "elapsedSeconds": 184,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed (1)",
+          "duration": "182.76s (transform 1.23s, setup 21ms, collect 1.47s, tests 181.01s, environment 0ms, prepare 36ms)",
+          "failures": [
+            "src/lib/automation/generalImage/methodLocalCapabilityParity.test.ts > Ruling 6: looks without capabilities remain byte-identical on real SMB photos > matches pinned main output digests and runs all real SMB lockers and mailboxes with zero capability invocation or receipt drift"
+          ]
+        },
+        "classification": "reproduced-on-baseline"
+      },
+      "src/lib/automation/generalImage/methodLocalCatalog.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 1,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed | 1 passed (2)",
+          "duration": "270ms (transform 57ms, setup 21ms, collect 44ms, tests 20ms, environment 0ms, prepare 62ms)",
+          "failures": [
+            "src/lib/automation/generalImage/methodLocalCatalog.test.ts > installed local helper and check identities > binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes"
+          ]
+        },
+        "main": {
+          "elapsedSeconds": 1,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed | 1 passed (2)",
+          "duration": "393ms (transform 54ms, setup 24ms, collect 31ms, tests 22ms, environment 0ms, prepare 41ms)",
+          "failures": [
+            "src/lib/automation/generalImage/methodLocalCatalog.test.ts > installed local helper and check identities > binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes"
+          ]
+        },
+        "classification": "reproduced-on-baseline"
+      },
+      "src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts": {
+        "classification": "incomplete"
+      },
+      "src/lib/automation/generalImage/methodLocalRunner.test.ts": {
+        "classification": "incomplete"
+      },
+      "src/lib/automation/generalImage/sources/compete.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 2,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "7 passed (7)",
+          "duration": "1.69s (transform 1.03s, setup 24ms, collect 1.21s, tests 194ms, environment 0ms, prepare 32ms)",
+          "failures": []
+        },
+        "main": {
+          "elapsedSeconds": 3,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "7 passed (7)",
+          "duration": "1.73s (transform 1.10s, setup 29ms, collect 1.29s, tests 161ms, environment 0ms, prepare 37ms)",
+          "failures": []
+        },
+        "classification": "passes-in-isolation"
+      },
+      "src/automationRuntime/generalImage/layerProgramFlow.test.ts": {
+        "candidate": {
+          "elapsedSeconds": 7,
+          "exit": 1,
+          "files": "1 failed (1)",
+          "tests": "1 failed | 92 passed (93)",
+          "duration": "7.26s (transform 1.29s, setup 33ms, collect 1.54s, tests 5.51s, environment 0ms, prepare 38ms)",
+          "failures": [
+            "src/automationRuntime/generalImage/layerProgramFlow.test.ts > runLayerProgramFlow > competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false"
+          ]
+        },
+        "main": {
+          "elapsedSeconds": 8,
+          "exit": 0,
+          "files": "1 passed (1)",
+          "tests": "93 passed (93)",
+          "duration": "6.47s (transform 1.26s, setup 31ms, collect 1.50s, tests 4.69s, environment 0ms, prepare 33ms)",
+          "failures": []
+        },
+        "classification": "candidate-only"
+      }
+    }
+  },
+  "grounding": {
+    "revision": "24f31e431556b0cd0ae0a092dc47f5e81d76b875",
+    "typecheckExit": 0,
+    "scene": {
+      "exit": 0,
+      "files": "1 passed (1)",
+      "tests": "32 passed (32)",
+      "duration": "5.28s (transform 1.35s, setup 20ms, collect 1.62s, tests 3.48s, environment 0ms, prepare 36ms)",
+      "failures": []
+    },
+    "retainedGroundingProbe": {
+      "fixture": "S23",
+      "detectorMode": "reconstructed from saved alpha",
+      "width": 543,
+      "height": 1000,
+      "inputRgbaSha256": "613bf458725c32d2203b826b31d70eae99b8440312f609a6e97a2847b1fdacde",
+      "queries": [
+        "locker",
+        "blue locker unit"
+      ],
+      "detections": 2,
+      "status": "resolved",
+      "alphaChanges": 0
+    },
+    "runtime": {
+      "exit": 0,
+      "files": "41 passed (41)",
+      "tests": "559 passed (559)",
+      "duration": "25.44s (transform 3.96s, setup 264ms, collect 16.63s, tests 28.10s, environment 4ms, prepare 1.27s)",
+      "failures": []
+    },
+    "worker": {
+      "exit": 1,
+      "files": "2 failed | 144 passed (146)",
+      "tests": "2 failed | 1875 passed (1877)",
+      "duration": "221.98s (transform 4.95s, setup 885ms, collect 54.60s, tests 366.52s, environment 13ms, prepare 4.73s)",
+      "failures": [
+        "scripts/generalImageWorker/localCritic.test.ts > local critic at draft size > measures a 3.8 MP result on a sampled copy, crops at full resolution and stays fast",
+        "scripts/generalImageWorker/workerPacking.test.ts > worker entrypoint packing > leaves headroom in the programs emitted by both measured removal entrypoints and all layer source flag combinations"
+      ]
+    },
+    "baseline": "eacd3cdfbe05bcc8e3bfe9504eac83cdd0566139",
+    "targetedGrounding": {
+      "mergeFunctionCases": 5,
+      "previewOutsideWrites": 0,
+      "nativeOutsideWrites": 0,
+      "protectedWrites": 0
+    },
+    "browser": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "fixture": "v2-native-3 clean development photograph",
+      "megapixels": 16,
+      "result": "The harness stopped before grounding because the scene lacked an independent product silhouette."
+    },
+    "workerHeadroom": {
+      "chars": 1479,
+      "minimumChars": 1500,
+      "reproducedOnBaseline": true
+    },
+    "localCriticTiming": {
+      "suiteMs": 3128.546,
+      "maximumMs": 3000,
+      "passesOnBothIsolatedCombinedArms": true
+    }
+  }
+}
