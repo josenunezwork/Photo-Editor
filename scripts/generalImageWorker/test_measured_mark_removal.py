@@ -60,6 +60,11 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertEqual(result["measurements"]["removalMethod"], 1)
         np.testing.assert_array_equal(result["pixels"], self.source)
 
+    def test_mark_colour_can_differ_from_a_surround_with_matching_channel_ranges(self):
+        backdrop = np.array([(shade,) * 3 for shade in range(120, 170, 2)], dtype=np.uint8)
+        target = np.tile([124, 144, 164], (4, 1)).astype(np.uint8)
+        self.assertTrue(removal._removal_has_mark(target, backdrop))
+
     def test_distinct_printed_sticker_over_texture_uses_the_qualified_inpainter(self):
         self.source[:, ::4, :3] = (25, 32, 41)
         marked = self.source.copy()

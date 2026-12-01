@@ -13,12 +13,10 @@ def _removal_rgb_span(samples):
 
 
 def _removal_has_mark(target, backdrop):
-    # The full ring range accounts for shading and noise. Require several pixels
-    # beyond it to avoid treating isolated colour outliers as a mark.
-    lo, hi = backdrop.min(axis=0), backdrop.max(axis=0)
-    target = target.astype(np.int16)
-    contrast = np.maximum(target - hi, lo - target)
-    return np.count_nonzero(np.any(contrast >= 4, axis=1)) >= 4
+    # Compare actual ring colours so variation in shading cannot hide coloured ink.
+    tree = spatial.cKDTree(np.unique(backdrop, axis=0))
+    distance, _ = tree.query(target, p=np.inf, distance_upper_bound=4)
+    return np.count_nonzero(distance >= 4) >= 4
 
 
 def _removal_surface_faithful_fill(rgb, mask, far, med):
