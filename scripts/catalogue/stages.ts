@@ -32,7 +32,7 @@ import type { SeparationCheckpoints } from './batchJournal';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, countNewClipping, isHardwareAdjustment, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
-import { renderFramedPresentationMark, renderPresentationMark, type ApprovedPresentationMark } from './presentationMarkProgram';
+import { renderFramedPresentationMark, renderPresentationMark, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
 import { relativeMarkVariant, runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 import type { Rect, Size } from '@/lib/marketplace/types';
 
@@ -316,7 +316,7 @@ export async function sizeOutputs(source: string, context: StageContext): Promis
   return outputs;
 }
 
-export async function markOutput(item: SizedOutput, context: StageContext): Promise<SizedOutput> {
+export async function markOutput(item: SizedOutput, context: StageContext, checkedClearance?: CheckedMarkClearance): Promise<SizedOutput> {
   if (!context.spec.mark || !context.markFile) return item;
   const continuation = context.frameContinuation;
   if (!continuation) throw new StageFailure('mark', 'missing-presentation-plan', null);
@@ -337,7 +337,7 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
     logoFit: relative ? 'resample' : 'native',
     async render(source, mark, options, assetSha256) {
       try {
-        return await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size);
+        return await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size, undefined, checkedClearance);
       } catch (error) {
         if (error instanceof AssetHold) hold = error;
         throw error;
@@ -360,6 +360,7 @@ export async function markFramedOutput(
   approved: ApprovedPresentationMark,
   markFile: string,
   context: Pick<StageContext, 'spec' | 'sourceSha256'>,
+  checkedClearance?: CheckedMarkClearance,
 ) {
   const output = context.spec.sizes.find(item => item.name === size.name);
   const mark = context.spec.mark;
@@ -376,8 +377,9 @@ export async function markFramedOutput(
   const image = { width: size.width, height: size.height, data: size.rgba };
   try {
     const options = { anchor: mark.anchor, inset, opacity: mark.opacity };
-    const protectedAlpha = relative || size.continuation.cropAnchor ? size.canvasAlpha : undefined;
-    const result = await renderFramedPresentationMark(image, approved, options, size.continuation, output, context.sourceSha256, protectedAlpha);
+    const protectedAlpha = relative || size.continuation.cropAnchor || checkedClearance ? size.canvasAlpha : undefined;
+    const result = await renderFramedPresentationMark(image, approved, options, size.continuation, output, context.sourceSha256, protectedAlpha,
+      checkedClearance);
     if (await fileIdentity(markFile) !== identity) {
       throw new StageFailure('mark', 'logo-changed', { size: size.name });
     }

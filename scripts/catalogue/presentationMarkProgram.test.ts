@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
+import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { qualifyEncodedProductImage } from '@/lib/marketplace/qualification';
 import { resampleComposite } from '@/lib/marketplace/resample';
 import { decodeSource } from '../graphicsPack/decode';
@@ -10,8 +11,8 @@ import { markPhoto } from '../studioAssets/pixels/mark';
 import spillFixture from './fixtures/encoded-logo-spill.json';
 import { encodedLogoSpill } from './fixtures/encodedLogoSpill';
 import { hash } from './identity';
-import { presentationMarkReference, renderPresentationMark } from './presentationMarkProgram';
-import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance,
+import { checkPresentationMarkInkClearance, presentationMarkReference, renderPresentationMark } from './presentationMarkProgram';
+import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, presentationMarkClearance,
   presentationMarkOverlapsSubject, runPresentationFrame } from './presentationFrameProgram';
 
 it.each([
@@ -183,6 +184,13 @@ it('verifies a hollow JPEG mark, its ringing and the adjacent product using prod
     const encoded = encodeOutput(rendered.image.data, width, height, 'jpeg', quality);
     const reference = presentationMarkReference(rendered, encoded)!;
     expect(reference.region).toEqual({ x: 0, y: 0, width: 128, height: 88 });
+    const decodedMark = redecode(encodeOutput(rendered.image.data, width, height, 'jpeg', quality)).rgba;
+    const decodedPlain = redecode(encodeOutput(source, width, height, 'jpeg', quality)).rgba;
+    let decodedProductWrites = 0;
+    for (let i = 0; i < canvasAlpha.length; i++) {
+      if (canvasAlpha[i] && [0, 1, 2, 3].some(c => decodedMark[i * 4 + c] !== decodedPlain[i * 4 + c])) decodedProductWrites++;
+    }
+    expect(decodedProductWrites).toBe(0);
     const qualify = (pixels: Uint8Array, withMark: boolean) => {
       const encode = pixels === rendered.image.data ? encoded : encodeOutput(pixels, width, height, 'jpeg', quality);
       return qualifyEncodedProductImage({
@@ -208,6 +216,98 @@ it('verifies a hollow JPEG mark, its ringing and the adjacent product using prod
       expect(result.checks.find(entry => entry.check === 'mark')).toMatchObject({ passed: false, value: expect.any(Number) });
     }
   }
+});
+
+it('tests the exact resampled alpha and four-pixel clearance around hollow, solid and faint ink', async () => {
+  const output = { name: 'shop', width: 57, height: 53 };
+  const artwork = { width: 9, height: 7, data: new Uint8Array(9 * 7 * 4) };
+  for (let y = 0; y < artwork.height; y++) for (let x = 0; x < artwork.width; x++) {
+    artwork.data[(y * artwork.width + x) * 4 + 3] = x === 0 || y === 0 ? 255 : 0;
+  }
+  const assetSha256 = '3'.repeat(64), sourceSha256 = '4'.repeat(64);
+  const mark = { sha256: assetSha256, raster: artwork };
+  const options = { anchor: 'top-left', inset: 5, opacity: 100 } as const;
+  const binding = bindPresentationMark({ file: 'mark.png', anchor: options.anchor, opacity: options.opacity, mode: 'relative',
+    widthFraction: 0.32, insetFraction: 0.1, minHeightPx: 1 }, assetSha256, artwork, [output]);
+  const placement = presentationMarkClearance(output, binding, artwork, 0)!;
+  expect(placement).toEqual({ x: 5, y: 5, width: 17, height: 13 });
+  const expectedInk = resampleRgbaCatmullRom(artwork, placement.width, placement.height);
+  const expectedSupport = new Set<number>();
+  for (let y = 0; y < placement.height; y++) for (let x = 0; x < placement.width; x++) {
+    if (!expectedInk.data[(y * placement.width + x) * 4 + 3]) continue;
+    expectedSupport.add((placement.y + y) * output.width + placement.x + x);
+  }
+  // The extra columns are inside the interpolated ink but outside the ideal source stroke.
+  expect(2 * artwork.width / placement.width).toBeGreaterThan(1);
+  expect(expectedSupport.has((placement.y + 7) * output.width + placement.x + 2)).toBe(true);
+  expect(checkPresentationMarkInkClearance(mark, placement, output, (x, y) => x === placement.x + 2 && y === placement.y + 7)).toBeNull();
+
+  const checkedPixels = new Set<number>();
+  const checked = checkPresentationMarkInkClearance(mark, placement, output, (x, y) => {
+    checkedPixels.add(y * output.width + x);
+    return false;
+  });
+  expect(checkedPixels).toEqual(expectedSupport);
+  const image = { ...output, data: new Uint8Array(output.width * output.height * 4).fill(255) };
+  const framed = await runPresentationFrame({ source: image, sourceSha256, subject: new Uint8Array(output.width * output.height).fill(255),
+    ...output, margin: 0, background: [255, 255, 255], shadow: 'remove', toneSync: 'preserve', mark: binding,
+    render: () => ({ raster: image, evidence: true }) });
+  const rendered = await renderPresentationMark(image, artwork, options, assetSha256, framed.continuation, output.name, undefined, checked!);
+  expect(rendered.image.data).toEqual((await renderPresentationMark(image, artwork, options, assetSha256,
+    framed.continuation, output.name)).image.data);
+  for (let p = 0; p < output.width * output.height; p++) {
+    if (rendered.image.data[p * 4] !== 255) expect(expectedSupport.has(p)).toBe(true);
+  }
+  await expect(renderPresentationMark(image, artwork, options, assetSha256, framed.continuation, output.name, undefined,
+    { ...checked!, productAt: (x, y) => x === placement.x && y === placement.y })).rejects.toThrow('protected product pixels');
+
+  const square = { width: 21, height: 21, data: new Uint8Array(21 * 21 * 4) };
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
+    if (x === 0 || x === 20 || y === 0 || y === 20) square.data[(y * 21 + x) * 4 + 3] = 255;
+  }
+  const box = { x: 0, y: 0, width: 21, height: 21 };
+  const check = (x: number, y: number) => checkPresentationMarkInkClearance({ sha256: assetSha256, raster: square }, box, output,
+    (px, py) => px === x && py === y, 4);
+  expect(check(10, 10)).not.toBeNull();
+  expect(check(4, 10)).toBeNull();
+  expect(check(5, 10)).not.toBeNull();
+  expect(check(24, 10)).toBeNull();
+  expect(check(25, 10)).not.toBeNull();
+  square.data[(10 * 21 + 10) * 4 + 3] = 1;
+  expect(check(10, 10)).toBeNull();
+  square.data.fill(255);
+  expect(check(10, 10)).toBeNull();
+  console.log(`Art alpha scanner visited ${checkedPixels.size} resampled ink pixels, with one enlarged-edge hold and seven buffer controls.`);
+});
+
+it('distinguishes native clearance from JPEG spill in a shared block after four clear rows', () => {
+  const output = { width: 401, height: 403 };
+  const source = { ...output, data: new Uint8Array(output.width * output.height * 4).fill(255) };
+  const artwork = { width: 112, height: 84, data: new Uint8Array(112 * 84 * 4) };
+  const firstProductRow = 69;
+  for (let y = firstProductRow; y < 263; y++) for (let x = 24; x < 290; x++) {
+    source.data.set([177, 26, 68, 255], (y * output.width + x) * 4);
+  }
+  for (let y = 12; y < 62; y++) for (let x = 12; x < 101; x++) {
+    artwork.data.set([25, 55, 90, 255], (y * artwork.width + x) * 4);
+  }
+  const placement = { x: 3, y: 3, width: artwork.width, height: artwork.height };
+  const options = { anchor: 'top-left', inset: 3, opacity: 100 } as const;
+  const productAt = (x: number, y: number) => x >= 24 && x < 290 && y >= firstProductRow && y < 263;
+  expect(placement.y + placement.height).toBeGreaterThan(firstProductRow);
+  expect(checkPresentationMarkInkClearance({ sha256: '5'.repeat(64), raster: artwork }, placement, output, productAt, 4)).not.toBeNull();
+  const stamped = markPhoto(source, artwork, options).image.data;
+  const decode = (pixels: Uint8Array) => redecode(encodeOutput(pixels, output.width, output.height, 'jpeg', 95)).rgba;
+  const plainJpeg = decode(source.data), markedJpeg = decode(stamped);
+  let nativeProductWrites = 0, decodedProductWrites = 0;
+  for (let y = firstProductRow; y < 263; y++) for (let x = 24; x < 290; x++) {
+    const p = (y * output.width + x) * 4;
+    nativeProductWrites += Number([0, 1, 2, 3].some(c => source.data[p + c] !== stamped[p + c]));
+    decodedProductWrites += Number([0, 1, 2, 3].some(c => plainJpeg[p + c] !== markedJpeg[p + c]));
+  }
+  expect(nativeProductWrites).toBe(0);
+  expect(decodedProductWrites).toBeGreaterThan(0);
+  console.log(`Shared-block JPEG control: ${nativeProductWrites} native product writes, ${decodedProductWrites} decoded product deltas.`);
 });
 
 it('shares one corner box across clearance and the native render for three artwork geometries', async () => {
@@ -284,15 +384,22 @@ it('checks packed mark clearance against the native support of the exact graphic
   const transform = planFit({ width: master.width, height: master.height, format: 'png' }, target).transform;
   master.alpha[8 * master.width + 13] = 0.1;
   const reference = resampleComposite({ foreground: master, alpha: master.alpha, transform });
-  let hits = 0, clear = 0;
+  const productAt = packedMarkProductAt(master, transform, { x: 2, y: 1, width: 12, height: 7 });
+  let hits = 0, clear = 0, compared = 0;
   for (let y = 0; y < target.height; y++) for (let x = 0; x < target.width; x++) {
     const marked = packedMarkOverlapsSubject(master, transform, { x, y, width: 1, height: 1 });
     if (marked) hits++; else clear++;
     expect(marked).toBe(reference.alpha[y * target.width + x]! > 0);
+    if (x >= 2 && x < 14 && y >= 1 && y < 8) {
+      expect(productAt(x, y)).toBe(marked);
+      compared++;
+    }
   }
   expect(hits).toBeGreaterThan(0);
   expect(clear).toBeGreaterThan(0);
   expect(hits + clear).toBe(135);
+  expect(compared).toBe(84);
+  console.log(`Packed product check matched the actual graphics resample in ${compared} offset-window cells.`);
 });
 
 it('holds a thin wordmark whose visible ink disappears at a geometrically valid size', async () => {

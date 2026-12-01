@@ -18,13 +18,14 @@ import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type P
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
-import { writeBatchTriage, type TriagePhoto } from './batchTriage';
+import { writeBatchTriage, type TriageDetail, type TriageVariant } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 import { approvalReason, effectiveComparableView, readComparableViewLabels, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
-import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
-import { presentationMarkReference, type ApprovedPresentationMark } from './presentationMarkProgram';
+import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, presentationMarkClearance, presentationMarkOverlapsSubject,
+  presentationMarkPlacement, PRESENTATION_MARK_CLEARANCE_PX, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
+import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
@@ -77,6 +78,9 @@ function identityFor(
     ...(spec.stages.separation === 'editor' && spec.mark ? {
       markQualification: spec.format === 'jpeg' ? 'encoded-product-protection-v1' : 'encoded-footprint-v1',
     } : {}),
+    ...(spec.mark && (spec.mark.mode === 'relative'
+      || (spec.stages.separation === 'editor' && reviewsAspectVariantsSeparately(spec)))
+      ? { markClearance: 'artwork-alpha-v1' } : {}),
     sourceSha256,
     sourceError,
     specSha256,
@@ -204,7 +208,7 @@ function exception(row: ImageRow, stage: string, reason: string, evidence: unkno
 
 const brandingDetailFile = (size: string) => `branding-detail-${size}.png`;
 
-function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriagePhoto['detail'] {
+function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriageDetail | undefined {
   if (!isRecord(output.evidence) || !isRecord(output.evidence.mark)) return;
   const marked = output.evidence.mark;
   const receipt = isRecord(marked.mark) ? marked.mark : marked;
@@ -213,21 +217,44 @@ function triageMarkDetail(root: string, evidenceDirectory: string, output: Outpu
   const { width: imageWidth, height: imageHeight } = receipt.outputSize;
   if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
     || typeof imageWidth !== 'number' || typeof imageHeight !== 'number') return;
-  const detail = { box: { x, y, width, height }, size: { width: imageWidth, height: imageHeight }, afterSha256: output.sha256 };
+  const detail = { box: { x, y, width, height }, size: { width: imageWidth, height: imageHeight } };
   if (typeof marked.beforeDetailSha256 === 'string' && basename(output.size) === output.size) {
     return {
       ...detail,
-      before: join(root, evidenceDirectory, brandingDetailFile(output.size)),
-      beforeSha256: marked.beforeDetailSha256,
-      beforeIsCrop: true,
+      before: { path: join(root, evidenceDirectory, brandingDetailFile(output.size)),
+        sha256: marked.beforeDetailSha256, crop: true },
     };
   }
-  if (typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name || typeof receipt.sourceSha256 !== 'string') return;
+  if (typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name || typeof receipt.sourceSha256 !== 'string') return detail;
   return {
     ...detail,
-    before: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name),
-    beforeSha256: receipt.sourceSha256,
+    before: { path: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name), sha256: receipt.sourceSha256 },
   };
+}
+
+function exceptionSize(entry: ExceptionRow): string | undefined {
+  if (isRecord(entry.evidence) && typeof entry.evidence.size === 'string') return entry.evidence.size;
+  // Older graphics receipts encode the size only in the reason.
+  if (entry.stage === 'graphics' && entry.reason.startsWith('size-withheld:')) return entry.reason.slice('size-withheld:'.length);
+}
+
+function sizedFailureEvidence(size: string, evidence: unknown) {
+  return isRecord(evidence) ? { ...evidence, size } : { size, detail: evidence };
+}
+
+function triageVariants(root: string, row: ImageRow): TriageVariant[] {
+  const outputs = new Map(row.outputs.map(output => [output.size, output]));
+  return row.presentationSpec.sizes.map(({ name, width, height }) => {
+    const output = outputs.get(name);
+    const issues = row.exceptions.filter(entry => exceptionSize(entry) === name).map(({ stage, reason, blocking, evidence }) => {
+      const sizing = isRecord(evidence) && isRecord(evidence.sizing) ? evidence.sizing : evidence;
+      const evidenceReason = isRecord(sizing) && typeof sizing.reason === 'string' && sizing.reason !== reason ? sizing.reason : undefined;
+      return { stage, reason, blocking, evidenceReason };
+    });
+    return { size: name, dimensions: { width, height }, issues, candidate: output && {
+      path: join(root, output.path), sha256: output.sha256, detail: triageMarkDetail(root, row.evidenceDirectory, output),
+    } };
+  });
 }
 
 function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string) {
@@ -239,10 +266,10 @@ function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string)
 
 async function prepareRelativeMark<T>(
   plan: ReturnType<typeof relativeMarkPlan>,
-  clearance: (box: Rect) => string | null, render: () => Promise<T>,
+  clearance: (box: Rect, placement: Rect) => string | null, render: () => Promise<T>,
 ) {
   const markBox = relativeMarkClearance(plan);
-  let reviewReason = markBox ? clearance(markBox) : 'placement-out-of-bounds';
+  let reviewReason = markBox && plan.placement ? clearance(markBox, plan.placement) : 'placement-out-of-bounds';
   let output: T | null = null;
   let visibility: unknown = null;
   if (!reviewReason) {
@@ -400,9 +427,22 @@ async function processRow(
           }
           // Variant review defers mark fit from preflight for every row, even when this photo has no crop approval.
           const reviewFixedMark = reviewVariantsSeparately && markBinding && !markBinding.relative;
+          let checkedClearance: CheckedMarkClearance | undefined;
+          const inkClears = (placement: Rect) => {
+            if (!approvedMark) return false;
+            checkedClearance = checkPresentationMarkInkClearance(approvedMark, placement, renderedSize,
+              (x, y) => renderedSize.canvasAlpha[y * renderedSize.width + x]! > 0, PRESENTATION_MARK_CLEARANCE_PX) ?? undefined;
+            return checkedClearance !== undefined;
+          };
           const markBox = reviewFixedMark ? presentationMarkClearance(renderedSize, markBinding, markSize) : null;
-          const markBlocked = !relativePlan && (baselineMarkBlocked || Boolean(reviewFixedMark && (!markBox
-            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox))));
+          let markBlocked = !relativePlan && baselineMarkBlocked;
+          if (reviewFixedMark && !markBlocked) {
+            markBlocked = !markBox;
+            if (markBox && presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox)) {
+              const placement = presentationMarkPlacement(renderedSize, markBinding, markSize);
+              markBlocked = !placement || !inkClears(placement);
+            }
+          }
           if (markBlocked && !baselineMarkBlocked && !cropReportedMarkClearance) {
             exception(row, cropAnchor ? 'qc' : 'framing', cropAnchor ? 'crop-anchor:mark-clearance' : 'mark-clearance',
               { size: renderedSize.name, markBox });
@@ -410,14 +450,15 @@ async function processRow(
 
           const applyMark = () => timed('mark', () => {
             if (!approvedMark || !markFile) throw new StageFailure('mark', 'missing-presentation-plan', { size: renderedSize.name });
-            return markFramedOutput(renderedSize, approvedMark, markFile, context);
+            return markFramedOutput(renderedSize, approvedMark, markFile, context, checkedClearance);
           });
           let marked: Awaited<ReturnType<typeof markFramedOutput>> | null = null;
           let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
           if (relativePlan) {
             // Crop and baseline receipts describe rejected geometry. The retained frame has its own product matte.
-            const prepared = await prepareRelativeMark(relativePlan, box =>
-              presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
+            const prepared = await prepareRelativeMark(relativePlan, (box, placement) =>
+              presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) && !inkClears(placement)
+                ? 'mark-clearance' : null, applyMark);
             marked = prepared.output;
             markPolicy = prepared.evidence;
             reportRelativeMarkReview(row, markPolicy, baselineMarkBlocked || cropReportedMarkClearance);
@@ -489,8 +530,9 @@ async function processRow(
           }
 
           let beforeDetailSha256: string | undefined;
-          // Triage shows the first retained output. Preserve its native close-up without another full-frame encode.
-          if (marked && row.outputs.length === 0) {
+          // Keep a close-up for the fallback overview and each size that needs its own review.
+          if (marked && (row.outputs.length === 0
+            || row.exceptions.some(entry => entry.blocking && exceptionSize(entry) === renderedSize.name))) {
             const detail = crop({ width: renderedSize.width, height: renderedSize.height, data: marked.result.unmarked },
               marked.evidence.mark.inspectionBox);
             const bytes = encodeRgba8Png(detail);
@@ -520,7 +562,7 @@ async function processRow(
             error instanceof StageFailure ? error.reason : message(error),
             relativePlan ? { size: renderedSize.name, markPolicy: relativePlan,
               detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
-              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: renderedSize.name },
+              : sizedFailureEvidence(renderedSize.name, error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory }),
           );
         }
       }
@@ -540,12 +582,18 @@ async function processRow(
           continue;
         }
         try {
-          const applyMark = () => timed('mark', () => markOutput(itemOutput, context));
+          let checkedClearance: CheckedMarkClearance | undefined;
+          const applyMark = () => timed('mark', () => markOutput(itemOutput, context, checkedClearance));
           const markMaster = context.packedMarkMaster;
           const fit = itemOutput.fit;
-          const prepared = relativePlan ? await prepareRelativeMark(relativePlan, box => {
+          const prepared = relativePlan ? await prepareRelativeMark(relativePlan, (box, placement) => {
             if (!markMaster || !fit) return 'mark-clearance-unverified';
-            return packedMarkOverlapsSubject(markMaster, fit.transform, box) ? 'mark-clearance' : null;
+            if (!packedMarkOverlapsSubject(markMaster, fit.transform, box)) return null;
+            if (approvedMark) {
+              checkedClearance = checkPresentationMarkInkClearance(approvedMark, placement, fit.transform.canvas,
+                packedMarkProductAt(markMaster, fit.transform, box), PRESENTATION_MARK_CLEARANCE_PX) ?? undefined;
+            }
+            return checkedClearance ? null : 'mark-clearance';
           }, applyMark) : null;
           if (prepared) reportRelativeMarkReview(row, prepared.evidence);
           const marked = prepared ? prepared.output ?? itemOutput : await applyMark();
@@ -563,7 +611,7 @@ async function processRow(
             error instanceof StageFailure ? error.reason : message(error),
             relativePlan ? { size: itemOutput.size, markPolicy: relativePlan,
               detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
-              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size },
+              : sizedFailureEvidence(itemOutput.size, error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory }),
           );
         }
       }
@@ -986,12 +1034,12 @@ export async function runCatalogue(
     await writeBatchTriage(root, 'Catalogue Preparation', result.rows.map(row => ({
       photo: row.sourceImage,
       before: row.sourceSha256 ? join(assets, row.sourceImage) : undefined,
-      after: row.outputs[0] && join(root, row.outputs[0].path),
-      detail: row.outputs[0] && triageMarkDetail(root, row.evidenceDirectory, row.outputs[0]),
+      variants: triageVariants(root, row),
       status: row.status === 'error' ? 'failed' : row.approvedForRelease ? 'completed' : 'review',
       stage: row.exceptions[0]?.stage ?? 'prepare',
-      action: row.outputs.length ? 'Prepared ' + row.outputs.map(output => output.size).join(', ') : 'No candidate',
+      action: row.status === 'held' ? 'Held for review' : row.status === 'prepared' ? 'Prepared' : 'No candidate',
       reasons: row.exceptions.map(entry => entry.reason),
+      rowReasons: row.exceptions.filter(entry => !row.presentationSpec.sizes.some(size => exceptionSize(entry) === size.name)).map(entry => entry.reason),
       severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
       durationMs: row.timingsMs.total, timingsMs: row.timingsMs,
     })));
