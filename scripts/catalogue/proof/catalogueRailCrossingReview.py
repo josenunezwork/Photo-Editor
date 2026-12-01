@@ -8,7 +8,8 @@ import re
 import numpy as np
 
 from cohortFillReview import asset, overview
-from cohortTextProof import child, digest, rgba, safe
+from cohortText import child, digest, safe
+from cohortTextProof import rgba
 
 
 def review(replay, archive, out):
