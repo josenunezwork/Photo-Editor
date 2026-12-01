@@ -1493,7 +1493,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       limit = scope(stage.grid, effectiveMatte.roi, undefined, softEdges);
                       if (!markTarget) limits.set(softEdges, limit);
                     }
-                    return productLimit ? limitWriteAlpha(limit, productLimit) : limit;
+                    if (productLimit) limit = limitWriteAlpha(limit, productLimit);
+                    if ('fill' in source && source.fill === 'continue-seam' && sectionPermissionMask) {
+                      const selection = projectWriteScope(sectionPermissionMask.alpha, sectionPermissionMask.size, runningBase, effectiveMatte.roi);
+                      return limitWriteAlpha(limit, selection.map(value => value === 255 ? 255 : 0));
+                    }
+                    return limit;
                   };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
                   const competed = await runLayerCompetition({
@@ -1593,7 +1598,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       source: competed.winner.proposal.source,
                       detail: competed.winner.proposal.detail,
                     });
-                    const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
+                    const winningLimit = writeLimit(winningLayer.source);
+                    const winningMatte = competed.winner.nativeReplay?.kind === 'seam' && winningLimit
+                      ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, winningLimit) } : effectiveMatte;
+                    const matteDigest = await computeMatteDigest(winningMatte, winningLimit);
                     const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
                     cache.set(runningDigest, winningLayerHash, {
                       raster: competed.winner.raster, patch: competed.winner.crop,
@@ -1962,7 +1970,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const intent = bestProgram.intent.find(item => item.layerId === target.layerId)?.say ?? goal;
           const removal = layer?.kind === 'patch' && ('op' in layer.source
             ? layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'
-            : ('inpaint' in layer.source || ('fill' in layer.source && layer.source.fill === 'match-ring'))
+            : ('inpaint' in layer.source || ('fill' in layer.source && (layer.source.fill === 'match-ring' || layer.source.fill === 'continue-seam')))
               && isRemovalRequest(intent));
           const patch = removal && bestExecution.retainedPatches.find(item => item.layerId === target.layerId);
           // Compare before framing for source-grid patches. A post-frame footprint only describes the same pixels under the same frame.

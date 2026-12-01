@@ -606,7 +606,7 @@ export function parseSource(value: unknown): Source | null {
   if (Object.hasOwn(value, 'fill')) {
     const v = readExactDataRecord(value, { required: ['fill'] });
     if (!v) return null;
-    if (v.fill === 'transparent' || v.fill === 'match-ring') return Object.freeze({ fill: v.fill });
+    if (v.fill === 'transparent' || v.fill === 'match-ring' || v.fill === 'continue-seam') return Object.freeze({ fill: v.fill });
     const color = parseRgb(v.fill);
     return color ? Object.freeze({ fill: color }) : null;
   }
@@ -1480,7 +1480,7 @@ function layersAdmitted(
         && (layer.detail !== 'none' || layer.over !== undefined
           || !('part' in layer.where) || layer.where.part !== 'whole-photo')) return false;
       if ('part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')
-        && ('inpaint' in layer.source || ('fill' in layer.source && layer.source.fill === 'match-ring')
+        && ('inpaint' in layer.source || ('fill' in layer.source && (layer.source.fill === 'match-ring' || layer.source.fill === 'continue-seam'))
           || ('op' in layer.source && layer.source.op === 'remove-mark'))) return false;
       if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) return false;
     }

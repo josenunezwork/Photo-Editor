@@ -1,0 +1,273 @@
+{
+  "item": "Reconstruct a single visible seam across an opaque mark",
+  "sourceCommit": "edece087f",
+  "receiptParent": "038f8454f5cc1db895601a1ab9ca47dbf0a177be",
+  "mergedMain": "6f025f66fcb20b9c43ab37ee7a0bc2bde473e77e",
+  "landing": {
+    "base": "1da19a81649186664383e81f52111367eafa9216",
+    "candidate": "946ffb24e1b279fb89ba67486009ea23e00b7d4e",
+    "mode": "landing",
+    "removals": 94,
+    "catalogueCounts": {},
+    "unexpected": [],
+    "allowedDifferences": [],
+    "receipt": "c5i10-landing.json",
+    "sha256": "29d2708d5dd17284beaa918fe2d04053525bcb40c03881937332d8d0c2b7fb12"
+  },
+  "catalogue": {
+    "base": "6d1d6f7ab11abd12b89a509bdcbf6991d6510da9",
+    "candidate": "f204852580308124c0bc900defee7519881f5549",
+    "mode": "full",
+    "removals": 0,
+    "catalogueCounts": {
+      "saved-look": 30,
+      "role-program": 30
+    },
+    "unexpected": [],
+    "allowedDifferences": [],
+    "receipt": "c5i10-catalogue.json",
+    "sha256": "124c2f3afea17c746ee784e9a7047c545deab8f4c5e53f9f7f63963bae5bcc04"
+  },
+  "typecheck": "passed on receipt parent",
+  "conflictMarkers": "none across the lane diff",
+  "sourceTests": [
+    "Test Files  5 passed (5)",
+    "Tests  42 passed (42)"
+  ],
+  "touchedTests": [
+    "Test Files  8 passed (8)",
+    "Tests  139 passed (139)"
+  ],
+  "policyCombined": [
+    "Test Files  4 failed | 221 passed (225)",
+    "Tests  5 failed | 2727 passed (2732)"
+  ],
+  "packingTests": [
+    "Test Files  2 passed (2)",
+    "Tests  11 passed | 10 skipped (21)"
+  ],
+  "policyByFolder": {
+    "src/automationRuntime/generalImage": {
+      "files": 41,
+      "passed": 591,
+      "failed": 0
+    },
+    "scripts/generalImageWorker": {
+      "files": 151,
+      "passed": 1923,
+      "failed": 2
+    },
+    "scripts/catalogue": {
+      "files": 32,
+      "passed": 211,
+      "failed": 3
+    },
+    "scripts/generalImageWorker.test.ts": {
+      "files": 1,
+      "passed": 2,
+      "failed": 0
+    }
+  },
+  "isolatedCandidate": [
+    "Test Files  2 failed | 2 passed (4)",
+    "Tests  3 failed | 2 passed | 93 skipped (98)"
+  ],
+  "isolatedMain": [
+    "Test Files  2 failed | 2 passed (4)",
+    "Tests  3 failed | 2 passed | 93 skipped (98)"
+  ],
+  "isolationMatchedFailures": [
+    "E15 saved-look parity reached its 180 s timeout",
+    "E15 role-program parity reached its 90 s timeout",
+    "Direct loopback cancellation observed one source within its two-source wait window"
+  ],
+  "scopeMutation": {
+    "guard": "Hard mask in renderLayerSource",
+    "mutatedCoverage": 128,
+    "expectedCoverage": 0,
+    "result": "expected assertion failed"
+  },
+  "sourceCoverage": [
+    {
+      "bank": "v1",
+      "cases": 52,
+      "entries": 52,
+      "qualified": 0,
+      "chosen": 0,
+      "elapsed": 4.09099799998603
+    },
+    {
+      "bank": "v2",
+      "cases": 28,
+      "entries": 28,
+      "qualified": 0,
+      "chosen": 0,
+      "elapsed": 1.7402109999820823
+    },
+    {
+      "bank": "saved",
+      "cases": 14,
+      "entries": 14,
+      "qualified": 0,
+      "chosen": 0,
+      "elapsed": 1.8200809999543708
+    }
+  ],
+  "workerPacking": {
+    "entrypointTestFilesPassed": 1,
+    "minimumVerifiedHeadroomCharacters": 1500,
+    "extraMetricProbe": "stopped before slot admission"
+  },
+  "addedWorkerProgramCharacters": 0,
+  "paintedNativeLabel": [
+    {
+      "photo": "www.studioneat.com/adapter-d1-1.jpg",
+      "spot": {
+        "x": 1583,
+        "y": 2064,
+        "width": 44,
+        "height": 49
+      },
+      "working": [
+        1672,
+        1672
+      ],
+      "roi": {
+        "x": 650,
+        "y": 851,
+        "width": 42,
+        "height": 44
+      },
+      "fit": {
+        "start": 12,
+        "end": 29,
+        "slope": 0.00035443617492558077,
+        "intercept": 21.69549343287578,
+        "transposed": false,
+        "startTones": [
+          [
+            92.16666666666667,
+            94.83333333333333,
+            89.91666666666667
+          ],
+          [
+            235.25000000000003,
+            234.33333333333331,
+            231.33333333333334
+          ]
+        ],
+        "endTones": [
+          [
+            89.33333333333333,
+            92.44444444444444,
+            87.44444444444444
+          ],
+          [
+            238.1111111111111,
+            237.55555555555554,
+            233.7777777777778
+          ]
+        ]
+      },
+      "route": "fill:continue-seam"
+    }
+  ],
+  "nativePhotoBrowser": {
+    "ready": true,
+    "baselineStats": {
+      "outside": 0,
+      "alpha": 0,
+      "cleanMae": 75.13574520717378,
+      "gradientMae": 11.689084724799011
+    },
+    "previewOutside": 0,
+    "previewAlpha": 0,
+    "native": [
+      4000,
+      4000
+    ],
+    "working": [
+      1672,
+      1672
+    ],
+    "previewHistory": 0,
+    "draftMilliseconds": 1362.5,
+    "modelCalls": 0,
+    "reviewCalls": 0,
+    "keep": {
+      "outside": 0,
+      "alpha": 0,
+      "cleanMae": 15.522108843537415,
+      "gradientMae": 13.30813234384663
+    },
+    "keepHistory": 1,
+    "exactUndo": true,
+    "retainedResourcesAfterUndo": 0,
+    "undoHistory": 0
+  },
+  "nativePhotoBoundary": [
+    {
+      "margin": 0,
+      "source": {
+        "id": "label",
+        "kind": "patch",
+        "where": {
+          "part": "label"
+        },
+        "source": {
+          "fill": "continue-seam"
+        },
+        "detail": "none"
+      },
+      "baseline": {
+        "outside": 0,
+        "alphaChanged": 0,
+        "absolute": 75.14919604205319,
+        "gradient": 11.68104514533086,
+        "edgeError": 7.681818181818182,
+        "magenta": 135
+      },
+      "candidate": {
+        "outside": 0,
+        "alphaChanged": 0,
+        "absolute": 15.536951144094001,
+        "gradient": 13.319264069264069,
+        "edgeError": 1.2272727272727273,
+        "magenta": 182
+      }
+    },
+    {
+      "margin": 4,
+      "source": {
+        "id": "label",
+        "kind": "patch",
+        "where": {
+          "part": "label"
+        },
+        "source": {
+          "fill": "continue-seam"
+        },
+        "detail": "none"
+      },
+      "baseline": {
+        "outside": 0,
+        "alphaChanged": 0,
+        "absolute": 75.71072974644403,
+        "gradient": 7.6354359925788495,
+        "edgeError": 8,
+        "magenta": 0
+      },
+      "candidate": {
+        "outside": 0,
+        "alphaChanged": 0,
+        "absolute": 9.322510822510823,
+        "gradient": 7.763450834879406,
+        "edgeError": 0.9090909090909091,
+        "magenta": 0
+      }
+    }
+  ],
+  "secondDevelopmentPhoto": "optional probe stopped before slot admission",
+  "paidCalls": 0,
+  "heldOutPhotoReads": 0
+}

@@ -13,7 +13,7 @@ export function backgroundReviewTarget(layer: Layer): BackgroundReviewTarget | n
   const { source, where } = layer;
   if ('fill' in source) {
     const backdrop = 'part' in where && (where.part === 'backdrop' || where.part === 'background');
-    return (backdrop || 'not' in where) && source.fill !== 'match-ring' ? source.fill : null;
+    return (backdrop || 'not' in where) && source.fill !== 'match-ring' && source.fill !== 'continue-seam' ? source.fill : null;
   }
   if (!('op' in source) || (source.op !== 'replace-background' && source.op !== 'cutout-background')
     || !source.params || typeof source.params !== 'object') return null;

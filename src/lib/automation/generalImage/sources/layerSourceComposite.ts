@@ -7,7 +7,7 @@ import { SourceUnavailableError } from './types';
 import { backgroundLayerParameters } from './opSource';
 
 function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kind: 'silhouette' }>, 'backdrop' | 'softness'> | null {
-  if ('fill' in source && source.fill !== 'match-ring') {
+  if ('fill' in source && source.fill !== 'match-ring' && source.fill !== 'continue-seam') {
     return { backdrop: source.fill === 'transparent' ? null : source.fill, softness: 1 };
   }
   if ('op' in source && (source.op === 'cutout-background' || source.op === 'replace-background')) {
@@ -19,7 +19,10 @@ function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kin
 
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   if ('inpaint' in source) return 'repair';
-  if ('fill' in source) return source.fill === 'match-ring' ? 'repair' : 'surface';
+  if ('fill' in source) {
+    if (source.fill === 'continue-seam') return null;
+    return source.fill === 'match-ring' ? 'repair' : 'surface';
+  }
   if ('op' in source) {
     switch (source.op) {
       case 'remove-mark':
@@ -62,6 +65,7 @@ export async function renderLayerSource(
   detail: DetailTransferMode,
   excludeDetailMask?: Uint8Array,
 ): Promise<CompositedLayerSource> {
+  const seam = 'fill' in source && source.fill === 'continue-seam';
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const ref = stage?.where;
   // A full-resolution footprint already resolves the stroke boundary. Fitting its
@@ -154,7 +158,14 @@ export async function renderLayerSource(
       patch = { ...raw, data: output };
     }
   } else {
+    if (seam) {
+      // A geometric continuation has no permission to fit or write the surrounding edge band.
+      alpha = alpha.map(value => value === 255 ? 255 : 0);
+    }
     patch = await runSource(source, crop, alpha, matte.band, stage);
+    if (seam && patch.seamContinuation) {
+      nativeReplay = { kind: 'seam', continuation: patch.seamContinuation };
+    }
     if ('op' in source && (source.op === 'replace-background' || source.op === 'cutout-background')) {
       nativeReplay = { kind: 'background', source, bounded: matte.edge === 'bounded' };
     }
