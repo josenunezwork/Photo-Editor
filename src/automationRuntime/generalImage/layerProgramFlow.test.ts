@@ -2037,7 +2037,14 @@ describe('runLayerProgramFlow', () => {
     const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 8, 8, 40, 48, 170, 120, 80);
     const subject = makeBoxMask(64, 64, 8, 8, 40, 48);
     const permission = makeBoxMask(64, 64, 12, 12, 36, 44);
-    const atlas = makeAtlas(64, 64, { subject }, { 1: subject });
+    const boxAtlas = makeAtlas(64, 64, { subject }, { 1: subject });
+    const atlas: PartAtlas = {
+      ...boxAtlas,
+      getMask(ref, grid, roi) {
+        const mask = boxAtlas.getMask(ref, grid);
+        return mask && roi ? projectWriteScope(mask, boxAtlas.workingSize, boxAtlas.nativeSize, roi) : mask;
+      },
+    };
     const goal = 'Paint the product satin navy.';
     const patch = { op: 'recolor-surface', params: { red: 150, green: 20, blue: 30, protectHardware: false } } as const;
     const program: LayerProgram = {
