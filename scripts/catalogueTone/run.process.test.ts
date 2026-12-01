@@ -12,6 +12,64 @@ import { runCatalogueTone } from './run';
 
 const policy = parseTonePolicy({ allowed: { exposure: true, contrast: false, whiteBalance: false, shadowsHighlights: false, vibrance: false }, caps: { exposure: 300, contrast: 0, whiteBalance: 0, shadowsHighlights: 0, vibrance: 0 }, target: { exposure: 0.2, whiteBalance: 'keep-cast' }, holdIfUncertain: true })!;
 describe('catalogue tone', () => {
+  it('renders matching subject views and a shared paper target as independent native adjustment masks', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'catalogue-view-tone-'));
+    const input = join(root, 'input'), out = join(root, 'out'), mapping = join(root, 'views.json');
+    const width = 97, height = 95;
+    const rows = [
+      ['front', 'matte', 150, 207],
+      ['front', 'matte', 175, 205],
+      ['rear', 'matte', 82, 209],
+      ['rear', 'matte', 102, 210],
+      ['front', 'gloss', 137, 204],
+    ] as const;
+    const names = rows.map((_, i) => 'SKU_0' + (i + 1) + '.png');
+    const source = (product: number, paper: number) => {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const gray = x >= 23 && x < 74 && y >= 21 && y < 73 ? product : paper;
+        data.set([gray, gray, gray, 255], (y * width + x) * 4);
+      }
+      return data;
+    };
+    const renderer = await startRenderer();
+    try {
+      await mkdir(input);
+      for (const [index, [, , product, paper]] of rows.entries()) {
+        await writeFile(join(input, names[index]!), encodeRgba8Png({ width, height, data: source(product, paper) }));
+      }
+      await writeFile(mapping, JSON.stringify(rows.map(([view, finish], i) => ({ path: names[i], view, finish }))));
+      const sharedPaperPolicy = { ...policy, caps: { ...policy.caps, exposure: 450 },
+        target: { ...policy.target, backdrop: { region: { x: 0, y: 0, width: 0.15, height: 0.15 }, target: [0.86, 0.86, 0.86] as const } } };
+      const summary = await runCatalogueTone({ input, out, policy: sharedPaperPolicy, cohere: true, assumeSrgb: true, comparableViewsPath: mapping }, renderer);
+      expect(summary).toMatchObject({ failed: 0, comparableViews: { eligiblePairs: 2, subjectCorrections: 4 } });
+      const rendered = await Promise.all(names.map(async name => {
+        const decoded = decodeSource(await readFile(join(out, name + '.png')));
+        if (!decoded.ok) throw new Error(decoded.reason);
+        return decoded.source.rgba;
+      }));
+      const mid = (47 * width + 48) * 4;
+      const bodies = rendered.map(bytes => bytes[mid]!);
+      expect(Math.abs(bodies[0]! - bodies[1]!)).toBeLessThanOrEqual(2);
+      expect(Math.abs(bodies[2]! - bodies[3]!)).toBeLessThanOrEqual(2);
+      expect(bodies[0]! - bodies[2]!).toBeGreaterThan(50);
+      expect(bodies[4]).toBe(137);
+      expect(Math.max(...rendered.map(bytes => bytes[0]!)) - Math.min(...rendered.map(bytes => bytes[0]!))).toBeLessThanOrEqual(2);
+      const archive = await parseGimpshopProject(new File([await readFile(join(out, names[4] + '.gimpshop'))], 'singleton.gimpshop'));
+      expect(archive.manifest.layers.map(layer => layer.id)).toEqual(['source', 'backdrop']);
+      const mask = decodeSource(archive.files[archive.manifest.layers[1]!.maskAsset!]!);
+      if (!mask.ok) throw new Error(mask.reason);
+      const original = source(137, 204);
+      expect(mask.source.rgba[mid]).toBe(0);
+      expect(mask.source.rgba[0]).toBe(255);
+      expect(rendered[4]!.filter((_, i) => mask.source.rgba[i - i % 4] === 0 || i % 4 === 3))
+        .toEqual(original.filter((_, i) => mask.source.rgba[i - i % 4] === 0 || i % 4 === 3));
+    } finally {
+      await renderer.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   it('renders native effects, retains editable source, continues after errors, and repeats output bytes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-')); const input = join(root, 'input'); await mkdir(input);
     const rgba = new Uint8Array(32 * 32 * 4); for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 90; rgba[i + 1] = 90; rgba[i + 2] = 90; rgba[i + 3] = 255; }

@@ -49,6 +49,43 @@ function makeSyntheticScene(options: {
 }
 
 describe('shared set tone matching', () => {
+  it('matches lighting inside a view and finish while sharing paper across the entire batch', () => {
+    const setup = [
+      ['front-light', 'front/matte', 178, 238],
+      ['front-dark', 'front/matte', 158, 222],
+      ['rear-light', 'rear/matte', 99, 232],
+      ['rear-dark', 'rear/matte', 88, 226],
+      ['open-light', 'open/matte', 121, 229],
+      ['open-dark', 'open/matte', 112, 234],
+      ['closed-light', 'closed/matte', 154, 230],
+      ['closed-dark', 'closed/matte', 140, 233],
+      ['front-gloss', 'front/gloss', 205, 220],
+      ['unlabelled', undefined, 130, 218],
+    ] as const;
+    const samples = setup.map(([id, comparableView, fg, bg]) => ({
+      ...measureProductToneSample({ ...makeSyntheticScene({ id, bgRgb: [bg, bg, bg], fgRgb: [fg, fg, fg] }), comparableView }),
+      productGroup: 'product',
+    }));
+    const legacy = planSetToneMatch(samples.map(({ comparableView: _view, ...sample }) => sample));
+    const plan = planSetToneMatch(samples);
+    expect(plan.groups.size).toBe(4);
+    const adjusted = samples.map(sample => sample.subjectLuminance! * 2 ** plan.adjustments.get(sample.id)!.exposureEv);
+    for (const index of [0, 2, 4, 6]) {
+      expect(Math.abs(Math.log2(adjusted[index]! / adjusted[index + 1]!))).toBeLessThan(0.001);
+      expect(plan.adjustments.get(samples[index]!.id)?.identity).toBe(false);
+      expect(adjusted[index]).toBeCloseTo((samples[index]!.subjectLuminance! + samples[index + 1]!.subjectLuminance!) / 2, 4);
+    }
+    expect(adjusted[0]! / adjusted[2]!).toBeGreaterThan(2);
+    expect(adjusted[6]! / adjusted[4]!).toBeGreaterThan(1.5);
+    expect(plan.backdropTarget).toEqual(legacy.backdropTarget);
+    for (const sample of samples) {
+      expect(plan.adjustments.get(sample.id)?.backdrop).toEqual(legacy.adjustments.get(sample.id)?.backdrop);
+    }
+    for (const id of ['front-gloss', 'unlabelled']) {
+      expect(plan.adjustments.get(id)).toMatchObject({ identity: true, notes: [TONE_KEPT_NO_PEERS], backdrop: { identity: false } });
+    }
+  });
+
   it('measures a subject-neutral sample as plain data that canonical JSON can hash', () => {
     // Method proofs hash the tone sample; a shared array between two fields is refused as an alias.
     const sample = measureProductToneSample(makeSyntheticScene({ id: 'neutral', bgRgb: [150, 150, 150], fgRgb: [140, 140, 140], withMask: false }));

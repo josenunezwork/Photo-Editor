@@ -5,10 +5,10 @@ import type { ToneScope } from './toneMatch';
 
 export type BatchErrorPolicy = 'report-and-continue' | 'fail';
 
-export interface Options extends Selection { onError?: BatchErrorPolicy; listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope; hardwareTone?: true }
+export interface Options extends Selection { onError?: BatchErrorPolicy; listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope; hardwareTone?: true; comparableViewsPath?: string }
 export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR --spec FILE --out DIR
   --local-only --on-error report-and-continue|fail [--shard i/n] [--resume] [--only ID …] [--dry-run]
-  [--tone-scope=whole-set | --tone-anchors=hardware]
+  [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE]
 npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
   [--photo FILENAME …] [--dry-run] [--resume] [--on-error report-and-continue|fail]
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
@@ -39,10 +39,11 @@ export function parseArgs(argv: string[]): Options {
       if (only.length === start) throw new CatalogueUsageError('--only: at least one listing id required');
       continue;
     }
-    if (!['--listings', '--assets', '--spec', '--out', '--on-error', '--shard'].includes(key) || values.has(key) || !argv[i + 1] || argv[i + 1]!.startsWith('--')) throw new CatalogueUsageError('Unknown, repeated or missing argument: ' + key);
+    if (!['--listings', '--assets', '--spec', '--out', '--on-error', '--shard', '--comparable-views'].includes(key) || values.has(key) || !argv[i + 1] || argv[i + 1]!.startsWith('--')) throw new CatalogueUsageError('Unknown, repeated or missing argument: ' + key);
     values.set(key, argv[++i]!);
   }
   if (toneAnchors === 'hardware' && flags.has('--tone-scope=whole-set')) throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
+  if (values.has('--comparable-views') && flags.has('--tone-scope=whole-set')) throw new CatalogueUsageError('Comparable views cannot be combined with whole-set tone');
   for (const flag of ['--listings', '--assets', '--spec', '--out']) if (!values.has(flag)) throw new CatalogueUsageError(flag + ': required');
   if (!flags.has('--local-only')) throw new CatalogueUsageError('--local-only is required; this command has no provider route');
   const onError = values.get('--on-error');
@@ -53,6 +54,7 @@ export function parseArgs(argv: string[]): Options {
     ...(onError === 'fail' ? { onError } : {}),
     resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
     ...(toneAnchors === 'hardware' ? { hardwareTone: true } : {}),
+    ...(values.has('--comparable-views') ? { comparableViewsPath: resolve(values.get('--comparable-views')!) } : {}),
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
 }
 

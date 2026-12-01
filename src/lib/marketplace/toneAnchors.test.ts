@@ -31,6 +31,44 @@ function sample(id: string, image: ReturnType<typeof photo>, productGroup: strin
 }
 
 describe('hardware tone', () => {
+  it('uses paired body evidence within a view and finish and confines singleton corrections to clean paper', () => {
+    const frames = [
+      ['front-a', 'front/matte', 0.44, 0.75],
+      ['front-b', 'front/matte', 0.52, 0.80],
+      ['rear-a', 'rear/matte', 0.20, 0.78],
+      ['rear-b', 'rear/matte', 0.24, 0.74],
+      ['rear-gloss', 'rear/gloss', 0.32, 0.67],
+      ['unknown', undefined, 0.29, 0.68],
+    ] as const;
+    const samples: AnchorToneSample[] = frames.map(([id, comparableView, body, paper]) => ({
+      id, productGroup: 'sku', comparableView,
+      frameKind: 'product', bodyRgb: [body, body, body], excludedRegions: [[0, 0, 1 / 7, 1 / 5]],
+      anchors: [{ kind: 'backdrop', luminance: paper, neutralRgb: [1, 1, 1], canWb: true, canExp: true, pixels: 100 }],
+    }));
+    const plan = planAnchorToneMatch(samples);
+    const corrected = frames.map(([id, , body]) => body * 2 ** plan.adjustments.get(id)!.exposureEv);
+    expect(corrected.slice(0, 2)).toEqual([0.48, 0.48]);
+    expect(corrected[2]).toBeCloseTo(0.22, 8);
+    expect(corrected[3]).toBeCloseTo(0.22, 8);
+    expect(plan.adjustments.get('front-a')?.expSources).toEqual(['colourway-peer']);
+    const singleton = plan.adjustments.get('rear-gloss')!;
+    expect(singleton).toMatchObject({ identity: true, backdrop: { identity: false }, abstainReason: 'no-comparable-view-peer' });
+    expect(plan.adjustments.get('unknown')).toMatchObject({ identity: true, backdrop: { identity: false } });
+    const width = 7, height = 5;
+    const pixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) pixels.set([215, 215, 215, 255], i * 4);
+    const alpha = new Uint8Array(width * height);
+    alpha[1] = 255;
+    alpha[2] = 1;
+    const sweep = new Uint8Array(width * height).fill(1);
+    sweep[3] = 0;
+    const result = applyAnchorTone(pixels, width, alpha, singleton, sweep);
+    expect(result.slice(0, 16)).toEqual(pixels.slice(0, 16));
+    expect(result[16]).toBeGreaterThan(pixels[16]!);
+    expect(countNewClipping(pixels, result)).toBe(0);
+    expect(result.filter((_, p) => p % 4 === 3)).toEqual(pixels.filter((_, p) => p % 4 === 3));
+  });
+
   it('solves lighting across different painted bodies on clipped cutouts and leaves the exterior and alpha byte-identical', () => {
     const colours = [[41, 60, 84], [185, 149, 110], [157, 97, 64]] as const;
     const evs = [-0.45, 0, 0.42], warm = [0.91, 1, 1.09];

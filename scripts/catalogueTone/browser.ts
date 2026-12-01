@@ -4,9 +4,11 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { ToneRegion } from './toneDocument';
 
+export interface MaskedToneRegion extends ToneRegion { readonly mask: Uint8Array }
 export interface ToneRenderer {
-  render(source: { width: number; height: number; rgba: Uint8Array }, operations: readonly CreativeAssignmentOperationValueV1[], output: boolean, region?: { x: number; y: number; width: number; height: number }): Promise<{ statistics: PhotoStatistics; backdropStatistics: PhotoStatistics | null; rgba: Uint8Array | null }>;
+  render(source: { width: number; height: number; rgba: Uint8Array }, operations: readonly CreativeAssignmentOperationValueV1[], output: boolean, region?: { x: number; y: number; width: number; height: number }, masked?: readonly MaskedToneRegion[]): Promise<{ statistics: PhotoStatistics; backdropStatistics: PhotoStatistics | null; rgba: Uint8Array | null }>;
   close(): Promise<void>;
 }
 export async function startRenderer(): Promise<ToneRenderer> {
@@ -27,11 +29,12 @@ export async function startRenderer(): Promise<ToneRenderer> {
     await page.goto(new URL('/tone.html', origin).href);
   } catch (error) { await browser?.close(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); throw error; }
   return {
-    async render(source, operations, output, region) {
+    async render(source, operations, output, region, masked) {
       const result = await page.evaluate(async args => {
         const module = await (0, eval)('import("/scripts/catalogueTone/renderer.ts")') as typeof import('./renderer');
         return module.render(args);
-      }, { width: source.width, height: source.height, rgba: Buffer.from(source.rgba).toString('base64'), operations: [...operations], output, region });
+      }, { width: source.width, height: source.height, rgba: Buffer.from(source.rgba).toString('base64'), operations: [...operations], output, region,
+        masked: masked?.map(item => ({ ...item, mask: Buffer.from(item.mask).toString('base64') })) });
       return { statistics: result.statistics, backdropStatistics: result.backdropStatistics, rgba: result.rgba ? new Uint8Array(Buffer.from(result.rgba, 'base64')) : output ? source.rgba : null };
     },
     async close() { try { await browser!.close(); } finally { await server.close(); await rm(cacheDir, { recursive: true, force: true }); } },
