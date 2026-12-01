@@ -534,6 +534,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('button', { name: COPY.zip(3) })).toBeTruthy();
     expect(screen.getByText(COPY.unchangedPhotos(2))).toBeTruthy();
     const keptOnly = screen.getByRole('button', { name: COPY.exportOnlyKept(1) });
+    scopeSelect.focus();
     await user.tab();
     expect(document.activeElement).toBe(keptOnly);
     await user.keyboard('{Enter}');
