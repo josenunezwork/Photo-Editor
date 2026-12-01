@@ -263,6 +263,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/shell/toneAdjustmentEntry.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/effect/untouchedEffect.ts', mode)).toBe('editor-core');
     }
   });
 
@@ -280,8 +281,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the already unconditional automation host closure', () => {
-    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(79);
-    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(79);
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(88);
+    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(88);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
@@ -724,6 +725,24 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(emittedChunkFileName(name)).toBe('assets/[name]-[hash].js');
     }
   });
+});
+
+it('keeps startup automation contracts out of the optional project runner chunk', () => {
+  const sources = [
+    'src/automationRuntime/AutomationRoot.tsx',
+    'src/lib/automation/generalImage/markedSpotHealContract.ts',
+    'src/lib/automation/project/jobs/batchResultPreviews.ts',
+    'src/lib/automation/project/jobs/projectBatchRetention.ts',
+    'src/lib/automation/project/jobs/projectMethodTypes.ts',
+    'src/lib/automation/recipe/layerProgramCommand.ts',
+    'src/lib/automation/recipe/localMethodCommand.ts',
+    'src/lib/library/projectPhotoOpenLock.ts',
+    'src/lib/library/storageUsage.ts',
+    'src/ui/projects/projectAskPhotoHistory.ts',
+  ];
+  for (const source of sources) {
+    expect(manualChunkForPinnedSource(`/project/${source}`, 'standalone'), source).toBe('AutomationRoot');
+  }
 });
 
 describe('the reserved roots agree across all four registration files', () => {
