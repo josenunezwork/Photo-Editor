@@ -10,7 +10,7 @@ import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
-import { canonical, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
+import { canonical, decodedToneCaptureIdentity, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
@@ -576,29 +576,45 @@ export async function runCatalogue(
     const toneAdjustments = new Map<string, ImageToneAdjustment>();
     const tonePassMs = new Map<string, number>();
 
-    const anchorSourceHashes = new Map<string, string | null>();
+    const toneSourceHashes = new Map<string, string | null>();
+    const captureIdentities = new Map<string, string>();
+    const captureIdentityFor = (bytes: Uint8Array, sourceSha256: string) => {
+      const cached = captureIdentities.get(sourceSha256);
+      if (cached) return cached;
+      const decoded = decodeSource(bytes);
+      // The editor can read formats the CPU decoder declines. Equal files still prove identity.
+      const identity = decoded.ok ? decodedToneCaptureIdentity(decoded.source) : 'encoded:' + sourceSha256;
+      captureIdentities.set(sourceSha256, identity);
+      return identity;
+    };
     if (options.hardwareTone) {
       const samples: AnchorToneSample[] = [];
       for (const item of planned) {
         const start = performance.now();
         const loaded = await sourceFor(assets, item, spec, specSha256);
-        anchorSourceHashes.set(item.id, loaded.sourceSha256);
+        toneSourceHashes.set(item.id, loaded.sourceSha256);
         let evidence = NO_HARDWARE_EVIDENCE;
-        if (loaded.source && /\.(png|jpe?g)$/iu.test(item.image.path)) {
+        let captureIdentity: string | undefined;
+        if (loaded.source && loaded.sourceSha256 && /\.(png|jpe?g)$/iu.test(item.image.path)) {
           if (editorSession) {
             try {
               const analyzed = await editorSession.analyzeSource({ bytes: loaded.source, fileName: basename(item.image.path),
-                cacheKey: loaded.sourceSha256!, hardwareTone: true });
+                cacheKey: loaded.sourceSha256, hardwareTone: true });
               evidence = analyzed.anchorEvidence ?? NO_HARDWARE_EVIDENCE;
+              captureIdentity = captureIdentityFor(loaded.source, loaded.sourceSha256);
             } catch {
               // Row processing reports undecodable images and failed cutouts.
             }
           } else {
             const decoded = decodeSource(loaded.source);
-            if (decoded.ok) evidence = measureHardwareTone(decoded.source);
+            if (decoded.ok) {
+              evidence = measureHardwareTone(decoded.source);
+              captureIdentity = captureIdentities.get(loaded.sourceSha256) ?? decodedToneCaptureIdentity(decoded.source);
+              captureIdentities.set(loaded.sourceSha256, captureIdentity);
+            }
           }
         }
-        samples.push({ ...evidence, id: item.id, productGroup: productToneGroup(item.image.path) });
+        samples.push({ ...evidence, id: item.id, productGroup: productToneGroup(item.image.path), ...(captureIdentity ? { captureIdentity } : {}) });
         tonePassMs.set(item.id, performance.now() - start);
       }
       const plan = planAnchorToneMatch(samples);
@@ -607,6 +623,7 @@ export async function runCatalogue(
         schema: 'catalogue-tone-plan-v1',
         scope: 'product-groups',
         toneAnchors: hardwareToneReceipt(plan),
+        toneReferences: plan.toneReferences,
         anchorEvidence: Object.fromEntries(samples.map(sample => [sample.id, sample])),
         adjustments: Object.fromEntries(plan.adjustments),
       });
@@ -624,7 +641,9 @@ export async function runCatalogue(
             fileName: basename(item.image.path),
             cacheKey: loaded.sourceSha256,
           });
-          samples.push({ ...analyzed.toneSample, id: item.id, productGroup: productToneGroup(item.image.path) });
+          samples.push({ ...analyzed.toneSample, id: item.id, productGroup: productToneGroup(item.image.path),
+            captureIdentity: captureIdentityFor(loaded.source, loaded.sourceSha256) });
+          toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
         } catch {
           // Corrupt or unreadable sources fail cleanly in processRow with row-scoped exceptions.
@@ -638,6 +657,7 @@ export async function runCatalogue(
         targetLuminance: plan.targetLuminance,
         targetNeutralPoint: plan.targetNeutralPoint,
         referenceCount: plan.referenceCount,
+        toneReferences: { ...plan.toneReferences, rowCount: planned.length, captureCount: plan.toneReferences.captureCount + planned.length - samples.length },
         backdropTarget: plan.backdropTarget,
         backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
         groups: Object.fromEntries(plan.groups),
@@ -675,8 +695,8 @@ export async function runCatalogue(
       const start = performance.now();
       const itemToneAdj = toneAdjustments.get(item.id) ?? null;
       const { source, sourceError, sourceSha256, fingerprint } = await sourceFor(assets, item, spec, specSha256, itemToneAdj);
-      if (options.hardwareTone && sourceSha256 !== anchorSourceHashes.get(item.id)) {
-        throw new CatalogueUsageError('Source changed during hardware tone planning: ' + item.image.path + '. Rerun with --resume.');
+      if (toneSourceHashes.has(item.id) && sourceSha256 !== toneSourceHashes.get(item.id)) {
+        throw new CatalogueUsageError('Source changed during tone planning: ' + item.image.path + '. Rerun with --resume.');
       }
       const previous = rows.get(item.id);
       let row = await recoverAttempt(root, item.id, fingerprint, options.resume && !options.only.length);

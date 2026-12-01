@@ -3,11 +3,12 @@ import { readdir } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { distinctToneCaptures, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Measurement, type SetTarget } from './consistency';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
-import { canonical } from './identity';
+import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
 import { directory } from './storage';
 import { PersistentPhotoWorker } from './batchSupervisor';
@@ -23,12 +24,12 @@ const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('h
 const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)); };
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 const escapeHtml = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-interface SourceRow { path: string; product: string; sha256: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
-interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
+interface SourceRow { path: string; product: string; sha256: string; captureIdentity?: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; toneReferences?: ReturnType<typeof toneReferenceCounts>; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
-interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
+interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
-interface WorkResult { sha256: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
+interface WorkResult { sha256: string; captureIdentity?: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Array }[] };
 export async function worker(work: Work): Promise<WorkerResult> {
   const start = performance.now(), bytes = await batchRead(work.source), sha256 = hash(bytes);
@@ -76,7 +77,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
           : measure(back.source);
     }
   }
-  return { files, result: { sha256, measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
+  return { files, result: { sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
 }
 async function sources(root: string, scope?: ToneScope): Promise<{ path: string; product: string }[]> {
   const result: { path: string; product: string }[] = [];
@@ -188,6 +189,7 @@ function anchorPlan(rows: readonly SourceRow[]) {
   return planAnchorToneMatch(rows.map(row => ({
     ...(row.anchorEvidence ?? NO_HARDWARE_EVIDENCE),
     id: row.path,
+    captureIdentity: row.captureIdentity,
     productGroup: productToneGroup(row.path.split(sep).join('/')),
   })));
 }
@@ -207,19 +209,27 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       for (const file of files) {
         const source = join(input, file.path), start = performance.now();
         const digest = await batchRead(source).then(hash, () => null);
-        const row = await journalWork(journal, worker, file.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(file.path)!, policy, ...(hardware ? { measureAnchors: true } : {}) });
+        const row = await journalWork(journal, worker, file.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(file.path)!, policy, measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
         const result = row.result;
         if (result) {
-          rows.push({ ...file, sha256: result.sha256, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
+          rows.push({ ...file, sha256: result.sha256, captureIdentity: result.captureIdentity, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
           costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
             ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
         } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: legacyWorkerError(row.reason), preview: null });
       }
-      const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []), toneScope)]));
-      const backdropTarget = !hardware && toneScope === 'product-groups' ? consistencyBackdropTarget(rows.flatMap(row => row.measurement ? [row.measurement] : [])) : null;
-      const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
+      const captures = rows.map(row => ({ ...row, id: row.path }));
+      const measured = captures.flatMap(row => row.measurement ? [{ ...row, measurement: row.measurement }] : []);
+      const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product,
+        setTarget(distinctToneCaptures(measured.filter(row => row.product === product)).map(row => row.measurement), toneScope)]));
+      const backdropTarget = !hardware && toneScope === 'product-groups'
+        ? consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement)) : null;
+      const comparable = measured.filter(({ measurement }) => (measurement.exposure !== null && (toneScope === 'whole-set' || measurement.exposureBasis !== 'frame'))
+        || (measurement.whiteBalance && (toneScope === 'whole-set' || !measurement.clippedBackdrop)));
+      const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, toneReferences: toneReferenceCounts(captures, comparable),
+        localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
       if (hardware) {
         const plan = anchorPlan(rows);
+        report.toneReferences = plan.toneReferences;
         report.toneAnchors = hardwareToneReceipt(plan);
         for (const row of report.rows) {
           row.anchorEvidence ??= NO_HARDWARE_EVIDENCE;
@@ -259,6 +269,7 @@ function parseReport(value: unknown): Report {
   validatePolicy(policy);
   for (const row of value.rows) {
     if (!isRecord(row) || typeof row.path !== 'string' || !row.path || isAbsolute(row.path) || row.path.split(/[\\/]/u).includes('..') || typeof row.product !== 'string' || typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(row.sha256)) throw new Error('Invalid source row');
+    if (row.captureIdentity !== undefined && !isDecodedToneCaptureIdentity(row.captureIdentity)) throw new Error('Invalid tone capture identity');
     const target = value.sets[row.product];
     if (!isRecord(target) || !Number.isSafeInteger(target.images) || Number(target.images) < 0 || (target.exposure !== null && (typeof target.exposure !== 'number' || !Number.isFinite(target.exposure) || target.exposure < -16 || target.exposure > 0))) throw new Error('Invalid set target');
     if (target.whiteBalance !== null && (!Array.isArray(target.whiteBalance) || target.whiteBalance.length !== 2 || target.whiteBalance.some(value => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 2))) throw new Error('Invalid white balance target');
@@ -327,7 +338,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           }),
         });
       }
-      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
+      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(report.toneReferences ? { toneReferences: report.toneReferences } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
       const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));

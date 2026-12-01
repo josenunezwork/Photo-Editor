@@ -7,9 +7,11 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { distinctToneCaptures, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
 import { planToneCorrection, proposeCatalogueTone, type TonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { ToneRenderer } from './browser';
+import { decodedToneCaptureIdentity } from '../catalogue/identity';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const limitBytes = 128 * 1024 * 1024, limitPixels = 64_000_000;
@@ -44,9 +46,9 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate');
   await mkdir(destination);
   const names = (await readdir(input)).filter(name => ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl'].includes(extname(name).toLowerCase())).sort();
-  const entries: Array<{ name: string; sourceSha256?: string; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
+  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
   for (const name of names) {
-    const start = performance.now(); const entry: typeof entries[number] = { name, elapsedMs: 0 }; entries.push(entry);
+    const start = performance.now(); const entry: typeof entries[number] = { id: name, elapsedMs: 0 }; entries.push(entry);
     try {
       const path = join(input, name), info = await lstat(path);
       if (!info.isFile() || info.isSymbolicLink() || info.size > limitBytes) throw new Error('Source must be a regular file within the byte limit');
@@ -54,29 +56,32 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       if (!['.png', '.jpg', '.jpeg'].includes(extname(name).toLowerCase())) throw new Error('Unsupported image format: only PNG and JPEG are supported');
       preflight(bytes);
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
+      if (options.cohere) entry.captureIdentity = decodedToneCaptureIdentity(decoded.source);
       const sample = await renderer.render(decoded.source, [], false, options.policy.target.backdrop?.region);
       entry.before = sample.statistics; entry.backdrop = sample.backdropStatistics;
     } catch (error) { entry.error = error instanceof Error ? error.message : String(error); }
     entry.elapsedMs = performance.now() - start;
   }
   const valid = entries.filter((entry): entry is typeof entry & { before: PhotoStatistics } => !!entry.before && !entry.error);
-  const proposed = options.cohere && valid.length ? proposeCatalogueTone(valid.map(e => e.before), options.policy, valid.map(e => e.backdrop ?? null)) : null;
+  const references = options.cohere ? distinctToneCaptures(valid) : [];
+  const proposed = references.length ? proposeCatalogueTone(references.map(e => e.before), options.policy, references.map(e => e.backdrop ?? null)) : null;
+  const reportByCapture = new Map(proposed?.images.map((report, index) => [references[index]!.captureIdentity, report]));
   const results: unknown[] = [];
   for (const entry of entries) {
     const start = performance.now();
-    let result: Record<string, unknown> = { source: entry.name, sourceSha256: entry.sourceSha256 ?? null, policy: proposed?.policy ?? options.policy };
+    let result: Record<string, unknown> = { source: entry.id, sourceSha256: entry.sourceSha256 ?? null, policy: proposed?.policy ?? options.policy };
     try {
       if (entry.error || !entry.before || !entry.sourceSha256) throw new Error(entry.error ?? 'Missing source');
-      const path = join(input, entry.name), info = await lstat(path);
+      const path = join(input, entry.id), info = await lstat(path);
       if (!info.isFile() || info.isSymbolicLink() || info.size > limitBytes) throw new Error('Source changed or is not a regular file');
       const bytes = await readFile(path);
       if (hash(bytes) !== entry.sourceSha256) throw new Error('Source changed after analysis');
       preflight(bytes);
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       const source = decoded.source;
-      const index = valid.indexOf(entry as typeof valid[number]);
       const policy = proposed?.policy ?? options.policy;
-      const planned = proposed?.images[index]?.outlier ? proposed.images[index]! : planToneCorrection(entry.before, policy, entry.backdrop ?? undefined);
+      const reference = reportByCapture.get(entry.captureIdentity);
+      const planned = reference?.outlier ? reference : planToneCorrection(entry.before, policy, entry.backdrop ?? undefined);
       const rendered = await renderer.render(source, planned.operations, true, policy.target.backdrop?.region);
       if (!rendered.rgba) throw new Error('Renderer did not return pixels');
       const png = encodeRgba8Png({ data: rendered.rgba, width: source.width, height: source.height });
@@ -90,16 +95,16 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       manifest.savedAt = '1980-01-01T00:00:00.000Z';
       files['manifest.json'] = new TextEncoder().encode(JSON.stringify(manifest));
       const deterministic = zipSync(files, { level: 6, mtime: new Date(1980, 0, 1) });
-      const pngName = `${entry.name}.png`, projectName = `${entry.name}.gimpshop`;
+      const pngName = `${entry.id}.png`, projectName = `${entry.id}.gimpshop`;
       await writeFile(join(destination, pngName), png, { flag: 'wx' }); await writeFile(join(destination, projectName), deterministic, { flag: 'wx' });
-      result = { ...result, status: planned.held ? 'held' : 'ok', held: planned.held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations: planned.operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: proposed?.images[index]?.outlier ?? false };
+      result = { ...result, status: planned.held ? 'held' : 'ok', held: planned.held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations: planned.operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: reference?.outlier ?? false };
     } catch (error) { result = { ...result, status: 'error', error: error instanceof Error ? error.message : String(error) }; }
     result.elapsedMs = Math.round((entry.elapsedMs + performance.now() - start) * 1000) / 1000;
     result.providerCalls = 0; result.spend = 0;
-    await writeFile(join(destination, `${entry.name}.report.json`), JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
+    await writeFile(join(destination, `${entry.id}.report.json`), JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
     results.push(result);
   }
-  const summary = { count: results.length, succeeded: results.filter(r => (r as { status: string }).status === 'ok').length, held: results.filter(r => (r as { status: string }).status === 'held').length, failed: results.filter(r => (r as { status: string }).status === 'error').length, policy: proposed?.policy ?? options.policy, mixedLighting: proposed?.mixedLighting ?? false, providerCalls: 0, spend: 0, results };
+  const summary = { count: results.length, succeeded: results.filter(r => (r as { status: string }).status === 'ok').length, held: results.filter(r => (r as { status: string }).status === 'held').length, failed: results.filter(r => (r as { status: string }).status === 'error').length, policy: proposed?.policy ?? options.policy, mixedLighting: proposed?.mixedLighting ?? false, ...(options.cohere ? { toneReferences: toneReferenceCounts(entries, references) } : {}), providerCalls: 0, spend: 0, results };
   await writeFile(join(destination, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' });
   return summary;
 }

@@ -1,7 +1,8 @@
-import { mkdtemp, mkdir, readFile, writeFile, symlink, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, symlink, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { PNG } from 'pngjs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { reportCatalogue, fixCatalogue } from './consistencyIO';
 
@@ -18,6 +19,60 @@ async function fixture(background = [255, 255, 255]) {
   return { root, input };
 }
 const policy = { width: 80, height: 100, margin: 0.1 };
+
+interface CaptureReport {
+  toneReferences: { rowCount: number; captureCount: number; comparablePeerCount: number };
+  sets: unknown;
+  backdropTarget: unknown;
+  rows: { path: string; captureIdentity: string }[];
+}
+interface FixedCaptureRow { path: string; output: string | null; outputSha256: string | null; operations: unknown; anchorAdjustment?: unknown }
+
+it.each([false, true])('keeps independent output bytes with re-encoded copies and resume (hardware=%s)', async hardware => {
+  const { root, input } = await fixture([241, 237, 233]);
+  const photo = 'product-a/2.png';
+  const original = await readFile(join(input, photo));
+  const decoded = PNG.sync.read(original);
+  const reencoded = PNG.sync.write(decoded, { deflateLevel: 0 });
+  expect(reencoded.equals(original)).toBe(false);
+  const paint = PNG.sync.read(original);
+  for (let y = 15; y < 45; y++) for (let x = 12; x < 40; x++) paint.data[(y * 64 + x) * 4]++;
+  const detail = { width: 63, height: 64, data: Buffer.concat(Array.from({ length: 64 }, (_, y) => decoded.data.subarray(y * 256, y * 256 + 252))) };
+  const rear = PNG.sync.read(original);
+  rear.data[(20 * 64 + 25) * 4 + 1] = 130;
+  await writeFile(join(input, 'product-a/paint.png'), PNG.sync.write(paint));
+  await writeFile(join(input, 'product-a/detail.png'), PNG.sync.write(detail));
+  await writeFile(join(input, 'product-a/rear.png'), PNG.sync.write(rear));
+  const measurement = join(root, 'measure'), output = join(root, 'fix');
+  const readReport = (name: string) => readFile(join(root, name, 'report.json'), 'utf8').then(bytes => JSON.parse(bytes) as CaptureReport);
+  const readManifest = (name: string) => readFile(join(root, name, 'manifest.json'), 'utf8').then(bytes => JSON.parse(bytes) as { rows: FixedCaptureRow[] });
+  const signature = (row: FixedCaptureRow) => [row.outputSha256, row.operations, row.anchorAdjustment];
+  try {
+    await reportCatalogue(input, measurement, policy, 'product-groups', hardware);
+    const first = await readReport('measure');
+    expect(first.toneReferences).toMatchObject({ rowCount: 6, captureCount: 6 });
+    await fixCatalogue(join(measurement, 'report.json'), output);
+    const baseline = await readManifest('fix');
+    for (let i = 0; i < 4; i++) await writeFile(join(input, 'product-a', `0-copy-${i}.png`), reencoded);
+    for (const [measured, fixed, resume] of [['measure', 'fix', true], ['fresh-measure', 'fresh-fix', false]] as const) {
+      await reportCatalogue(input, join(root, measured), policy, 'product-groups', hardware, resume);
+      const report = await readReport(measured);
+      expect(report.toneReferences).toEqual({ ...first.toneReferences, rowCount: 10 });
+      expect(report.sets).toEqual(first.sets);
+      expect(report.backdropTarget).toEqual(first.backdropTarget);
+      const capture = report.rows.find(row => row.path === photo)!.captureIdentity;
+      expect(report.rows.filter(row => row.captureIdentity === capture)).toHaveLength(5);
+      await fixCatalogue(join(root, measured, 'report.json'), join(root, fixed), resume);
+      const result = await readManifest(fixed);
+      expect(result.rows.every(row => row.output)).toBe(true);
+      expect(new Set(result.rows.map(row => row.output)).size).toBe(10);
+      for (const row of baseline.rows) expect(signature(result.rows.find(other => other.path === row.path)!)).toEqual(signature(row));
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
+
 it('reports product sets, fixes offline, preserves originals and produces identical image and manifest bytes across reruns', async () => {
   const { root, input } = await fixture([250, 244, 240]), report = join(root, 'report');
   const original = await readFile(join(input, 'product-a/1.png'));

@@ -132,8 +132,32 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
   expect(sku6.approvedForRelease).toBe(true);
   expect(sku3.status).toBe('held');
   expect(sku3.approvedForRelease).toBe(false);
-  const tonePlan = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as { schema: string; groups: Record<string, { referenceCount: number }>; adjustments: Record<string, { exposureEv: number }> };
+  const tonePlan = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as {
+    schema: string; groups: Record<string, { referenceCount: number }>; adjustments: Record<string, { exposureEv: number }>;
+    toneReferences: { rowCount: number; captureCount: number; comparablePeerCount: number };
+  };
   expect(tonePlan).toMatchObject({ schema: 'catalogue-tone-plan-v1', scope: 'product-groups' });
   expect(tonePlan.groups['sku:sku-005']?.referenceCount).toBe(2);
   expect(tonePlan.adjustments[sku6.imageId]?.exposureEv).toBe(0);
-}, 45_000);
+
+  const sourceListings = JSON.parse(await readFile(join(fixtures, 'listings.json'), 'utf8')) as { listings: { id: string; images: { path: string; id?: string }[] }[] };
+  const sku = sourceListings.listings.find(row => row.id === 'SKU-005')!;
+  const original = sku.images[1]!;
+  sku.images.push(...Array.from({ length: 4 }, (_, index) => ({ ...original, id: `copy-${index}` })));
+  const listingsFile = join(base, 'listings.json');
+  await writeFile(listingsFile, JSON.stringify(sourceListings));
+  await cli(out, ['--resume', '--only', 'SKU-003', 'SKU-005', 'SKU-006'], specFile, listingsFile);
+  const repeated = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as typeof tonePlan;
+  expect(repeated.toneReferences).toEqual({ ...tonePlan.toneReferences, rowCount: tonePlan.toneReferences.rowCount + 4 });
+  expect(repeated.groups).toEqual(tonePlan.groups);
+  const resumed = await read(out);
+  const skuRows = resumed.rows.filter(row => row.listingId === 'SKU-005');
+  expect(new Set(skuRows.map(row => row.imageId)).size).toBe(6);
+  const beforeById = new Map(manifest.rows.map(row => [row.imageId, row]));
+  for (const row of resumed.rows) {
+    const before = beforeById.get(row.imageId);
+    if (!before) continue;
+    expect(repeated.adjustments[row.imageId]).toEqual(tonePlan.adjustments[row.imageId]);
+    expect(row.outputs.map(output => output.sha256)).toEqual(before.outputs.map(output => output.sha256));
+  }
+}, 120_000);
