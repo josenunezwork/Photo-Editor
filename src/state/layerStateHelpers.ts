@@ -467,22 +467,31 @@ export function isolateLayerVisibilityInDocument(document: Document, layerId: st
     return document;
   }
 
-  const targetTreeIds = getLayerAndDescendantIds(document, layerId);
-  const ancestorIds = getLayerAncestorIds(document, layerId);
+  const targetPathIds = [layerId, ...getLayerAncestorIds(document, layerId)];
+  const visibleIds = new Set(targetPathIds);
+  const preservedVisibilityIds = getLayerAndDescendantIds(document, layerId);
+
+  // A hidden base suppresses its whole clipping run. A group base needs its
+  // existing visible children to supply that run's alpha.
+  for (const targetId of targetPathIds) {
+    const base = clippingBaseForLayer(document.layers, targetId);
+    if (!base) continue;
+
+    visibleIds.add(base.id);
+    if (base.type === 'group') {
+      for (const descendantId of getLayerAndDescendantIds(document, base.id)) {
+        preservedVisibilityIds.add(descendantId);
+      }
+    }
+  }
+
   let changed = false;
   const layers = document.layers.map((layer) => {
-    if (targetTreeIds.has(layer.id)) {
-      changed ||= layer.id === layerId && !layer.visible;
-      return layer.id === layerId ? { ...layer, visible: true } : layer;
-    }
+    const visible = visibleIds.has(layer.id) || (preservedVisibilityIds.has(layer.id) && layer.visible);
+    if (layer.visible === visible) return layer;
 
-    const visible = ancestorIds.has(layer.id);
-    changed ||= layer.visible !== visible;
-
-    return {
-      ...layer,
-      visible,
-    };
+    changed = true;
+    return { ...layer, visible };
   });
 
   return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
