@@ -2356,9 +2356,16 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
 
         const addAdjustment = (adj: GeneralImageRetainedMaskedAdjustment, offset?: { readonly x: number; readonly y: number }) => {
           const baseNode = createAdjustmentNode(adj.node.type);
+          const params = { ...baseNode.params, ...adj.node.params };
+          if (offset && adj.node.type === 'exposure' && params.studioLightField) {
+            params.studioLightFieldBounds = [
+              offset.x / layerWidth, offset.y / layerHeight,
+              adj.maskSize.width / layerWidth, adj.maskSize.height / layerHeight,
+            ];
+          }
           const mergedNode = {
             ...baseNode,
-            params: { ...baseNode.params, ...adj.node.params },
+            params,
             ...(adj.node.opacity !== undefined ? { opacity: adj.node.opacity } : {}),
           };
           const hasMask = adj.mask !== null;

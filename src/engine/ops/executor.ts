@@ -64,7 +64,8 @@ import {
 import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
 import { maskedBlurInputFragmentShader, maskedBlurResolveFragmentShader } from '@/engine/shaders/ops/maskedGaussianBlur';
 import { brightPassFragmentShader, comicFragmentShader, ditherFragmentShader, edgeDetectFragmentShader, embossFragmentShader, glitchFragmentShader, halftoneFragmentShader, lensFlareFragmentShader, lightLeakFragmentShader, scanlinesFragmentShader, sketchFragmentShader, solarizeFragmentShader, vignetteFragmentShader } from '@/engine/shaders/ops/stylize';
-import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from '@/engine/shaders/ops/tone';
+import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader, studioLightFieldFragmentShader } from '@/engine/shaders/ops/tone';
+import { readStudioLightField, studioLightFieldBounds, type StudioLightField } from './studioLightField';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Effect Cache Contracts    — Layer, curve, gradient, and 3D LUT cache records share the executor's GPU residency policy.
@@ -834,8 +835,10 @@ export class OpExecutor {
     switch (node.type) {
       case 'brightness-contrast':
         return this.applyPoint(node, source, width, height, 0);
-      case 'exposure':
-        return this.applyPoint(node, source, width, height, 1);
+      case 'exposure': {
+        const field = readStudioLightField(node.params.studioLightField);
+        return field ? this.applyStudioLightField(node, source, width, height, field) : this.applyPoint(node, source, width, height, 1);
+      }
       case 'threshold':
         return this.applyPoint(node, source, width, height, 2);
       case 'invert-perceptual':
@@ -967,6 +970,27 @@ export class OpExecutor {
         return this.copyToTemp(source, width, height);
       }
     }
+  }
+
+  private applyStudioLightField(node: AdjustmentNode, source: Texture, width: number, height: number, field: StudioLightField): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('studio-light-field', studioLightFieldFragmentShader);
+    const frame = this.docCoordFrame;
+    const black = numberParam(node, 'blackLevel', 0);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+    program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
+    program.setUniform('uBounds', studioLightFieldBounds(node.params.studioLightFieldBounds));
+    program.setUniform('uCentre', [field[0], field[1], field[2]]);
+    program.setUniform('uHorizontal', [field[3], field[4], field[5]]);
+    program.setUniform('uVertical', [field[6], field[7], field[8]]);
+    program.setUniform('uBlack', black);
+    program.setUniform('uExposureGain', 1 / Math.max(2 ** -numberParam(node, 'exposure', 0) - black, 1e-6));
+    this.quad.drawFullscreen(program);
+    return target;
   }
 
   private applyPoint(node: AdjustmentNode, source: Texture, width: number, height: number, op: number): Framebuffer {

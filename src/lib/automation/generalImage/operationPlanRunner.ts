@@ -52,7 +52,7 @@ export interface GeneralImageRetainedMaskedAdjustment {
   readonly mask: Uint8Array | null;
   readonly maskSize: Size;
   readonly roi?: PixelRect;
-  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
+  readonly nativeWriteLimit?: (roi: PixelRect, source: RgbaImage) => Uint8Array;
 }
 
 type RasterStep =
@@ -304,12 +304,13 @@ export function applyRetainedMaskedPatch(
 
 /** Projects the adjustment once so the native replay and the editable node use the same mask. */
 export function nativeRetainedAdjustmentMask(
-  adjustment: GeneralImageRetainedMaskedAdjustment, size: Size, permission?: Uint8Array,
+  adjustment: GeneralImageRetainedMaskedAdjustment, source: RgbaImage, permission?: Uint8Array,
 ): Uint8Array {
+  const { width, height } = source;
   const mask = adjustment.mask
-    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, size.width, size.height, 'inward-bilinear')
-    : new Uint8Array(size.width * size.height).fill(255);
-  const limit = adjustment.nativeWriteLimit?.({ x: 0, y: 0, ...size }, size);
+    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, width, height, 'inward-bilinear')
+    : new Uint8Array(width * height).fill(255);
+  const limit = adjustment.nativeWriteLimit?.({ x: 0, y: 0, width, height }, source);
   if (!permission && !limit) return mask;
   return Uint8Array.from(mask, (value, index) => Math.min(value, permission ? permission[index] ?? 0 : 255, limit ? limit[index] ?? 0 : 255));
 }

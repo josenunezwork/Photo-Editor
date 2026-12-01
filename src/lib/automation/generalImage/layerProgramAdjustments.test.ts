@@ -75,6 +75,31 @@ const spatialNodes: readonly AdjustmentNodeValue[] = [
 ];
 
 describe('applyAdjustmentNodeToRaster', () => {
+  it('renders the same light field in a crop and at its position on the full photo', () => {
+    const source = makeGradientRaster(179, 147);
+    const roi = { x: 27, y: 34, width: 51, height: 77 };
+    const crop = { width: roi.width, height: roi.height, data: new Uint8Array(roi.width * roi.height * 4) };
+    const cropPixels = (image: Raster) => {
+      const result = crop.data.slice();
+      for (let y = 0; y < roi.height; y++) {
+        const start = ((roi.y + y) * source.width + roi.x) * 4;
+        result.set(image.data.subarray(start, start + roi.width * 4), y * roi.width * 4);
+      }
+      return result;
+    };
+    crop.data = cropPixels(source);
+    const field = { studioLightField: [0.02, 0.03, 0.07, -0.2, -0.25, -0.1, 0.1, 0.15, 0.2] };
+    const inCrop = applyAdjustmentNodeToRaster(crop, { ...roi, x: 0, y: 0 }, null, { type: 'exposure', params: field });
+    const onPhoto = applyAdjustmentNodeToRaster(source, roi, null, {
+      type: 'exposure', params: {
+        ...field, studioLightFieldBounds: [roi.x / source.width, roi.y / source.height, roi.width / source.width, roi.height / source.height],
+      },
+    });
+    expect(inCrop.data).not.toEqual(crop.data);
+    expect(cropPixels(onPhoto)).toEqual(inCrop.data);
+    expect(maxOutsideMatteDelta(source, onPhoto, roi, null)).toBe(0);
+  });
+
   it('mixes adjacent black-and-white hue weights while preserving alpha and the exterior', () => {
     const source: Raster = { width: 5, height: 1, data: Uint8Array.of(
       255, 0, 0, 192,

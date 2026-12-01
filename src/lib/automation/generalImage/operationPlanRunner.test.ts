@@ -39,7 +39,7 @@ describe('measured image operations', () => {
     const adjustment = nativeRetainedAdjustmentMask({
       id: 'tone', name: 'Tone', node: { type: 'exposure', params: { exposure: 1 } },
       maskSize: sourceSize, mask, nativeWriteLimit: () => allowed,
-    }, size);
+    }, { ...size, data });
     expect(adjustment[100]).toBeGreaterThan(0);
     expect(adjustment[100]).toBeLessThan(adjustment[101]!);
     expect(adjustment[101]).toBeLessThan(255);
