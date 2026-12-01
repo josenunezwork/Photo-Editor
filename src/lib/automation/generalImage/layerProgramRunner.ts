@@ -28,10 +28,12 @@ import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, ex
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { planPerspectiveFrame } from './perspectiveStraighten';
+import { PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
-import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
+import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
@@ -624,6 +626,7 @@ export function planLayerReframeFrame(
   native: Size,
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
+  if (reframe.kind === 'perspective') return planPerspectiveFrame(source, native, target === 'preview');
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
     const previewSize = generalImageFramePreviewSize(requestedSize);
@@ -752,6 +755,13 @@ export function applyLayerReframe(
   native: Size = source,
 ): Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }> {
   const sourceSize: Size = { width: source.width, height: source.height };
+
+  if (reframe.kind === 'perspective') {
+    const frame = planPerspectiveFrame(source, native, target === 'preview');
+    if (!frame) throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
+    const { output } = frame.transform;
+    return { raster: { ...output, data: renderGeneralImageFrame(source, output, frame.transform, null) }, frame };
+  }
 
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
@@ -913,6 +923,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   if (program.reframe?.kind === 'upscale' && (input.userPermissionMask || input.writePermissionMask)) {
     throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
   }
+  if (program.reframe?.kind === 'perspective' && (program.pre.length || program.post.length || program.queries.length
+    || input.userPermissionMask || input.writePermissionMask)) {
+    throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.scope);
+  }
   const recolorTargets = input.recolorTargets ?? resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
@@ -1024,7 +1038,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const markTarget = measuredCollar || paidScope ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
-      const preserveCoverage = removalSource || Boolean(markTarget) || measuredCollar;
+      const nativeMark = !paidScope && layer.kind === 'patch' && ('part' in layer.where || 'pick' in layer.where)
+        && sectionAtlas.getPartMeta?.(layer.where)?.nativeMarkGrounded;
+      const preserveCoverage = removalSource || Boolean(markTarget) || measuredCollar || nativeMark;
       const preserveAlpha = preserveCoverage || paidScope !== undefined;
       const replayCoverage = {
         ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
@@ -1343,13 +1359,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
     const spec = program.reframe;
     const expansion = spec.kind === 'frame' && spec.expand;
+    const perspective = spec.kind === 'perspective';
     const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
-      : expansion ? spec : { ...spec, ...layerPhotoReframeSize(spec, atlas.nativeSize) };
-    const workingGrid = target === 'preview' && spec.kind !== 'upscale' && !expansion
+      : expansion || perspective ? spec : { ...spec, ...layerPhotoReframeSize(spec, atlas.nativeSize) };
+    const workingGrid = target === 'preview' && spec.kind !== 'upscale' && !perspective && !expansion
       && layerPhotoReframeUsesWorkingGrid(spec, preReframe);
     const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
     const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid);
-    const reframeHash = model ? `${baseHash}:model` : baseHash;
+    const reframeHash = perspective ? `${baseHash}:${atlas.nativeSize.width}x${atlas.nativeSize.height}`
+      : model ? `${baseHash}:model` : baseHash;
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;
@@ -1379,7 +1397,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
       reframeFrame = reframed.frame;
       if (!input.executeReframe && !retained && !isStale()) {
-        cache.set(parentDigest, reframeHash, { raster: reframed.raster, ...(model && reframeFrame ? { reframe: reframeFrame } : {}) });
+        cache.set(parentDigest, reframeHash, { raster: reframed.raster,
+          ...((model || perspective) && reframeFrame ? { reframe: reframeFrame } : {}) });
       }
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);

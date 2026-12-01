@@ -1,5 +1,6 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { primaryGroundingRef, replaceGroundingRef } from './groundingConfirmation';
+import { isRemovalRequest } from './removalRequest';
 import { collectMatteRefs, mapMattePartRefs } from './matteExpr';
 import { planLayerFrameExpansion, reframeLayerProgramAtlas } from './layerProgramRunner';
 import type { LayerProgramPointCandidate } from './layerProgramContract';
@@ -27,6 +28,7 @@ export interface PartQueryResolutionContext {
   readonly intent?: string;
   readonly goal?: string;
   readonly hasExternalWriteScope?: true;
+  readonly nativeMarkRemoval?: true;
 }
 
 /**
@@ -126,11 +128,18 @@ export async function groundLayerProgramQueries(
     const soleTarget = affected.length === 1 && targets[0];
     const hasExternalWriteScope = Boolean(program.reframe || !soleTarget || !('part' in soleTarget.where) || soleTarget.protect
       || (soleTarget.kind === 'patch' && soleTarget.over));
+    const layerGoal = targetId ? goalForGrounding(goal, targetId) : undefined;
+    const nativeMarkRemoval = entry.query.kind === 'find' && !program.reframe
+      && soleTarget && program.pre.includes(soleTarget) && soleTarget.kind === 'patch' && !soleTarget.over
+      && ('inpaint' in soleTarget.source || ('op' in soleTarget.source
+        && ['remove-mark', 'remove-corner-mark'].includes(soleTarget.source.op)))
+      && isRemovalRequest(layerGoal ?? intent ?? '');
     const scope = 'within' in entry.query ? entry.query.within : 'inside' in entry.query ? entry.query.inside : undefined;
     const outcome = scope && 'part' in scope && ungrounded.has(scope.part)
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
       : await resolver(entry, signal, {
-        intent, goal: targetId ? goalForGrounding(goal, targetId) : undefined,
+        intent, goal: layerGoal,
+        ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
         ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
       });
     if (outcome.kind === 'resolved') {

@@ -33,6 +33,7 @@ function ports(overrides: Partial<CompositeExportPorts> = {}): CompositeExportPo
     compositeSnapshotIdentityMatches: () => true,
     compositorRef: { current: null },
     consumedReviewedExportsRef: { current: new Set<string>() },
+    hasInlineTextDraft: () => false,
     rememberRecentFile: vi.fn(),
     reviewedExportSourceFitsBound: () => true,
     reviewedExportsRef: { current: new Map<string, ReviewedExportRecord>() },
@@ -264,6 +265,78 @@ describe('native export handoff evidence and byte limits', () => {
     return { compositor, rememberRecentFile, showToast,
       ports: ports({ compositorRef: { current: compositor as unknown as Compositor }, rememberRecentFile, showToast }) };
   }
+
+  it('leaves the visible text draft in place when Quick Export PNG is requested', async () => {
+    const native = nativePorts();
+    const before = useEditorStore.getState();
+    const hasInlineTextDraft = vi.fn(() => true);
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['committed pixels']));
+    downloadBlob.mockClear();
+    const { result } = renderHook(() => useCompositeExport({ ...native.ports, hasInlineTextDraft }));
+    try {
+      await result.current.quickExportPng();
+      expect(native.showToast).toHaveBeenCalledExactlyOnceWith(EXPORT_DELIVERY_COPY.activeTextEdit, 'error');
+      expect(native.compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+      expect(encode).not.toHaveBeenCalled();
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(native.rememberRecentFile).not.toHaveBeenCalled();
+      expect(hasInlineTextDraft).toHaveBeenCalledExactlyOnceWith(before.document?.id);
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+
+      hasInlineTextDraft.mockReturnValue(false);
+      const blob = new Blob(['committed pixels']);
+      encode.mockResolvedValue(blob);
+      await result.current.quickExportPng();
+      expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(blob, 'Native.png');
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+    } finally { encode.mockRestore(); }
+  });
+
+  it.each([8, 16] as const)('reports an active text edit before %i-bit readback in Export Image', async (bitDepth) => {
+    const native = nativePorts();
+    const hasInlineTextDraft = vi.fn(() => true);
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['committed pixels']));
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['committed pixels']));
+    downloadBlob.mockClear();
+    const { result } = renderHook(() => useCompositeExport({ ...native.ports, hasInlineTextDraft }));
+    try {
+      await expect(result.current.exportCompositeWithMetadata({ bitDepth, format: bitDepth === 16 ? 'tiff' : 'png', quality: 1 }))
+        .resolves.toMatchObject({ status: 'not-requested', reason: EXPORT_DELIVERY_COPY.activeTextEdit });
+      expect(hasInlineTextDraft).toHaveBeenCalledExactlyOnceWith(useEditorStore.getState().document?.id);
+      expect(native.compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+      expect(native.compositor.readCompositePixelsSrgb16).not.toHaveBeenCalled();
+      expect(encode).not.toHaveBeenCalled();
+      expect(encodeDeep).not.toHaveBeenCalled();
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(native.rememberRecentFile).not.toHaveBeenCalled();
+      expect(native.showToast).not.toHaveBeenCalled();
+    } finally { encode.mockRestore(); encodeDeep.mockRestore(); }
+  });
+
+  it.each([8, 16] as const)('refuses the %i-bit download when a text draft opens during export', async (bitDepth) => {
+    const native = nativePorts();
+    const before = useEditorStore.getState();
+    const hasInlineTextDraft = vi.fn(() => false);
+    const blob = new Blob(['committed pixels']);
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(blob);
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(blob);
+    const beforeDownload = vi.fn(async () => { hasInlineTextDraft.mockReturnValue(true); });
+    downloadBlob.mockClear();
+    const { result } = renderHook(() => useCompositeExport({ ...native.ports, hasInlineTextDraft }));
+    try {
+      await expect(result.current.exportCompositeWithMetadata({ bitDepth, format: bitDepth === 16 ? 'tiff' : 'png', quality: 1, beforeDownload }))
+        .resolves.toMatchObject({ status: 'not-requested', reason: EXPORT_DELIVERY_COPY.activeTextEdit });
+      expect(bitDepth === 16 ? encodeDeep : encode).toHaveBeenCalledOnce();
+      expect(beforeDownload).toHaveBeenCalledOnce();
+      expect(hasInlineTextDraft).toHaveBeenCalledTimes(2);
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(native.rememberRecentFile).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+    } finally { encode.mockRestore(); encodeDeep.mockRestore(); }
+  });
 
   it.each([8, 16] as const)('refuses an oversized %i-bit Blob before the external fence or browser handoff', async (bitDepth) => {
     const native = nativePorts();

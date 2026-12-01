@@ -71,6 +71,11 @@ export async function renderLayerSource(
     return { ...result, nativeReplay: { kind: 'recolor', settings, allowed } };
   }
   const treatment = matte.edge ? edgeTreatment(source) : null;
+  const ref = stage?.where;
+  // A full-resolution footprint already resolves the stroke boundary. Fitting its
+  // diluted preview samples would mix the pigment back into the retained repair.
+  const nativeRepair = treatment === 'repair' && ref && ('part' in ref || 'pick' in ref)
+    && stage?.atlas.getPartMeta?.(ref)?.nativeMarkGrounded;
   const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
   const paidScope = paidMarkSourceScope(source);
@@ -82,7 +87,7 @@ export async function renderLayerSource(
     if (!alpha.some(Boolean)) throw new SourceUnavailableError('source:generative', 'The paid patch has no permitted pixels.');
   }
   let nativeReplay: StandardLayerEdgeReplay | undefined;
-  if (treatment && matte.edge) {
+  if (treatment && matte.edge && !nativeRepair) {
     const open = matte.edge === 'open';
     const { band } = matte;
     const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);

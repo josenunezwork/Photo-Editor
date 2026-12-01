@@ -17,6 +17,7 @@ import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverage
 import {
   generalImageFrameMarginPixels,
   generalImageFramePreviewSize,
+  generalImagePerspectivePreviewSize,
   isProportionalEnlargement,
   layerPhotoReframeSize,
   layerPhotoReframeUsesWorkingGrid,
@@ -232,6 +233,13 @@ export function deriveReframeChecks(
       kind: 'intent-met',
       deterministic: false,
       description: 'The straightened frame keeps verticals level without awkward cropping.',
+    });
+  } else if (reframe.kind === 'perspective') {
+    push({
+      primitive: 'composition',
+      kind: 'intent-met',
+      deterministic: false,
+      description: 'Vertical lines stand straight and the crop preserves the room composition.',
     });
   } else {
     push({
@@ -1073,20 +1081,23 @@ export function evaluateProgramMeasuredChecks(
   if (program.reframe) {
     const reframe = program.reframe;
     const expansion = reframe.kind === 'frame' ? reframe.expand : undefined;
+    const perspective = reframe.kind === 'perspective';
     const nativeSource = input.nativeSourceSize ?? before;
     const expected = expansion ? {
       width: nativeSource.width + expansion.left + expansion.right,
       height: nativeSource.height + expansion.top + expansion.bottom,
     } : reframe.kind === 'upscale' ? expectedUpscaleSize(nativeSource, reframe, input.requestedOutputSize)
-      : layerPhotoReframeSize(reframe, nativeSource);
+      : perspective ? input.requestedOutputSize : layerPhotoReframeSize(reframe, nativeSource);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
 
     if (expected) {
       const expectedPreview = expansion ? planGeneralImageExpansion(before, nativeSource, expansion)?.output
-        : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
-      const workingGrid = !expansion && reframe.kind !== 'upscale' && layerPhotoReframeUsesWorkingGrid(reframe, before);
+        : perspective ? generalImagePerspectivePreviewSize(before, expected)
+          : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
+      const workingGrid = !expansion && reframe.kind !== 'upscale' && !perspective
+        && layerPhotoReframeUsesWorkingGrid(reframe, before);
       const previewMatches = (expectedPreview && sameFrameSize(after, expectedPreview))
         || sameFrameSize(after, expected) || (workingGrid && sameFrameSize(after, before));
       const matchesRequestedSize = actualWidth === expected.width && actualHeight === expected.height && previewMatches;

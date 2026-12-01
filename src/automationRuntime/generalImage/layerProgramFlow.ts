@@ -3,7 +3,8 @@ import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneMode
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { completePaidMarkFootprint, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
-import { isFrameExtensionMatte, type Layer, type PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
+import type { Layer, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -83,6 +84,7 @@ import {
 import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
   classifyCompetitionKind,
@@ -2763,9 +2765,10 @@ export function computeRasterMeanAbsError(a: Raster, b: Raster): number {
 }
 
 /** Adapts L1's real `SceneModel.groundPartQuery` into L4's `PartQueryResolver` seam. */
-export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQueryResolver {
+export function createSceneModelQueryResolver(sceneModel: SceneModel, nativeMarkRead?: NativeMarkRead): PartQueryResolver {
   return async (entry, signal, context): Promise<GroundedQueryOutcome> => {
-    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal, context);
+    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal,
+      context?.nativeMarkRemoval && nativeMarkRead ? { ...context, nativeMarkRead } : context);
     if (result.status === 'resolved') {
       const first = result.parts[0];
       return Object.freeze({

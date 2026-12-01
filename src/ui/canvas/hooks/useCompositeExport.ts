@@ -29,6 +29,7 @@ export interface ReviewedExportRecord {
 export interface CompositeExportPorts {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly consumedReviewedExportsRef: MutableRefObject<Set<string>>;
+  readonly hasInlineTextDraft: (documentId: string) => boolean;
   readonly reviewedExportsRef: MutableRefObject<Map<string, ReviewedExportRecord>>;
   readonly rememberRecentFile: (name: string, kind: RecentFileKind) => void;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
@@ -65,10 +66,10 @@ export interface CompositeExportActions {
 
 /** Export work loads on an export or clipboard action; capability checks and release stay synchronous. */
 export function useCompositeExport(ports: CompositeExportPorts): CompositeExportActions {
-  const { compositeSnapshotIdentityMatches, compositorRef, consumedReviewedExportsRef, rememberRecentFile,
+  const { compositeSnapshotIdentityMatches, compositorRef, consumedReviewedExportsRef, hasInlineTextDraft, rememberRecentFile,
     reviewedExportSourceFitsBound, reviewedExportsRef, showToast } = ports;
   return useMemo(() => {
-    const captured = { compositeSnapshotIdentityMatches, compositorRef, consumedReviewedExportsRef, rememberRecentFile,
+    const captured = { compositeSnapshotIdentityMatches, compositorRef, consumedReviewedExportsRef, hasInlineTextDraft, rememberRecentFile,
       reviewedExportSourceFitsBound, reviewedExportsRef, showToast };
     let pending: Promise<ReturnType<typeof import('./compositeExportActions').createCompositeExportActions>> | null = null;
     const load = () => {
@@ -153,6 +154,6 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         reviewedExportsRef.current.delete(handle);
       },
     };
-  }, [compositeSnapshotIdentityMatches, compositorRef, consumedReviewedExportsRef, rememberRecentFile,
+  }, [compositeSnapshotIdentityMatches, compositorRef, consumedReviewedExportsRef, hasInlineTextDraft, rememberRecentFile,
     reviewedExportSourceFitsBound, reviewedExportsRef, showToast]);
 }

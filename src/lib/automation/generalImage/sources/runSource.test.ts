@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { renderLocalMaskedTone } from '@/lib/automation/generalImage/operationDeviceSkill';
 import { repairGeneralImageCorner } from '@/lib/automation/generalImage/operationRaster';
 import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import {
   runSource,
@@ -32,6 +34,35 @@ function makeMaskBox(width: number, height: number, x0: number, y0: number, x1: 
 }
 
 describe('sources plug-in seam and runSource', () => {
+  it.each([
+    { op: 'replace-logo', params: { corner: 'bottom-right' } },
+    { asset: 'replacement-logo', fit: 'contain' },
+  ] as const satisfies readonly Source[])('explains a mismatched replacement logo in the Ask source path (%j)', async source => {
+    const pixels = operationTestPhoto(true);
+    const artwork = new Uint8Array(42 * 42 * 4);
+    for (let y = 1; y <= 40; y++) for (let x = 1; x <= 40; x++) {
+      artwork.set([180, 20, 30, 255], (y * 42 + x) * 4);
+    }
+    const scene = buildTier0SceneModel({
+      pixels, nativeSize: pixels, documentRevision: 'logo-aspect', logo: encodeGeneralImagePixels(42, 42, artwork)!,
+    })!;
+    const mark = scene.getCornerRepair('bottom-right')?.mark;
+    if (!mark) throw new Error('Expected a measured slot.');
+    const { box } = mark;
+    const mask = scene.resolvePartMask('corner-mark:bottom-right')!;
+    const crop = { width: box.width, height: box.height, roi: box, data: new Uint8Array(box.width * box.height * 4) };
+    const alpha = new Uint8Array(box.width * box.height);
+    for (let y = 0; y < box.height; y++) {
+      const start = (box.y + y) * pixels.width + box.x;
+      crop.data.set(scene.source.data.subarray(start * 4, (start + box.width) * 4), y * box.width * 4);
+      alpha.set(mask.subarray(start, start + box.width), y * box.width);
+    }
+    expect(alpha.some(Boolean)).toBe(true);
+    const ring = computeRing(alpha, box.width, box.height, 4);
+    await expect(runSourceWithContext(source, crop, alpha, ring, { sceneModel: scene }))
+      .rejects.toThrow(BRAND_MARK_ASPECT_MISMATCH_COPY);
+  });
+
   it('refuses a surround fill when every source pixel is masked', async () => {
     const crop = makeCrop(60, 60);
     const alpha = new Uint8Array(3600).fill(255);
