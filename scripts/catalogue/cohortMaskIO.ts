@@ -30,9 +30,10 @@ export async function resolveLocalRemovalWorker(image: string) {
   return id;
 }
 
-export function startCatalogueWorker(image: string) {
+export function startCatalogueWorker(image: string, reuseTaskReplies = false) {
   let maxPackedCharacters = 0;
   const sandbox = startOfflineRunner(image, context, '1024m', {
+    ...(reuseTaskReplies ? { reuseTaskReplies: true } as const : {}),
     request(_request, packedCharacters) {
       maxPackedCharacters = Math.max(maxPackedCharacters, packedCharacters);
       return undefined;
@@ -53,7 +54,7 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
   selected: readonly CatalogueMaskCase[], compareEdges = false) {
   const results: Record<string, Awaited<ReturnType<typeof runCatalogueRemoval>>['stats']> = {};
   if (!selected.length) return { results, maxPackedCharacters: 0 };
-  const sandbox = startCatalogueWorker(image);
+  const sandbox = startCatalogueWorker(image, compareEdges);
   try {
     for (const row of selected) {
       const item = row.case;
