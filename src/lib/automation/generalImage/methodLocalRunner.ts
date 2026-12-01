@@ -1523,7 +1523,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : alignApprovedBaseline(originalTransform, baseline, contactY, margin, reservedMark, sourceClipped);
     if (baselinePlacement) receipt = { ...receipt, baseline: baselinePlacement.evidence };
     const transform = baselinePlacement?.transform ?? originalTransform;
-    if (reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target)) return refuse('mark-overlap');
+    const framed = anchored || (subject?.borderContact ?? 0) <= METHOD_CLIPPED_CONTACT;
+    const outlineRoute = framed && !anchored && (subject?.route === 'source-alpha' || subject?.route === 'plain-background')
+      ? subject.route : null;
+    const rectangularMarkOverlap = reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target);
+    if (rectangularMarkOverlap && !outlineRoute) return refuse('mark-overlap');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
     if (transform.scale > maxEnlargement + 0.000001) {
       receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill) };
@@ -1596,7 +1600,6 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
 
     const toneLuts = localMethodToneLuts(operations);
     const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
-    const framed = anchored || (subject?.borderContact ?? 0) <= METHOD_CLIPPED_CONTACT;
     let preflight: LocalMethodRasterCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
       effects, ...(logo ? { logo } : {}) };
     const deferred = output === 'review' && framed && Math.max(target.width, target.height) > LOCAL_METHOD_REVIEW_EDGE;
@@ -1604,8 +1607,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const reviewArtwork = placement ? null : decodedReplacementMark;
     let reviewFrame: LocalMethodRasterCandidate | undefined;
     let logoClearance: LocalMethodDerivedSummary['logoClearance'];
-    if (logo && framingOptions && reservedMark && framed && !anchored
-      && (subject?.route === 'source-alpha' || subject?.route === 'plain-background')) {
+    if (logo && framingOptions && reservedMark && outlineRoute) {
       const fullBand = { ...framingOptions, useFullBand: true };
       const fullBandTransform = planLocalMethodLayout(box, source, target, margin, clippedEdges, fullBand);
       // The outline clearance proof covers the shifted transform, so a rectangular logo constraint is unnecessary here.
@@ -1618,7 +1620,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const sourceForeground = full && fullMeetsMinimum && full.scale <= maxEnlargement + 1e-6
         && (overlapsMarkClearance(full.placedBox, reservedMark, target)
           || fullBandTransform && overlapsMarkClearance(fullBandTransform.placedBox, reservedMark, target))
-        ? nativeLogoClearanceForeground(source, subject.route) : null;
+        ? nativeLogoClearanceForeground(source, outlineRoute) : null;
       if (full && sourceForeground) {
         const native = measureLocalMethodRaster('prepare.logo-clearance', () => measureProjectedLogoClearance(
           logo, source, mask, full, sourceForeground));
@@ -1636,6 +1638,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         }
       }
     }
+    // A full band that overlaps the mark's rectangle needs a positive outline proof before rasterization.
+    if (rectangularMarkOverlap && !logoClearance) return refuse('mark-overlap');
     const rasterPlan: LocalMethodDeferredRaster = {
       ...(cleanedPixels ? { cleanedRgba: cleanedPixels } : {}),
       margin, requiresSubject, maxMainPieces,
