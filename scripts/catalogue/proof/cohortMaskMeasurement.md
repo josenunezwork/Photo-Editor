@@ -341,3 +341,20 @@ mask and ordinary result bytes.
 `npm run typecheck` and `npm run typecheck:scripts` passed. The lane branch
 contains no new merges from main and its tracked `src` and `scripts` files
 contain no merge-conflict markers.
+
+### Cohort draft validation across all 275 photos
+
+All 275 fallback attempts returned a draft. The ring-surface guard ran on
+23 candidates that had passed the residual check and withheld all 23.
+The other refusals were 50 native residuals and six double rims. The
+validator accepted 196 before visual review, including 170 of the 185
+measured-removal winners and 26 of the 35 donor winners. None of the 55
+ring-fill winners passed.
+
+Three accepted donor drafts added unrelated content. Cases 0231 and 0499
+copied the Mailboxes branding from the source border onto the product.
+Case 0787 copied part of the construction caption beside the cabinet and
+inserted gray structures across the open door. All three passed the engine's
+hard checks and changed zero pixels outside the supplied mask. The per-photo
+acceptance test evaluated the target mark without checking whether the
+restoration imported unrelated product or caption detail.
