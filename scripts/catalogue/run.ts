@@ -12,12 +12,12 @@ import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, decodedToneCaptureIdentity, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
-import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
+import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
-import { writeBatchTriage } from './batchTriage';
+import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
@@ -194,6 +194,26 @@ function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | 
 
 function exception(row: ImageRow, stage: string, reason: string, evidence: unknown, blocking = true): void {
   row.exceptions.push({ imageId: row.imageId, listingId: row.listingId, sourceImage: row.sourceImage, stage, reason, blocking, evidence });
+}
+
+function triageMarkDetail(root: string, evidenceDirectory: string, output: OutputRow): TriagePhoto['detail'] {
+  if (!isRecord(output.evidence) || !isRecord(output.evidence.mark)) return;
+  const marked = output.evidence.mark;
+  const receipt = isRecord(marked.mark) ? marked.mark : marked;
+  if (receipt.status !== 'delivered' || typeof receipt.name !== 'string' || basename(receipt.name) !== receipt.name
+    || typeof receipt.sourceSha256 !== 'string' || !isRecord(receipt.inspectionBox) || !isRecord(receipt.outputSize)) return;
+  const { x, y, width, height } = receipt.inspectionBox;
+  const { width: imageWidth, height: imageHeight } = receipt.outputSize;
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
+    || typeof imageWidth !== 'number' || typeof imageHeight !== 'number') return;
+  // Marking keeps the framed raster on the same grid as the final export. The original photo can have a different frame.
+  return {
+    box: { x, y, width, height },
+    size: { width: imageWidth, height: imageHeight },
+    before: join(root, evidenceDirectory, 'mark-input-' + output.size, receipt.name),
+    beforeSha256: receipt.sourceSha256,
+    afterSha256: output.sha256,
+  };
 }
 
 function computeMarkBox(
@@ -806,6 +826,7 @@ export async function runCatalogue(
       photo: row.sourceImage,
       before: row.sourceSha256 ? join(assets, row.sourceImage) : undefined,
       after: row.outputs[0] && join(root, row.outputs[0].path),
+      detail: row.outputs[0] && triageMarkDetail(root, row.evidenceDirectory, row.outputs[0]),
       status: row.status === 'error' ? 'failed' : row.approvedForRelease ? 'completed' : 'review',
       stage: row.exceptions[0]?.stage ?? 'prepare',
       action: row.outputs.length ? 'Prepared ' + row.outputs.map(output => output.size).join(', ') : 'No candidate',
