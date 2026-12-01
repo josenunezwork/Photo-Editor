@@ -99,11 +99,30 @@ function fitEdge(source: RgbaImage, vertical: boolean, far: boolean, excluded: r
     previous = i;
   }
   tracks.fill(tracks[previous]!, previous + 1);
+  // Smooth only the outward slope. A small local slope error becomes a stripe when projected
+  // far from the edge, but the edge colours still need to follow the adjacent source pixels.
+  const radius = Math.max(1, Math.ceil(steps / 8));
+  const smoothed = tracks.map((track, index) => {
+    const firstIndex = Math.max(0, index - radius);
+    const lastIndex = Math.min(tracks.length - 1, index + radius);
+    const sum = [0, 0, 0];
+    let weightSum = 0;
+    for (let i = firstIndex; i <= lastIndex; i++) {
+      const weight = radius + 1 - Math.abs(index - i);
+      for (const c of CHANNELS) sum[c] = sum[c]! + weight * tracks[i]!.slope[c];
+      weightSum += weight;
+    }
+    return { colour: track!.colour, slope: rgbFrom(c => sum[c]! / weightSum) };
+  });
   const noiseLimit = noise.length ? median(noise.map(sample => Math.max(...sample.map(Math.abs)))) * 4 + 1 : 0;
   return {
-    tracks: tracks as Track[], step, reach: Math.max(1, band) * 8,
+    tracks: smoothed, step, reach: Math.max(1, band) * 4,
     noise: noise.filter(sample => sample.every(value => Math.abs(value) <= noiseLimit)),
   };
+}
+
+function extrapolationDepth(distance: number, reach: number): number {
+  return reach > 0 ? distance * reach / (reach + distance) : 0;
 }
 
 function coordinateHash(x: number, y: number): number {
@@ -144,8 +163,8 @@ export function createCropBackdropSampler(
     const h1 = horizontal?.tracks[Math.ceil(hx)];
     const vMix = vx % 1, hMix = hx % 1;
     const vWeight = dx + dy > 0 ? dx / (dx + dy) : 0;
-    const vDepth = Math.min(dx, vertical?.reach ?? 0);
-    const hDepth = Math.min(dy, horizontal?.reach ?? 0);
+    const vDepth = extrapolationDepth(dx, vertical?.reach ?? 0);
+    const hDepth = extrapolationDepth(dy, horizontal?.reach ?? 0);
     const noise = (dx >= dy ? vertical : horizontal)?.noise;
     const hash = noise?.length ? coordinateHash(x, y) : 0;
     const grain = noise?.length ? noise[(hash >>> 1) % noise.length]! : ZERO;
