@@ -7,6 +7,7 @@ import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -140,6 +141,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
   confirmSubject: 'Needs a check. Click the subject on the photo to confirm what to keep.',
+  /** A correction names the subject (“keep the lockers, not the woman”); Ask asks for exactly that click. */
+  confirmNamedSubject: (subject: string) => `Click ${subject} on the photo to confirm what to keep.`,
   protectLettering: 'Brush over the lettering you want to protect, then send your request again.',
   markPartToRecolor: 'Point at or brush over the part you want recoloured, then send your request again.',
   dragOverPart: (part: string) => `Drag over ${part}`,
@@ -423,6 +426,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     target === 'background'
     || backdropSide !== undefined
     || (requests?.length === 1 && requests[0]!.target === 'background')
+    // A subject correction moves the same fill onto the background around the newly confirmed subject.
+    || readSubjectCorrectionV1(input.text) !== null
   )
     && changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region')
     && changes.every(change => change.scope.kind === 'region');
@@ -664,6 +669,8 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'face')) {
     return hintOf('needs-area', copy.noFaceFound);
   }
+  const correction = typeof targetClause?.wording === 'string' ? readSubjectCorrectionV1(targetClause.wording) : null;
+  if (correction) return hintOf('needs-area', copy.confirmNamedSubject(correction.subject));
   if (targetClause && typeof targetClause.wording === 'string'
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'subject' || request.target === 'background')) {
     return hintOf('needs-area', copy.confirmSubject);
