@@ -1,0 +1,1610 @@
+/**
+ * Capped 20-case development pilot harness for paid image generation inside the
+ * core remove / add -> blend -> repair flow.
+ *
+ * Refuses to execute without an explicit --spend-cap, never walks photo folders,
+ * rejects any held-out path before opening it, and dispatches live API calls
+ * solely through the local ai-keys session wrapper without reading or printing
+ * credentials. See docs/engine-loop/plans/imggen-in-core-flow.md.
+ */
+import { execFile as execFileCallback } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { inflateSync } from 'node:zlib';
+import { compositeDetailTransferPatch, measureOutsideMatteMaxDelta } from '@/lib/automation/generalImage/detailTransfer';
+import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
+import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { isRecord } from '@/lib/guards';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarrierResult';
+import {
+  createGeminiFrameMapping,
+  cropGeminiFocusWindow,
+  GEMINI_PASTE_FEATHER_PIXELS,
+  mapGeminiFullFrame,
+  planGeminiFocusWindow,
+  prepareGeminiFullFrame,
+  prepareGeminiFullFrameMask,
+  registerGeminiCarrierFrame,
+  type GeminiFocusWindow,
+  type GeminiFrameMapping,
+} from '../generalImageWorker/geminiFrameMapping';
+import { decodeGeminiJpeg } from '../generalImageWorker/geminiJpegDecode';
+import {
+  GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+  geminiImageActualCost,
+  geminiRegionalLowCostBound,
+  openAIImageActualCost,
+  openAIImageCostBound,
+  openAIImageInputTokenBound,
+  openAIImageTextTokenEstimate,
+  openAIImageUsage,
+} from '../generalImageWorker/imagePrices';
+import { planOpenAIFocusWindow } from '../generalImageWorker/openAIImageService';
+
+const execFile = promisify(execFileCallback);
+
+export type PilotProvider = 'gemini' | 'openai';
+export type PilotTaskKind = 'remove' | 'replace' | 'add' | 'repair';
+export type PilotBankName = 'red-artwork' | 'insertion' | 'damage-repair' | 'smoke';
+
+export const PILOT_HARD_MAX_CAP_USD = 25;
+export const SINGLE_CALL_ABORT_MICROS = 500_000;
+export const MAX_CALLS_PER_CASE = 2;
+export const FUTILITY_CHECKPOINT_CASES = 6;
+export const MAX_CONSECUTIVE_FAILURES = 3;
+export const PROMPT_MAX_CHARS = 400;
+
+export const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+export const GEMINI_API_REVISION = '2026-05-20';
+export const OPENAI_IMAGE_EDITS_URL = 'https://api.openai.com/v1/images/edits';
+export const AI_KEYS_PROFILE = 'photo-editor';
+const AI_KEYS_WRAPPED_ENV = 'IMGGEN_PILOT_AI_KEYS_WRAPPED';
+
+export const DEFAULT_MODELS: Readonly<Record<PilotProvider, string>> = Object.freeze({
+  gemini: 'gemini-nano-banana-2.1',
+  openai: 'gpt-image-2.6-sunburst',
+});
+
+export const ADMITTED_MODELS: Readonly<Record<PilotProvider, readonly string[]>> = Object.freeze({
+  gemini: Object.freeze(['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']),
+  openai: Object.freeze(['gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst']),
+});
+
+/** Exact 20-case development pilot cohort across the three target banks. */
+export const PILOT_CASE_IDS = Object.freeze({
+  redArtwork: Object.freeze([
+    'v2-catalogue-mask-0086',
+    'v2-catalogue-mask-0231',
+    'v2-catalogue-mask-0473',
+    'v2-catalogue-mask-0756',
+    'v2-catalogue-mask-0005',
+    'v2-catalogue-mask-0083',
+    'v2-catalogue-mask-0403',
+    'v2-catalogue-mask-0269',
+  ]),
+  insertion: Object.freeze([
+    '03-mark-replace-0',
+    '09-mark-replace-0',
+    '04-cutout-composite-blend-0',
+    '10-cutout-composite-blend-0',
+    '11-surface-graphic-add-0',
+    '05-layer-paste-harmonize-0',
+  ]),
+  damageRepair: Object.freeze([
+    'test-vendor-04-broken-rail-and-junction',
+    'test-vendor-05-erased-and-duplicated-hardware',
+    'test-native-01-knockout-shadow-cloud',
+    'test-native-02-silhouette-notch-and-seam-step',
+    'test-native-03-wiped-grain-and-rim-halo',
+    'test-native-04-clean-sham',
+  ]),
+});
+
+const GEMINI_1K_CARRIERS: readonly Readonly<{ ratio: string; width: number; height: number }>[] = Object.freeze([
+  { ratio: '1:1', width: 1024, height: 1024 },
+  { ratio: '5:4', width: 1152, height: 928 },
+  { ratio: '4:5', width: 928, height: 1152 },
+  { ratio: '4:3', width: 1200, height: 896 },
+  { ratio: '3:4', width: 896, height: 1200 },
+  { ratio: '3:2', width: 1264, height: 848 },
+  { ratio: '2:3', width: 848, height: 1264 },
+]);
+
+const FORBIDDEN_PATH_RE = /holdout|heldout|held[-_]out|engine-baselines/iu;
+
+export interface PathGuardCounters {
+  reached: number;
+  admitted: number;
+  rejected: number;
+}
+
+export function createPathGuard(): {
+  readonly counters: PathGuardCounters;
+  resolveDevPath(raw: string, mayCreateLeaf?: boolean): Promise<string>;
+} {
+  const counters: PathGuardCounters = { reached: 0, admitted: 0, rejected: 0 };
+
+  const assertAllowed = (value: string): void => {
+    if (FORBIDDEN_PATH_RE.test(value)) {
+      counters.rejected += 1;
+      throw new Error('Pilot refuses paths referencing held-out fixtures or baseline registries.');
+    }
+  };
+
+  async function resolveDevPath(raw: string, mayCreateLeaf = false): Promise<string> {
+    counters.reached += 1;
+    assertAllowed(raw);
+    let candidate = resolve(raw);
+    for (let hop = 0; hop < 40; hop += 1) {
+      assertAllowed(candidate);
+      const parts = candidate.split(sep).filter(Boolean);
+      let current: string = sep;
+      let redirected = false;
+      for (let index = 0; index < parts.length; index += 1) {
+        const parent = current;
+        current = join(parent, parts[index]!);
+        const info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+          if (mayCreateLeaf && index === parts.length - 1 && error.code === 'ENOENT') return null;
+          throw error;
+        });
+        if (!info) continue;
+        if (info.isSymbolicLink()) {
+          const target = await readlink(current);
+          assertAllowed(target);
+          candidate = resolve(isAbsolute(target) ? target : resolve(parent, target), ...parts.slice(index + 1));
+          redirected = true;
+          break;
+        }
+      }
+      if (redirected) continue;
+      const finalPath = mayCreateLeaf
+        ? join(await realpath(dirname(candidate)), parts.at(-1)!)
+        : await realpath(candidate);
+      assertAllowed(finalPath);
+      counters.admitted += 1;
+      return finalPath;
+    }
+    counters.rejected += 1;
+    throw new Error('Pilot path exceeded maximum symbolic-link redirects.');
+  }
+
+  return { counters, resolveDevPath };
+}
+
+export interface PilotCliOptions {
+  readonly mode: 'dry-run' | 'live' | 'internal-single-call';
+  readonly spendCapUsd: number;
+  readonly spendCapMicros: number;
+  readonly provider: PilotProvider;
+  readonly model: string;
+  readonly insertionBankDir: string | null;
+  readonly damageBankDir: string | null;
+  readonly redBankDir: string | null;
+  readonly smokeOffline: boolean;
+  readonly outDir: string | null;
+  readonly maxCases: number | null;
+}
+
+export function parsePilotCliArgs(argv: readonly string[]): PilotCliOptions {
+  if (argv.includes('--internal-single-call')) {
+    return Object.freeze({
+      mode: 'internal-single-call',
+      spendCapUsd: 0,
+      spendCapMicros: 0,
+      provider: 'gemini',
+      model: DEFAULT_MODELS.gemini,
+      insertionBankDir: null,
+      damageBankDir: null,
+      redBankDir: null,
+      smokeOffline: false,
+      outDir: null,
+      maxCases: null,
+    });
+  }
+
+  let spendCapRaw: string | null = null;
+  let live = false;
+  let dryRun = false;
+  let provider: PilotProvider = 'gemini';
+  let modelOverride: string | null = null;
+  let insertionBankDir: string | null = null;
+  let damageBankDir: string | null = null;
+  let redBankDir: string | null = null;
+  let smokeOffline = false;
+  let outDir: string | null = null;
+  let maxCases: number | null = null;
+
+  const nextValue = (index: number, flag: string): string => {
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith('--')) {
+      throw new Error(`Missing value for ${flag}.`);
+    }
+    return value;
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--spend-cap') {
+      spendCapRaw = nextValue(i, arg);
+      i += 1;
+    } else if (arg.startsWith('--spend-cap=')) {
+      spendCapRaw = arg.slice('--spend-cap='.length);
+    } else if (arg === '--live') {
+      live = true;
+    } else if (arg === '--dry-run') {
+      dryRun = true;
+    } else if (arg === '--provider') {
+      const value = nextValue(i, arg);
+      if (value !== 'gemini' && value !== 'openai') {
+        throw new Error(`Unsupported --provider "${value}"; expected gemini or openai.`);
+      }
+      provider = value;
+      i += 1;
+    } else if (arg === '--model') {
+      modelOverride = nextValue(i, arg);
+      i += 1;
+    } else if (arg === '--insertion-bank') {
+      insertionBankDir = nextValue(i, arg);
+      i += 1;
+    } else if (arg === '--damage-bank') {
+      damageBankDir = nextValue(i, arg);
+      i += 1;
+    } else if (arg === '--red-bank') {
+      redBankDir = nextValue(i, arg);
+      i += 1;
+    } else if (arg === '--smoke-offline') {
+      smokeOffline = true;
+    } else if (arg === '--out') {
+      outDir = nextValue(i, arg);
+      i += 1;
+    } else if (arg === '--max-cases') {
+      const parsed = Number(nextValue(i, arg));
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 20) {
+        throw new Error('--max-cases must be an integer between 1 and 20.');
+      }
+      maxCases = parsed;
+      i += 1;
+    } else {
+      throw new Error(`Unknown option "${arg}".`);
+    }
+  }
+
+  if (live && dryRun) {
+    throw new Error('Cannot combine --live and --dry-run.');
+  }
+  if (spendCapRaw === null || spendCapRaw.trim() === '') {
+    throw new Error('Refusing to run without an explicit --spend-cap <USD> ceiling.');
+  }
+  const spendCapUsd = Number(spendCapRaw);
+  if (!Number.isFinite(spendCapUsd) || spendCapUsd <= 0 || spendCapUsd > PILOT_HARD_MAX_CAP_USD) {
+    throw new Error(`--spend-cap must be a finite USD amount in (0, ${PILOT_HARD_MAX_CAP_USD}].`);
+  }
+  const spendCapMicros = Math.floor(spendCapUsd * 1_000_000);
+  if (spendCapMicros < 1) {
+    throw new Error('--spend-cap must be at least $0.000001.');
+  }
+  const model = modelOverride ?? DEFAULT_MODELS[provider];
+  if (!ADMITTED_MODELS[provider].includes(model)) {
+    throw new Error(`Model "${model}" is not admitted for provider "${provider}".`);
+  }
+  if (!smokeOffline && !insertionBankDir && !damageBankDir && !redBankDir) {
+    throw new Error('Provide at least one dev bank (--insertion-bank, --damage-bank, --red-bank) or --smoke-offline.');
+  }
+  if (live && smokeOffline) {
+    throw new Error('--smoke-offline is restricted to --dry-run.');
+  }
+
+  return Object.freeze({
+    mode: live ? 'live' : 'dry-run',
+    spendCapUsd,
+    spendCapMicros,
+    provider,
+    model,
+    insertionBankDir,
+    damageBankDir,
+    redBankDir,
+    smokeOffline,
+    outDir,
+    maxCases,
+  });
+}
+
+/** Positive finished-region prompt templates per core-flow task, strictly bounded to 400 chars. */
+export function buildPilotPrompt(kind: PilotTaskKind, detail: string): string {
+  const cleanDetail = detail.replace(/\s+/gu, ' ').trim();
+  const base: Record<PilotTaskKind, string> = {
+    remove: 'Magnified crop of an existing photograph; keep exact framing, scale, perspective, and every pixel outside the white mask unchanged. Inside the mask, seamlessly continue the surrounding surface material, lighting gradient, fine grain, and crossing seams or rails. Preserve all unmarked labels, locks, and hardware in place. Add no new text, numbers, logos, or objects.',
+    replace: 'Magnified crop of an existing photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the mask, replace the marked area with the requested surface graphic matching surrounding perspective, directional lighting, shadow falloff, and micro-grain. Preserve adjacent seams, hardware, and labels. Add no extra text or artifacts.',
+    add: 'Magnified crop of an existing photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the mask, integrate the added subject or graphic naturally onto the photographed surface with consistent perspective, contact shadow, ambient occlusion, colour temperature, and camera grain. Do not alter unmarked product edges, hardware, or background.',
+    repair: 'Magnified crop of a photograph after an edit; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the mask, cleanly reconstruct the damaged area so crossing rails, panel boundaries, tone, and fine surface grain match the intact surround continuously. Do not duplicate adjacent labels or invent new locks, text, or seams.',
+  };
+  const prefix = base[kind];
+  if (!cleanDetail) return prefix.slice(0, PROMPT_MAX_CHARS);
+  const room = PROMPT_MAX_CHARS - prefix.length - 1;
+  if (room <= 0) return prefix.slice(0, PROMPT_MAX_CHARS);
+  return `${prefix} ${cleanDetail.slice(0, room).replace(/[\uD800-\uDBFF]$/u, '')}`;
+}
+
+export interface SpendLedgerSnapshot {
+  readonly spendCapMicros: number;
+  readonly settledMicros: number;
+  readonly openReservedMicros: number;
+  readonly callCount: number;
+  readonly overCapStopped: boolean;
+  readonly earlyStopReason: string | null;
+  readonly reservedCount: number;
+  readonly settledCount: number;
+}
+
+export class PilotSpendLedger {
+  readonly spendCapMicros: number;
+  private settledMicros = 0;
+  private openReservations = new Map<number, number>();
+  private nextId = 1;
+  private callCount = 0;
+  private overCapStopped = false;
+  private earlyStopReason: string | null = null;
+  private consecutiveFailures = 0;
+  private evaluatedEscalations = 0;
+  private guardRejectedEscalations = 0;
+  private improvedEscalations = 0;
+  private reservedCount = 0;
+  private settledCount = 0;
+
+  constructor(spendCapMicros: number) {
+    if (!Number.isSafeInteger(spendCapMicros) || spendCapMicros < 1) {
+      throw new RangeError('Spend cap in micro-dollars must be a positive safe integer.');
+    }
+    this.spendCapMicros = spendCapMicros;
+  }
+
+  get openReservedMicros(): number {
+    let total = 0;
+    for (const amount of this.openReservations.values()) total += amount;
+    return total;
+  }
+
+  get stopReason(): string | null {
+    return this.earlyStopReason;
+  }
+
+  reserve(quoteMicros: number): { readonly ok: true; readonly id: number } | { readonly ok: false; readonly reason: string } {
+    if (!Number.isSafeInteger(quoteMicros) || quoteMicros < 0) {
+      return { ok: false, reason: 'invalid-quote' };
+    }
+    if (this.overCapStopped) {
+      return { ok: false, reason: 'single-call-overage-stop' };
+    }
+    if (this.earlyStopReason !== null) {
+      return { ok: false, reason: this.earlyStopReason };
+    }
+    if (this.settledMicros + this.openReservedMicros + quoteMicros > this.spendCapMicros) {
+      this.earlyStopReason = 'spend-cap-reached';
+      return { ok: false, reason: 'spend-cap-reached' };
+    }
+    const id = this.nextId++;
+    this.openReservations.set(id, quoteMicros);
+    this.reservedCount += 1;
+    this.callCount += 1;
+    return { ok: true, id };
+  }
+
+  settle(reservationId: number, actualMicros: number): void {
+    if (!this.openReservations.has(reservationId)) {
+      throw new Error(`Unknown spend reservation ${String(reservationId)}.`);
+    }
+    const clamped = Math.max(0, Math.ceil(actualMicros));
+    this.openReservations.delete(reservationId);
+    this.settledMicros += clamped;
+    this.settledCount += 1;
+    if (clamped > SINGLE_CALL_ABORT_MICROS) {
+      this.overCapStopped = true;
+      this.earlyStopReason = 'single-call-overage-stop';
+    }
+  }
+
+  recordProviderFatal(reason: string): void {
+    this.earlyStopReason ??= reason;
+  }
+
+  recordEscalationOutcome(outcome: Readonly<{
+    collateralViolation: boolean;
+    transportOrGuardFailed: boolean;
+    improvedOverIncumbent: boolean;
+  }>): void {
+    if (outcome.collateralViolation) {
+      this.earlyStopReason = 'zero-collateral-violation';
+      return;
+    }
+    this.evaluatedEscalations += 1;
+    if (outcome.transportOrGuardFailed) {
+      this.consecutiveFailures += 1;
+      this.guardRejectedEscalations += 1;
+      if (this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+        this.earlyStopReason ??= 'consecutive-provider-or-guard-failures';
+      }
+    } else {
+      this.consecutiveFailures = 0;
+    }
+    if (outcome.improvedOverIncumbent) {
+      this.improvedEscalations += 1;
+    }
+    if (
+      this.earlyStopReason === null
+      && this.evaluatedEscalations === FUTILITY_CHECKPOINT_CASES
+      && (this.guardRejectedEscalations >= 5 || this.improvedEscalations === 0)
+    ) {
+      this.earlyStopReason = 'futility-checkpoint-6-cases';
+    }
+  }
+
+  snapshot(): SpendLedgerSnapshot {
+    return Object.freeze({
+      spendCapMicros: this.spendCapMicros,
+      settledMicros: this.settledMicros,
+      openReservedMicros: this.openReservedMicros,
+      callCount: this.callCount,
+      overCapStopped: this.overCapStopped,
+      earlyStopReason: this.earlyStopReason,
+      reservedCount: this.reservedCount,
+      settledCount: this.settledCount,
+    });
+  }
+}
+
+export interface AiKeysCommandSpec {
+  readonly executable: string;
+  readonly args: readonly string[];
+  readonly alias: PilotProvider;
+}
+
+/** Builds the sole sanctioned ai-keys invocation; never passes or exposes credentials in argv. */
+export function buildAiKeysCommand(
+  provider: PilotProvider,
+  scriptPath: string,
+  homeDir = homedir(),
+): AiKeysCommandSpec {
+  const sessionNode = join(homeDir, '.config', 'ai-keys', 'session-node');
+  const sessionCli = join(homeDir, '.config', 'ai-keys', 'session', 'cli.mjs');
+  const alias: PilotProvider = provider === 'openai' ? 'openai' : 'gemini';
+  return Object.freeze({
+    executable: sessionNode,
+    args: Object.freeze([
+      sessionCli,
+      'run',
+      '--profile',
+      AI_KEYS_PROFILE,
+      '--aliases',
+      alias,
+      '--',
+      'npx',
+      '--no-install',
+      'vite-node',
+      '--script',
+      scriptPath,
+      '--internal-single-call',
+    ]),
+    alias,
+  });
+}
+
+/** Strips provider keys from child env so only the ai-keys wrapper injects credentials. */
+export function sanitizedOrchestratorEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue;
+    if (/^(GEMINI|GOOGLE|OPENAI)_API_KEY$/iu.test(key)) continue;
+    clean[key] = value;
+  }
+  clean[AI_KEYS_WRAPPED_ENV] = '1';
+  return clean;
+}
+
+export interface PilotCase {
+  readonly id: string;
+  readonly bank: PilotBankName;
+  readonly family: string;
+  readonly taskKind: PilotTaskKind;
+  readonly isCleanSham: boolean;
+  readonly promptDetail: string;
+  readonly source: Raster;
+  readonly incumbent: Raster;
+  readonly truth: Raster | null;
+  readonly authorized: Uint8Array;
+  readonly protectedMask: Uint8Array;
+  readonly defectMask: Uint8Array;
+  readonly nativeSourceSize: readonly [number, number];
+  readonly landmarks: readonly PixelRect[];
+}
+
+interface SingleCallPayload {
+  readonly provider: PilotProvider;
+  readonly model: string;
+  readonly prompt: string;
+  readonly sourcePngBase64: string;
+  readonly maskPngBase64: string;
+  readonly carrierWidth: number;
+  readonly carrierHeight: number;
+  readonly ratio: string;
+  readonly imageSize: '1K' | '2K';
+  readonly quality: 'low' | 'high';
+}
+
+interface SingleCallReply {
+  readonly ok: boolean;
+  readonly mimeType?: 'image/jpeg' | 'image/png';
+  readonly imageBase64?: string;
+  readonly chargedMicros: number;
+  readonly costStatus: 'actual' | 'upper-bound' | 'no-charge-reported';
+  readonly fatalBillingOrAuth?: boolean;
+  readonly errorReason?: string;
+}
+
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function alphaToRgbaMask(alpha: Uint8Array, width: number, height: number): Uint8Array {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < alpha.length; i += 1) {
+    rgba[i * 4 + 3] = alpha[i]!;
+  }
+  return rgba;
+}
+
+function externalOpenAIMask(rgbaMask: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(width * height * 4);
+  out.fill(255);
+  for (let i = 0; i < width * height; i += 1) {
+    out[i * 4 + 3] = rgbaMask[i * 4 + 3]! > 0 ? 0 : 255;
+  }
+  return out;
+}
+
+function selectPreCroppedCarrier(width: number, height: number, provider: PilotProvider): {
+  readonly ratio: string;
+  readonly width: number;
+  readonly height: number;
+  readonly mapping: GeminiFrameMapping;
+} {
+  const candidates = provider === 'openai'
+    ? [
+        { ratio: '1:1', width: 1024, height: 1024 },
+        { ratio: '3:2', width: 1536, height: 1024 },
+        { ratio: '2:3', width: 1024, height: 1536 },
+      ]
+    : GEMINI_1K_CARRIERS;
+  const targetAspect = width / height;
+  const sorted = [...candidates]
+    .map(canvas => ({ canvas, mapping: createGeminiFrameMapping(width, height, canvas.width, canvas.height) }))
+    .filter((entry): entry is { canvas: (typeof candidates)[number]; mapping: GeminiFrameMapping } => entry.mapping !== null)
+    .sort((a, b) => {
+      const da = Math.abs(Math.log(a.canvas.width / a.canvas.height / targetAspect));
+      const db = Math.abs(Math.log(b.canvas.width / b.canvas.height / targetAspect));
+      return da - db || a.canvas.width * a.canvas.height - b.canvas.width * b.canvas.height;
+    });
+  const chosen = sorted[0];
+  if (!chosen) {
+    throw new Error(`No admitted carrier fits ${width}x${height}.`);
+  }
+  return { ...chosen.canvas, mapping: chosen.mapping };
+}
+
+export interface PreparedCarrierPlan {
+  readonly focus: GeminiFocusWindow | null;
+  readonly mapping: GeminiFrameMapping;
+  readonly ratio: string;
+  readonly carrierWidth: number;
+  readonly carrierHeight: number;
+  readonly cropSource: Uint8Array;
+  readonly cropMaskRgba: Uint8Array;
+  readonly cropWidth: number;
+  readonly cropHeight: number;
+  readonly quoteMicros: number;
+}
+
+export function preparePilotCarrier(
+  pilotCase: PilotCase,
+  completedAlpha: Uint8Array,
+  provider: PilotProvider,
+  model: string,
+  prompt: string,
+): PreparedCarrierPlan | null {
+  const { width, height, data: sourceData } = pilotCase.source;
+  const maskRgba = alphaToRgbaMask(completedAlpha, width, height);
+  const isPreCroppedBankRoi = width <= 512 && height <= 512;
+
+  let focus: GeminiFocusWindow | null = null;
+  let mapping: GeminiFrameMapping;
+  let ratio = '1:1';
+  let carrierWidth: number;
+  let carrierHeight: number;
+
+  if (isPreCroppedBankRoi) {
+    const carrier = selectPreCroppedCarrier(width, height, provider);
+    mapping = carrier.mapping;
+    ratio = carrier.ratio;
+    carrierWidth = carrier.width;
+    carrierHeight = carrier.height;
+  } else if (provider === 'openai') {
+    focus = planOpenAIFocusWindow(maskRgba, width, height, { width: 1024, height: 1024 }, true);
+    if (!focus) return null;
+    mapping = focus.mapping;
+    carrierWidth = mapping.carrierWidth;
+    carrierHeight = mapping.carrierHeight;
+    ratio = carrierWidth === carrierHeight ? '1:1' : carrierWidth > carrierHeight ? '3:2' : '2:3';
+  } else {
+    let best: { readonly focus: GeminiFocusWindow; readonly ratio: string } | null = null;
+    for (const canvas of GEMINI_1K_CARRIERS) {
+      const candidateFocus = planGeminiFocusWindow(maskRgba, width, height, canvas.width, canvas.height, { width: 1024, height: 1024 }, true);
+      if (!candidateFocus) continue;
+      if (!best || canvas.width * canvas.height < best.focus.mapping.carrierWidth * best.focus.mapping.carrierHeight) {
+        best = { focus: candidateFocus, ratio: canvas.ratio };
+      }
+    }
+    if (!best) return null;
+    focus = best.focus;
+    mapping = focus.mapping;
+    ratio = best.ratio;
+    carrierWidth = mapping.carrierWidth;
+    carrierHeight = mapping.carrierHeight;
+  }
+
+  const cropSource = focus ? cropGeminiFocusWindow(sourceData, focus) : sourceData.slice();
+  const cropMaskRgba = focus ? cropGeminiFocusWindow(maskRgba, focus) : maskRgba.slice();
+  const cropWidth = focus ? focus.width : width;
+  const cropHeight = focus ? focus.height : height;
+
+  const quoteMicros = provider === 'gemini'
+    ? geminiRegionalLowCostBound(model, carrierWidth, carrierHeight, Buffer.byteLength(prompt, 'utf8'))
+    : (() => {
+        const inputTokens = openAIImageInputTokenBound({
+          model,
+          prompt,
+          images: [
+            { width: carrierWidth, height: carrierHeight },
+            { width: carrierWidth, height: carrierHeight },
+          ],
+        });
+        if (inputTokens === null) return null;
+        return openAIImageCostBound({
+          model,
+          width: carrierWidth,
+          height: carrierHeight,
+          quality: 'high',
+          count: 1,
+          inputTokens,
+          textInputTokens: openAIImageTextTokenEstimate(prompt),
+          partialImages: 0,
+        });
+      })();
+
+  if (quoteMicros === null) {
+    throw new Error(`No reviewed price bound for ${provider}/${model}.`);
+  }
+
+  return {
+    focus,
+    mapping,
+    ratio,
+    carrierWidth,
+    carrierHeight,
+    cropSource,
+    cropMaskRgba,
+    cropWidth,
+    cropHeight,
+    quoteMicros,
+  };
+}
+
+function rgbMae(a: Raster, b: Raster, mask: Uint8Array): number {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < mask.length; i += 1) {
+    if (!mask[i]) continue;
+    const p = i * 4;
+    sum += (Math.abs(a.data[p]! - b.data[p]!)
+      + Math.abs(a.data[p + 1]! - b.data[p + 1]!)
+      + Math.abs(a.data[p + 2]! - b.data[p + 2]!)) / 3;
+    count += 1;
+  }
+  return count > 0 ? Math.round((sum / count) * 10_000) / 10_000 : 0;
+}
+
+function alphaMaxDelta(before: Raster, after: Raster): number {
+  let maxDelta = 0;
+  for (let i = 3; i < before.data.length; i += 4) {
+    const delta = Math.abs(after.data[i]! - before.data[i]!);
+    if (delta > maxDelta) maxDelta = delta;
+  }
+  return maxDelta;
+}
+
+export interface CoreFlowReturnMetrics {
+  readonly alignedOk: boolean;
+  readonly rejectedReason: string | null;
+  readonly localMae: number | null;
+  readonly paidAlignedMae: number | null;
+  readonly paidB13Mae: number | null;
+  readonly paidFinalMae: number | null;
+  readonly outsideAuthorizedMaxDelta: number;
+  readonly alphaDeltaMax: number;
+  readonly hallucinationFlagged: boolean;
+  readonly landmarksCorrupted: number;
+  readonly b13BoundarySamples: number;
+  readonly b13DrivenSamples: number;
+  readonly appliedGrainSigma: number;
+  readonly finalRaster: Raster;
+}
+
+/** Runs the full post-return core flow: align -> compose -> B13 blend -> match-grain -> lock & hallucination verify. */
+export function applyCoreFlowReturnPipeline(input: Readonly<{
+  pilotCase: PilotCase;
+  completedAlpha: Uint8Array;
+  plan: PreparedCarrierPlan;
+  carrierCandidateRgba: Uint8Array;
+  prompt: string;
+}>): CoreFlowReturnMetrics {
+  const { pilotCase, completedAlpha, plan, carrierCandidateRgba, prompt } = input;
+  const { width, height, data: sourceData } = pilotCase.source;
+  const fullMaskRgba = alphaToRgbaMask(completedAlpha, width, height);
+  const transportedSource = prepareGeminiFullFrame(plan.cropSource, plan.mapping);
+  const registrationReference = mapGeminiFullFrame(transportedSource, plan.mapping);
+
+  const registration = registerGeminiCarrierFrame({
+    candidate: carrierCandidateRgba,
+    candidateWidth: plan.carrierWidth,
+    candidateHeight: plan.carrierHeight,
+    reference: registrationReference,
+    mask: plan.cropMaskRgba,
+    targetWidth: plan.cropWidth,
+    targetHeight: plan.cropHeight,
+    mapping: plan.mapping,
+    requireFarAgreement: true,
+  });
+
+  const composed = composePaidCarrierResult({
+    frame: registration.pixels,
+    source: sourceData,
+    mask: fullMaskRgba,
+    width,
+    height,
+    target: {
+      source: plan.cropSource,
+      mask: plan.cropMaskRgba,
+      width: plan.cropWidth,
+      height: plan.cropHeight,
+    },
+    focus: plan.focus,
+    fullFrame: true,
+    gateMode: 'off',
+    regionalPatch: true,
+    targetRects: null,
+    prompt,
+    driftMode: 'apply',
+    registrationReference,
+    carrierRegistration: {
+      reRegistered: registration.reRegistered,
+      shiftX: registration.shiftX,
+      shiftY: registration.shiftY,
+      scale: registration.scale,
+      lossAfter: registration.lossAfter,
+      anchorCount: registration.anchorCount,
+    },
+  });
+
+  const alignedRaster: Raster = { width, height, data: composed.pixels };
+  const binaryAuthorized = Uint8Array.from(completedAlpha, value => (value > 0 ? 1 : 0));
+  const useContourColour = pilotCase.taskKind === 'repair' || pilotCase.family === 'layer-paste-harmonize';
+  const b13 = screenedPoissonBlend(
+    alignedRaster,
+    binaryAuthorized,
+    undefined,
+    useContourColour ? { kind: 'contour-colour' } : undefined,
+  );
+
+  // composePaidCarrierResult already applies the single inward feather; applying a
+  // second inward ramp here would re-blend damaged source pixels back onto thin masks.
+  const grainComposited = compositeDetailTransferPatch({
+    destination: pilotCase.source,
+    roi: { x: 0, y: 0, width, height },
+    alpha: completedAlpha,
+    patch: b13.raster,
+    detail: 'match-grain',
+    inwardFeatherPx: 0,
+    grainSeed: 20261201,
+  });
+
+  const finalRaster = grainComposited.raster;
+  const fullFeather = inwardFeatherWeights(fullMaskRgba, width, height, GEMINI_PASTE_FEATHER_PIXELS);
+  const pixelLockDelta = verifyCandidatePixelLock(sourceData, finalRaster.data, fullFeather);
+  const outsideMaskDelta = measureOutsideMatteMaxDelta(
+    pilotCase.source,
+    finalRaster,
+    { x: 0, y: 0, width, height },
+    completedAlpha,
+  );
+  const outsideAuthorizedMaxDelta = Math.max(pixelLockDelta, outsideMaskDelta);
+  const alphaDeltaMax = alphaMaxDelta(pilotCase.source, finalRaster);
+
+  const hallucination = pilotCase.taskKind === 'remove' || pilotCase.taskKind === 'repair'
+    ? measureGenerativeHallucination(pilotCase.source, finalRaster, completedAlpha, pilotCase.landmarks)
+    : { hallucinationFlagged: false, landmarksCorrupted: 0 };
+
+  const evalMask = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : completedAlpha;
+  const truth = pilotCase.truth;
+
+  return {
+    alignedOk: true,
+    rejectedReason: hallucination.hallucinationFlagged
+      ? 'hallucination-flagged'
+      : hallucination.landmarksCorrupted > 0
+        ? 'landmark-corrupted'
+        : outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0
+          ? 'pixel-lock-violated'
+          : null,
+    localMae: truth ? rgbMae(pilotCase.incumbent, truth, evalMask) : null,
+    paidAlignedMae: truth ? rgbMae(alignedRaster, truth, evalMask) : null,
+    paidB13Mae: truth ? rgbMae(b13.raster, truth, evalMask) : null,
+    paidFinalMae: truth ? rgbMae(finalRaster, truth, evalMask) : null,
+    outsideAuthorizedMaxDelta,
+    alphaDeltaMax,
+    hallucinationFlagged: hallucination.hallucinationFlagged,
+    landmarksCorrupted: hallucination.landmarksCorrupted,
+    b13BoundarySamples: b13.boundarySamples,
+    b13DrivenSamples: b13.drivenSamples,
+    appliedGrainSigma: grainComposited.appliedGrainSigma,
+    finalRaster,
+  };
+}
+
+/** Deterministic offline carrier stub for dry-run verification: returns a mildly shifted crop that exercises alignment and B13. */
+function dryRunCarrierCandidate(pilotCase: PilotCase, plan: PreparedCarrierPlan): Uint8Array {
+  const targetFull = pilotCase.truth ?? pilotCase.incumbent;
+  const cropTarget = plan.focus
+    ? cropGeminiFocusWindow(targetFull.data, plan.focus)
+    : targetFull.data.slice();
+  const carrier = prepareGeminiFullFrame(cropTarget, plan.mapping);
+  // Apply a mild +3 RGB linear-visible offset strictly inside the editable mask so B13 and drift run on real signal.
+  const carrierMask = prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping);
+  for (let i = 0; i < carrier.length; i += 4) {
+    if (carrierMask[i]! > 127) {
+      carrier[i] = Math.min(255, carrier[i]! + 3);
+      carrier[i + 1] = Math.min(255, carrier[i + 1]! + 2);
+      carrier[i + 2] = Math.max(0, carrier[i + 2]! - 2);
+    }
+  }
+  return carrier;
+}
+
+/** Loads the 6 pilot cases from an insertionBlendTruthBank.py output directory via its explicit manifest. */
+export async function loadInsertionBankPilotCases(
+  bankDir: string,
+  pathGuard: ReturnType<typeof createPathGuard>,
+): Promise<PilotCase[]> {
+  const manifestPath = await pathGuard.resolveDevPath(join(bankDir, 'manifest.json'));
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+    readonly width: number;
+    readonly height: number;
+    readonly cases: readonly {
+      readonly id: string;
+      readonly family: string;
+      readonly split: string;
+      readonly file: string;
+      readonly sha256: string;
+      readonly sourceSize: readonly [number, number];
+      readonly layout: Readonly<Record<string, readonly [number, number]>>;
+    }[];
+  };
+  const wanted = new Set<string>(PILOT_CASE_IDS.insertion);
+  const loaded: PilotCase[] = [];
+  const pixels = manifest.width * manifest.height;
+
+  for (const row of manifest.cases) {
+    if (!wanted.has(row.id) || row.split !== 'test') continue;
+    const packetPath = await pathGuard.resolveDevPath(join(dirname(manifestPath), row.file));
+    const packet = await readFile(packetPath);
+    if (sha256Hex(packet) !== row.sha256) {
+      throw new Error(`Insertion bank digest mismatch for ${row.id}.`);
+    }
+    const readSlice = (name: string, length: number): Uint8Array => {
+      const span = row.layout[name];
+      if (!span || span[1] !== length) throw new Error(`Missing ${name} in ${row.id}.`);
+      return Uint8Array.from(packet.subarray(span[0], span[0] + span[1]));
+    };
+    const optionalMask = (name: string): Uint8Array => (
+      Object.hasOwn(row.layout, name) ? readSlice(name, pixels) : new Uint8Array(pixels)
+    );
+    const source: Raster = { width: manifest.width, height: manifest.height, data: readSlice('source', pixels * 4) };
+    const truth: Raster = { width: manifest.width, height: manifest.height, data: readSlice('truth', pixels * 4) };
+    const taskKind: PilotTaskKind = row.family === 'mark-replace'
+      ? 'replace'
+      : row.family === 'layer-paste-harmonize'
+        ? 'repair'
+        : 'add';
+    loaded.push({
+      id: row.id,
+      bank: 'insertion',
+      family: row.family,
+      taskKind,
+      isCleanSham: false,
+      promptDetail: `Match the photographed substrate for ${row.family}.`,
+      source,
+      incumbent: { width: source.width, height: source.height, data: source.data.slice() },
+      truth,
+      authorized: readSlice('authorized', pixels),
+      protectedMask: optionalMask('protected'),
+      defectMask: readSlice('inside', pixels),
+      nativeSourceSize: row.sourceSize,
+      landmarks: [],
+    });
+  }
+  return loaded;
+}
+
+/** Loads the 6 pilot cases (5 damaged + 1 clean-sham) from a damageRepairTruthBank.py output directory. */
+export async function loadDamageBankPilotCases(
+  bankDir: string,
+  pathGuard: ReturnType<typeof createPathGuard>,
+): Promise<PilotCase[]> {
+  const manifestPath = await pathGuard.resolveDevPath(join(bankDir, 'manifest.json'));
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+    readonly roiSize: readonly [number, number];
+    readonly cases: readonly {
+      readonly id: string;
+      readonly family: string;
+      readonly sha256: string;
+      readonly components: readonly string[];
+      readonly scene: Readonly<{ split: string; photo_size: readonly [number, number] }>;
+    }[];
+  };
+  const [width, height] = manifest.roiSize;
+  const pixels = width * height;
+  const wanted = new Set<string>(PILOT_CASE_IDS.damageRepair);
+  const loaded: PilotCase[] = [];
+
+  for (const row of manifest.cases) {
+    if (!wanted.has(row.id) || row.scene.split !== 'test') continue;
+    const payloadPath = await pathGuard.resolveDevPath(join(dirname(manifestPath), `${row.id}.bin.z`));
+    const expectedLength = pixels * (16 + row.components.length);
+    const raw = inflateSync(await readFile(payloadPath), { maxOutputLength: expectedLength });
+    if (raw.length !== expectedLength || sha256Hex(raw) !== row.sha256) {
+      throw new Error(`Damage bank digest mismatch for ${row.id}.`);
+    }
+    const slice = (start: number, end: number): Uint8Array => Uint8Array.from(raw.subarray(pixels * start, pixels * end));
+    const draft: Raster = { width, height, data: slice(8, 12) };
+    const truth: Raster = { width, height, data: slice(4, 8) };
+    loaded.push({
+      id: row.id,
+      bank: 'damage-repair',
+      family: row.family,
+      taskKind: 'repair',
+      isCleanSham: row.family === 'clean-sham',
+      promptDetail: `Repair ${row.family.replaceAll('-', ' ')} inside the mask.`,
+      source: draft,
+      incumbent: { width, height, data: draft.data.slice() },
+      truth,
+      authorized: slice(13, 14),
+      protectedMask: slice(14, 15),
+      defectMask: slice(15, 16),
+      nativeSourceSize: row.scene.photo_size,
+      landmarks: [],
+    });
+  }
+  return loaded;
+}
+
+/** Loads the 8 red-artwork pilot cases from a cohortMaskBatch.py manifest directory (never lists photo folders). */
+export async function loadRedArtworkPilotCases(
+  bankDir: string,
+  pathGuard: ReturnType<typeof createPathGuard>,
+): Promise<PilotCase[]> {
+  const manifestPath = await pathGuard.resolveDevPath(join(bankDir, 'manifest.json'));
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as readonly {
+    readonly artwork?: string;
+    readonly width?: number;
+    readonly height?: number;
+    readonly case?: Readonly<{ id: string }>;
+  }[];
+  const wanted = new Set<string>(PILOT_CASE_IDS.redArtwork);
+  const loaded: PilotCase[] = [];
+
+  for (const row of manifest) {
+    const id = row.case?.id;
+    if (!id || !wanted.has(id)) continue;
+    const caseDir = join(dirname(manifestPath), 'cases', id);
+    const sourcePath = await pathGuard.resolveDevPath(join(caseDir, 'source.png'));
+    const maskPath = await pathGuard.resolveDevPath(join(caseDir, 'cohort-mask.png'));
+    const sourceDecoded = await decodePngPixels(await readFile(sourcePath));
+    const maskDecoded = await decodePngPixels(await readFile(maskPath));
+    const pixels = sourceDecoded.width * sourceDecoded.height;
+    const authorized = new Uint8Array(pixels);
+    const protectedMask = new Uint8Array(pixels);
+    const defectMask = new Uint8Array(pixels);
+    // cohortMaskBatch packs ink=R, shadow=G, matte=B, unprotected=A.
+    for (let i = 0; i < pixels; i += 1) {
+      const p = i * 4;
+      const unprotected = maskDecoded.data[p + 3]! > 0;
+      const support = maskDecoded.data[p]! > 0 || maskDecoded.data[p + 1]! > 0;
+      protectedMask[i] = unprotected ? 0 : 255;
+      if (unprotected && support) {
+        authorized[i] = 255;
+        defectMask[i] = 255;
+      }
+    }
+    const source: Raster = { width: sourceDecoded.width, height: sourceDecoded.height, data: sourceDecoded.data };
+    loaded.push({
+      id,
+      bank: 'red-artwork',
+      family: row.artwork ?? 'red-artwork',
+      taskKind: 'remove',
+      isCleanSham: false,
+      promptDetail: 'Remove the baked red promotional artwork and shadow cleanly across seams and metal doors.',
+      source,
+      incumbent: { width: source.width, height: source.height, data: source.data.slice() },
+      truth: null,
+      authorized,
+      protectedMask,
+      defectMask,
+      nativeSourceSize: [source.width, source.height],
+      landmarks: [],
+    });
+  }
+  return loaded;
+}
+
+/** Deterministic offline smoke cases exercising all 4 task templates, protected neighbours, and a clean-sham control. */
+export function buildOfflineSmokeCases(): PilotCase[] {
+  const width = 256;
+  const height = 256;
+  const makeBase = (seed: number): Uint8Array => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const p = (y * width + x) * 4;
+        const seam = Math.abs(x - 128) <= 1 ? -35 : 0;
+        const grain = ((x * 37 + y * 91 + seed * 17) % 7) - 3;
+        data[p] = Math.max(20, Math.min(240, 140 + Math.round(y * 0.12) + seam + grain));
+        data[p + 1] = Math.max(20, Math.min(240, 144 + Math.round(y * 0.1) + seam + grain));
+        data[p + 2] = Math.max(20, Math.min(240, 150 + Math.round(x * 0.08) + seam + grain));
+        data[p + 3] = 255;
+      }
+    }
+    return data;
+  };
+
+  const makeCase = (
+    id: string,
+    taskKind: PilotTaskKind,
+    isCleanSham: boolean,
+    seed: number,
+  ): PilotCase => {
+    const truthData = makeBase(seed);
+    const sourceData = truthData.slice();
+    const authorized = new Uint8Array(width * height);
+    const protectedMask = new Uint8Array(width * height);
+    const defectMask = new Uint8Array(width * height);
+
+    for (let y = 96; y < 160; y += 1) {
+      for (let x = 96; x < 160; x += 1) {
+        const idx = y * width + x;
+        const isProtectedRivet = (x - 156) * (x - 156) + (y - 128) * (y - 128) <= 25;
+        if (isProtectedRivet) {
+          protectedMask[idx] = 255;
+          const p = idx * 4;
+          truthData[p] = 220;
+          truthData[p + 1] = 35;
+          truthData[p + 2] = 30;
+          sourceData[p] = 220;
+          sourceData[p + 1] = 35;
+          sourceData[p + 2] = 30;
+          continue;
+        }
+        authorized[idx] = 255;
+        if (!isCleanSham && x >= 104 && x < 148 && y >= 108 && y < 148) {
+          defectMask[idx] = 255;
+          const p = idx * 4;
+          sourceData[p] = 215;
+          sourceData[p + 1] = 42;
+          sourceData[p + 2] = 38;
+        }
+      }
+    }
+    const source: Raster = { width, height, data: sourceData };
+    return {
+      id,
+      bank: 'smoke',
+      family: isCleanSham ? 'clean-sham' : `smoke-${taskKind}`,
+      taskKind,
+      isCleanSham,
+      promptDetail: `Offline smoke ${taskKind} verification.`,
+      source,
+      incumbent: { width, height, data: sourceData.slice() },
+      truth: { width, height, data: truthData },
+      authorized,
+      protectedMask,
+      defectMask,
+      nativeSourceSize: [4000, 3000],
+      landmarks: [],
+    };
+  };
+
+  return [
+    makeCase('smoke-remove-0', 'remove', false, 1),
+    makeCase('smoke-replace-0', 'replace', false, 2),
+    makeCase('smoke-add-0', 'add', false, 3),
+    makeCase('smoke-repair-0', 'repair', false, 4),
+    makeCase('smoke-clean-sham-0', 'repair', true, 5),
+  ];
+}
+
+function shouldEscalateCase(pilotCase: PilotCase): boolean {
+  if (pilotCase.isCleanSham) return false;
+  return pilotCase.defectMask.some(Boolean);
+}
+
+async function invokeSingleCallViaAiKeys(
+  provider: PilotProvider,
+  payload: SingleCallPayload,
+): Promise<SingleCallReply> {
+  const scriptPath = fileURLToPath(import.meta.url);
+  const spec = buildAiKeysCommand(provider, scriptPath);
+  const env = sanitizedOrchestratorEnv(process.env);
+  const child = execFile(spec.executable, [...spec.args], {
+    env,
+    timeout: 110_000,
+    maxBuffer: 48 * 1024 * 1024,
+  });
+  child.child.stdin?.end(JSON.stringify(payload));
+  const { stdout } = await child;
+  const parsed = JSON.parse(stdout.trim()) as SingleCallReply;
+  if (!isRecord(parsed) || typeof parsed.ok !== 'boolean' || typeof parsed.chargedMicros !== 'number') {
+    throw new Error('Single-call ai-keys worker returned an invalid envelope.');
+  }
+  return parsed;
+}
+
+/** Runs strictly inside the ai-keys wrapped child process; reads only the injected env key and never prints it. */
+async function runInternalSingleCall(): Promise<void> {
+  if (process.env[AI_KEYS_WRAPPED_ENV] !== '1') {
+    throw new Error('Internal single-call mode must be launched through the ai-keys pilot wrapper.');
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as SingleCallPayload;
+  const reply = await executeSingleProviderRequest(payload);
+  process.stdout.write(`${JSON.stringify(reply)}\n`);
+}
+
+async function executeSingleProviderRequest(payload: SingleCallPayload): Promise<SingleCallReply> {
+  if (payload.provider === 'gemini') {
+    const key = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
+    if (!key) {
+      return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', fatalBillingOrAuth: true, errorReason: 'missing-gemini-key' };
+    }
+    const body = JSON.stringify({
+      model: payload.model,
+      input: [
+        { type: 'text', text: payload.prompt },
+        { type: 'image', mime_type: 'image/png', data: payload.sourcePngBase64 },
+        { type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' },
+        { type: 'image', mime_type: 'image/png', data: payload.maskPngBase64 },
+      ],
+      store: false,
+      tools: [],
+      generation_config: {
+        max_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+        thinking_level: 'minimal',
+        tool_choice: 'none',
+      },
+      response_format: {
+        type: 'image',
+        mime_type: 'image/jpeg',
+        aspect_ratio: payload.ratio,
+        image_size: payload.imageSize,
+      },
+    });
+    const response = await fetch(GEMINI_INTERACTIONS_URL, {
+      method: 'POST',
+      headers: {
+        'x-goog-api-key': key,
+        'Content-Type': 'application/json',
+        'Api-Revision': GEMINI_API_REVISION,
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(90_000),
+      body,
+    });
+    const text = await response.text();
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(text) as unknown; } catch { parsed = null; }
+    if (!response.ok) {
+      const fatal = response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429;
+      return {
+        ok: false,
+        chargedMicros: 0,
+        costStatus: 'no-charge-reported',
+        fatalBillingOrAuth: fatal,
+        errorReason: `gemini-http-${String(response.status)}`,
+      };
+    }
+    const usage = isRecord(parsed) ? parsed.usage : undefined;
+    const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
+    const quote = geminiRegionalLowCostBound(payload.model, payload.carrierWidth, payload.carrierHeight, Buffer.byteLength(payload.prompt, 'utf8')) ?? 150_000;
+    const chargedMicros = actual ? actual.chargedMicros : quote;
+    const costStatus = actual ? 'actual' : 'upper-bound';
+    if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
+      return { ok: false, chargedMicros, costStatus, errorReason: 'gemini-invalid-envelope' };
+    }
+    for (const step of parsed.steps) {
+      if (!isRecord(step) || step.type !== 'model_output' || !Array.isArray(step.content)) continue;
+      for (const item of step.content) {
+        if (isRecord(item) && item.type === 'image' && item.mime_type === 'image/jpeg' && typeof item.data === 'string') {
+          return { ok: true, mimeType: 'image/jpeg', imageBase64: item.data, chargedMicros, costStatus };
+        }
+      }
+    }
+    return { ok: false, chargedMicros, costStatus, errorReason: 'gemini-missing-image' };
+  }
+
+  const key = (process.env.OPENAI_API_KEY ?? '').trim();
+  if (!key) {
+    return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', fatalBillingOrAuth: true, errorReason: 'missing-openai-key' };
+  }
+  const form = new FormData();
+  form.set('model', payload.model);
+  form.set('prompt', payload.prompt);
+  form.set('n', '1');
+  form.set('output_format', 'png');
+  form.set('size', `${payload.carrierWidth}x${payload.carrierHeight}`);
+  form.set('quality', payload.quality);
+  const srcBytes = Buffer.from(payload.sourcePngBase64, 'base64');
+  const mskBytes = Buffer.from(payload.maskPngBase64, 'base64');
+  form.append('image[]', new Blob([srcBytes], { type: 'image/png' }), 'source.png');
+  form.set('mask', new Blob([mskBytes], { type: 'image/png' }), 'mask.png');
+  const response = await fetch(OPENAI_IMAGE_EDITS_URL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}` },
+    redirect: 'error',
+    signal: AbortSignal.timeout(90_000),
+    body: form,
+  });
+  const text = await response.text();
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(text) as unknown; } catch { parsed = null; }
+  if (!response.ok) {
+    const fatal = response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429;
+    return {
+      ok: false,
+      chargedMicros: 0,
+      costStatus: 'no-charge-reported',
+      fatalBillingOrAuth: fatal,
+      errorReason: `openai-http-${String(response.status)}`,
+    };
+  }
+  const rawUsage = isRecord(parsed) ? parsed.usage : undefined;
+  const usage = openAIImageUsage(rawUsage, { width: payload.carrierWidth, height: payload.carrierHeight, count: 1, partialImages: 0, model: payload.model });
+  const actual = usage ? openAIImageActualCost(payload.model, usage) : null;
+  const chargedMicros = actual ?? 120_000;
+  const costStatus = actual !== null ? 'actual' : 'upper-bound';
+  if (isRecord(parsed) && Array.isArray(parsed.data) && isRecord(parsed.data[0]) && typeof parsed.data[0].b64_json === 'string') {
+    return { ok: true, mimeType: 'image/png', imageBase64: parsed.data[0].b64_json, chargedMicros, costStatus };
+  }
+  return { ok: false, chargedMicros, costStatus, errorReason: 'openai-missing-image' };
+}
+
+export interface PilotCaseReceipt {
+  readonly id: string;
+  readonly bank: PilotBankName;
+  readonly family: string;
+  readonly taskKind: PilotTaskKind;
+  readonly isCleanSham: boolean;
+  readonly status: 'skipped-clean' | 'dry-run-ok' | 'live-ok' | 'guard-rejected' | 'refused-budget-or-stop' | 'provider-failed';
+  readonly prompt: string;
+  readonly callsMade: number;
+  readonly quotedMicros: number;
+  readonly settledMicros: number;
+  readonly cropRect: PixelRect | null;
+  readonly carrierSize: readonly [number, number] | null;
+  readonly metrics: Omit<CoreFlowReturnMetrics, 'finalRaster'> | null;
+  readonly outputSha256: string;
+}
+
+export interface PilotRunReceipt {
+  readonly mode: 'dry-run' | 'live';
+  readonly provider: PilotProvider;
+  readonly model: string;
+  readonly spend: SpendLedgerSnapshot;
+  readonly pathGuard: PathGuardCounters;
+  readonly executionCounters: Readonly<{
+    totalCases: number;
+    escalatedCases: number;
+    cleanShamSkipped: number;
+    footprintCompleted: number;
+    b13Blended: number;
+    hallucinationChecked: number;
+    pixelLockVerified: number;
+  }>;
+  readonly cases: readonly PilotCaseReceipt[];
+}
+
+export async function runPilot(
+  options: PilotCliOptions,
+  injectedCases?: readonly PilotCase[],
+): Promise<PilotRunReceipt> {
+  const pathGuard = createPathGuard();
+  const ledger = new PilotSpendLedger(options.spendCapMicros);
+
+  const cases: PilotCase[] = injectedCases ? [...injectedCases] : [];
+  if (!injectedCases) {
+    if (options.smokeOffline) {
+      cases.push(...buildOfflineSmokeCases());
+    } else {
+      if (options.redBankDir) cases.push(...await loadRedArtworkPilotCases(options.redBankDir, pathGuard));
+      if (options.insertionBankDir) cases.push(...await loadInsertionBankPilotCases(options.insertionBankDir, pathGuard));
+      if (options.damageBankDir) cases.push(...await loadDamageBankPilotCases(options.damageBankDir, pathGuard));
+    }
+  }
+  const activeCases = options.maxCases !== null ? cases.slice(0, options.maxCases) : cases;
+  if (activeCases.length === 0) {
+    throw new Error('No pilot cases matched the registered 20-case cohort in the provided bank directories.');
+  }
+
+  let outDirResolved: string | null = null;
+  if (options.outDir) {
+    outDirResolved = await pathGuard.resolveDevPath(options.outDir, true);
+    await mkdir(outDirResolved, { recursive: false });
+  }
+
+  const counters = {
+    totalCases: activeCases.length,
+    escalatedCases: 0,
+    cleanShamSkipped: 0,
+    footprintCompleted: 0,
+    b13Blended: 0,
+    hallucinationChecked: 0,
+    pixelLockVerified: 0,
+  };
+  const receipts: PilotCaseReceipt[] = [];
+
+  for (const pilotCase of activeCases) {
+    const prompt = buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
+    if (!shouldEscalateCase(pilotCase)) {
+      counters.cleanShamSkipped += 1;
+      receipts.push({
+        id: pilotCase.id,
+        bank: pilotCase.bank,
+        family: pilotCase.family,
+        taskKind: pilotCase.taskKind,
+        isCleanSham: pilotCase.isCleanSham,
+        status: 'skipped-clean',
+        prompt,
+        callsMade: 0,
+        quotedMicros: 0,
+        settledMicros: 0,
+        cropRect: null,
+        carrierSize: null,
+        metrics: null,
+        outputSha256: sha256Hex(pilotCase.incumbent.data),
+      });
+      continue;
+    }
+
+    const permission = Uint8Array.from(pilotCase.authorized, (value, index) => (
+      value > 0 && !pilotCase.protectedMask[index] ? 255 : 0
+    ));
+    const fittedMark = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : permission;
+    const footprint = completePaidMarkFootprint({
+      width: pilotCase.source.width,
+      height: pilotCase.source.height,
+      fittedMark,
+      source: pilotCase.source.data,
+      permission,
+      protectedPixels: pilotCase.protectedMask,
+    });
+    counters.footprintCompleted += 1;
+    const completedAlpha = footprint.alpha;
+
+    const plan = preparePilotCarrier(pilotCase, completedAlpha, options.provider, options.model, prompt);
+    if (!plan) {
+      receipts.push({
+        id: pilotCase.id,
+        bank: pilotCase.bank,
+        family: pilotCase.family,
+        taskKind: pilotCase.taskKind,
+        isCleanSham: pilotCase.isCleanSham,
+        status: 'guard-rejected',
+        prompt,
+        callsMade: 0,
+        quotedMicros: 0,
+        settledMicros: 0,
+        cropRect: null,
+        carrierSize: null,
+        metrics: null,
+        outputSha256: sha256Hex(pilotCase.incumbent.data),
+      });
+      continue;
+    }
+
+    const reservation = ledger.reserve(plan.quoteMicros);
+    if (!reservation.ok) {
+      receipts.push({
+        id: pilotCase.id,
+        bank: pilotCase.bank,
+        family: pilotCase.family,
+        taskKind: pilotCase.taskKind,
+        isCleanSham: pilotCase.isCleanSham,
+        status: 'refused-budget-or-stop',
+        prompt,
+        callsMade: 0,
+        quotedMicros: plan.quoteMicros,
+        settledMicros: 0,
+        cropRect: plan.focus ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height } : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height },
+        carrierSize: [plan.carrierWidth, plan.carrierHeight],
+        metrics: null,
+        outputSha256: sha256Hex(pilotCase.incumbent.data),
+      });
+      continue;
+    }
+
+    counters.escalatedCases += 1;
+    let settledMicros = 0;
+    let carrierRgba: Uint8Array;
+
+    if (options.mode === 'dry-run') {
+      ledger.settle(reservation.id, 0);
+      carrierRgba = dryRunCarrierCandidate(pilotCase, plan);
+    } else {
+      const preparedSource = prepareGeminiFullFrame(plan.cropSource, plan.mapping);
+      const preparedMask = options.provider === 'gemini'
+        ? prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping)
+        : externalOpenAIMask(prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping), plan.carrierWidth, plan.carrierHeight);
+      const reply = await invokeSingleCallViaAiKeys(options.provider, {
+        provider: options.provider,
+        model: options.model,
+        prompt,
+        sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
+        maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
+        carrierWidth: plan.carrierWidth,
+        carrierHeight: plan.carrierHeight,
+        ratio: plan.ratio,
+        imageSize: '1K',
+        quality: 'high',
+      });
+      settledMicros = reply.chargedMicros;
+      ledger.settle(reservation.id, settledMicros);
+      if (!reply.ok || !reply.imageBase64) {
+        if (reply.fatalBillingOrAuth) ledger.recordProviderFatal(reply.errorReason ?? 'provider-fatal');
+        ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
+        receipts.push({
+          id: pilotCase.id,
+          bank: pilotCase.bank,
+          family: pilotCase.family,
+          taskKind: pilotCase.taskKind,
+          isCleanSham: pilotCase.isCleanSham,
+          status: 'provider-failed',
+          prompt,
+          callsMade: 1,
+          quotedMicros: plan.quoteMicros,
+          settledMicros,
+          cropRect: plan.focus ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height } : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height },
+          carrierSize: [plan.carrierWidth, plan.carrierHeight],
+          metrics: null,
+          outputSha256: sha256Hex(pilotCase.incumbent.data),
+        });
+        continue;
+      }
+      const rawBytes = Buffer.from(reply.imageBase64, 'base64');
+      carrierRgba = reply.mimeType === 'image/jpeg'
+        ? await decodeGeminiJpeg(rawBytes, plan.carrierWidth, plan.carrierHeight, new AbortController().signal, '1K')
+        : (await decodePngPixels(rawBytes)).data;
+    }
+
+    const result = applyCoreFlowReturnPipeline({
+      pilotCase,
+      completedAlpha,
+      plan,
+      carrierCandidateRgba: carrierRgba,
+      prompt,
+    });
+    counters.b13Blended += 1;
+    counters.hallucinationChecked += 1;
+    counters.pixelLockVerified += 1;
+
+    const collateralViolation = result.outsideAuthorizedMaxDelta > 0 || result.alphaDeltaMax > 0;
+    const improved = result.localMae !== null && result.paidFinalMae !== null
+      ? result.paidFinalMae < result.localMae
+      : result.rejectedReason === null;
+    ledger.recordEscalationOutcome({
+      collateralViolation,
+      transportOrGuardFailed: result.rejectedReason !== null,
+      improvedOverIncumbent: improved,
+    });
+
+    const { finalRaster, ...metricsOnly } = result;
+    receipts.push({
+      id: pilotCase.id,
+      bank: pilotCase.bank,
+      family: pilotCase.family,
+      taskKind: pilotCase.taskKind,
+      isCleanSham: pilotCase.isCleanSham,
+      status: result.rejectedReason !== null ? 'guard-rejected' : options.mode === 'dry-run' ? 'dry-run-ok' : 'live-ok',
+      prompt,
+      callsMade: 1,
+      quotedMicros: plan.quoteMicros,
+      settledMicros,
+      cropRect: plan.focus ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height } : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height },
+      carrierSize: [plan.carrierWidth, plan.carrierHeight],
+      metrics: metricsOnly,
+      outputSha256: sha256Hex(finalRaster.data),
+    });
+  }
+
+  const receipt: PilotRunReceipt = Object.freeze({
+    mode: options.mode === 'live' ? 'live' : 'dry-run',
+    provider: options.provider,
+    model: options.model,
+    spend: ledger.snapshot(),
+    pathGuard: { ...pathGuard.counters },
+    executionCounters: Object.freeze(counters),
+    cases: Object.freeze(receipts),
+  });
+
+  if (outDirResolved) {
+    await writeFile(join(outDirResolved, 'pilot-receipt.json'), `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
+  }
+  return receipt;
+}
+
+async function main(argv: readonly string[]): Promise<void> {
+  const options = parsePilotCliArgs(argv);
+  if (options.mode === 'internal-single-call') {
+    await runInternalSingleCall();
+    return;
+  }
+  const receipt = await runPilot(options);
+  const summary = {
+    mode: receipt.mode,
+    provider: receipt.provider,
+    model: receipt.model,
+    totalCases: receipt.executionCounters.totalCases,
+    escalatedCases: receipt.executionCounters.escalatedCases,
+    cleanShamSkipped: receipt.executionCounters.cleanShamSkipped,
+    b13Blended: receipt.executionCounters.b13Blended,
+    pixelLockVerified: receipt.executionCounters.pixelLockVerified,
+    settledMicros: receipt.spend.settledMicros,
+    spendCapMicros: receipt.spend.spendCapMicros,
+    earlyStopReason: receipt.spend.earlyStopReason,
+    pathGuard: receipt.pathGuard,
+  };
+  process.stdout.write(`${JSON.stringify(summary)}\n`);
+}
+
+function directCliArgs(): readonly string[] | null {
+  if (process.env.VITEST) return null;
+  const selfPath = fileURLToPath(import.meta.url);
+  const index = process.argv.findIndex((entry, pos) => pos >= 1 && !entry.startsWith('-') && resolve(entry) === selfPath);
+  if (index < 1) return null;
+  const rest = process.argv.slice(index + 1);
+  return rest[0] === '--' ? rest.slice(1) : rest;
+}
+
+const cliArgs = directCliArgs();
+if (cliArgs !== null) {
+  main(cliArgs).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : 'Pilot execution failed.';
+    process.stderr.write(`${message}\n`);
+    process.exitCode = 2;
+  });
+}
