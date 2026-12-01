@@ -166,7 +166,7 @@ class DonorInpaintTest(unittest.TestCase):
         mask[22:89, 24:137] = True
         truth = source.copy()
         source[mask, :3] = (20, 180, 90)
-        source[40:44, 138:140, :3] = (20, 180, 90)
+        source[40:44, 137:139, :3] = (20, 180, 90)
         source[54:58, 137:139, 3] = 128
 
         control = donor_inpaint(source, mask)
