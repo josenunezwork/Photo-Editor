@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "46c2386601b7567ef5e51b63d71f11eaaf5118de",
-  "editorRevision": "46c2386601b7567ef5e51b63d71f11eaaf5118de",
+  "qualifiedBase": "b3dba14c501fdd395a56f99afcafbd74a269c249",
+  "editorRevision": "b3dba14c501fdd395a56f99afcafbd74a269c249",
   "files": [
     {
       "path": "index.html",
@@ -5836,13 +5836,18 @@
     },
     {
       "path": "src/lib/automation/generalImage/nativeMarkGrounding.ts",
-      "sha256": "c2768ef4de98d61cf26cba4036254e85d53ffd2f5587b3519a9e9c39d90aaf0e",
-      "bytes": 5777
+      "sha256": "a4865cbfc7c8935e92a2c4a5630ff209b9e8c5b7116f2fe4c233afb2c3afca78",
+      "bytes": 6105
     },
     {
       "path": "src/lib/automation/generalImage/nativeMaskReplay.ts",
       "sha256": "639274f851001791a1b6493e860c5ed073c8097f40c233e0478830afddf74cee",
       "bytes": 1716
+    },
+    {
+      "path": "src/lib/automation/generalImage/neutralOverlayGrounding.ts",
+      "sha256": "64ec7781349e0257224fdc20ef57c4296e66c72ae9f7ee3112e4971760fc33e7",
+      "bytes": 6421
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
@@ -6171,8 +6176,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "8aa6da810062f57148114dc40bb9c6d78b8fead145389742c6ef36cd52dc46c7",
-      "bytes": 136204
+      "sha256": "02bf8ff287194c9fd7248cbd807fafbed547f8ec731be70f8cd961b5c55b248f",
+      "bytes": 139484
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
