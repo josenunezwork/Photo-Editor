@@ -9,7 +9,7 @@ interface Point {
 interface FluxWitness {
   readonly weight: number;
   readonly exterior: readonly [Rgb, Rgb];
-  readonly interior: readonly [Point, Point];
+  readonly interior: readonly (readonly [Point, Point])[];
 }
 
 const MIN_WITNESSES = 6;
@@ -20,6 +20,7 @@ const TRACE_DEPTH = 3.5;
 const GRADIENT_RADIUS = 2;
 const MIN_EDGE = 12;
 const MIN_ENTRY_ALIGNMENT = 0.35;
+const TRANSVERSE_SAMPLE_OFFSETS = [0, -0.75, 0.75];
 const INWARD_AXES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 function sampleRgb(raster: Raster, { x, y }: Point, admits?: (x: number, y: number) => boolean): Rgb | null {
@@ -59,6 +60,7 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
     && data[(y * width + x) * 4 + 3] === 255;
   const exterior = (x: number, y: number) => coverage(x, y) === 0
     && (!admitsEdgeWrites || sampleResolvedMatteBuffer(band, roi, x, y, width, height) === 0);
+  const clean = (x: number, y: number) => opaque(x, y) && exterior(x, y);
   const interior = (x: number, y: number) => coverage(x, y) >= 128 && opaque(x, y);
   const onRay = (x: number, y: number) => interior(Math.round(x), Math.round(y));
   const witnesses: FluxWitness[] = [];
@@ -68,8 +70,7 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
     // an edge obscured by matte feathering, while each face contributes only once.
     for (let distance = 2; distance <= 5; distance++) {
       const ex = x - dx * distance, ey = y - dy * distance;
-      if (!opaque(ex, ey) || !exterior(ex, ey)) continue;
-      const clean = (px: number, py: number) => opaque(px, py) && exterior(px, py);
+      if (!clean(ex, ey)) continue;
       if (!clean(ex - 1, ey) || !clean(ex + 1, ey) || !clean(ex, ey - 1) || !clean(ex, ey + 1)) continue;
       const localX = lumaAt(before, ex + 1, ey) - lumaAt(before, ex - 1, ey);
       const localY = lumaAt(before, ex, ey + 1) - lumaAt(before, ex, ey - 1);
@@ -102,9 +103,12 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
       let step = entry + 0.5;
       while (step <= depth && onRay(ex + tx * step, ey + ty * step)) step += 0.5;
       if (step <= depth) continue;
-      const inside = flanks(ex + tx * depth, ey + ty * depth, nx, ny);
-      if (!sampleRgb(before, inside[0], interior) || !sampleRgb(before, inside[1], interior)) continue;
-      witnesses.push({ weight: weight / span, exterior: [left, right], interior: inside });
+      const inside = TRANSVERSE_SAMPLE_OFFSETS.map(offset =>
+        flanks(ex + tx * depth + nx * offset, ey + ty * depth + ny * offset, nx, ny));
+      if (!sampleRgb(before, inside[0]![0], interior) || !sampleRgb(before, inside[0]![1], interior)) continue;
+      // Subpixel flank probes absorb the phase uncertainty from projecting a pixel-grid gradient.
+      const valid = inside.filter(([a, b], i) => i === 0 || (sampleRgb(before, a, interior) && sampleRgb(before, b, interior)));
+      witnesses.push({ weight: weight / span, exterior: [left, right], interior: valid });
       return;
     }
   };
@@ -133,19 +137,20 @@ export function boundaryFluxPenalty(after: Raster, witnesses: readonly FluxWitne
   if (witnesses.length < MIN_WITNESSES) return 0;
   let total = 0, weight = 0;
   for (const witness of witnesses) {
-    const left = sampleRgb(after, witness.interior[0]), right = sampleRgb(after, witness.interior[1]);
     weight += witness.weight;
-    if (!left || !right) {
-      total += witness.weight * 255;
-      continue;
-    }
     const [outsideLeft, outsideRight] = witness.exterior;
-    let error = 0;
-    for (let channel = 0; channel < 3; channel++) {
-      const l = left[channel]! - outsideLeft[channel]!, r = right[channel]! - outsideRight[channel]!;
-      error += (Math.abs(l) + Math.abs(r)) / 2 + Math.abs(r - l);
+    let best = 255;
+    for (const [insideLeft, insideRight] of witness.interior) {
+      const left = sampleRgb(after, insideLeft), right = sampleRgb(after, insideRight);
+      if (!left || !right) continue;
+      let error = 0;
+      for (let channel = 0; channel < 3; channel++) {
+        const l = left[channel]! - outsideLeft[channel]!, r = right[channel]! - outsideRight[channel]!;
+        error += (Math.abs(l) + Math.abs(r)) / 2 + Math.abs(r - l);
+      }
+      best = Math.min(best, error / 6);
     }
-    total += witness.weight * (error / 6);
+    total += witness.weight * best;
   }
   return weight ? Math.min(1.5, total / weight / 22) * 0.55 : 0;
 }
