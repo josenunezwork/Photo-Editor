@@ -15,6 +15,7 @@ import { resolveLocalRemovalWorker, startCatalogueWorker } from '../cohortMaskIO
 const { values } = parseArgs({ options: {
   bank: { type: 'string' }, image: { type: 'string' }, out: { type: 'string' },
   neighbours: { type: 'boolean' }, saved: { type: 'boolean' }, only: { type: 'string' }, artwork: { type: 'string' },
+  'continue-edges': { type: 'boolean' },
   'timeout-seconds': { type: 'string', default: '300' },
 } });
 if (!values.bank || !values.image || !values.out) throw new Error('Supply a development bank, local image and new output directory.');
@@ -81,7 +82,8 @@ async function replayRow(row: typeof manifest[number]) {
         }
       },
     };
-    return runCatalogueRemoval(item, directory, worker, ground, support, AbortSignal.timeout(timeoutSeconds * 1000));
+    return runCatalogueRemoval(item, directory, worker, ground, support, AbortSignal.timeout(timeoutSeconds * 1000),
+      values['continue-edges'] === true && arm === 'cohort');
   }
   if (values.neighbours) {
     if (!fitted) throw new Error('Red-print case abstained before substitution.');
@@ -114,6 +116,9 @@ async function replayRow(row: typeof manifest[number]) {
         : await replay(arm, arm === 'cohort' && fitted ? unpackCohortSupport(fitted) : undefined);
       sandbox.assertHealthy();
       await writePngRgba(await developmentPath(join(out, `${item.id}-${arm}.png`), true), attempt?.result ?? native);
+      if (attempt?.reference) {
+        await writePngRgba(await developmentPath(join(out, `${item.id}-${arm}-before.png`), true), attempt.reference);
+      }
       arms.push({ arm, stats: attempt?.stats ?? { refusal: row.mask.reason } });
     }
     return { id: item.id, registration: row.mask, arms };
