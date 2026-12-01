@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
   pickObjectAtPoint,
   rasterizeRoughBrushStroke,
   type AskAreaPoint,
-  type CutoutResult,
+  type PickObjectAtPointOptions,
 } from './askAreaSegmentation';
 import {
   cancelAskAreaPendingRequest,
@@ -66,10 +67,7 @@ export interface AskAreaCanvasOverlayProps {
   readonly suppressed?: boolean;
   readonly sampleMergedPixels?: ((maxEdge?: number) => PixelBuffer | null) | undefined;
   readonly composerRef?: RefObject<HTMLTextAreaElement | null>;
-  readonly computeCutout?: (
-    source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
-    signal: AbortSignal,
-  ) => Promise<CutoutResult | null>;
+  readonly computeCutout?: PickObjectAtPointOptions['computeCutout'];
 }
 
 /**
@@ -246,7 +244,9 @@ export function AskAreaCanvasOverlay({
       }
       const sample = sampleMergedPixels?.(1024) ?? null;
       // A one-click subject confirmation (subject or background replacement) never applies the rough disc.
-      const confirmingSubject = getAskAreaRawState().pendingRequest?.mode === 'point';
+      const pendingConfirm = getAskAreaRawState().pendingRequest;
+      const confirmingSubject = pendingConfirm?.mode === 'point';
+      const excludePeople = confirmingSubject && readSubjectCorrectionV1(pendingConfirm.text)?.excludesPerson === true;
       if (!sample && confirmingSubject) {
         refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
         return;
@@ -282,9 +282,10 @@ export function AskAreaCanvasOverlay({
         signal: abort.signal,
         ...(computeCutout ? { computeCutout } : {}),
         ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : {}),
+        ...(excludePeople ? { excludePeople } : {}),
       })
         .then((mask) => {
-          if (abort.signal.aborted) return;
+          if (abort.signal.aborted || getAskAreaRawState().pendingRequest !== pendingConfirm) return;
           const liveDoc = useEditorStore.getState().document;
           if (
             mask

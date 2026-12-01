@@ -749,7 +749,7 @@ describe('Ask controlled continuity and admission', () => {
     // The exact frame for this same draft is the flip: label off, checked stage, Keep offered.
     rendered.rerender(<AskExperience {...input} view={checked} />);
     expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
-    expect(screen.getByText(ASK_COPY.checkedDraft)).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.fullSizeDraft)).not.toBeNull();
     expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
     expect(input.onKeep).not.toHaveBeenCalled();
   });
@@ -1467,6 +1467,28 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
   });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.pointSubjectOnPhoto }));
   expect(getAskAreaRawState().toolMode).toBe('point');
+});
+
+it('arms one-click Point mode for a correction that names the subject to keep', () => {
+  act(() => {
+    resetAskAreaState();
+  });
+  const words = 'No, keep the lockers, not the woman';
+  const base = creativeAssignmentViewFixtureV1();
+  const clause = { ...base.brief!.clauses[0]!, wording: words, support: 'needs-target' as const };
+  const view = {
+    ...base,
+    brief: { ...base.brief!, clauses: [clause] },
+    refusal: null,
+    reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the lockers') },
+  };
+  render(<AskExperience {...props({ view, messages: [{ id: 'one', role: 'user', text: words }], onConnectEngine: vi.fn() })} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the lockers'));
+  expect(getAskAreaRawState().toolMode).toBe('point');
+  expect(getAskAreaRawState().pendingRequest).toMatchObject({ text: words, mode: 'point' });
+  act(() => {
+    cancelAskAreaPendingRequest();
+  });
 });
 
 it('keeps background starters reachable as plain buttons before thumbnails arrive, fills thumbnails on arrival, shows progress with Stop when chosen early, and explains no-subject with aria-disabled', () => {

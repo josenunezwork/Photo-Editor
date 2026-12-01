@@ -1,15 +1,10 @@
-import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import type { IsolatePointedObjectOptions } from '@/ui/projects/marketplace-batch-lazy/pointObjectCutout';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 
 export interface AskAreaPoint {
   readonly x: number;
   readonly y: number;
-}
-
-export interface CutoutResult {
-  readonly alpha: Uint8Array;
-  readonly method: SubjectCutoutMethod;
 }
 
 export interface PickObjectAtPointOptions {
@@ -20,15 +15,13 @@ export interface PickObjectAtPointOptions {
   readonly docY: number;
   readonly documentId: string;
   readonly signal: AbortSignal;
-  readonly computeCutout?: (
-    source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
-    signal: AbortSignal,
-  ) => Promise<CutoutResult | null>;
+  readonly computeCutout?: IsolatePointedObjectOptions['computeCutout'];
   /**
    * When set, a click that found no object is refused (null) instead of falling back to a rough disc,
    * and this is called so the caller can say so.
    */
   readonly onFallbackRefused?: () => void;
+  readonly excludePeople?: boolean;
 }
 
 function defaultFeatherRadius(width: number, height: number): number {

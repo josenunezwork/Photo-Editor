@@ -155,7 +155,10 @@ it('keeps a compound native draft available when a logo step requires a separate
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
-  it('binds replacement refinement separately when a prior background draft has the same preview mask', async () => {
+  it.each([
+    'No, keep the lockers, not the woman',
+    'The lockers are the product, put them on white instead',
+  ])('binds replacement refinement separately and retargets a corrected subject (%s)', async correction => {
     const f = fixture(60, 40);
     const source = { ...f.adapter.getSource(), sourceTier: 'S1' as const };
     f.adapter.getSource = () => source;
@@ -194,6 +197,32 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(regions[1]!.maskDigest).toBe(regions[0]!.maskDigest);
     const latest = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
     expect(latest.forKeep).toEqual(expect.any(Function));
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+
+    const { width, height } = f.document;
+    const previousMark = new Float32Array(width * height);
+    for (let y = 8; y < 20; y++) previousMark.fill(1, y * width + 39, y * width + 54);
+    const markBinding = { documentId: f.document.id, revision: f.document.revision, width, height };
+    setAskMarkedArea(markBinding, previousMark);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(send(correction).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      expect(f.session.client.getView().reply).toMatchObject({ kind: 'hint', reason: 'needs-area' });
+      expect(regions).toHaveLength(2);
+    }
+
+    const marked = new Float32Array(width * height);
+    for (let y = 5; y < 30; y++) marked.fill(1, y * width + 5, y * width + 31);
+    setAskMarkedArea(markBinding, marked);
+    expect(send(correction).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'color-fill', scope: { kind: 'region', regionId: 'background-region-2' } }),
+    ]));
+    const binding = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[2]![0];
+    expect(binding.alpha8[10 * width + 10]).toBe(0);
+    expect(binding.alpha8[0]).toBe(255);
+    expect(await binding.forKeep!(new AbortController().signal)).toEqual(binding.alpha8);
+    expect(useEditorStore.getState().document).toBe(f.document);
   });
 
   it.each([false, true])('darkens the background around separately protected lettering, marked = %s', async marked => {
