@@ -48,6 +48,14 @@ describe('inspectInitialLocalSubmissionV1', () => {
     })).toEqual({ kind: 'subject-background' });
   });
 
+  it('admits the photo before asking which subject to keep on a first-turn replacement', () => {
+    expect(inspectInitialLocalSubmissionV1({
+      text: 'The handbag is the product, put it on white instead',
+      document: createBlankDocument(4000, 3000, 'Shop photo'),
+      photoStatistics: null,
+    })).toEqual({ kind: 'admit-first' });
+  });
+
   // The reproduction's everyday wording: each stopped at a question, opened the engine, or darkened the white backdrop.
   it.each(['make the mailbox navy blue', 'change the mailbox colour to navy', 'make the lockers navy', 'turn the mailbox navy',
     'paint the mailbox navy', 'make the locker darker', 'make the product darker', 'darken the locker', 'darken the product', 'darken the subject'])(

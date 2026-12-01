@@ -666,28 +666,31 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       let targets = readSubjectBackgroundRequest(subjectRequest.text, request.attempt.origin, request.attempt.source);
       const palette = !targets && request.attempt.origin === 'local' && stepOffset === undefined && request.currentDraft
         ? readSubjectRecolorFollowUp(request.text) : null;
-      let recolorRevision: { request: SubjectRecolorRequest; region: CreativeAssignmentRegionV1 } | null = null;
+      let recolorRevision: { request: SubjectRecolorRequest; region: CreativeAssignmentRegionV1; amountPermille?: number } | null = null;
       if (palette) {
         const draft = request.currentDraft!;
-        const paletteTreatment = (region: CreativeAssignmentRegionV1) => {
+        const paletteOperation = (region: CreativeAssignmentRegionV1) => {
           const operation = request.graph.operations.find(op => (op.kind === 'color-range' || op.kind === 'recolor')
             && op.scope.kind === 'region' && op.scope.regionId === region.regionId);
-          return operation?.kind === 'color-range' || operation?.kind === 'recolor' ? operation.kind : undefined;
+          return operation?.kind === 'color-range' || operation?.kind === 'recolor' ? operation : undefined;
         };
         const regions = request.graph.regions.filter(region => subjectRecolors.has(region.acceptanceId)
           && draft.graph.regions.some(previous => previous.acceptanceId === region.acceptanceId)
-          && paletteTreatment(region));
+          && paletteOperation(region));
         if (regions.length > 1) return refused('needs-clarification');
         const region = regions[0];
-        if (region) {
+        const previous = region ? paletteOperation(region) : undefined;
+        if (region && previous) {
           // Each treatment builds a different matte. Palette steering reuses the admitted treatment and checks its digest.
-          const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette, treatment: paletteTreatment(region) };
-          recolorRevision = { request: recolor, region };
+          const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette, treatment: previous.kind };
+          recolorRevision = { request: recolor, region,
+            ...(previous.kind === 'recolor' ? { amountPermille: previous.amountPermille } : {}) };
           targets = [{ target: 'subject', operations: [], recolor }];
         }
       }
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
       const namesMaskedTarget = correctedWording !== null || targets?.some(target => target.recolor
+        || target.target === 'background' && target.operations.some(operation => operation.kind === 'color-fill')
         || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
           && !/\bthem\b/iu.test(request.text));
       if (hasMarkedAskArea && !namesMaskedTarget && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
@@ -1026,11 +1029,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         let studioLightBackground = false;
         let nearWhiteBackground = false;
         const replacementIntent = request.attempt.origin === 'local' ? readBackgroundReplacementRequestV1(subjectRequest.text) : null;
-        if ((targets.length > 1 || replacementIntent?.isWhiteStudio) && request.attempt.origin === 'local') {
+        // A chosen outline changes which pixels are background, even when the original backdrop is already white.
+        const canCleanWhiteBackdrop = replacementIntent?.isWhiteStudio && !correctedWording && !hasMarkedAskArea;
+        if ((targets.length > 1 || canCleanWhiteBackdrop) && request.attempt.origin === 'local') {
           const sample = await readSample();
           if (signal.aborted) return refused('cancelled');
           studioLightBackground = sample?.whole ? isStudioLightBackground(sample.whole) : false;
-          if (replacementIntent?.isWhiteStudio && sample?.sample) {
+          if (canCleanWhiteBackdrop && sample?.sample) {
             const lightRef = analyseLightBackground(sample.sample);
             nearWhiteBackground = Boolean(lightRef && (lightRef.rgb[0] + lightRef.rgb[1] + lightRef.rgb[2]) / 3 >= 225)
               && !request.graph.operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow');
@@ -1103,7 +1108,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               region = admitted.region;
             }
             if (!recolorRevision) subjectRecolors.set(region.acceptanceId, target.recolor);
-            bindings.push({ target: 'subject', region, recolorOperation: prepared.operation });
+            const recolorOperation = prepared.operation.kind === 'recolor' && recolorRevision?.amountPermille !== undefined
+              ? { ...prepared.operation, amountPermille: recolorRevision.amountPermille } : prepared.operation;
+            bindings.push({ target: 'subject', region, recolorOperation });
             continue;
           }
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
