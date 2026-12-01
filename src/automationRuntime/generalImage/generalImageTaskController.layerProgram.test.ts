@@ -358,6 +358,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
         data.set(mark[i] || protectedNeighbour[i] ? [225, 24, 30, 255] : [grey, grey, grey, 255], i * 4);
       }
       const raster = { ...size, data };
+      const originalPixels = data.slice();
       const scene: LayerProgramWireScene = {
         native: size, working: size, backdrop: 'plain',
         subject: scenario === 'automatic padding' ? { x: 0, y: 0, ...size } : null,
@@ -480,10 +481,12 @@ describe('generalImageTaskController LayerProgram integration', () => {
       const published = [...installedRasters.values()].find(image => image.width === 105);
       expect(published).toBeDefined();
       assertOutsideMark(published!.data);
+      expect(published!.data).toEqual(decodeGeneralImagePixels(alternative!.pixels));
       useEditorStore.getState().undo();
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect(useEditorStore.getState().document).toMatchObject({ ...size, layers: [{ id: 'base' }] });
       expect([...installedRasters.values()].some(image => image.width === 105)).toBe(false);
+      expect(data).toEqual(originalPixels);
     },
   );
 
