@@ -89,12 +89,18 @@ describe('listing continuity and selection', () => {
     expect(() => selectImages(planned, { only: ['missing'], shard: null })).toThrow('unknown listing');
   });
   it('reuses unchanged candidates, retries errors and lets --only force a fresh attempt', () => {
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(true);
-    expect(shouldResume(true, ['a'], 'a', 'same', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'changed', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: false, status: 'prepared' })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'held' })).toBe(true);
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'error' })).toBe(false);
+    const identity = { fingerprint: 'same', renderFingerprint: 'render' };
+    const previous = { ...identity, complete: true, status: 'prepared' };
+    const legacy = { fingerprint: 'same', complete: true, status: 'prepared' };
+    expect(shouldResume(true, [], 'a', identity, previous, true)).toBe(true);
+    expect(shouldResume(true, ['a'], 'a', identity, previous, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, renderFingerprint: 'changed' }, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, complete: false }, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, fingerprint: 'old', status: 'held' }, true)).toBe(true);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, status: 'error' }, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, legacy, true)).toBe(true);
+    expect(shouldResume(true, [], 'a', identity, legacy, false)).toBe(false);
+    expect(shouldResume(true, [], 'a', { ...identity, fingerprint: 'changed' }, legacy, true)).toBe(false);
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: '../secret' }] }] })).toThrow('relative asset');
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: 'a.png' }, { path: 'a.png' }] }] })).toThrow('duplicate image');
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: 'folder/a.png' }, { path: 'folder\\a.png' }] }] })).toThrow('forward slashes');

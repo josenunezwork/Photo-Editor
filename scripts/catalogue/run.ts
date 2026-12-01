@@ -10,13 +10,13 @@ import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
-import { canonical, decodedToneCaptureIdentity, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
+import { canonical, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
+import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
 import { writeBatchTriage } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
@@ -25,6 +25,8 @@ import { readComparableViews } from './comparableViews';
 import { presentationMarkClearance, presentationMarkOverlapsSubject } from './presentationFrameProgram';
 
 const REVISION = 'catalogue-prepare-v1';
+// Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
+const RENDER_REVISION: number = 1;
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
 
@@ -41,13 +43,7 @@ async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknow
   }
 }
 
-async function sourceFor(
-  assets: string,
-  item: PlannedImage,
-  spec: PresentationSpec,
-  specSha256: string,
-  toneAdjustment: ImageToneAdjustment | null = null,
-) {
+async function sourceFor(assets: string, item: PlannedImage) {
   let source: Buffer | null = null, sourceError: string | null = null;
   try {
     const path = refuseHeldOutPath(await assetPath(assets, refuseHeldOutPath(item.image.path)));
@@ -57,18 +53,28 @@ async function sourceFor(
     if (environmentError(error)) throw error;
     sourceError = message(error);
   }
-  const sourceSha256 = source ? hash(source) : null;
+  return { source, sourceError, sourceSha256: source ? hash(source) : null };
+}
+
+function identityFor(
+  item: PlannedImage,
+  { sourceSha256, sourceError }: Awaited<ReturnType<typeof sourceFor>>,
+  spec: PresentationSpec, specSha256: string, listingRenderSha256: string,
+  profile: { toneMode: string; toneLabels: { productGroup: string | null; comparableView?: string | null } | null; markSize: { width: number; height: number } | null },
+  toneAdjustment: ImageToneAdjustment | null,
+): CatalogueRenderIdentity {
   const separationRevision = spec.stages.separation === 'editor' ? EDITOR_SEPARATION_REVISION : SEGMENTATION_REVISION;
-  const fingerprintPayload: Record<string, unknown> = {
+  const shared = {
     revision: REVISION,
     separationRevision,
     sourceSha256,
     sourceError,
     specSha256,
-    listing: item.listing,
     image: item.image,
     filenames: item.filenames,
   };
+  // Exact resumes can still validate the snapshot fingerprint written by older manifests.
+  const fingerprintPayload: Record<string, unknown> = { ...shared, listing: item.listing };
   if (spec.stages.tone === 'match' && toneAdjustment) {
     fingerprintPayload.toneAdjustment = {
       exposureEv: toneAdjustment.exposureEv,
@@ -77,8 +83,10 @@ async function sourceFor(
       ...(isHardwareAdjustment(toneAdjustment) ? { hardwareAnchors: 1, toneEvidence: toneAdjustment } : {}),
     };
   }
-  const fingerprint = hash(canonical(fingerprintPayload));
-  return { source, sourceError, sourceSha256, fingerprint };
+  return {
+    fingerprint: hash(canonical(fingerprintPayload)),
+    renderFingerprint: hash(canonical({ ...shared, renderRevision: RENDER_REVISION, listingRenderSha256, profile, toneAdjustment })),
+  };
 }
 
 async function previousRows(root: string): Promise<{ rows: ImageRow[]; listingSnapshots: Record<string, Listing> }> {
@@ -116,18 +124,6 @@ async function previousRows(root: string): Promise<{ rows: ImageRow[]; listingSn
   return { rows: saved.rows as ImageRow[], listingSnapshots: saved.listingSnapshots as Record<string, Listing> };
 }
 
-async function intact(root: string, row: ImageRow): Promise<boolean> {
-  for (const output of row.outputs) {
-    try {
-      const path = await batchInput(join(root, output.path));
-      if (!inside(root, path) || hash(await readFile(path)) !== output.sha256) return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
-}
-
 async function retainedRows(root: string, repair = true) {
   const saved = await previousRows(root), journal = await BatchJournal.read<ImageRow>(root, repair);
   const rows = new Map(saved.rows.map(row => [row.imageId, row]));
@@ -145,7 +141,7 @@ async function retainedRows(root: string, repair = true) {
   return { rows: [...rows.values()], listingSnapshots: saved.listingSnapshots, journal };
 }
 
-async function recoverAttempt(root: string, imageId: string, fingerprint: string, resume: boolean): Promise<ImageRow | undefined> {
+async function recoverAttempt(root: string, imageId: string, accept: (row: ImageRow) => Promise<boolean>): Promise<ImageRow | undefined> {
   const rowRoot = join(root, 'stages', imageId);
   const names = await readdir(rowRoot).catch(error => { if (missing(error)) return []; throw error; });
   const attempt = names.filter(name => /^attempt-\d{6}$/u.test(name)).sort().at(-1);
@@ -156,8 +152,7 @@ async function recoverAttempt(root: string, imageId: string, fingerprint: string
   if (!isRecord(intent) || typeof intent.fingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(intent.fingerprint)) return;
   const completed = await readJson(join(work, 'row.json')).catch(error => { if (!missing(error)) throw error; }) as ImageRow | undefined;
   if (completed) {
-    if (resume && completed.imageId === imageId && completed.fingerprint === fingerprint
-      && completed.complete && completed.status !== 'error' && await intact(root, completed)) return completed;
+    if (completed.imageId === imageId && completed.evidenceDirectory === relative(root, work) && await accept(completed)) return completed;
     return;
   }
   // These two directories are scratch allocated by this runner before publishing row.json.
@@ -168,7 +163,7 @@ async function recoverAttempt(root: string, imageId: string, fingerprint: string
   await rm(work, { recursive: true });
 }
 
-function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | null, spec: PresentationSpec): ImageRow {
+function rowFor(item: PlannedImage, identity: CatalogueRenderIdentity, sourceSha256: string | null, spec: PresentationSpec): ImageRow {
   return {
     imageId: item.id,
     listingId: item.listing.id,
@@ -178,7 +173,7 @@ function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | 
     url: item.listing.pageUrl ?? item.listing.url ?? null,
     listingSnapshotSha256: hash(canonical(item.listing)),
     image: item.image,
-    fingerprint,
+    ...identity,
     sourceSha256,
     presentationSpec: spec,
     status: 'error',
@@ -544,6 +539,24 @@ export async function runCatalogue(
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
   const markBytes = ready.markFile ? await readFile(await batchInput(ready.markFile)) : null;
   const specSha256 = hash(canonical({ spec, markSha256: markBytes ? hash(markBytes) : null }));
+  const listingRenderDigests = new Map(listings.map(listing => [listing.id, listingRenderDigest(listing)]));
+  const toneMode = spec.stages.tone !== 'match' ? 'none' : options.hardwareTone ? 'hardware' : options.toneScope ?? 'product-groups';
+  const legacyExact = RENDER_REVISION === 1 && toneMode === 'none';
+  const identify = (item: PlannedImage, loaded: Awaited<ReturnType<typeof sourceFor>>, toneAdjustment: ImageToneAdjustment | null) =>
+    identityFor(item, loaded, spec, specSha256, listingRenderDigests.get(item.listing.id)!, {
+      toneMode, toneLabels: toneMode === 'none' ? null : sampleLabels(item.image.path), markSize: ready.markSize,
+    }, toneAdjustment);
+  const canReuse = async (item: PlannedImage, identity: CatalogueRenderIdentity, row: ImageRow | undefined): Promise<boolean> => {
+    if (!row || !shouldResume(options.resume, options.only, item.listing.id, identity, row, legacyExact)) return false;
+    if (!Array.isArray(row.outputs) || !row.outputs.length) return false;
+    if (row.status === 'prepared' && row.outputs.length !== spec.sizes.length) return false;
+    const names = new Map(spec.sizes.map((size, index) => [size.name, item.filenames[index]]));
+    for (const output of row.outputs) {
+      if (!output || typeof output.path !== 'string' || names.get(output.size) !== basename(output.path)) return false;
+      names.delete(output.size);
+    }
+    return verifyBatchArtifacts(root, row.outputs);
+  };
   log(`${listings.length} listings; ${planned.length} images; ${selected.length} selected; ${spec.sizes.length} sizes. Provider requests/spend: 0/0.`);
 
   let existing = false;
@@ -573,7 +586,7 @@ export async function runCatalogue(
   if (options.dryRun) {
     const saved = existing && await checkMarker() ? (await retainedRows(root, false)).rows : [];
     log('Dry run: no outputs written. Sources are hashed, not decoded; image quality and codec admission are unchecked.');
-    if (options.hardwareTone) log('Hardware anchor targets and reuse are determined after source analysis.');
+    if (toneMode !== 'none') log('Tone targets and reuse are determined after source analysis.');
     log('Presentation: ' + json({
       background: spec.background,
       ...(spec.shadow ? { shadow: spec.shadow } : {}),
@@ -584,14 +597,14 @@ export async function runCatalogue(
       stages: spec.stages,
     }).trim());
     for (const item of selected) {
-      const source = await sourceFor(assets, item, spec, specSha256), previous = saved.find(row => row.imageId === item.id);
-      const reuse = !options.hardwareTone && shouldResume(options.resume, options.only, item.listing.id, source.fingerprint, previous) && previous && await intact(root, previous);
+      const source = await sourceFor(assets, item), previous = saved.find(row => row.imageId === item.id);
+      const reuse = toneMode === 'none' && previous && await canReuse(item, identify(item, source, null), previous);
       log(JSON.stringify({
         listingId: item.listing.id,
         imageId: item.id,
         source: item.image.path,
         action: reuse ? 'reuse' : source.sourceError ? 'source-error' : previous ? 'retry' : 'prepare',
-        reason: source.sourceError ?? (reuse ? 'unchanged candidate and verified output hashes' : previous?.status === 'error' ? 'previous attempt failed' : 'new, changed, forced or damaged output'),
+        reason: source.sourceError ?? (reuse ? 'unchanged render inputs and verified output hashes' : previous?.status === 'error' ? 'previous attempt failed' : 'new, changed, forced or damaged output'),
         filenames: item.filenames,
         outputs: reuse ? previous.outputs.map(output => output.path) : [],
       }));
@@ -639,7 +652,7 @@ export async function runCatalogue(
       const samples: AnchorToneSample[] = [];
       for (const item of planned) {
         const start = performance.now();
-        const loaded = await sourceFor(assets, item, spec, specSha256);
+        const loaded = await sourceFor(assets, item);
         toneSourceHashes.set(item.id, loaded.sourceSha256);
         let evidence = NO_HARDWARE_EVIDENCE;
         let captureIdentity: string | undefined;
@@ -682,7 +695,7 @@ export async function runCatalogue(
       for (const item of planned) {
         const ext = extname(item.image.path).toLowerCase();
         if (!['.png', '.jpg', '.jpeg'].includes(ext)) continue;
-        const loaded = await sourceFor(assets, item, spec, specSha256);
+        const loaded = await sourceFor(assets, item);
         if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
         if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) continue;
         const tAnalyze0 = performance.now();
@@ -750,20 +763,30 @@ export async function runCatalogue(
     for (const item of selected) {
       const start = performance.now();
       const itemToneAdj = toneAdjustments.get(item.id) ?? null;
-      const { source, sourceError, sourceSha256, fingerprint } = await sourceFor(assets, item, spec, specSha256, itemToneAdj);
+      const loaded = await sourceFor(assets, item);
+      const { source, sourceError, sourceSha256 } = loaded;
+      const identity = identify(item, loaded, itemToneAdj);
       if (toneSourceHashes.has(item.id) && sourceSha256 !== toneSourceHashes.get(item.id)) {
         throw new CatalogueUsageError('Source changed during ' + (options.hardwareTone ? 'hardware tone' : 'tone')
           + ' planning: ' + item.image.path + '. Rerun with --resume.');
       }
       const previous = rows.get(item.id);
-      let row = await recoverAttempt(root, item.id, fingerprint, options.resume && !options.only.length);
-      if ((!row || row.evidenceDirectory === previous?.evidenceDirectory) && shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) {
-        skipped++;
-        continue;
+      let row = await recoverAttempt(root, item.id, async completed => completed.evidenceDirectory !== previous?.evidenceDirectory
+        && completed.fingerprint === identity.fingerprint && canReuse(item, identity, completed));
+      if (!row && previous && await canReuse(item, identity, previous)) {
+        if (previous.fingerprint === identity.fingerprint) {
+          skipped++;
+          continue;
+        }
+        row = {
+          ...previous, ...identity,
+          listingSnapshotSha256: hash(canonical(item.listing)),
+          renderOrigin: previous.renderOrigin ?? { fingerprint: previous.fingerprint, listingSnapshotSha256: previous.listingSnapshotSha256 },
+        };
       }
       if (row) skipped++;
       else {
-        row = rowFor(item, fingerprint, sourceSha256, spec);
+        row = rowFor(item, identity, sourceSha256, spec);
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
         await processRow(item, row, source, sourceError, root, markBytes, ready.markSize, editorSession, itemToneAdj);
@@ -775,7 +798,7 @@ export async function runCatalogue(
         durableSnapshots.add(row.listingSnapshotSha256);
       }
       await journal.append({
-        key: row.imageId, inputSha256: sourceSha256, configSha256: fingerprint,
+        key: row.imageId, inputSha256: sourceSha256, configSha256: row.fingerprint,
         stage: row.exceptions[0]?.stage ?? 'prepare', durationMs: row.timingsMs.total ?? 0,
         status: row.status === 'error' ? 'failed' : row.status === 'held' ? 'abstained' : 'completed',
         reason: row.exceptions.map(item => item.reason).join('; ') || null, outputs: row.outputs, result: row,
