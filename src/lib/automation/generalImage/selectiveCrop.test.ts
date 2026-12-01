@@ -208,6 +208,30 @@ describe('selective crop geometry and retained replay', () => {
     expect(solid.data.slice(0, 4)).toEqual(Uint8Array.of(11, 31, 51, 255));
   });
 
+  it('does not amplify a shallow edge ripple into stripes across wide padding', () => {
+    const width = 120, height = 240;
+    const source = { width, height, data: new Uint8Array(width * height * 4) };
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const ripple = x <= 12 ? 15 * x / 12 * Math.sin(y * 2 * Math.PI / 13) : 0;
+        const value = 180 + Math.round(ripple);
+        source.data.set([value, value, value, 255], (y * width + x) * 4);
+      }
+    }
+    const spec = { ...base, box: { left: 3000, top: 0, right: 7000, bottom: 10_000 },
+      padding: 'auto', width: 1, height: 1, native: true } as const;
+    const { raster, frame } = applyLayerReframe(source, spec, null, 'preview');
+    const left = frame!.crop!.transform.centerX - raster.width / 2;
+    const farColumn = -left - 50;
+    expect(farColumn).toBeGreaterThanOrEqual(0);
+    let averageSquareError = 0;
+    for (let y = 24; y < height - 24; y++) {
+      const value = raster.data[(y * raster.width + farColumn) * 4]!;
+      averageSquareError += (value - 180) ** 2 / (height - 48);
+    }
+    expect(Math.sqrt(averageSquareError)).toBeLessThan(7);
+  });
+
   it('keeps a uniform backdrop opaque across a resampled padding seam', () => {
     const source = { width: 13, height: 31, data: new Uint8Array(13 * 31 * 4).fill(255) };
     const spec = { ...base, width: 16, height: 9, padding: 'auto' } as const;
