@@ -738,8 +738,6 @@ export function MenuBar() {
   const [casAspectRatio, setCasAspectRatio] = useState(1.6);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
-  // Until the person picks a format this session, each Export opens on the opened photo's own format.
-  const exportFormatChosenRef = useRef(false);
   const [exportQuality, setExportQuality] = useState(0.92);
   const [exportBackground, setExportBackground] = useState<'transparent' | 'white' | 'black'>('transparent');
   const [exportFileName, setExportFileName] = useState('Untitled.png');
@@ -1075,20 +1073,17 @@ export function MenuBar() {
               (effect) => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true,
             )),
       );
-      const offeredFormat = exportFormatChosenRef.current ? exportFormat : sourcePhotoExportFormat(currentDocument) ?? exportFormat;
+      const offeredFormat = sourcePhotoExportFormat(currentDocument) ?? 'png';
       const nextFormat =
         hasTransparentCutout && (offeredFormat === 'jpeg' || offeredFormat === 'bmp') ? 'png' : offeredFormat;
-      if (nextFormat !== exportFormat) {
-        setExportFormat(nextFormat);
-      }
-      if (hasTransparentCutout) {
-        setExportBackground('transparent');
-      }
+      setExportFormat(nextFormat);
+      setExportQuality(0.92);
+      setExportBackground('transparent');
       setExportFileName(exportFileNameDraft(currentDocument.name, nextFormat));
       setExportDialogMounted(true);
       setExportDialogOpen(true);
     }
-  }, [exportFormat]);
+  }, []);
 
   const quickExportLast = useCallback(async () => {
     if (!actions) return;
@@ -3252,12 +3247,12 @@ export function MenuBar() {
                 // nothing — no HUD, a History entry, and not a word said. The
                 // store now refuses before committing; this reports the refusal,
                 // exactly as Alpha to Selection has always done.
-                onSelect: () => {
-                  const result = selectFromActiveLayerMask();
+                onSelect: async () => {
+                  const result = await selectFromActiveLayerMask();
 
                   if (result === 'empty') {
                     actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
-                  } else if (result !== 'applied') {
+                  } else if (result !== 'applied' && result !== 'superseded') {
                     actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
                   }
                 },
@@ -4031,7 +4026,6 @@ export function MenuBar() {
   };
 
   const changeExportFormat = (format: ExportFormat) => {
-    exportFormatChosenRef.current = true;
     setExportFormat(format);
     setExportFileName((current) => exportFileNameDraft(current, format));
   };

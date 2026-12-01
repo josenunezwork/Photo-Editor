@@ -61,7 +61,7 @@ import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/op
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { type GeneralImageFramedServiceInput, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
-import { unwarpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
+import { unwarpRetainedFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import { renderRetainedOperationFrame } from '@/lib/automation/generalImage/operationPlanRunner';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
@@ -881,7 +881,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         throw new SourceUnavailableError('source:generative', 'The layer has no permitted pixels.');
       }
       const effectiveAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
-      const originalAlpha = frame ? unwarpGeneralImageFrameMask(stageAlpha, frame.transform) : stageAlpha;
+      const originalAlpha = frame ? unwarpRetainedFrameMask(stageAlpha, frame) : stageAlpha;
       const wholePhotoRequested = effectiveAreaOrigin !== 'person' && (
         generativeRegionRequiresGrant(originalAlpha)
         || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))

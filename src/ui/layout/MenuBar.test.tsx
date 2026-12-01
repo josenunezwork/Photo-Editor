@@ -1531,7 +1531,7 @@ describe('selection commands that can legitimately find nothing', () => {
       }),
       experienceMode: 'pro',
       hubOpen: false,
-      selectFromActiveLayerMask: () => result,
+      selectFromActiveLayerMask: async () => result,
       selectLuminosity: () => result,
     });
     render(<MenuBar />);
@@ -1544,7 +1544,7 @@ describe('selection commands that can legitimately find nothing', () => {
    * is also a blend mode), so they are reached through the model handed to the
    * primitive rather than by an accessible name.
    */
-  function runSelectCommand(label: string): void {
+  async function runSelectCommand(label: string): Promise<void> {
     const maskToSelection = capturedMenu('Layer')
       .find((item) => item.label === 'Masks')?.children
       ?.find((item) => item.label === label);
@@ -1555,30 +1555,30 @@ describe('selection commands that can legitimately find nothing', () => {
       throw new Error(`No selectable row named "${label}"`);
     }
 
-    row.onSelect();
+    await row.onSelect();
   }
 
-  it('says an all-black mask has nothing to select rather than wiping the selection', () => {
+  it('says an all-black mask has nothing to select rather than wiping the selection', async () => {
     const showToast = renderWithResult('empty');
 
-    runSelectCommand('Mask to Selection');
+    await runSelectCommand('Mask to Selection');
 
     expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
   });
 
-  it('says a layer with no light pixels has nothing to select', () => {
+  it('says a layer with no light pixels has nothing to select', async () => {
     const showToast = renderWithResult('empty');
 
-    runSelectCommand('Luminosity');
+    await runSelectCommand('Luminosity');
 
     expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
   });
 
-  it('reports a refusal rather than a silent no-op when the compositor cannot be read', () => {
+  it('reports a refusal rather than a silent no-op when the compositor cannot be read', async () => {
     const showToast = renderWithResult('unavailable');
 
-    runSelectCommand('Mask to Selection');
-    runSelectCommand('Luminosity');
+    await runSelectCommand('Mask to Selection');
+    await runSelectCommand('Luminosity');
 
     expect(showToast.mock.calls).toEqual([
       [MENU_BAR_SELECTION_COPY.maskUnavailable, 'error'],
@@ -1586,11 +1586,11 @@ describe('selection commands that can legitimately find nothing', () => {
     ]);
   });
 
-  it('says nothing at all when the selection was actually built', () => {
+  it('says nothing at all when the selection was actually built', async () => {
     const showToast = renderWithResult('applied');
 
-    runSelectCommand('Mask to Selection');
-    runSelectCommand('Luminosity');
+    await runSelectCommand('Mask to Selection');
+    await runSelectCommand('Luminosity');
 
     expect(showToast).not.toHaveBeenCalled();
   });

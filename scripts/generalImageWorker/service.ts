@@ -676,8 +676,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   }
   const maxPending = Math.max(MAX_PENDING, (rawOptions.maxActiveTasks ?? 0) * 2);
   const sandboxConcurrency = GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY;
-  const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0) });
   const pool = rawOptions.computePool ?? localWorkerComputePool();
+  const rawRunner = rawOptions.runner;
+  const layerSourceConcurrency = Math.min(sandboxConcurrency, pool.slots, rawRunner.maxConcurrentJobs ?? 1);
+  const scheduler = new GeneralImageServiceScheduler({
+    sandboxConcurrency, layerSourceConcurrency, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0),
+  });
   const prewarmShutdown = new AbortController();
   const rawSam = rawOptions.sam31;
   async function runSam<T>(signal: AbortSignal, execute: () => Promise<T>): Promise<T> {
@@ -691,7 +695,6 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     }
     finally { release(); }
   }
-  const rawRunner = rawOptions.runner;
   async function runSandbox<T>(signal: AbortSignal, execute: () => Promise<T>): Promise<T> {
     const release = await scheduler.acquireSandbox(signal);
     try { return await execute(); }
@@ -1648,8 +1651,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const runnableLayerSources = ready ? availableWorkerLayerSources(options.runner) : [];
           if (runnableLayerSources.length > 0) {
             response.setHeader(GENERAL_IMAGE_LAYER_SOURCES_HEADER, runnableLayerSources.join(','));
-            response.setHeader(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
-              String(Math.min(sandboxConcurrency, pool.slots, rawRunner.maxConcurrentJobs ?? 1)));
+            response.setHeader(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER, String(layerSourceConcurrency));
           }
           response.setHeader(GENERAL_IMAGE_HOST_PYTHON_HEADER, JSON.stringify(GENERAL_IMAGE_HOST_PYTHON_SHA256));
           const requestsComputeStatus = validFeatures && requestedFeatures.includes(WORKER_COMPUTE_STATUS);
@@ -1754,7 +1756,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         if (grant) armTaskDeadline(grant);
         else armRequestDeadline(Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs);
-        releaseTask = await scheduler.acquireTask(parsed.taskId, controller.signal);
+        releaseTask = await scheduler.acquireTask(parsed.taskId, controller.signal, 'layer-source');
         if (!beforeDeadline()) throw new Error('cancelled');
         operation.computeStarted = true;
         const runSource = (experiment: GeneralImageComputeRunner['experiment']) =>

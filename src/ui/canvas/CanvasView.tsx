@@ -1,6 +1,7 @@
 import { solveLaplaceFill } from '@/lib/poisson';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
+import { InlineTextInput } from './overlay/InlineTextInput';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
@@ -67,7 +68,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
+import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -1915,6 +1916,7 @@ export function CanvasView() {
   } | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
+  const [inlineTextEditVersion, setInlineTextEditVersion] = useState(0);
   const [inlineTextActionsSize, setInlineTextActionsSize] = useState({ height: 36, width: 230 });
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
   useEffect(() => {
@@ -3045,7 +3047,9 @@ export function CanvasView() {
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
         uploadMaskTopDown: (layerId, width, height, data) => compositor.uploadMaskDataTopDown(layerId, width, height, data),
         uploadMask: (layerId, width, height, data) => compositor.uploadMaskData(layerId, width, height, data),
-        readEffectiveMaskPixels: (layer) => compositor.readEffectiveMaskPixelsSrgb(layer),
+        readEffectiveMaskPixelsAsync: (layer, signal) =>
+          compositor.readEffectiveMaskPixelsSrgbAsync(layer, signal, () => !sourceDocumentEditIsActive()),
+        isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
@@ -4988,6 +4992,8 @@ export function CanvasView() {
       layerId: editLayer.id,
     };
     dirtyRef.current = true;
+    // Reopening the same layer starts a new draft with a fresh native selection.
+    setInlineTextEditVersion((version) => version + 1);
     setInlineTextEdit({
       creationCommand,
       bounds,
@@ -5005,10 +5011,6 @@ export function CanvasView() {
       direction: 'forward',
       end: editLayer.text.content.length,
       start: 0,
-    });
-    window.requestAnimationFrame(() => {
-      inlineTextAreaRef.current?.focus({ preventScroll: true });
-      inlineTextAreaRef.current?.select();
     });
     return true;
   }, [setInlineTextEdit, setLayerPicker]);
@@ -10434,28 +10436,33 @@ export function CanvasView() {
             top: 0,
           }}
         >
-          <Suspense fallback={null}>
-            <InlineTextEditorPlaneLazy
-              onLoadClose={cancelInlineTextEdit}
-              containerRef={containerRef}
-              controlsHost={inlineTextActionsRef}
-              fallbackHeight={inlineTextEdit.bounds.h}
-              inputRef={inlineTextAreaRef}
-              layer={inlineTextLayer}
-              onCancel={cancelInlineTextEdit}
-              onChange={() => undefined}
-              onCommit={commitInlineTextEdit}
-              onCompositionLifecycle={handleInlineTextComposition}
-              onInputMutation={applyInlineTextMutation}
-              onInputRejected={rejectInlineTextInput}
-              onHistoryIntent={handleInlineTextHistoryIntent}
-              onLayoutChange={inlineTextBox.changeLayout}
-              placing={inlineTextEdit.newLayer !== undefined}
-              text={inlineTextEdit.currentText}
-              value={inlineTextEdit.draft}
-              viewport={viewport}
-            />
-          </Suspense>
+          <InlineTextInput
+            ariaLabel={inlineTextEdit.newLayer ? textPlacementCopy.placeOnCanvas : textPlacementCopy.editLayerOnCanvas(inlineTextLayer.name)}
+            inputRef={inlineTextAreaRef}
+            key={inlineTextEdit.layerId + ':' + inlineTextEditVersion}
+            onCancel={cancelInlineTextEdit}
+            onCommit={commitInlineTextEdit}
+            onCompositionLifecycle={handleInlineTextComposition}
+            onHistoryIntent={handleInlineTextHistoryIntent}
+            onInputMutation={applyInlineTextMutation}
+            onInputRejected={rejectInlineTextInput}
+            origin={inlineTextScreenOrigin}
+            value={inlineTextEdit.draft}
+          >
+            <Suspense fallback={null}>
+              <InlineTextEditorPlaneLazy
+                onLoadClose={cancelInlineTextEdit}
+                containerRef={containerRef}
+                controlsHost={inlineTextActionsRef}
+                fallbackHeight={inlineTextEdit.bounds.h}
+                layer={inlineTextLayer}
+                onLayoutChange={inlineTextBox.changeLayout}
+                text={inlineTextEdit.currentText}
+                value={inlineTextEdit.draft}
+                viewport={viewport}
+              />
+            </Suspense>
+          </InlineTextInput>
           <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">

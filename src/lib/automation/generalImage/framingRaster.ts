@@ -4,6 +4,7 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
 import { decodeGeneralImageBytes } from './pixels';
+import { createCropBackdropSampler, type CropExteriorSampler } from './selectiveCropBackdrop';
 
 function rotationComponents(rotation: number) {
   const radians = rotation * Math.PI / 180;
@@ -39,9 +40,13 @@ function inverse(transform: GeneralImageFrameTransform, source: Size, output: Si
 }
 
 /** The same placement renders the draft, its comparison reference, and the native Keep. */
-export function renderGeneralImageFrame(source: RgbaImage, output: Size, transform: GeneralImageFrameTransform, matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height }, padding?: readonly [number, number, number]): Uint8Array {
+export function renderGeneralImageFrame(
+  source: RgbaImage, output: Size, transform: GeneralImageFrameTransform,
+  matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height },
+  padding?: readonly [number, number, number], exterior?: CropExteriorSampler,
+): Uint8Array {
   if (transform.perspective) {
-    if (matte || padding) throw new Error('Perspective crops sample only the original photo.');
+    if (matte || padding || exterior) throw new Error('Perspective crops sample only the original photo.');
     return renderPerspectiveCrop(source, output, transform.perspective, strip);
   }
   const result = new Uint8Array(output.width * strip.height * 4);
@@ -49,6 +54,7 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
   const taps = Math.max(1, Math.min(4, Math.ceil(Math.max(Math.hypot(a, c), Math.hypot(b, d)) - 1e-9)));
   const matteScaleX = matte ? matte.size.width / source.width : 0;
   const matteScaleY = matte ? matte.size.height / source.height : 0;
+  const outside = exterior ? new Float64Array(3) : null;
   const totals = new Float64Array(4);
   for (let row = strip.y; row < strip.y + strip.height; row++) {
     for (let col = 0; col < output.width; col++) {
@@ -58,7 +64,16 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
           const dx = col + (tx + 0.5) / taps - output.width / 2;
           const dy = row + (ty + 0.5) / taps - output.height / 2;
           const u = x + a * dx + b * dy, v = y + c * dx + d * dy;
-          if (u < 0 || v < 0 || u >= source.width || v >= source.height) continue;
+          if (u < 0 || v < 0 || u >= source.width || v >= source.height) {
+            if (outside && exterior) {
+              exterior(u, v, outside);
+              totals[0]! += SRGB8_TO_LINEAR[outside[0]!]!;
+              totals[1]! += SRGB8_TO_LINEAR[outside[1]!]!;
+              totals[2]! += SRGB8_TO_LINEAR[outside[2]!]!;
+              totals[3]! += 1;
+            }
+            continue;
+          }
           const px = Math.max(0, Math.min(source.width - 1, u - 0.5));
           const py = Math.max(0, Math.min(source.height - 1, v - 0.5));
           const left = Math.floor(px), top = Math.floor(py);
@@ -90,6 +105,48 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
     }
   }
   return result;
+}
+
+/** Fill only the area outside the photo, preserving the alpha of pixels inside it. */
+export function renderSelectiveCrop(source: RgbaImage, output: Size, crop: NonNullable<GeneralImageRetainedFrame['crop']>): Uint8Array {
+  const { transform, padding, backdrop } = crop;
+  const { a, d, x, y } = inverse(transform, source, output);
+  const left = x - a * output.width / 2;
+  const top = y - d * output.height / 2;
+  const exterior = backdrop && padding
+    ? createCropBackdropSampler(source, backdrop.subject, backdrop.marks, padding,
+      { left, top, right: left + a * output.width, bottom: top + d * output.height })
+    : padding ? (_x: number, _y: number, rgb: Float64Array) => rgb.set(padding) : undefined;
+  if (a !== 1 || d !== 1 || !Number.isInteger(left) || !Number.isInteger(top)) {
+    return renderGeneralImageFrame(source, output, transform, null, undefined, undefined, exterior);
+  }
+
+  const data = new Uint8Array(output.width * output.height * 4);
+  const x0 = Math.max(0, -left);
+  const y0 = Math.max(0, -top);
+  const x1 = Math.min(output.width, source.width - left);
+  const y1 = Math.min(output.height, source.height - top);
+  const rgb = new Float64Array(3);
+  const fill = (row: number, start: number, end: number) => {
+    if (!exterior) return;
+    for (let col = start; col < end; col++) {
+      exterior(col + left + 0.5, row + top + 0.5, rgb);
+      const p = (row * output.width + col) * 4;
+      data[p] = rgb[0]!; data[p + 1] = rgb[1]!; data[p + 2] = rgb[2]!; data[p + 3] = 255;
+    }
+  };
+  for (let row = 0; row < output.height; row++) {
+    const dst = row * output.width;
+    if (row < y0 || row >= y1 || x0 >= x1) {
+      fill(row, 0, output.width);
+      continue;
+    }
+    fill(row, 0, x0);
+    fill(row, x1, output.width);
+    const src = (row + top) * source.width + x0 + left;
+    data.set(source.data.subarray(src * 4, (src + x1 - x0) * 4), (dst + x0) * 4);
+  }
+  return data;
 }
 
 function renderPerspectiveCrop(
@@ -200,7 +257,8 @@ export function generalImageFrameExtensionMask(transform: GeneralImageFrameTrans
   return sourceCoverage;
 }
 
-export function retainedExpansionTransform(frame: GeneralImageRetainedFrame, source: Size, output: Size): GeneralImageFrameTransform {
+export function retainedFrameTransform(frame: GeneralImageRetainedFrame, source: Size, output: Size): GeneralImageFrameTransform {
+  if (frame.crop) return frame.crop.transform;
   const expand = frame.nativeExpansion;
   if (expand && source.width + expand.left + expand.right === output.width
     && source.height + expand.top + expand.bottom === output.height) {
@@ -272,27 +330,37 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
 }
 
 /** Maps a mask from the framed grid back to the original photo for a source-bound worker call. */
-export function unwarpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): Uint8Array {
-  const { source, output, centerX, centerY, scale, rotation } = transform;
+export function unwarpGeneralImageFrameMask(
+  mask: Uint8Array, transform: GeneralImageFrameTransform, source = transform.source, output = transform.output,
+): Uint8Array {
+  const { centerX, centerY, scale, rotation } = transform;
   if (transform.perspective) {
     const forward = invertHomography(transform.perspective);
     if (!forward) throw new Error('The perspective transform cannot be inverted.');
     return projectPerspectiveMask(mask, output, source, forward);
   }
   const { cos, sin } = rotationComponents(rotation);
+  const sx = transform.source.width / source.width, sy = transform.source.height / source.height;
+  const ox = output.width / transform.output.width, oy = output.height / transform.output.height;
   const result = new Uint8Array(source.width * source.height);
   for (let y = 0; y < source.height; y += 1) {
     for (let x = 0; x < source.width; x += 1) {
-      const dx = (x + 0.5 - centerX) * scale;
-      const dy = (y + 0.5 - centerY) * scale;
-      const u = Math.floor(cos * dx - sin * dy + output.width / 2);
-      const v = Math.floor(sin * dx + cos * dy + output.height / 2);
+      const dx = ((x + 0.5) * sx - centerX) * scale;
+      const dy = ((y + 0.5) * sy - centerY) * scale;
+      const u = Math.floor((cos * dx - sin * dy) * ox + output.width / 2);
+      const v = Math.floor((sin * dx + cos * dy) * oy + output.height / 2);
       if (u >= 0 && u < output.width && v >= 0 && v < output.height) {
         result[y * source.width + x] = mask[v * output.width + u]!;
       }
     }
   }
   return result;
+}
+
+export function unwarpRetainedFrameMask(mask: Uint8Array, frame: GeneralImageRetainedFrame): Uint8Array {
+  return frame.crop
+    ? unwarpGeneralImageFrameMask(mask, frame.crop.transform, frame.transform.source, frame.transform.output)
+    : unwarpGeneralImageFrameMask(mask, frame.transform);
 }
 
 export function measureGeneralImageFramingMargins(subject: Uint8Array, transform: GeneralImageFrameTransform): Record<string, number> {

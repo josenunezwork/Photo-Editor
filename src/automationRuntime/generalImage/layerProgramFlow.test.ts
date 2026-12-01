@@ -92,6 +92,41 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each(['refuse', 'auto'] as const)('runs the selective crop planner reply with padding=%s', async padding => {
+    const raster = makeSolidRaster(64, 64, 245, 244, 243);
+    const plan = {
+      kind: 'layer-program-plan', queries: [], pre: [], post: [], summary: 'Crop around the whole product.',
+      intent: [{ id: 'crop', layerId: 'reframe', say: 'Crop around the whole product.' }],
+      reframe: { kind: 'crop', box: { left: 2500, top: 0, right: 7500, bottom: 10_000 },
+        width: 160, height: 90, margin: 0.06, padding },
+    } as const;
+    const propose = vi.fn(async () => plan);
+    const runSource = vi.fn<RunSourceFn>();
+    const checkGenerativeScope = vi.fn();
+    const onDraft = vi.fn();
+    const result = await runLayerProgramFlow({
+      programId: 'crop-proof', sourceSha256: 'c'.repeat(64), workingSource: raster,
+      scene: { ...baseScene, subject: null }, atlas: makeAtlas(64, 64, {}, {}),
+      pace: 'until-complete', sharePreviews: false, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery, propose, resolveMatte, runSource, checkGenerativeScope, onDraftArrived: onDraft,
+      review: async () => { throw new Error('Preview sharing is off.'); },
+    });
+    expect(propose).toHaveBeenCalledTimes(1);
+    expect(runSource).not.toHaveBeenCalled();
+    if (padding === 'refuse') {
+      expect(result).toMatchObject({ status: 'cannot-meet', reason: COPY.cropCannotFit, execution: null, deliverBestDraft: false });
+      expect(onDraft).not.toHaveBeenCalled();
+      expect(checkGenerativeScope).not.toHaveBeenCalled();
+    } else {
+      expect(result).toMatchObject({
+        status: 'completed', execution: { raster: { width: 160, height: 90 }, reframeFrame: { crop: { padding: [245, 244, 243] } } },
+      });
+      expect(onDraft).toHaveBeenCalledTimes(1);
+      expect(checkGenerativeScope).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('attaches a measured backdrop warning before review and keeps it after a clean reply', async () => {
     const workingSource = paintBox(makeSolidRaster(64, 64, 245, 245, 245), 8, 8, 25, 43, 90, 52, 24);
     const subject = makeBoxMask(64, 64, 8, 8, 25, 43);

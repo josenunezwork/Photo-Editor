@@ -2,8 +2,7 @@ import type { ComponentProps, RefObject } from 'react';
 
 import { textSourceViewportProjection, tryTextViewportToSourcePoint } from '@/lib/text/textGeometry';
 import type { Viewport } from '@/model/EditorValueTypes';
-import type { Layer, TextContent } from '@/model/Layer';
-import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import type { Layer } from '@/model/Layer';
 
 import { InlineTextEditor } from './InlineTextEditor';
 
@@ -17,16 +16,13 @@ type InlineTextEditorProps = ComponentProps<typeof InlineTextEditor>;
  * math: a source-sized wrapper projected through the layer's affine/quad
  * transform and the inverse pointer conversion for the source-space editor.
  */
-export interface InlineTextEditorPlaneProps extends Omit<InlineTextEditorProps, 'ariaLabel' | 'pointerToSource' | 'text' | 'value' | 'zoom'> {
+export interface InlineTextEditorPlaneProps extends Omit<InlineTextEditorProps, 'pointerToSource' | 'zoom'> {
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly layer: Layer;
-  readonly placing: boolean;
-  readonly text: TextContent;
-  readonly value: string;
   readonly viewport: Viewport;
 }
 
-export function InlineTextEditorPlane({ containerRef, layer, placing, text, value, viewport, ...editorProps }: InlineTextEditorPlaneProps) {
+export function InlineTextEditorPlane({ containerRef, layer, text, viewport, ...editorProps }: InlineTextEditorPlaneProps) {
   const projection = textSourceViewportProjection(layer, viewport);
 
   if (!projection) {
@@ -37,7 +33,6 @@ export function InlineTextEditorPlane({ containerRef, layer, placing, text, valu
     <div style={{ left: text.x, position: 'absolute', top: text.y }}>
       <InlineTextEditor
         {...editorProps}
-        ariaLabel={placing ? textPlacementCopy.placeOnCanvas : textPlacementCopy.editLayerOnCanvas(layer.name)}
         pointerToSource={({ x, y }) => {
           const rect = containerRef.current?.getBoundingClientRect();
           if (!rect) return null;
@@ -48,7 +43,6 @@ export function InlineTextEditorPlane({ containerRef, layer, placing, text, valu
         maxBoxWidth={layer.sourceSize.w}
         maxBoxHeight={layer.sourceSize.h}
         text={text}
-        value={value}
         zoom={1}
       />
     </div>
