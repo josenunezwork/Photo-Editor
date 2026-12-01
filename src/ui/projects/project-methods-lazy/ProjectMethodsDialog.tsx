@@ -28,13 +28,14 @@ import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { saveTextFile } from '@/lib/export/encode';
+import { shortenName } from '@/lib/shell/copyFormat';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
-import type { ProjectMethodNewPhotoScope, ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
+import { rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrls, deleteProjectMethodVersion, projectMethodRunStart,
@@ -282,6 +283,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [fixedScope, sizeChoice, hasMixedSizes, baseScopeIds, eligibleIds]);
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
+  const [reviewReturn, setReviewReturn] = useState<ReturnType<typeof takeProjectMethodReturn>>(null);
+  useLayoutEffect(() => {
+    const slot = takeProjectMethodReturn(project.id, reviewJobId);
+    if (slot) setReviewReturn(slot);
+  }, [project.id, reviewJobId]);
   const stepContent = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const proofAcceptedCount = useRef<HTMLParagraphElement>(null);
@@ -892,7 +898,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const sampleCheckStatus = samples.length > 0 && checkOptions ? COPY.sampleCheckProgress(checkedCount, samples.length) : undefined;
   const removedSuggestions = selectedSamples ? [] : initialSuggestions.filter(id => !suggested.includes(id));
   const addedSuggestions = selectedSamples ? [] : suggested.filter(id => !initialSuggestions.includes(id));
-  const sampleTitle = (id: string) => documentById.get(id)?.title ?? id;
+  const sampleTitle = (id: string) => shortenName(documentById.get(id)?.title ?? id, 24);
   const suggestionChange = removedSuggestions.length === 1 && addedSuggestions.length === 1
     ? COPY.sampleSuggestionChanged(sampleTitle(removedSuggestions[0]!), sampleTitle(addedSuggestions[0]!))
     : removedSuggestions.length ? COPY.sampleSuggestionsChanged(removedSuggestions.length) : null;
@@ -1503,6 +1509,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const backToSizeGroups = view === 'samples' && !choosingSizeGroup && sizeChoice !== null
     && !(sizeChoice.kind === 'group' && sizeChoice.fromSavedList) && hasMixedSizes;
+  const focusAfterRefId = view === 'review' && reviewRevision === 0 && reviewReturn?.jobId === jobId
+    ? reviewReturn.afterRefId : undefined;
   const back = view === 'teach-step' ? teachStepContext?.returnTo
     : view === 'other-projects' ? 'list'
     : backToSizeGroups ? 'samples'
@@ -1603,7 +1611,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           setSizeChoice(null);
           return;
         }
-        if (view === 'review') onReviewJob?.(null);
+        if (view === 'review') {
+          setReviewReturn(null);
+          onReviewJob?.(null);
+        }
         if (view === 'teach-step') setTeachStepContext(null);
         if (view === 'samples' && importedLook) {
           setImportedLook(null);
@@ -2074,7 +2085,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {/* Teach temporarily hides Review so comparisons and expanded groups are still there on return. */}
       {(view === 'review' || (view === 'teach-step' && teachStepContext?.returnTo === 'review')) && jobId ? <div hidden={view !== 'review'}>
-        <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+        <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null}
+          initialSection={focusAfterRefId ? 'checks' : jobId === reviewJobId ? reviewSection : undefined}
+          focusAfterRefId={focusAfterRefId}
+          jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} project={project}
+          onOpenInEditor={onOpenInEditor ? (refId, opener) => {
+            rememberProjectMethodReturn(project.id, { jobId, afterRefId: refId });
+            onOpenInEditor(refId, opener);
+          } : undefined}
           onStopRun={async () => (await coordinator.requestJobControl(jobId, 'cancel')).status === 'updated'}
           onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
           onApplyUpdatedLook={
