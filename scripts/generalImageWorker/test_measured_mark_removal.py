@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
+import donorInpaint as donor_module
 import measuredMarkRemoval as removal
 import unmixOverlayText as overlay_recovery
 from unmixOverlayText import _removal_has_mark, _uot_fit_overlay_at_boundary, recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
@@ -415,6 +416,121 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         result = self.run_edit(marked)
         self.assertEqual(result["measurements"]["removalMethod"], 1)
         np.testing.assert_array_equal(result["pixels"], self.source)
+
+    def test_vent_guard_delegates_continuous_louver_bank_to_verified_periodic_donor(self):
+        # Continuous stamped horizontal louver bank (period 10 px) across the panel with shading ramp.
+        h, w = self.source.shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        base = np.stack([
+            124.0 + 0.04 * xx + 0.03 * yy,
+            142.0 + 0.04 * xx + 0.03 * yy,
+            158.0 + 0.04 * xx + 0.03 * yy,
+        ], axis=-1)
+        for y0 in range(12, h - 10, 10):
+            base[y0:y0 + 2, 10:w - 10] += 30.0
+            base[y0 + 2:y0 + 5, 10:w - 10] -= 44.0
+        self.source[..., :3] = np.clip(np.rint(base), 0, 255).astype(np.uint8)
+        self.mask = np.zeros((h, w), dtype=bool)
+        self.mask[64:118, 62:156] = True
+        marked = self.source.copy()
+        marked[self.mask, :3] = (232, 92, 42)
+
+        # Standalone worker path (built-in verified periodic donor, LaMa never invoked).
+        result = self.run_edit(
+            marked,
+            lama=lambda *_: self.fail("Periodic vent delegation must never invoke LaMa"),
+            vent_guard=True,
+        )
+        self.assertEqual(result["measurements"]["removalMethod"], 3)
+        self.assertEqual(result["measurements"].get("ventGuardTriggered"), 1)
+        self.assertEqual(result["measurements"].get("ventDonorDelegated"), 1)
+        self.assertEqual(result["measurements"].get("donorVerified"), 1)
+        mae = float(np.abs(result["pixels"][self.mask, :3].astype(np.float32) - self.source[self.mask, :3]).mean())
+        self.assertLess(mae, 2.0, f"Expected accurate periodic louver delegation, got MAE={mae:.3f}")
+
+        # Verify sub-0.5 px louver phase error inside the filled patch.
+        pred_col = result["pixels"][68:114, 70:148, 1].mean(axis=1).astype(np.float64)
+        true_col = self.source[68:114, 70:148, 1].mean(axis=1).astype(np.float64)
+        pred_col -= pred_col.mean()
+        true_col -= true_col.mean()
+        shifts = np.linspace(-2.0, 2.0, 41)
+        errs = [
+            float(np.mean((ndimage.shift(pred_col, s, order=1, mode="nearest")[2:-2] - true_col[2:-2]) ** 2))
+            for s in shifts
+        ]
+        self.assertLessEqual(abs(float(shifts[int(np.argmin(errs))])), 0.5)
+
+        # Also verify direct delegation to donor_inpaint when loaded into module globals.
+        calls = []
+        def spy_donor(src, m, **kwargs):
+            calls.append(kwargs)
+            return donor_module.donor_inpaint(src, m, **kwargs)
+
+        with patch.multiple(removal, create=True, donor_inpaint=spy_donor):
+            delegated = self.run_edit(
+                marked,
+                lama=lambda *_: self.fail("Periodic vent delegation must never invoke LaMa"),
+                vent_guard=True,
+            )
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].get("require_verified"))
+        self.assertEqual(delegated["measurements"].get("ventDonorDelegated"), 1)
+        mae_del = float(np.abs(delegated["pixels"][self.mask, :3].astype(np.float32) - self.source[self.mask, :3]).mean())
+        self.assertLess(mae_del, 2.0)
+
+    def test_ink_nullspace_chroma_cone_precleaning_strips_collar_bleed_with_zero_outside_writes(self):
+        h, w = self.source.shape[:2]
+        self.source[..., :3] = (146, 150, 154)
+        for y0 in range(12, h - 10, 10):
+            self.source[y0:y0 + 2, 10:w - 10, :3] = (182, 186, 190)
+            self.source[y0 + 2:y0 + 5, 10:w - 10, :3] = (96, 100, 104)
+        self.mask = np.zeros((h, w), dtype=bool)
+        self.mask[68:116, 66:154] = True
+        marked = self.source.copy()
+        marked[self.mask, :3] = (234, 34, 48)
+        # Inject simulated 4:2:0 JPEG red chroma bleed in the 1..3 px exterior collar without shifting luminance.
+        dist = ndimage.distance_transform_edt(~self.mask)
+        collar = (dist > 0.0) & (dist <= 3.0)
+        bled = marked[collar, :3].astype(np.float32)
+        bled[:, 0] = np.clip(bled[:, 0] + 36.0, 0, 255)
+        bled[:, 1] = np.clip(bled[:, 1] - 18.0, 0, 255)
+        bled[:, 2] = np.clip(bled[:, 2] - 18.0, 0, 255)
+        marked[collar, :3] = np.rint(bled).astype(np.uint8)
+
+        work, count = removal._removal_preclean_ink_chroma_cone(marked, self.mask)
+        self.assertGreater(count, 100)
+        # Luminance of pre-cleaned collar pixels stays invariant while chroma spill drops.
+        raw_luma = marked[collar, :3].astype(np.float32).mean(axis=1)
+        clean_luma = work[collar, :3].astype(np.float32).mean(axis=1)
+        self.assertLess(float(np.abs(clean_luma - raw_luma).max()), 2.0)
+        raw_red_excess = float((marked[collar, 0].astype(np.float32) - marked[collar, 1].astype(np.float32)).mean())
+        clean_red_excess = float((work[collar, 0].astype(np.float32) - work[collar, 1].astype(np.float32)).mean())
+        self.assertLess(clean_red_excess, raw_red_excess * 0.35)
+
+        # End-to-end edit must improve inside MAE over un-cleaned scoring while modifying 0 exterior pixels.
+        with patch.object(removal, "_removal_preclean_ink_chroma_cone", return_value=(marked, 0)):
+            without_preclean = self.run_edit(
+                marked, lama=lambda *_: self.fail("Must not invoke LaMa"), vent_guard=True
+            )
+        with_preclean = self.run_edit(
+            marked, lama=lambda *_: self.fail("Must not invoke LaMa"), vent_guard=True
+        )
+        self.assertEqual(with_preclean["measurements"].get("ventDonorDelegated"), 1)
+        self.assertGreater(with_preclean["measurements"].get("chromaPrecleanPixels", 0), 100)
+        mae_without = float(np.abs(without_preclean["pixels"][self.mask, :3].astype(np.float32) - self.source[self.mask, :3]).mean())
+        mae_with = float(np.abs(with_preclean["pixels"][self.mask, :3].astype(np.float32) - self.source[self.mask, :3]).mean())
+        self.assertLess(mae_with, mae_without)
+        self.assertLess(mae_with, 4.0)
+        np.testing.assert_array_equal(with_preclean["pixels"][~self.mask], marked[~self.mask])
+
+    def test_chroma_cone_precleaning_does_not_alter_same_colour_outer_product_neighbour(self):
+        # Adversarial same-colour red panel continuing into the outer ring: ring_p99 suppresses false precleaning.
+        self.source[..., :3] = (210, 42, 52)
+        marked = self.source.copy()
+        marked[self.mask, :3] = (224, 34, 48)
+        work, count = removal._removal_preclean_ink_chroma_cone(marked, self.mask)
+        self.assertEqual(count, 0)
+        np.testing.assert_array_equal(work, marked)
 
 
 if __name__ == "__main__":

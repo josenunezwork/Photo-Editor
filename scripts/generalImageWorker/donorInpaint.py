@@ -8,6 +8,7 @@ via a screened harmonic solve so seams stay continuous without blurring high-fre
 """
 from __future__ import annotations
 
+import math
 import numpy as np
 from scipy import ndimage, signal, sparse
 from scipy.sparse.linalg import spsolve
@@ -434,6 +435,699 @@ def _periodic_phase_agrees(rgb, invalid, forward, backward, dy, dx):
     return True
 
 
+def _connected_plane_context(rgb_f: np.ndarray, valid: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Restrict line detection to the foreground plane connected to `mask` on uniform studio backdrops."""
+    border = np.concatenate([rgb_f[0, :], rgb_f[-1, :], rgb_f[:, 0], rgb_f[:, -1]], axis=0)
+    bg_med = np.median(border, axis=0)
+    is_bg = np.max(np.abs(rgb_f - bg_med[None, None, :]), axis=2) <= 12.0
+    if float(is_bg.mean()) < 0.18:
+        return valid
+    fg = ~is_bg | mask
+    seed = ndimage.binary_dilation(mask, iterations=4)
+    conn = ndimage.binary_propagation(seed & fg, mask=ndimage.binary_dilation(fg, iterations=2))
+    ctx = valid & ndimage.binary_dilation(conn, iterations=6)
+    return ctx if int(ctx.sum()) >= 400 else valid
+
+
+def _detect_context_line_segments(
+    rgb_f: np.ndarray, valid: np.ndarray, mask: np.ndarray, mask_cy: float, mask_cx: float
+) -> list[tuple[np.ndarray, float, float, float, float, float, float, float]]:
+    """Extract straight line segments inside `valid` via gradient-orientation connected components."""
+    h, w = mask.shape
+    ctx_full = _connected_plane_context(rgb_f, valid, mask)
+    luma = 0.2126 * rgb_f[..., 0] + 0.7152 * rgb_f[..., 1] + 0.0722 * rgb_f[..., 2]
+    scale = 1.0
+    if max(h, w) > 1280:
+        scale = 2.0
+        luma_s = ndimage.zoom(luma, 0.5, order=1)
+        ctx_s = ctx_full[::2, ::2][:luma_s.shape[0], :luma_s.shape[1]]
+    else:
+        luma_s = luma
+        ctx_s = ctx_full
+    sh, sw = luma_s.shape
+    ctx = ndimage.binary_erosion(ctx_s, iterations=2)
+    ctx[:2, :] = False
+    ctx[-2:, :] = False
+    ctx[:, :2] = False
+    ctx[:, -2:] = False
+    if int(ctx.sum()) < 200:
+        return []
+
+    sm = ndimage.gaussian_filter(luma_s.astype(np.float32), sigma=1.1)
+    gx = ndimage.sobel(sm, axis=1) / 8.0
+    gy = ndimage.sobel(sm, axis=0) / 8.0
+    mag = np.hypot(gx, gy)
+    nz = mag[ctx & (mag >= 4.0)]
+    if nz.size < 50:
+        return []
+    thr = min(13.0, max(5.0, float(np.percentile(nz, 55))))
+
+    # Smooth the structure-tensor orientation slightly so 1-px raster staircasing on shallow
+    # perspective slopes does not split long straight rails into 0-degree horizontal stubs.
+    sm_ang = ndimage.gaussian_filter(luma_s.astype(np.float32), sigma=1.8)
+    ang = np.arctan2(ndimage.sobel(sm_ang, axis=0), ndimage.sobel(sm_ang, axis=1)) % np.pi
+    strong = ctx & (mag >= thr)
+    q = (np.rint(ang * (4.0 / np.pi)).astype(np.int32)) % 4
+    nms = np.zeros_like(strong)
+    m_pad = np.pad(mag, 1, mode="edge")
+    for d, (dy, dx) in enumerate(((0, 1), (1, 1), (1, 0), (1, -1))):
+        sel = strong & (q == d)
+        if not np.any(sel):
+            continue
+        p1 = m_pad[1 + dy:1 + dy + sh, 1 + dx:1 + dx + sw]
+        p2 = m_pad[1 - dy:1 - dy + sh, 1 - dx:1 - dx + sw]
+        nms |= sel & (mag >= p1) & (mag >= p2)
+
+    tang = (ang + 0.5 * np.pi) % np.pi
+    n_bins = 8
+    bin_w = np.pi / n_bins
+    struct8 = np.ones((3, 3), dtype=bool)
+    segments: list[tuple[np.ndarray, float, float, float, float, float, float, float]] = []
+    min_len = max(12.0, 18.0 / scale)
+    diag = math.hypot(h, w)
+
+    for offset in (0.0, 0.5 * bin_w):
+        b_idx = np.floor(((tang + offset) % np.pi) / bin_w).astype(np.int32)
+        for b in range(n_bins):
+            bm = nms & (b_idx == b)
+            if int(bm.sum()) < 10:
+                continue
+            lbl, count = ndimage.label(bm, structure=struct8)
+            if count == 0:
+                continue
+            sizes = np.bincount(lbl.ravel())
+            big = np.flatnonzero(sizes[1:] >= 10) + 1
+            if big.size == 0:
+                continue
+            ys_all, xs_all = np.nonzero(bm)
+            l_all = lbl[ys_all, xs_all]
+            order = np.argsort(l_all)
+            l_sorted = l_all[order]
+            ys_s = ys_all[order]
+            xs_s = xs_all[order]
+            starts = np.searchsorted(l_sorted, big, side="left")
+            ends = np.searchsorted(l_sorted, big, side="right")
+            for st, en in zip(starts, ends):
+                ys_c = ys_s[st:en].astype(np.float64)
+                xs_c = xs_s[st:en].astype(np.float64)
+                ws_c = mag[ys_s[st:en], xs_s[st:en]].astype(np.float64)
+                wsum = ws_c.sum()
+                mx = float((xs_c * ws_c).sum() / wsum)
+                my = float((ys_c * ws_c).sum() / wsum)
+                dx = xs_c - mx
+                dy = ys_c - my
+                cxx = float((ws_c * dx * dx).sum() / wsum)
+                cyy = float((ws_c * dy * dy).sum() / wsum)
+                cxy = float((ws_c * dx * dy).sum() / wsum)
+                tr = cxx + cyy
+                det_term = math.sqrt(max(0.0, (cxx - cyy) ** 2 + 4.0 * cxy * cxy))
+                lam1 = 0.5 * (tr + det_term)
+                lam2 = max(0.0, 0.5 * (tr - det_term))
+                if lam1 < 9.0 or lam2 > 1.8 or lam1 / max(lam2, 0.08) < 36.0:
+                    continue
+                if abs(cxy) > 1e-9 or cxx >= cyy:
+                    ux, uy = lam1 - cyy, cxy
+                else:
+                    ux, uy = cxy, lam1 - cxx
+                un = math.hypot(ux, uy)
+                if un < 1e-9:
+                    continue
+                ux /= un
+                uy /= un
+                if ux < 0 or (abs(ux) < 1e-9 and uy < 0):
+                    ux, uy = -ux, -uy
+                proj = dx * ux + dy * uy
+                pmin, pmax = float(proj.min()), float(proj.max())
+                length = pmax - pmin
+                if length < min_len:
+                    continue
+                perp = np.abs(-dx * uy + dy * ux)
+                if float(np.percentile(perp, 90)) > max(1.4, 0.025 * length):
+                    continue
+                fx = mx * scale - mask_cx
+                fy = my * scale - mask_cy
+                flen = length * scale
+                e1x = (mx + pmin * ux) * scale - mask_cx
+                e1y = (my + pmin * uy) * scale - mask_cy
+                nx, ny = -uy, ux
+                line = np.array([nx, ny, -(nx * fx + ny * fy)], dtype=np.float64)
+                phi = math.atan2(uy, ux) % math.pi
+                # Superlinear length weight lets long structural rails outweigh short staircased slats.
+                weight = (flen ** 1.5) * math.exp(-math.hypot(fx, fy) / (0.60 * diag))
+                segments.append((line, fx, fy, e1x, e1y, flen, weight, phi))
+    return segments
+
+
+def _vp_endpoint_errors(vp: np.ndarray, mids: np.ndarray, e1s: np.ndarray) -> np.ndarray:
+    """Perpendicular distance from each segment endpoint to the ray joining its midpoint and `vp`."""
+    rx = mids[:, 1] * vp[2] - vp[1]
+    ry = vp[0] - mids[:, 0] * vp[2]
+    rz = mids[:, 0] * vp[1] - mids[:, 1] * vp[0]
+    rn = np.hypot(rx, ry)
+    bad = rn < 1e-9
+    d = np.abs(rx * e1s[:, 0] + ry * e1s[:, 1] + rz) / np.where(bad, 1.0, rn)
+    return np.where(bad, 1e6, d)
+
+
+def _estimate_family_vp(segs: list, scale_norm: float):
+    """Estimate one family's vanishing point, snapping parallel families to infinity."""
+    if len(segs) < 3:
+        return None
+    lines = np.array([s[0] for s in segs], dtype=np.float64)
+    mids = np.array([(s[1], s[2]) for s in segs], dtype=np.float64)
+    e1s = np.array([(s[3], s[4]) for s in segs], dtype=np.float64)
+    weights = np.array([s[6] for s in segs], dtype=np.float64)
+    phis = np.array([s[7] for s in segs], dtype=np.float64)
+
+    c2 = float((weights * np.cos(2.0 * phis)).sum())
+    s2 = float((weights * np.sin(2.0 * phis)).sum())
+    phi_med = (0.5 * math.atan2(s2, c2)) % math.pi
+    # Include both top-weight segments and angular extremes so opposite sides of a perspective fan pair up.
+    by_weight = np.argsort(weights)[::-1]
+    rel_ang = ((phis - phi_med + 0.5 * np.pi) % np.pi) - 0.5 * np.pi
+    by_ang = np.argsort(rel_ang)
+    pool = np.unique(np.concatenate([by_weight[:36], by_ang[:8], by_ang[-8:]]))
+    top_idx = pool[:52]
+    tau = 1.0
+
+    best_inf_vp = np.array([math.cos(phi_med), math.sin(phi_med), 0.0], dtype=np.float64)
+    d_inf = _vp_endpoint_errors(best_inf_vp, mids, e1s)
+    best_inf_score = float((weights * np.maximum(0.0, 1.0 - (d_inf / tau) ** 2)).sum())
+    for idx in by_weight[:12]:
+        vp = np.array([math.cos(phis[idx]), math.sin(phis[idx]), 0.0], dtype=np.float64)
+        d = _vp_endpoint_errors(vp, mids, e1s)
+        sc = float((weights * np.maximum(0.0, 1.0 - (d / tau) ** 2)).sum())
+        if sc > best_inf_score:
+            best_inf_score = sc
+            best_inf_vp = vp
+
+    best_fin_score = -1.0
+    best_fin_vp = None
+    nt = top_idx.size
+    for a in range(nt):
+        la = lines[top_idx[a]]
+        for b in range(a + 1, nt):
+            vp = np.cross(la, lines[top_idx[b]])
+            if abs(vp[2]) < 1e-9:
+                continue
+            vx, vy = vp[0] / vp[2], vp[1] / vp[2]
+            dist = math.hypot(vx, vy)
+            if dist < 0.35 * scale_norm or dist > 20.0 * scale_norm:
+                continue
+            vp_n = np.array([vx, vy, 1.0], dtype=np.float64)
+            d = _vp_endpoint_errors(vp_n, mids, e1s)
+            sc = float((weights * np.maximum(0.0, 1.0 - (d / tau) ** 2)).sum())
+            if sc > best_fin_score:
+                best_fin_score = sc
+                best_fin_vp = vp_n
+
+    if best_fin_vp is not None:
+        d = _vp_endpoint_errors(best_fin_vp, mids, e1s)
+        inl = d <= tau * 1.2
+        if int(inl.sum()) >= 3:
+            diff_a = ((phis[inl] - phi_med + 0.5 * np.pi) % np.pi) - 0.5 * np.pi
+            fan_deg = float(np.degrees(np.percentile(diff_a, 92) - np.percentile(diff_a, 8)))
+            l_norm = lines[inl].copy()
+            l_norm[:, 2] /= scale_norm
+            _, _, vt = np.linalg.svd(np.sqrt(weights[inl])[:, None] * l_norm, full_matrices=False)
+            vp_ref = vt[-1]
+            if abs(vp_ref[2]) > 1e-8:
+                vp_ref = np.array([vp_ref[0] * scale_norm / vp_ref[2], vp_ref[1] * scale_norm / vp_ref[2], 1.0])
+                sc_ref = float((weights * np.maximum(0.0, 1.0 - (_vp_endpoint_errors(vp_ref, mids, e1s) / tau) ** 2)).sum())
+                if sc_ref >= best_fin_score:
+                    best_fin_vp = vp_ref
+                    best_fin_score = sc_ref
+            dist_fin = math.hypot(best_fin_vp[0], best_fin_vp[1])
+            if (best_fin_score > best_inf_score * 1.10 and fan_deg >= 1.2
+                    and 0.35 * scale_norm <= dist_fin <= 18.0 * scale_norm):
+                return best_fin_vp, True
+
+    return best_inf_vp, False
+
+
+def _build_rect_homography(A: np.ndarray, a: float, b: float, cx: float, cy: float) -> tuple[np.ndarray, np.ndarray]:
+    """Compose centered affine alignment `A` and projective horizon `(a, b, 1)` into pixel-space `(H, H^-1)`."""
+    t_neg = np.array([[1.0, 0.0, -cx], [0.0, 1.0, -cy], [0.0, 0.0, 1.0]], dtype=np.float64)
+    h_c = np.array([[A[0, 0], A[0, 1], 0.0], [A[1, 0], A[1, 1], 0.0], [a, b, 1.0]], dtype=np.float64)
+    h_rect = h_c @ t_neg
+    return h_rect, np.linalg.inv(h_rect)
+
+
+def _estimate_local_rectification(rgb_f: np.ndarray, valid: np.ndarray, mask: np.ndarray) -> dict | None:
+    """Estimate local 2-vanishing-point planar rectification homography from dominant context line segments."""
+    h, w = mask.shape
+    if min(h, w) < 64:
+        return None
+    ys_m, xs_m = np.nonzero(mask)
+    cy, cx = float(ys_m.mean()), float(xs_m.mean())
+    segs = _detect_context_line_segments(rgb_f, valid, mask, cy, cx)
+    if len(segs) < 6:
+        return None
+    phis = np.array([s[7] for s in segs], dtype=np.float64)
+    ws = np.array([s[6] for s in segs], dtype=np.float64)
+    bins = 36
+    hist = np.zeros(bins, dtype=np.float64)
+    for phi, wt in zip(phis, ws):
+        bi = int(math.floor(phi / np.pi * bins)) % bins
+        for off in (-1, 0, 1):
+            hist[(bi + off) % bins] += wt * (1.0 if off == 0 else 0.5)
+    b1 = int(np.argmax(hist))
+    phi1 = (b1 + 0.5) * np.pi / bins
+    hist2 = hist.copy()
+    for b in range(bins):
+        ang_b = (b + 0.5) * np.pi / bins
+        if abs(((ang_b - phi1 + 0.5 * np.pi) % np.pi) - 0.5 * np.pi) < math.radians(40.0):
+            hist2[b] = 0.0
+    if float(hist2.max()) <= 0.0:
+        return None
+    phi2 = (int(np.argmax(hist2)) + 0.5) * np.pi / bins
+
+    def ang_dist(p: float, q: float) -> float:
+        return abs(((p - q + 0.5 * np.pi) % np.pi) - 0.5 * np.pi)
+
+    f1 = [s for s in segs if ang_dist(s[7], phi1) <= math.radians(32.0)]
+    f2 = [s for s in segs if ang_dist(s[7], phi2) <= math.radians(32.0)]
+    scale_norm = float(max(h, w))
+    r1 = _estimate_family_vp(f1, scale_norm)
+    r2 = _estimate_family_vp(f2, scale_norm)
+    if r1 is None or r2 is None:
+        return None
+    vp1, fin1 = r1
+    vp2, fin2 = r2
+    if not (fin1 or fin2):
+        return None
+    if abs(vp1[0]) < abs(vp1[1]) and abs(vp2[0]) >= abs(vp2[1]):
+        vp1, vp2 = vp2, vp1
+        fin1, fin2 = fin2, fin1
+
+    l_inf = np.cross(vp1, vp2)
+    if abs(l_inf[2]) < 1e-9:
+        return None
+    a = float(l_inf[0] / l_inf[2])
+    b = float(l_inf[1] / l_inf[2])
+    if math.hypot(a, b) * scale_norm < 0.04:
+        return None
+
+    h_p = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [a, b, 1.0]], dtype=np.float64)
+    d1 = (h_p @ vp1)[:2]
+    d2 = (h_p @ vp2)[:2]
+    n1, n2 = float(np.linalg.norm(d1)), float(np.linalg.norm(d2))
+    if n1 < 1e-9 or n2 < 1e-9:
+        return None
+    e1, e2 = d1 / n1, d2 / n2
+    if e1[0] < 0:
+        e1 = -e1
+    if e2[1] < 0:
+        e2 = -e2
+    if abs(float(e1[0] * e2[1] - e1[1] * e2[0])) < 0.35:
+        return None
+    A = np.linalg.inv(np.column_stack([e1, e2]))
+    if np.linalg.det(A) < 0:
+        A[1, :] *= -1.0
+    h_rect, h_inv = _build_rect_homography(A, a, b, cx, cy)
+    return {"H_rect": h_rect, "H_inv": h_inv, "A": A, "a": a, "b": b, "cx": cx, "cy": cy, "fin1": fin1, "fin2": fin2}
+
+
+def _project_pts(H: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    u = H[0, 0] * xs + H[0, 1] * ys + H[0, 2]
+    v = H[1, 0] * xs + H[1, 1] * ys + H[1, 2]
+    w = H[2, 0] * xs + H[2, 1] * ys + H[2, 2]
+    return u, v, w
+
+
+def _sample_homography_shift(
+    rgb_f: np.ndarray,
+    invalid: np.ndarray,
+    H: np.ndarray,
+    H_inv: np.ndarray,
+    ys: np.ndarray,
+    xs: np.ndarray,
+    dv: float,
+    du: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Sample original `rgb_f` at `H^-1(H(x, y) + (du, dv))`, rejecting any tap touching `invalid`."""
+    h, w = invalid.shape
+    u, v, denom = _project_pts(H, xs.astype(np.float64), ys.astype(np.float64))
+    ok = denom > 0.25
+    u_s = np.where(ok, u / np.where(ok, denom, 1.0) + du, 0.0)
+    v_s = np.where(ok, v / np.where(ok, denom, 1.0) + dv, 0.0)
+    x2, y2, d2 = _project_pts(H_inv, u_s, v_s)
+    ok &= d2 > 0.25
+    sx = np.where(ok, x2 / np.where(ok, d2, 1.0), -10.0)
+    sy = np.where(ok, y2 / np.where(ok, d2, 1.0), -10.0)
+    ok &= (sy >= 0.0) & (sy <= h - 1.0) & (sx >= 0.0) & (sx <= w - 1.0)
+    idx = np.flatnonzero(ok)
+    if idx.size == 0:
+        return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.int64), sy, sx
+    y0 = np.floor(sy[idx]).astype(np.int32)
+    x0 = np.floor(sx[idx]).astype(np.int32)
+    y1 = np.minimum(h - 1, y0 + 1)
+    x1 = np.minimum(w - 1, x0 + 1)
+    # Require all four bilinear taps to be visible and outside mask/exclusion so zero excluded bytes leak.
+    clean = ~(invalid[y0, x0] | invalid[y0, x1] | invalid[y1, x0] | invalid[y1, x1])
+    use = idx[clean]
+    if use.size == 0:
+        return np.zeros((0, 3), dtype=np.float64), use, sy, sx
+    uy0 = np.floor(sy[use]).astype(np.int32)
+    ux0 = np.floor(sx[use]).astype(np.int32)
+    uy1 = np.minimum(h - 1, uy0 + 1)
+    ux1 = np.minimum(w - 1, ux0 + 1)
+    ty = (sy[use] - uy0)[:, None]
+    tx = (sx[use] - ux0)[:, None]
+    vals = ((rgb_f[uy0, ux0] * (1.0 - tx) + rgb_f[uy0, ux1] * tx) * (1.0 - ty)
+            + (rgb_f[uy1, ux0] * (1.0 - tx) + rgb_f[uy1, ux1] * tx) * ty)
+    return vals.astype(np.float64), use, sy, sx
+
+
+def _rectified_periodic_sample(
+    rgb_f: np.ndarray,
+    invalid: np.ndarray,
+    H: np.ndarray,
+    H_inv: np.ndarray,
+    ys: np.ndarray,
+    xs: np.ndarray,
+    dv: float,
+    du: float,
+    excluded: np.ndarray | None,
+) -> tuple[np.ndarray | None, bool]:
+    """Trace bidirectional rectified-plane periodic rays and verify source-only phase agreement."""
+    h, w = invalid.shape
+    n = ys.size
+    u0, v0, d0 = _project_pts(H, xs.astype(np.float64), ys.astype(np.float64))
+    if np.any(d0 <= 0.25):
+        return None, False
+    u0 /= d0
+    v0 /= d0
+
+    def trace(sign: float):
+        found_rgb = np.zeros((n, 3), dtype=np.float64)
+        hops = np.full(n, 999, dtype=np.int32)
+        pending = np.arange(n, dtype=np.int32)
+        for k in range(1, 20):
+            if pending.size == 0:
+                break
+            uk = u0[pending] + sign * k * du
+            vk = v0[pending] + sign * k * dv
+            xk, yk, dk = _project_pts(H_inv, uk, vk)
+            ok = dk > 0.25
+            sx = np.where(ok, xk / np.where(ok, dk, 1.0), -10.0)
+            sy = np.where(ok, yk / np.where(ok, dk, 1.0), -10.0)
+            ok &= (sy >= 0.0) & (sy <= h - 1.0) & (sx >= 0.0) & (sx <= w - 1.0)
+            # Rays that leave bounds or hit an excluded relay stop permanently.
+            y0 = np.clip(np.floor(sy).astype(np.int32), 0, h - 1)
+            x0 = np.clip(np.floor(sx).astype(np.int32), 0, w - 1)
+            y1 = np.minimum(h - 1, y0 + 1)
+            x1 = np.minimum(w - 1, x0 + 1)
+            hit_excl = np.zeros(pending.size, dtype=bool)
+            if excluded is not None:
+                hit_excl = ok & (excluded[y0, x0] | excluded[y0, x1] | excluded[y1, x0] | excluded[y1, x1])
+            clean = ok & ~(invalid[y0, x0] | invalid[y0, x1] | invalid[y1, x0] | invalid[y1, x1])
+            if np.any(clean):
+                ci = np.flatnonzero(clean)
+                ty = (sy[ci] - y0[ci])[:, None]
+                tx = (sx[ci] - x0[ci])[:, None]
+                vals = ((rgb_f[y0[ci], x0[ci]] * (1.0 - tx) + rgb_f[y0[ci], x1[ci]] * tx) * (1.0 - ty)
+                        + (rgb_f[y1[ci], x0[ci]] * (1.0 - tx) + rgb_f[y1[ci], x1[ci]] * tx) * ty)
+                found_rgb[pending[ci]] = vals
+                hops[pending[ci]] = k
+            still = ok & ~clean & ~hit_excl
+            pending = pending[still]
+        return found_rgb, hops
+
+    fwd_rgb, fwd_h = trace(1.0)
+    bwd_rgb, bwd_h = trace(-1.0)
+    if np.any(fwd_h >= 999) or np.any(bwd_h >= 999):
+        return None, False
+    delta = fwd_rgb - bwd_rgb
+    delta -= np.clip(np.median(delta, axis=0), -42.0, 42.0)
+    if not bool(np.all(np.abs(delta).mean(axis=1) <= _MAX_ACCEPT_RING_MAE)):
+        return None, False
+    use_fwd = fwd_h <= bwd_h
+    return np.where(use_fwd[:, None], fwd_rgb, bwd_rgb), True
+
+
+def _try_rectified_donor(
+    rgba: np.ndarray,
+    rgb_f: np.ndarray,
+    feature_rgb: np.ndarray,
+    gx_f: np.ndarray,
+    gy_f: np.ndarray,
+    mask_bool: np.ndarray,
+    visible: np.ndarray,
+    invalid_bool: np.ndarray,
+    excluded: np.ndarray | None,
+    ring_ys: np.ndarray,
+    ring_xs: np.ndarray,
+    ring_rgb: np.ndarray,
+    ring_gx: np.ndarray,
+    ring_gy: np.ndarray,
+    inner_ring: np.ndarray,
+    my0: int,
+    my1: int,
+    mx0: int,
+    mx1: int,
+    inner_rw: int,
+    base_verified: bool,
+    base_score: float,
+    base_inner_mae: float,
+) -> dict | None:
+    """Warp planar context to fronto-parallel space via 2-VP `H_rect`, synthesize, and self-verify in original space."""
+    h, w = mask_bool.shape
+    opaque = rgba[..., 3] >= 240
+    est = _estimate_local_rectification(feature_rgb, visible & ~mask_bool, mask_bool)
+    if est is None:
+        return None
+    h_rect, h_inv = est["H_rect"], est["H_inv"]
+    A_base, a0, b0, cx, cy = est["A"], est["a"], est["b"], est["cx"], est["cy"]
+    mh, mw = my1 - my0, mx1 - mx0
+
+    gy, gx = np.mgrid[0:h:8, 0:w:8]
+    u_g, v_g, w_g = _project_pts(h_rect, gx.ravel().astype(np.float64), gy.ravel().astype(np.float64))
+    good_g = (w_g >= 0.45) & (w_g <= 2.4)
+    if not np.any(good_g):
+        return None
+    ug = u_g[good_g] / w_g[good_g]
+    vg = v_g[good_g] / w_g[good_g]
+    u_rad = max(420.0, min(750.0, 6.0 * mw))
+    v_rad = max(320.0, min(620.0, 5.5 * mh))
+    umin, umax = max(float(ug.min()), -u_rad), min(float(ug.max()), u_rad)
+    vmin, vmax = max(float(vg.min()), -v_rad), min(float(vg.max()), v_rad)
+    rw_c = int(math.ceil(umax - umin)) + 1
+    rh_c = int(math.ceil(vmax - vmin)) + 1
+    if rw_c < mw + 24 or rh_c < mh + 24 or rw_c * rh_c > 1_800_000:
+        return None
+
+    ry_grid, rx_grid = np.mgrid[0:rh_c, 0:rw_c]
+    x_src, y_src, w_src = _project_pts(h_inv, rx_grid.astype(np.float64) + umin, ry_grid.astype(np.float64) + vmin)
+    in_b = w_src > 0.25
+    xs_f = np.where(in_b, x_src / np.where(in_b, w_src, 1.0), -10.0)
+    ys_f = np.where(in_b, y_src / np.where(in_b, w_src, 1.0), -10.0)
+    in_b &= (ys_f >= 0.0) & (ys_f <= h - 1.0) & (xs_f >= 0.0) & (xs_f <= w - 1.0)
+
+    rect_rgba = np.zeros((rh_c, rw_c, 4), dtype=np.uint8)
+    ys_clip = np.clip(ys_f, 0.0, h - 1.0)
+    xs_clip = np.clip(xs_f, 0.0, w - 1.0)
+    for c in range(3):
+        ch = ndimage.map_coordinates(feature_rgb[..., c], [ys_clip, xs_clip], order=1, mode="nearest")
+        rect_rgba[..., c] = np.where(in_b, np.clip(np.rint(ch), 0, 255), 0).astype(np.uint8)
+    y0i = np.floor(ys_clip).astype(np.int32)
+    x0i = np.floor(xs_clip).astype(np.int32)
+    y1i = np.minimum(h - 1, y0i + 1)
+    x1i = np.minimum(w - 1, x0i + 1)
+    all_op = in_b & opaque[y0i, x0i] & opaque[y0i, x1i] & opaque[y1i, x0i] & opaque[y1i, x1i]
+    rect_rgba[..., 3] = np.where(all_op, 255, 0).astype(np.uint8)
+    rect_mask = in_b & (mask_bool[y0i, x0i] | mask_bool[y0i, x1i] | mask_bool[y1i, x0i] | mask_bool[y1i, x1i])
+    rect_excl = None
+    if excluded is not None:
+        rect_excl = in_b & (excluded[y0i, x0i] | excluded[y0i, x1i] | excluded[y1i, x0i] | excluded[y1i, x1i])
+
+    rect_res = donor_inpaint(
+        rect_rgba, rect_mask, require_verified=False, donor_exclusion=rect_excl, enable_rectification=False
+    )
+    rm = rect_res["measurements"]
+    if rm["donorApplied"] != 1:
+        return None
+    dv0, du0 = float(rm["donorShiftY"]), float(rm["donorShiftX"])
+    if abs(dv0) < 2.0 and abs(du0) < 2.0:
+        return None
+    is_periodic = int(rm.get("donorPeriodic", 0)) == 1
+
+    ys_m, xs_m = np.nonzero(mask_bool)
+    ring_is_inner = inner_ring[ring_ys, ring_xs]
+
+    def eval_h_shift(h_mat: np.ndarray, h_imat: np.ndarray, cdv: float, cdu: float, *, require_full_mask: bool = True):
+        if require_full_mask:
+            _, m_use, _, _ = _sample_homography_shift(rgb_f, invalid_bool, h_mat, h_imat, ys_m, xs_m, cdv, cdu)
+            if m_use.size != ys_m.size:
+                return 1e9, 1e9, 1e9, 1e9
+        d_rgb, r_use, sy, sx = _sample_homography_shift(rgb_f, invalid_bool, h_mat, h_imat, ring_ys, ring_xs, cdv, cdu)
+        if r_use.size < max(12, ring_ys.size // 4):
+            return 1e9, 1e9, 1e9, 1e9
+        diffs = ring_rgb[r_use] - d_rgb
+        med_off = np.clip(np.median(diffs, axis=0), -42.0, 42.0)
+        abs_d = np.abs(diffs - med_off[None, :])
+        rgb_mae = float(np.mean(abs_d))
+        in_sel = ring_is_inner[r_use]
+        inner_mae = float(np.mean(abs_d[in_sel])) if np.any(in_sel) else rgb_mae
+        dgx = ndimage.map_coordinates(gx_f, [sy[r_use], sx[r_use]], order=1, mode="nearest")
+        dgy = ndimage.map_coordinates(gy_f, [sy[r_use], sx[r_use]], order=1, mode="nearest")
+        grad_mae = float(np.mean(np.abs(ring_gx[r_use] - dgx) + np.abs(ring_gy[r_use] - dgy))) * 0.5
+        sc = rgb_mae + 0.70 * grad_mae + 0.08 * float(np.mean(np.abs(med_off)))
+        return sc, rgb_mae, grad_mae, inner_mae
+
+    best_a, best_b = a0, b0
+    best_h, best_h_inv = h_rect, h_inv
+    best_dv, best_du = dv0, du0
+    best_m = eval_h_shift(best_h, best_h_inv, best_dv, best_du, require_full_mask=not is_periodic)
+    if best_m[0] >= 1e8:
+        return None
+
+    # Jointly polish rectified shift and vanishing-line slope directly on original exterior-ring pixels.
+    for da_step, d_step in ((8e-5, 1.0), (3e-5, 0.5), (1.2e-5, 0.25)):
+        for _ in range(2):
+            improved = False
+            for sdv in (-d_step, 0.0, d_step):
+                for sdu in (-d_step, 0.0, d_step):
+                    if sdv == 0.0 and sdu == 0.0:
+                        continue
+                    ms = eval_h_shift(best_h, best_h_inv, best_dv + sdv, best_du + sdu, require_full_mask=not is_periodic)
+                    if ms[0] + 0.25 * ms[3] < best_m[0] + 0.25 * best_m[3] - 1e-4:
+                        best_m, best_dv, best_du, improved = ms, best_dv + sdv, best_du + sdu, True
+            for axis, cur, orig, fin in ((0, best_a, a0, est["fin1"]), (1, best_b, b0, est["fin2"])):
+                if not fin or abs(orig) <= 1e-6:
+                    continue
+                for sda in (-da_step, da_step):
+                    cand = cur + sda
+                    if abs(cand - orig) > max(2.2e-4, 0.85 * abs(orig)):
+                        continue
+                    ca = cand if axis == 0 else best_a
+                    cb = cand if axis == 1 else best_b
+                    ch, ch_inv = _build_rect_homography(A_base, ca, cb, cx, cy)
+                    ms = eval_h_shift(ch, ch_inv, best_dv, best_du, require_full_mask=not is_periodic)
+                    if ms[0] + 0.25 * ms[3] < best_m[0] + 0.25 * best_m[3] - 1e-4:
+                        best_m, best_a, best_b, best_h, best_h_inv, improved = ms, ca, cb, ch, ch_inv, True
+            if not improved:
+                break
+
+    sc, rgb_mae, grad_mae, inner_mae = best_m
+    if rgb_mae > _MAX_ACCEPT_RING_MAE or grad_mae > _MAX_ACCEPT_RING_GRAD:
+        return None
+    if base_verified and not (sc < base_score * 0.94 and inner_mae <= base_inner_mae * 1.05):
+        return None
+
+    pad_crop = max(4, min(14, inner_rw))
+    cy0, cy1 = max(0, my0 - pad_crop), min(h, my1 + pad_crop)
+    cx0, cx1 = max(0, mx0 - pad_crop), min(w, mx1 + pad_crop)
+    mask_crop = mask_bool[cy0:cy1, cx0:cx1]
+    ring_crop = inner_ring[cy0:cy1, cx0:cx1]
+    target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
+    excluded_crop = None if excluded is None else excluded[cy0:cy1, cx0:cx1]
+    clean_crop = (~excluded_crop | mask_crop) if excluded_crop is not None else np.ones(mask_crop.shape, dtype=bool)
+
+    if is_periodic:
+        filled_mask_rgb, phase_ok = _rectified_periodic_sample(
+            rgb_f, invalid_bool, best_h, best_h_inv, ys_m, xs_m, best_dv, best_du, excluded
+        )
+        if not phase_ok or filled_mask_rgb is None:
+            return None
+        donor_crop = target_crop.copy()
+        donor_crop[mask_crop] = filled_mask_rgb
+        n_consensus = 1
+        boundary_valid = visible[cy0:cy1, cx0:cx1] if excluded is not None else None
+        ring_crop_c = ring_crop & (visible[cy0:cy1, cx0:cx1] if excluded is not None else True)
+    else:
+        peers = [(sc, rgb_mae, grad_mae, best_dv, best_du)]
+        for mult in (-2, -1, 2, 3):
+            cdv, cdu = best_dv * mult, best_du * mult
+            ms = eval_h_shift(best_h, best_h_inv, cdv, cdu)
+            if ms[0] < sc * 1.18:
+                pdv, pdu, pm = cdv, cdu, ms
+                for sdv in (-0.5, 0.0, 0.5):
+                    for sdu in (-0.5, 0.0, 0.5):
+                        if sdv == 0.0 and sdu == 0.0:
+                            continue
+                        m2 = eval_h_shift(best_h, best_h_inv, pdv + sdv, pdu + sdu)
+                        if m2[0] < pm[0]:
+                            pm, pdv, pdu = m2, pdv + sdv, pdu + sdu
+                if pm[0] <= sc * _CONSENSUS_SCORE_RATIO:
+                    peers.append((pm[0], pm[1], pm[2], pdv, pdu))
+        peers.sort(key=lambda item: item[0])
+        use_peers = peers[:_MAX_CONSENSUS_DONORS] if len(peers) >= 3 else [peers[0]]
+        n_consensus = len(use_peers)
+        crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
+        stack = []
+        for _, _, _, pdv, pdu in use_peers:
+            c_vals, c_use, _, _ = _sample_homography_shift(
+                rgb_f, invalid_bool, best_h, best_h_inv, crop_ys.ravel(), crop_xs.ravel(), pdv, pdu
+            )
+            d_crop = target_crop.copy().reshape(-1, 3)
+            d_crop[c_use] = c_vals
+            c_ok = np.zeros(mask_crop.size, dtype=bool)
+            c_ok[c_use] = True
+            clean_crop &= c_ok.reshape(mask_crop.shape)
+            stack.append(d_crop.reshape(target_crop.shape))
+        ring_crop_c = ring_crop & clean_crop
+        ring_crop_bool = ring_crop_c & ~mask_crop
+        if len(stack) >= 3:
+            aligned = []
+            for d_crop in stack:
+                if np.any(ring_crop_bool):
+                    off = np.clip(np.median(target_crop[ring_crop_bool] - d_crop[ring_crop_bool], axis=0), -42.0, 42.0)
+                    d_crop = np.clip(d_crop + off[None, None, :], 0.0, 255.0)
+                aligned.append(d_crop)
+            donor_crop = np.median(np.stack(aligned, axis=0), axis=0)
+        else:
+            donor_crop = stack[0]
+        boundary_valid = clean_crop
+
+    blended_crop = _harmonic_illumination_transfer(
+        target_crop, donor_crop, mask_crop, ring_crop_c, boundary_valid=boundary_valid
+    )
+    out = rgba.copy()
+    out[cy0:cy1, cx0:cx1, :3][mask_crop] = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)[mask_crop]
+    _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, out[cy0:cy1, cx0:cx1], excluded_crop)
+    confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
+    return {
+        "pixels": out,
+        "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorRectified": 1,
+            "donorPeriodic": int(is_periodic),
+            "donorConsensusCount": n_consensus,
+            "donorShiftX": round(float(best_du), 3),
+            "donorShiftY": round(float(best_dv), 3),
+            "donorRingMae": round(float(rgb_mae), 3),
+            "donorRingGradMae": round(float(grad_mae), 3),
+            "donorConfidence": round(confidence, 4),
+        },
+    }
+
+
+def _inner_ring_mae(
+    rgb_f: np.ndarray, invalid_bool: np.ndarray, inner_ring: np.ndarray, dy: float, dx: float, clean_taps: bool
+) -> float:
+    """Measure illumination-compensated RGB MAE on the immediate 1..16 px collar."""
+    ys, xs = np.nonzero(inner_ring)
+    if ys.size < 8:
+        return 1e9
+    h, w = invalid_bool.shape
+    sy = np.rint(ys + dy).astype(np.int32)
+    sx = np.rint(xs + dx).astype(np.int32)
+    valid = (sy >= 0) & (sy < h) & (sx >= 0) & (sx < w)
+    idx = np.flatnonzero(valid)
+    idx = idx[~invalid_bool[sy[idx], sx[idx]]]
+    if clean_taps:
+        idx = idx[_clean_donor_taps(invalid_bool, ys[idx], xs[idx], dy, dx)]
+    if idx.size < 8:
+        return 1e9
+    diffs = rgb_f[ys[idx], xs[idx]].astype(np.float64) - _sample_shifted_rgb(
+        rgb_f, ys[idx], xs[idx], dy, dx, exact_bounds=clean_taps
+    )
+    med = np.clip(np.median(diffs, axis=0), -42.0, 42.0)
+    return float(np.mean(np.abs(diffs - med[None, :])))
+
+
 def donor_inpaint(
     source: np.ndarray,
     mask: np.ndarray,
@@ -442,6 +1136,7 @@ def donor_inpaint(
     subpixel: bool = True,
     require_verified: bool = True,
     donor_exclusion: np.ndarray | None = None,
+    enable_rectification: bool = True,
 ) -> dict:
     """Reconstructs `mask` inside `source` (HxWx4 uint8 RGBA) using an intact same-photo donor patch.
 
@@ -727,6 +1422,17 @@ def donor_inpaint(
             donor_crop = sample_crop(dy_star, dx_star)
 
         accepted = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD
+        if enable_rectification and require_verified and (not accepted or rgb_mae > 4.5 or grad_mae > 4.0):
+            base_score = (rgb_mae + 0.70 * grad_mae) if accepted else 1e9
+            base_inner = _inner_ring_mae(rgb_f, invalid_bool, inner_ring, dy_star, dx_star, clean_taps) if accepted else 1e9
+            if not accepted or base_inner > 3.5:
+                rect = _try_rectified_donor(
+                    rgba, rgb_f, feature_rgb, gx_f, gy_f, mask_bool, visible, invalid_bool, excluded,
+                    ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, inner_ring,
+                    my0, my1, mx0, mx1, inner_rw, accepted, base_score, base_inner,
+                )
+                if rect is not None:
+                    return rect
         if accepted or not require_verified:
             blended_crop = _harmonic_illumination_transfer(
                 target_crop, donor_crop, mask_crop, ring_crop, preserve_edges=align_seam,
@@ -783,6 +1489,16 @@ def donor_inpaint(
                     np.abs(forward - mask_indices) <= np.abs(backward - mask_indices)))
                 origins = np.where(use_forward, forward, backward)
                 applied = True
+        if enable_rectification and require_verified and (not verified or rgb_mae > 4.5 or grad_mae > 4.0):
+            base_score = (rgb_mae + 0.70 * grad_mae) if verified else 1e9
+            base_inner = _inner_ring_mae(rgb_f, invalid_bool, inner_ring, float(dy_p), float(dx_p), clean_taps) if verified else 1e9
+            rect = _try_rectified_donor(
+                rgba, rgb_f, feature_rgb, gx_f, gy_f, mask_bool, visible, invalid_bool, excluded,
+                ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, inner_ring,
+                my0, my1, mx0, mx1, inner_rw, verified, base_score, base_inner,
+            )
+            if rect is not None:
+                return rect
         if applied:
             donor_crop = target_crop.copy()
             donor_crop[mask_crop] = rgb_f.reshape(-1, 3)[origins]
