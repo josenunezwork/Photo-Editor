@@ -165,8 +165,10 @@ export function packedWorkerPythonSource(file: ShippedPythonFile): string {
 }
 
 export function measuredMarkRemovalProgram(inpaintQualified: boolean, ventGuard: boolean): string {
+  const entrypoint = 'measuredMarkRemoval.py';
+  const helpers = generalImageReferencedPythonHelpers(packedWorkerPythonSource(entrypoint));
   return [
-    packedWorkerPythonSource('measuredMarkRemoval.py'),
+    jointHelperPrelude(helpers, entrypoint).trimEnd(),
     `_MEASURED_REMOVAL_INPAINT_QUALIFIED = ${inpaintQualified ? 'True' : 'False'}`,
     `_MEASURED_REMOVAL_VENT_GUARD = ${ventGuard ? 'True' : 'False'}`,
   ].join('\n');
@@ -177,8 +179,8 @@ export function measuredMarkRemovalProgram(inpaintQualified: boolean, ventGuard:
  * executes under its own `<helper_name>` filename in registry order. Long preludes use packed
  * words to preserve room for the caller within the worker's character limit.
  */
-function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): string {
-  const files: Array<readonly [ShippedPythonFile, GeneralImagePythonHelperName]> = [];
+function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[], entrypoint?: typeof ENTRYPOINT_SOURCES[number]): string {
+  const files: Array<readonly [ShippedPythonFile, string]> = [];
   const seen = new Set<string>();
   for (const name of used) {
     const file = HELPER_SOURCES[name];
@@ -188,6 +190,8 @@ function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): stri
     const label = GENERAL_IMAGE_PYTHON_HELPER_NAMES.find(other => HELPER_SOURCES[other] === file)!;
     files.push([file, label]);
   }
+  // The closed removal entrypoint shares the helper stream; its call-time flags stay outside.
+  if (entrypoint) files.push([entrypoint, entrypoint]);
   const cacheKey = files.map(([file]) => file).join('|');
   let prelude = jointPreludes.get(cacheKey);
   if (prelude === undefined) {
