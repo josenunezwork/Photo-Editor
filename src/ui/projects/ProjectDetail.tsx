@@ -20,7 +20,7 @@ import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExp
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
-import { isRetryableProjectDocumentOutcome } from './projectDocumentBatch';
+import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome } from './projectDocumentBatch';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -431,6 +431,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [working, setWorkingState] = useState(false);
   const documentWorkRef = useRef(false);
   const selectionTriggerRef = useRef<HTMLButtonElement>(null);
+  const addPhotosRef = useRef<HTMLButtonElement>(null);
   const setWorking = useCallback((value: boolean) => {
     documentWorkRef.current = value;
     setWorkingState(value);
@@ -2033,6 +2034,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
               data-project-add-photos="true"
               onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
+              ref={addPhotosRef}
               type="button"
             >
               <Upload aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2330,7 +2332,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (refs.length) openCull(project.id, 0, refs.map(ref => ref.id));
         }}
         onExport={beginSelectedExportReview}
-        onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
+        onRemove={opener => {
+          if (selection.requestRemoval(captureProjectDocumentTargets(captureSelectedDocuments()))) rememberDialogOpener(opener);
+        }}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
         onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
@@ -2384,7 +2388,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
       {selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
-          busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
+          busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
+          returnFocusFallback={() => selectionTriggerRef.current ?? addPhotosRef.current}
           onRetry={() => {
             const operation = selection.result?.operation;
             if (operation?.kind === 'export') {

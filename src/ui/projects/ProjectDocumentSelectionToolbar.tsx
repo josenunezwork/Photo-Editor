@@ -37,7 +37,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   enabled: boolean; total: number; hidden: number; shown?: number; busy: boolean; canExport: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
   onSelectShown: () => void; onClear: () => void; onReveal: () => void;
-  onCull: () => void; onExport: () => void; onCreateProject: (opener: HTMLButtonElement) => void; onRemove: () => void;
+  onCull: () => void; onExport: () => void; onCreateProject: (opener: HTMLButtonElement) => void; onRemove: (opener: HTMLButtonElement) => void;
   onOpenSelected: (opener: HTMLButtonElement) => void;
   onAddToProject: (opener: HTMLButtonElement) => void;
   onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
@@ -157,7 +157,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 {PROJECT_COLLECTION_APPEND_COPY.launch}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Item className={MENU_ITEM + ' hover:text-danger data-[highlighted]:text-danger'} disabled={unavailable} onSelect={() => runOverlayAction(() => onRemove())}>
+              <DropdownMenu.Item className={MENU_ITEM + ' hover:text-danger data-[highlighted]:text-danger'} disabled={unavailable} onSelect={() => runOverlayAction(onRemove)}>
                 {COPY.remove}
               </DropdownMenu.Item>
             </DropdownMenu.Content>
