@@ -160,6 +160,69 @@ describe('Free Transform pointer admission around the document edge', () => {
     if (button === 1) expect(useEditorStore.getState().viewport.panX).toBeGreaterThan(viewport.panX);
   });
 
+  describe('a press outside the box, away from every handle', () => {
+    // A placed photo smaller than the document, so there is document pixel
+    // space outside its box that is not inside any corner's rotate fallback.
+    const placed = { offset: { x: 70, y: 70 }, size: { w: 60, h: 60 } } satisfies Partial<Layer>;
+    const expectUntouched = (before: ReturnType<typeof createBlankDocument>) => {
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    };
+
+    it.each([
+      { name: 'below and right of', point: { x: 195, y: 195 } },
+      { name: 'above and left of', point: { x: 5, y: 5 } },
+    ])('leaves the layer as it was on a plain click $name it', ({ point }) => {
+      const { canvas, before } = openCanvas(placed);
+
+      pointer(canvas, 'pointerdown', point);
+      pointer(canvas, 'pointerup', point);
+
+      expectUntouched(before);
+    });
+
+    it('treats jitter under the drag threshold as a click', () => {
+      const { canvas, before } = openCanvas(placed);
+      const start = { x: 195, y: 195 };
+      // Two document pixels at zoom 0.75 is 1.5 screen pixels of hand shake.
+      const jitter = { x: start.x - 2, y: start.y - 2 };
+
+      pointer(canvas, 'pointerdown', start);
+      pointer(canvas, 'pointermove', jitter);
+      pointer(canvas, 'pointerup', jitter);
+
+      expectUntouched(before);
+    });
+
+    it('commits nothing when Enter settles a press that never moved', () => {
+      const { canvas, before } = openCanvas(placed);
+      // The canvas key listener stands down while Project Hub owns the window.
+      act(() => useEditorStore.setState({ hubOpen: false }));
+
+      pointer(canvas, 'pointerdown', { x: 195, y: 195 });
+      expect(canvas.dataset.transform).toBe('scale');
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      });
+
+      expectUntouched(before);
+    });
+
+    it('still rubber-bands the box from its offset on a deliberate drag', () => {
+      const { canvas, before } = openCanvas(placed);
+      const end = { x: 180, y: 170 };
+
+      pointer(canvas, 'pointerdown', { x: 195, y: 195 });
+      pointer(canvas, 'pointermove', end);
+      pointer(canvas, 'pointerup', end);
+
+      const layer = activeLayerOf(useEditorStore.getState().document)!;
+      expect(layer.offset).toEqual({ x: 70, y: 70 });
+      expect(layer.size).toEqual({ w: 110, h: 100 });
+      expectOneCommandAndUndo(before);
+    });
+  });
+
   it('discards an outside rotation on pointer cancellation', () => {
     const { canvas, before, layer } = openCanvas();
     const start = transformRotateHandles(transformCorners(layer), viewport.zoom)[2]!;

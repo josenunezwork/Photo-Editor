@@ -252,6 +252,12 @@ export interface TransformInteraction {
   corners?: TransformCorners;
   /** Which corner or edge the drag grabbed. */
   handleIndex?: number;
+  /**
+   * Box-scale presses only: the press in client pixels, kept until the pointer
+   * travels past click jitter. While it is set the press is still a click and
+   * `rect` is the layer's own box, so releasing or pressing Enter changes nothing.
+   */
+  pendingPressClient?: LocalPoint;
 }
 
 /*
