@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9006bf3cefb8919fe57153568471f076d6dab12f",
-  "editorRevision": "9006bf3cefb8919fe57153568471f076d6dab12f",
+  "qualifiedBase": "a53c96593afb7b20d2fc7bd358b6859b925261a7",
+  "editorRevision": "a53c96593afb7b20d2fc7bd358b6859b925261a7",
   "files": [
     {
       "path": "index.html",
@@ -1466,8 +1466,8 @@
     },
     {
       "path": "scripts/generalImageWorker/deliveryGate.ts",
-      "sha256": "e7ae87c59a88f125a045a9ce9a67dc20c55e016b6db3455bb0195c62f98dbb9b",
-      "bytes": 17705
+      "sha256": "ce2d66edfacd17e442f95422d43ee0131a35d7497245ed3662a889d6d5c9227a",
+      "bytes": 18997
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
@@ -1806,8 +1806,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Native.py",
-      "sha256": "ec8f26c3fff2fd6ff1022853c8268f2a7b318a4a3b800eac33d8cb543bc27565",
-      "bytes": 19991
+      "sha256": "26ac9c9c611a19a6f00a56c8580116215725b5a7522aa50357ddb1eb287e7056",
+      "bytes": 20273
     },
     {
       "path": "scripts/generalImageWorker/sam31Native_scores_test.py",
@@ -1816,8 +1816,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Runner.ts",
-      "sha256": "d6238e7f05b3e3a2de628ed9b92654448caccbdf4c3f3826986ab9834fe37619",
-      "bytes": 15362
+      "sha256": "65bcbc4177cdf0807cdf130da47eba22fc14b6dd8e7116731ce9e6ba5f4b65a1",
+      "bytes": 16985
     },
     {
       "path": "scripts/generalImageWorker/samCleanup.ts",
@@ -1841,8 +1841,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "df596cc6eaad2d52841df8e9965d603e0a4a487715c698cf362cd732faee4b71",
-      "bytes": 248099
+      "sha256": "3a027d0a6e8e3ebff3c600a3bbbf64dc7e1ea491ef585f16b1841e0ac4edee36",
+      "bytes": 250005
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2826,8 +2826,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "8b7e9edb4986d386bbb94e1d455f1d264b950e44e63540af88bef7f50d74e0d7",
-      "bytes": 121153
+      "sha256": "5ab8b19d267d7cbb3320a81a20d86459422e338ab59e897ad55aa4652cbacef2",
+      "bytes": 121494
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2911,8 +2911,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts",
-      "sha256": "c9ffefc04aa0f3f53928387ddfaf42bc133a672949a6b11f92c4308573d81c74",
-      "bytes": 11728
+      "sha256": "9c25443e79feace9b6068a43698d438be9a473b4d03441b38d7bbb071de31ce5",
+      "bytes": 13399
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageWorkingScope.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "403cc80d3b9c9b31c6d1f3bf6a5179eddbed66eef07d9b0b3687e092e4915eda",
-      "bytes": 145877
+      "sha256": "422868d439dbcf426232f9c8176bbfeeabb454f985db5752750f10035e0ba5f4",
+      "bytes": 146247
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -5286,13 +5286,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/deliveryGateProtocol.ts",
-      "sha256": "dd2c002f5a9b9623923aaa28717030dcaf9ea66bb9f3b8bd97b60b57bca2d1da",
-      "bytes": 9052
+      "sha256": "4c79fe2247937475ef619994a46928483c1e83e0cb5df42e12f9f4b57775a0bf",
+      "bytes": 9225
     },
     {
       "path": "src/lib/automation/generalImage/deliveryGateTypes.ts",
-      "sha256": "690a2085946b1e5a9e5f41bea875a86cd21f7c87a28ea577bcfe49be35ba1dc4",
-      "bytes": 3520
+      "sha256": "9d78cdc7016ebe690ceea9b282420e2f8cad16b3764343d0c04b8b865a26b337",
+      "bytes": 3710
     },
     {
       "path": "src/lib/automation/generalImage/detailRetention.ts",
@@ -9316,8 +9316,8 @@
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
-      "sha256": "e3d387c25e98855d92b74988ceaea14cafa2d8b6b1535572c1d5eb2131af7063",
-      "bytes": 14842
+      "sha256": "244e4abca6b5e01150fec12f4b9c688f7ce13452c0d196570cf730478c654e0e",
+      "bytes": 14914
     },
     {
       "path": "src/lib/segmentation/samSelectionProtocol.ts",
