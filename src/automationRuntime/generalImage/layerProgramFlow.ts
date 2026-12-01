@@ -1,3 +1,4 @@
+import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { completePaidMarkFootprint, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
@@ -224,7 +225,7 @@ export interface LayerProgramFlowInput {
   readonly initialGenerativeAdmission?: 'dispatch' | 'scope-check';
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
   readonly readToneReference?: LayerProgramRunnerDeps['readToneReference'];
   readonly upscaleReframe?: LayerProgramRunnerDeps['upscaleReframe'];
@@ -989,8 +990,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? Promise.resolve(nativeSource ?? workingSource) : input.readNativeSource?.().catch(() => null);
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
-    const render = (draft: LayerProgramExecutionResult) =>
-      renderNativeLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? [], signal);
+    const render = (draft: LayerProgramExecutionResult) => {
+      const operation = buildLayerProgramOperationRaster(draft);
+      return renderNativeLayerProgramPublication(source, operation.programSteps ?? [], signal, undefined, operation.productInterior);
+    };
     try {
       const oldRaster = (await render(before)).after;
       const newRaster = (await render(after)).after;
@@ -1424,7 +1427,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
-          const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
+          const grounding = activeProgram.pre.find(isGroundCompositeLayer) ?? activeProgram.post.find(isGroundCompositeLayer);
+          const product = grounding && !activeProgram.reframe
+            ? resolveCompositeProduct(sectionAtlas, grounding, [...activeProgram.pre, ...activeProgram.post], input.writePermissionMask) : null;
+          const sourcePermission = conservativeWritePermission(product?.interior.size ?? atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
           const writePermissionMask = frame
             ? reframeLayerProgramPermission(sourcePermission, frame, initialBase, true) : sourcePermission;
           let runningBase: Raster = initialBase;
@@ -1458,17 +1464,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 if (matteMatchesBase) {
                   const effectiveMatte = clampResolvedMatteToUserMask(rawMatte, { width: runningBase.width, height: runningBase.height }, sectionPermissionMask);
                   const limits = new Map<boolean, Uint8Array>();
+                  const productLimit = product?.writeLimit(effectiveMatte.roi, runningBase);
                   const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
                     const markTarget = localRemovalTarget(activeProgram, { ...layer, source }, sectionAtlas, input.goal);
                     const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask, markTarget);
-                    if (!scope) return undefined;
+                    if (!scope) return productLimit;
                     let limit = markTarget ? undefined : limits.get(softEdges);
                     if (!limit) {
                       limit = scope(stage.grid, effectiveMatte.roi, undefined, softEdges);
                       if (!markTarget) limits.set(softEdges, limit);
                     }
-                    return limit;
+                    return productLimit ? limitWriteAlpha(limit, productLimit) : limit;
                   };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
                   const competed = await runLayerCompetition({
@@ -1479,7 +1486,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
-                    stage: { ...stage, where: layer.where },
+                    stage: { ...stage, where: layer.where,
+                      ...(product && isGroundCompositeLayer(layer) ? { compositeSubject: product.subjectRef } : {}) },
                     proposals,
                     sandboxConcurrency: input.layerSourceConcurrency,
                     sharePreviews,
@@ -1622,7 +1630,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
                   readToneReference: input.readToneReference,
                   userPermissionMask: sectionPermissionMask,
-                  writePermissionMask,
+                  writePermissionMask: frame ? writePermissionMask : input.writePermissionMask ?? writePermissionMask,
                   signal,
                   isSteerEpochCurrent,
                 });
