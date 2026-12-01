@@ -216,7 +216,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--census", type=Path)
     parser.add_argument("--artworks")
-    parser.add_argument("--arm", choices=("main", "cohort"))
+    parser.add_argument("--arm", choices=("main", "cohort", "cohort-before"))
     args = parser.parse_args()
     for key, value in vars(args).items():
         if isinstance(value, Path):

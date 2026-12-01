@@ -50,7 +50,7 @@ async function json<T>(path: string): Promise<T> {
 }
 
 export async function replayCatalogueMaskRows(out: string, image: string, arm: CatalogueMaskArm,
-  selected: readonly CatalogueMaskCase[]) {
+  selected: readonly CatalogueMaskCase[], compareEdges = false) {
   const results: Record<string, Awaited<ReturnType<typeof runCatalogueRemoval>>['stats']> = {};
   if (!selected.length) return { results, maxPackedCharacters: 0 };
   const sandbox = startCatalogueWorker(image);
@@ -64,8 +64,11 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
       const support = arm === 'cohort'
         ? unpackCohortSupport(await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png'))))
         : undefined;
-      const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support);
+      const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support, undefined, arm === 'cohort');
       sandbox.assertHealthy();
+      if (attempt.result && compareEdges && arm === 'cohort') {
+        await writePngRgba(await developmentPath(join(directory, 'cohort-before.png'), true), attempt.reference ?? attempt.result);
+      }
       if (attempt.result) await writePngRgba(await developmentPath(join(directory, arm + '.png'), true), attempt.result);
       await writeFile(await developmentPath(join(directory, `${arm}-result.json`), true),
         JSON.stringify(attempt.stats) + '\n', { flag: 'wx' });

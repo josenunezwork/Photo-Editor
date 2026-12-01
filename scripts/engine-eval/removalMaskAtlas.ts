@@ -20,27 +20,27 @@ export function removalMaskAtlas(
   const sameGrid = native.width === working.width && native.height === working.height;
   const limit = protectedPixels ? support.map((value, i) => protectedPixels[i] ? 0 : value) : support;
   const work = sameGrid ? limit : new Uint8Array(working.width * working.height);
+  const workProtected = sameGrid ? protectedPixels : protectedPixels && new Uint8Array(work.length);
   if (!sameGrid) {
-    const blocked = protectedPixels && new Uint8Array(work.length);
     for (let y = 0; y < native.height; y++) {
       const workY = Math.floor(y * working.height / native.height);
       for (let x = 0; x < native.width; x++) {
         const i = y * native.width + x;
         const j = workY * working.width + Math.floor(x * working.width / native.width);
         if (limit[i]) work[j] = 255;
-        if (blocked && protectedPixels![i]) {
+        if (workProtected && protectedPixels![i]) {
           // Area downsampling mixes a native edge pixel into both neighbouring working cells.
           const right = Math.ceil((x + 1) * working.width / native.width);
           const bottom = Math.ceil((y + 1) * working.height / native.height);
           for (let row = workY; row < bottom; row++) {
             const left = Math.floor(x * working.width / native.width);
-            blocked.fill(1, row * working.width + left, row * working.width + right);
+            workProtected.fill(1, row * working.width + left, row * working.width + right);
           }
         }
       }
     }
-    if (blocked) {
-      for (let i = 0; i < work.length; i++) if (blocked[i]) work[i] = 0;
+    if (workProtected) {
+      for (let i = 0; i < work.length; i++) if (workProtected[i]) work[i] = 0;
     }
   }
   const isMark = (ref: PartRef) => 'part' in ref && ref.part === mark;
@@ -55,7 +55,7 @@ export function removalMaskAtlas(
     isReliable: ref => isMark(ref) || atlas.isReliable(ref),
     getWriteScope: ref => isMark(ref) ? get : atlas.getWriteScope?.(ref),
   };
-  return { atlas: substituted, work, limit };
+  return { atlas: substituted, work, limit, workProtected };
 }
 
 export function outsideWrites(before: Raster, after: Raster, limit: Uint8Array): number {

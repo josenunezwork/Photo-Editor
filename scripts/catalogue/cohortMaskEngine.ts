@@ -4,11 +4,15 @@ import { outsideWrites, removalMaskAtlas } from '../engine-eval/removalMaskAtlas
 import {
   groundCase, rehearseCase, replayRehearsalCandidate, type RehearsalCase, type RemovalGroundingMode,
 } from '../engine-eval/rehearseStructuredRemoval';
+import { continueCatalogueEdges } from './catalogueEdgeContinuation';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 
 export interface CohortSupport {
   readonly mask: Uint8Array;
   readonly protectedPixels?: Uint8Array;
 }
+
+type ContinuationMetrics = Omit<ReturnType<typeof continueCatalogueEdges>, 'raster'>;
 
 export async function groundCatalogueRemoval(item: RehearsalCase, directory: string, path: string,
   mode: RemovalGroundingMode = { kind: 'classical' }) {
@@ -18,19 +22,32 @@ export async function groundCatalogueRemoval(item: RehearsalCase, directory: str
 export async function runCatalogueRemoval(
   item: RehearsalCase, directory: string, worker: GeneralImageWorkerPort,
   ground: Awaited<ReturnType<typeof groundCatalogueRemoval>>, support?: CohortSupport, signal?: AbortSignal,
+  continueEdges = false,
 ) {
   const { native, working } = ground;
   let result: Raster | undefined;
+  let reference: Raster | undefined;
+  let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
   let previewAudits = 0, nativeAudits = 0, nativeReplays = 0;
   const workerCalls: string[] = [];
+  let excludedDonorRequests = 0, donorPhaseRefusals = 0;
+  const removalMethods: Record<number, number> = {};
   const measuredWorker: GeneralImageWorkerPort = {
     ...worker,
     async runLayerSource(request, signal) {
       signal.throwIfAborted();
       workerCalls.push(request.kind);
+      if (request.kind === 'donor' && request.donorExclusion8Base64) excludedDonorRequests++;
       const outcome = await worker.runLayerSource!(request, signal);
+      if (request.kind === 'donor' && outcome.kind === 'refused' && outcome.reason === GENERAL_IMAGE_DONOR_PHASE_REFUSAL) {
+        donorPhaseRefusals++;
+      }
+      if (request.kind === 'remove-mark' && outcome.kind === 'pixels') {
+        const method = outcome.measurements.removalMethod;
+        if (method !== undefined) removalMethods[method] = (removalMethods[method] ?? 0) + 1;
+      }
       signal.throwIfAborted();
       return outcome;
     },
@@ -65,6 +82,21 @@ export async function runCatalogueRemoval(
           nativeAudits++;
         }
         if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
+        if (continueEdges && hardChecks && route === 'op:remove-mark') {
+          const edgeStart = performance.now();
+          reference = result;
+          const { raster: preview, ...previewMetrics } = continueCatalogueEdges(
+            working, winner.raster, atlases.work, atlases.workProtected,
+          );
+          const { raster: repaired, ...nativeMetrics } = fullSize
+            ? { raster: preview, ...previewMetrics }
+            : continueCatalogueEdges(native, result, atlases.limit, support?.protectedPixels);
+          if (outsideWrites(winner.raster, preview, atlases.work) || outsideWrites(result, repaired, atlases.limit)) {
+            throw new Error('Edge continuation wrote outside the supplied mask.');
+          }
+          edgeContinuation = { preview: previewMetrics, native: nativeMetrics, seconds: (performance.now() - edgeStart) / 1000 };
+          result = repaired;
+        }
       }
     },
   }).catch((error: unknown) => {
@@ -74,8 +106,9 @@ export async function runCatalogueRemoval(
     throw error;
   });
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
-    route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites, refusal: attempts.routed?.reason };
-  return { result, stats };
+    route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
+    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, refusal: attempts.routed?.reason };
+  return { result, reference, stats };
 }
 
 function sameGrid(a: Raster, b: Raster) {
