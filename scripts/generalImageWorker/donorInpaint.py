@@ -785,7 +785,7 @@ def donor_inpaint(
             blended_crop = _harmonic_illumination_transfer(target_crop, donor_crop, mask_crop, ring_crop)
             patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
             output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
-            _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1])
+            _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1], excluded_crop)
         confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
         return {
             "pixels": output,
