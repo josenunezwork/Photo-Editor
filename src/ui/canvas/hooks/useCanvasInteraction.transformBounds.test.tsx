@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument, updateLayer } from '@/model/Document';
+import { activeLayerOf, type Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import {
+  quadCentroid, rotateAround, transformCorners, transformRotateHandles, type LocalPoint,
+} from '@/ui/canvas/geometry/rectTransform';
+import {
+  useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+
+const viewport = { zoom: 0.75, panX: 100, panY: 100 };
+
+function Canvas() {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef<HTMLElement | null>(null);
+  const ports: CanvasInteractionPorts = {
+    state, containerRef,
+    compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
+    activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
+    showRulers: false, showGuides: false, snapToGuides: false,
+    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
+    beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
+    inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
+    zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide,
+    deleteGuide: editor.deleteGuide, applySelection: editor.applySelection,
+    previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange,
+    executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
+    recordPickedColor: editor.recordPickedColor,
+    activeRasterLayer: (source) => {
+      const layer = activeLayerOf(source);
+      return layer?.type === 'raster' && !layer.locked ? layer : null;
+    },
+  };
+  const gestures = useCanvasInteraction(ports);
+  return (
+    <section
+      aria-label="Canvas"
+      data-transform={state.interaction?.type === 'transform' ? state.interaction.mode : undefined}
+      onPointerDown={gestures.onPointerDown}
+      onPointerMove={gestures.onPointerMove}
+      onPointerUp={(event) => gestures.endPointer(event)}
+      onPointerCancel={(event) => gestures.endPointer(event)}
+      ref={containerRef}
+      tabIndex={-1}
+    />
+  );
+}
+
+function openCanvas(overrides: Partial<Layer> = {}, activeTool: 'transform' | 'move' = 'transform') {
+  const document = createBlankDocument(200, 200);
+  const before = updateLayer(document, document.activeLayerId!, (layer) => ({ ...layer, ...overrides }));
+  useEditorStore.getState().setDocument(before);
+  useEditorStore.setState({ activeTool, viewport });
+  render(<Canvas />);
+  const canvas = screen.getByRole('region', { name: 'Canvas' });
+  canvas.setPointerCapture = vi.fn();
+  canvas.hasPointerCapture = () => true;
+  canvas.releasePointerCapture = vi.fn();
+  return { canvas, before, layer: activeLayerOf(before)! };
+}
+
+function pointer(
+  canvas: HTMLElement,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  point: LocalPoint,
+  button = 0,
+) {
+  fireEvent(canvas, Object.assign(new MouseEvent(type, {
+    bubbles: true, cancelable: true, button, buttons: type === 'pointerup' ? 0 : button === 1 ? 4 : 1,
+    clientX: point.x * viewport.zoom + viewport.panX,
+    clientY: point.y * viewport.zoom + viewport.panY,
+  }), { pointerId: 1, pointerType: 'mouse' }));
+}
+
+function expectOneCommandAndUndo(before: ReturnType<typeof createBlankDocument>) {
+  const { history, undo } = useEditorStore.getState();
+  expect(history.undoStack.map(({ label }) => label)).toEqual(['Free transform']);
+  act(() => undo());
+  expect(useEditorStore.getState().document).toEqual(before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+}
+
+describe('Free Transform pointer admission around the document edge', () => {
+  afterEach(() => {
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it.each([
+    { name: 'top left', index: 0 },
+    { name: 'top right', index: 1 },
+    { name: 'bottom right', index: 2 },
+    { name: 'bottom left', index: 3 },
+    { name: 'inside after scaling', index: 2, layer: { offset: { x: 30, y: 30 }, size: { w: 140, h: 140 } } },
+    { name: 'outside a perspective quad', index: 2, layer: { quad: { corners: [
+      { x: 10, y: 0 }, { x: 185, y: 10 }, { x: 225, y: 210 }, { x: -10, y: 190 },
+    ] } } },
+  ] satisfies Array<{ name: string; index: number; layer?: Partial<Layer> }>)(
+    'rotates from $name and commits only on release',
+    ({ index, layer: overrides }) => {
+      const { canvas, before, layer } = openCanvas(overrides);
+      const corners = transformCorners(layer);
+      const start = transformRotateHandles(corners, viewport.zoom)[index]!;
+      const angle = -Math.PI / 6;
+      const end = rotateAround(start, quadCentroid(corners), angle);
+
+      pointer(canvas, 'pointerdown', start);
+      expect(canvas.dataset.transform).toBe('rotate');
+      pointer(canvas, 'pointermove', end);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      pointer(canvas, 'pointerup', end);
+
+      expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBeCloseTo(angle);
+      expectOneCommandAndUndo(before);
+    },
+  );
+
+  it.each([
+    { mode: 'corner', start: { x: 250, y: 200 } },
+    { mode: 'edge', start: { x: 250, y: 100 } },
+    { mode: 'quad-move', start: { x: 225, y: 100 } },
+  ])('drags a $mode past the document edge', ({ mode, start }) => {
+    const { canvas, before } = openCanvas({ offset: { x: 50, y: 0 } });
+    const end = { x: start.x + 15, y: start.y + 10 };
+
+    pointer(canvas, 'pointerdown', start);
+    expect(canvas.dataset.transform).toBe(mode);
+    pointer(canvas, 'pointermove', end);
+    pointer(canvas, 'pointerup', end);
+
+    expectOneCommandAndUndo(before);
+  });
+
+  it.each([
+    { name: 'blank workspace', point: { x: 220, y: 100 } },
+    { name: 'a locked layer', locked: true },
+    { name: 'another tool', tool: 'move' },
+    { name: 'a middle-button pan', button: 1 },
+  ] as const)('keeps $name out of transform', ({ point, locked = false, tool, button = 0 }) => {
+    const { canvas, before, layer } = openCanvas({ locked }, tool);
+    const start = point ?? transformRotateHandles(transformCorners(layer), viewport.zoom)[2]!;
+    const end = { x: start.x + 15, y: start.y + 10 };
+
+    pointer(canvas, 'pointerdown', start, button);
+    expect(canvas.dataset.transform).toBeUndefined();
+    pointer(canvas, 'pointermove', end, button);
+    pointer(canvas, 'pointerup', end, button);
+
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    if (button === 1) expect(useEditorStore.getState().viewport.panX).toBeGreaterThan(viewport.panX);
+  });
+
+  it('discards an outside rotation on pointer cancellation', () => {
+    const { canvas, before, layer } = openCanvas();
+    const start = transformRotateHandles(transformCorners(layer), viewport.zoom)[2]!;
+    const end = { x: start.x + 50, y: start.y - 40 };
+
+    pointer(canvas, 'pointerdown', start);
+    expect(canvas.dataset.transform).toBe('rotate');
+    pointer(canvas, 'pointermove', end);
+    pointer(canvas, 'pointercancel', end);
+
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
