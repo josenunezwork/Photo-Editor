@@ -5,7 +5,7 @@ import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectB
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
-import { cropGeminiFocusWindow, GEMINI_PASTE_FEATHER_PIXELS, pasteGeminiFocusWindow, pasteGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { cropGeminiFocusWindow, GEMINI_PASTE_FEATHER_PIXELS, pasteGeminiFocusWindow, pasteGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult, type GeminiFocusWindow } from './geminiFrameMapping';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 import { classifyDetailRestorationIntent, generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, selectiveTargetBoxes } from './targetBoxes';
@@ -42,7 +42,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -76,7 +76,7 @@ export interface PaidCarrierComposition {
   /** Optional transport-roundtripped target reference when carrier resampling softened crisp exterior edges. */
   readonly registrationReference?: Uint8Array | null;
   /** Optional global translation/scale registration already applied during carrier-to-target resampling. */
-  readonly carrierRegistration?: Readonly<{ reRegistered: boolean; shiftX: number; shiftY: number; scale: number; lossAfter?: number; anchorCount?: number }> | null;
+  readonly carrierRegistration?: Omit<GeminiCarrierRegistrationResult, 'pixels' | 'lossBefore'> | null;
   /** Called after the detail guard, before the native paste (abort and binding checks). */
   readonly checkpoint?: () => void;
 }
@@ -171,8 +171,10 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       || drift.measurements.driftDeltaEOutsideAfter > 6)) {
       throw new ImageServiceFailure('invalid', 'sent', 'The result could not match the surrounding tone.', undefined, 'misaligned-candidate');
     }
+    // After a spatially witnessed regional correction, the boundary check may refuse but cannot apply another shift.
     const registration = target.mask !== null
-      ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, target.mask, target.width, target.height)
+      ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, target.mask, target.width, target.height,
+        input.regionalPatch && appliedGlobal?.reRegistered ? 0 : undefined)
       : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
     if (!registration.ok) {
       throw new ImageServiceFailure('invalid', 'sent', registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
@@ -182,9 +184,8 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     if (
       target.mask !== null
       && !registration.reRegistered
-      && appliedGlobal?.anchorCount !== undefined
+      && appliedGlobal
       && appliedGlobal.anchorCount >= 64
-      && appliedGlobal.lossAfter !== undefined
       && appliedGlobal.lossAfter > REGISTRATION_MAX_TEXTURED_RESIDUAL
     ) {
       throw new ImageServiceFailure('invalid', 'sent', PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
@@ -200,6 +201,10 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       lockMeasurements.registrationShiftX = Math.round(((appliedGlobal?.shiftX ?? 0) + registration.shiftX) * 100) / 100;
       lockMeasurements.registrationShiftY = Math.round(((appliedGlobal?.shiftY ?? 0) + registration.shiftY) * 100) / 100;
       lockMeasurements.registrationScale = appliedGlobal?.reRegistered ? appliedGlobal.scale : 1;
+      if (appliedGlobal?.reRegistered && appliedGlobal.scaleX !== appliedGlobal.scaleY) {
+        lockMeasurements.registrationScaleX = appliedGlobal.scaleX;
+        lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
+      }
     }
     // Restore detail before feathering so the inward blend is applied exactly once.
     const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, 0);
