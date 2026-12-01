@@ -218,5 +218,60 @@
     },
     "paidCalls": 0,
     "heldOutPhotosOpened": 0
+  },
+  "verificationLane": {
+    "verdict": "FIX",
+    "mainBaseline": "47801a7bdea060814e9ea902375224078a490dc3",
+    "merge": "23cb7822f",
+    "testedSource": "f71bc56ee",
+    "node": "24.20.0",
+    "typecheck": "Passed after restoring the unknown-binding fixture. The read-only assignment error reproduced on the pinned main commit and current main has the equivalent correction at da9a8e7c7.",
+    "conflictMarkers": 0,
+    "paidCalls": 0,
+    "heldOutPhotosOpened": 0,
+    "defaultDispatch": {
+      "launcherTestsPassed": 30,
+      "mockCallsWithDefaults": 0,
+      "mockCallsWithExplicitAllowance": 1,
+      "mutation": "Changing the default allowance from null to 500000 produced a sent image request and failed the test. Restoring null passed the test."
+    },
+    "worker": {
+      "command": "npx vitest run scripts/generalImageWorker --maxWorkers=3 --minWorkers=1",
+      "source": "4ac1edcf1",
+      "python": "3.11.12",
+      "testFiles": "3 failed | 147 passed (150)",
+      "tests": "3 failed | 1900 passed (1903)",
+      "durationSeconds": 208.15,
+      "geminiFocusWindowTestsPassed": 12,
+      "isolatedClassifications": {
+        "localCritic.test.ts": "Load-sensitive duration assertion. Branch and main each passed 26 of 26 in isolation.",
+        "service.layerProgram.process.test.ts": "Load timeout. Branch and main each passed 36 of 36 in isolation.",
+        "workerPacking.test.ts": "Same on main. Each revision passed 3 of 4 and emitted remove-mark with 1479 characters of headroom against the 1500-character minimum.",
+        "service.layerSource.process.test.ts": "Initial Python selection lacked NumPy. With the installed Python 3.11, branch and main each passed 13 of 13 in isolation.",
+        "pythonPreludes.test.ts": "Initial Python selection lacked NumPy. With the installed Python 3.11, branch and main each passed 14 of 14 in isolation."
+      }
+    },
+    "packing": {
+      "testFiles": "1 failed | 1 passed (2)",
+      "tests": "1 failed | 10 passed | 10 skipped (21)",
+      "failedAssertion": "remove-mark had 1479 characters of headroom on the branch and on main, 21 below the minimum."
+    },
+    "library": {
+      "command": "npx vitest run src/lib/automation/generalImage",
+      "source": "4ac1edcf1",
+      "testFiles": "5 failed | 173 passed (178)",
+      "tests": "9 failed | 1614 passed | 1 todo (1624)",
+      "durationSeconds": 1757.02,
+      "isolatedClassifications": {
+        "layerProgramTypes.test.ts": "Same on main. Each revision had one passing case and one runtime-export assertion failure.",
+        "methodLocalCatalog.test.ts": "Same on main. Each revision had one passing case and one digest assertion failure, with actual digest 4fb25a81fb1b38441898dde3f60de904d06562e5aaccbbbc79abdcb3ec1f1dca.",
+        "methodLocalCapabilityParity.test.ts": "The 180-second test timeout reproduced on both revisions.",
+        "methodLocalRunner.test.ts": "The same two 60-second timeouts reproduced on both revisions in isolation, with 46 passes and one todo each. Two additional timeouts from the folder run passed in both isolated runs.",
+        "methodLocalMarginText.catalogue.test.ts": "Two 480-second timeouts in the folder run. The isolated branch run passed four of five tests with one 480-second timeout in the 99-locker parity case. The isolated main run started and was stopped at the lane time limit without a result."
+      }
+    },
+    "runtime": "The folder rerun did not acquire a shared test slot within the lane time limit. No current runtime total.",
+    "paidPreviewMutation": "The focused runtime preview test and deliberate failure probe did not acquire a shared test slot within the lane time limit.",
+    "remainingJobsStopped": true
   }
 }
