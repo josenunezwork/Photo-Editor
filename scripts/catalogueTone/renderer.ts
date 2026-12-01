@@ -21,8 +21,11 @@ export function render(input: { width: number; height: number; rgba: string; ope
   try {
     const model = catalogueToneDocument(width, height, input.operations, input.masked);
     compositor.uploadPixelsToLayer('source', width, height, decode(input.rgba));
-    for (const region of input.masked ?? []) {
-      compositor.uploadMaskDataTopDown(region.id, width, height, Float32Array.from(decode(region.mask), byte => byte / 255));
+    for (const layer of model.layers) {
+      const region = input.masked?.find(item => item.id === layer.id);
+      if (!region) continue;
+      compositor.resources.ensureLayerSourceTexture(layer);
+      compositor.uploadMaskDataTopDown(layer.id, width, height, Float32Array.from(decode(region.mask), byte => byte / 255));
     }
     const sample = compositor.captureCompositeSample(model, 256);
     const statistics = analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height });

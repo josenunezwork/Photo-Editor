@@ -42,6 +42,7 @@ describe('catalogue tone', () => {
       const sharedPaperPolicy = { ...policy, caps: { ...policy.caps, exposure: 450 },
         target: { ...policy.target, backdrop: { region: { x: 0, y: 0, width: 0.15, height: 0.15 }, target: [0.86, 0.86, 0.86] as const } } };
       const summary = await runCatalogueTone({ input, out, policy: sharedPaperPolicy, cohere: true, assumeSrgb: true, comparableViewsPath: mapping }, renderer);
+      expect(summary.results.filter(row => (row as { status: string }).status === 'error')).toEqual([]);
       expect(summary).toMatchObject({ failed: 0, comparableViews: { eligiblePairs: 2, subjectCorrections: 4 } });
       const rendered = await Promise.all(names.map(async name => {
         const decoded = decodeSource(await readFile(join(out, name + '.png')));
