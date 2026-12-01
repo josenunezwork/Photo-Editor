@@ -3,29 +3,36 @@ import { decodeSource, type DecodedSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import type { MarketplaceReportImage } from '@/lib/marketplace';
 import type { Rect, Size } from '@/lib/marketplace/types';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { batchInput, batchJson, batchRead, batchWrite, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
+import type { ExceptionRow } from './report';
 import { directory, inside } from './storage';
 
 type Status = 'failed' | 'review' | 'abstained' | 'completed';
-interface TriageDetail {
+export interface TriageDetail {
   box: Rect;
   size: Size;
-  before: string;
-  beforeSha256: string;
-  beforeIsCrop?: true;
-  afterSha256: string;
+  before?: { path: string; sha256: string; crop?: true };
+}
+
+export interface TriageVariant {
+  size: string;
+  dimensions: Size;
+  issues: readonly (Pick<ExceptionRow, 'stage' | 'reason' | 'blocking'> & { evidenceReason?: string })[];
+  candidate?: { path: string; sha256: string; detail?: TriageDetail };
 }
 
 export interface TriagePhoto {
   photo: string;
   before?: string;
   after?: string;
-  detail?: TriageDetail;
+  variants?: readonly TriageVariant[];
   status: Status;
   stage: string;
   action: string;
   reasons: readonly string[];
+  rowReasons?: readonly string[];
   severity: readonly number[];
   durationMs?: number;
   timingsMs?: Readonly<Record<string, number>>;
@@ -74,11 +81,21 @@ function boundedBox({ x, y, width, height }: Rect, size: Size): boolean {
     && x + width <= size.width && y + height <= size.height;
 }
 
-async function previews(root: string, path: string, overview: boolean, detail?: { box: Rect; size: Size; sha256: string }) {
-  const result: { overview: string | null; detail: string | null } = { overview: null, detail: null };
+type ArtifactStatus = 'verified' | 'unavailable' | 'digest-mismatch';
+
+async function previews(root: string, path: string, overview: boolean, detail?: { box: Rect; size: Size }, binding?: { sha256: string }) {
+  const result: { overview: string | null; detail: string | null; artifactStatus: ArtifactStatus } = {
+    overview: null, detail: null, artifactStatus: 'unavailable',
+  };
   try {
+    if (binding && (!inside(root, path) || await batchInput(path) !== path)) return result;
     const sourceBytes = await batchRead(path);
     const digest = hash(sourceBytes);
+    if (binding && digest !== binding.sha256) {
+      result.artifactStatus = 'digest-mismatch';
+      return result;
+    }
+    result.artifactStatus = 'verified';
     let decoded: ReturnType<typeof decodeSource> | undefined;
     async function render(region?: { box: Rect; size: Size }) {
       const format = region ? 'png' : 'jpeg';
@@ -99,7 +116,7 @@ async function previews(root: string, path: string, overview: boolean, detail?: 
       return uri(encoded.bytes);
     }
     if (overview) result.overview = await render();
-    if (detail && digest === detail.sha256 && boundedBox(detail.box, detail.size)) result.detail = await render(detail);
+    if (detail && boundedBox(detail.box, detail.size)) result.detail = await render(detail);
   } catch {
     // A missing preview must leave the original artifact link usable.
   }
@@ -140,32 +157,76 @@ export function marketplaceTriage(image: MarketplaceReportImage, root: string, d
     reasons, severity: profileSeverity(image), durationMs, timingsMs: image.timingsMs };
 }
 
-async function card(root: string, photo: TriagePhoto): Promise<string> {
-  const detail = photo.detail;
-  const before = photo.before && (await previews(root, photo.before, true)).overview;
-  const after = photo.after && await previews(root, photo.after, true, detail && { ...detail, sha256: detail.afterSha256 });
-  let detailPair = '';
+function variantHeld(variant: TriageVariant): boolean {
+  return variant.issues.some(issue => issue.blocking);
+}
+
+async function card(root: string, photo: TriagePhoto) {
   function figure(label: string, path: string | undefined, thumbnail: string | null, linkLabel = 'full size') {
     const body = thumbnail ? `<img loading="lazy" width="${WIDTH}" height="${HEIGHT}" src="${thumbnail}" alt="">`
       : '<span class="empty">' + (path ? 'Preview unavailable' : 'No candidate') + '</span>';
     return path
-      ? `<a class="preview" href="${escape(localLink(root, path))}" aria-label="${label}, ${linkLabel}, ${escape(photo.photo)}">${body}<span>${label} · ${linkLabel}</span></a>`
-      : `<div class="preview">${body}<span>${label}</span></div>`;
+      ? `<a class="preview" href="${escape(localLink(root, path))}" aria-label="${escape(`${label}, ${linkLabel}, ${photo.photo}`)}">${body}<span>${escape(label)} · ${linkLabel}</span></a>`
+      : `<div class="preview">${body}<span>${escape(label)}</span></div>`;
   }
-  if (detail && after && after.detail) {
-    const detailInput = await batchInput(detail.before).catch(() => null);
-    if (detailInput && inside(root, detailInput)) {
-      const { width, height } = detail.box;
-      const region = detail.beforeIsCrop ? { box: { x: 0, y: 0, width, height }, size: { width, height } } : detail;
-      const framed = await previews(root, detailInput, false, { ...region, sha256: detail.beforeSha256 });
-      if (framed.detail) {
-        detailPair = `<div class="pair detail" role="group" aria-label="Branding detail">${figure('Before branding', detailInput, framed.detail, detail.beforeIsCrop ? 'detail' : 'full size')}${figure('After export', photo.after, after.detail)}</div>`;
+  async function detailPair(detail: TriageDetail, path: string, after: string, size: string) {
+    const before = detail.before;
+    const { width, height } = detail.box;
+    const region = before?.crop ? { box: { x: 0, y: 0, width, height }, size: { width, height } } : detail;
+    const framed = before && (await previews(root, before.path, false, region, before)).detail;
+    const beforeFigure = before && framed ? figure('Before branding', before.path, framed, before.crop ? 'detail' : 'full size') : '';
+    return `<div class="${beforeFigure ? 'pair ' : ''}detail" role="group" aria-label="Branding detail for ${escape(size)}">${beforeFigure}${figure('After export', path, after)}</div>`;
+  }
+
+  const overviewBefore = photo.before && (await previews(root, photo.before, true)).overview;
+  let after = photo.variants ? undefined : photo.after, afterLabel = 'After';
+  let overviewAfter = after ? (await previews(root, after, true)).overview : null;
+  const rendered = new Map<TriageVariant, { artifactStatus: ArtifactStatus; detail: string }>();
+  const variants = photo.variants ?? [];
+  const ordered = [...variants].sort((a, b) => Number(variantHeld(b)) - Number(variantHeld(a)));
+  for (const variant of ordered) {
+    const { candidate } = variant;
+    if (!candidate) continue;
+    const detail = !after || variantHeld(variant) ? candidate.detail : undefined;
+    const preview = await previews(root, candidate.path, !after, detail, candidate);
+    let evidence = '';
+    if (preview.artifactStatus === 'verified') {
+      if (!after) {
+        after = candidate.path;
+        overviewAfter = preview.overview;
+        if (variants.length > 1) afterLabel += ' · ' + variant.size;
       }
+      if (detail && preview.detail) evidence = await detailPair(detail, candidate.path, preview.detail, variant.size);
     }
+    rendered.set(variant, { artifactStatus: preview.artifactStatus, detail: evidence });
   }
-  return `<article><h3 title="${escape(photo.photo)}">${escape(photo.photo)}</h3>
-<div class="pair">${figure('Before', photo.before, before ?? null)}${figure('After', photo.after, after ? after.overview : null)}</div>${detailPair}
-<p>${escape(photo.action)}</p>${photo.reasons.length ? `<ul>${photo.reasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}</article>`;
+
+  const variantList = variants.map(variant => {
+    const { candidate, dimensions, issues, size } = variant;
+    const evidence = rendered.get(variant);
+    const path = candidate && evidence?.artifactStatus === 'verified' ? localLink(root, candidate.path) : undefined;
+    const label = `${size} · ${dimensionText(dimensions.width, dimensions.height)}`;
+    const heading = path && candidate
+      ? `<a href="${escape(path)}" title="SHA-256 ${escape(candidate.sha256)}">${escape(label)}</a>` : `<strong>${escape(label)}</strong>`;
+    const status = variantHeld(variant) ? 'Held' : candidate ? 'Prepared' : '';
+    const availability = !candidate ? 'No candidate' : evidence?.artifactStatus === 'digest-mismatch' ? 'SHA-256 mismatch'
+      : evidence?.artifactStatus === 'unavailable' ? 'Candidate unavailable' : '';
+    const notes = [status, availability].filter(Boolean).join(' · ');
+    return {
+      html: `<li>${heading}${notes ? ` <span class="variant-status">${notes}</span>` : ''}${issues.length ? `<ul>${issues.map(({ reason, evidenceReason }) => `<li>${escape(reason)}${evidenceReason ? ' · ' + escape(evidenceReason) : ''}</li>`).join('')}</ul>` : ''}${evidence?.detail ?? ''}</li>`,
+      metadata: { size, dimensions, issues, path, sha256: candidate?.sha256, artifactStatus: evidence?.artifactStatus },
+    };
+  });
+  const { variants: _variants, ...row } = photo;
+  const rowReasons = photo.rowReasons ?? photo.reasons;
+  return {
+    html: `<article><h3 title="${escape(photo.photo)}">${escape(photo.photo)}</h3>
+<div class="pair">${figure('Before', photo.before, overviewBefore ?? null)}${figure(afterLabel, after, overviewAfter)}</div>
+<p>${escape(photo.action)}</p>${variantList.length ? `<ul class="variants" aria-label="Output sizes">${variantList.map(item => item.html).join('')}</ul>` : ''}
+${rowReasons.length ? `<ul>${rowReasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}</article>`,
+    metadata: { ...row, before: photo.before && localLink(root, photo.before), after: after && localLink(root, after),
+      variants: photo.variants && variantList.map(item => item.metadata) },
+  };
 }
 
 function stageTimes(rows: readonly TriagePhoto[]) {
@@ -190,13 +251,16 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
   const groups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
   const first = groups.find(group => group.rows.length)?.status;
   const sections: string[] = [];
+  const reportRows: Awaited<ReturnType<typeof card>>['metadata'][] = [];
   const reasonCounts: Record<string, Record<string, number>> = {};
   for (const group of groups) {
     const counts: Record<string, number> = Object.create(null) as Record<string, number>;
     const cards: string[] = [];
     for (const photo of group.rows) {
       for (const reason of new Set(photo.reasons)) counts[reason] = (counts[reason] ?? 0) + 1;
-      cards.push(await card(root, photo));
+      const rendered = await card(root, photo);
+      cards.push(rendered.html);
+      reportRows.push(rendered.metadata);
     }
     reasonCounts[group.status] = counts;
     const rankedReasons = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -211,9 +275,7 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
     counts: Object.fromEntries(groups.map(group => [group.status, group.rows.length])),
     hostPeakRssMiB: process.resourceUsage().maxRSS / 1024,
     stageTimes: stageTimes(rows), reasonCounts,
-    rows: groups.flatMap(group => group.rows.map(({ detail, ...row }) => ({
-      ...row, before: row.before && localLink(root, row.before), after: row.after && localLink(root, row.after),
-    }))),
+    rows: reportRows,
   };
   const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -231,8 +293,10 @@ details{margin:14px 0;border-top:1px solid #adc4c1}summary{padding:11px 0;cursor
 h3{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 9px}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .preview{display:block;font-size:12px}.preview img,.empty{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#f1f5f4;border:1px solid #e0e6e5}
 .detail{margin-top:7px}.detail img{object-fit:contain}
+.detail:not(.pair) .preview{max-width:192px}
 .empty{display:grid;place-items:center;color:#425b58}.preview span{display:block;margin-top:3px}.preview span.empty{display:grid}
 ul{padding-left:17px;margin:5px 0 0;font-size:13px;color:#394f4d}button{font:inherit;padding:4px 8px;margin:0 3px 3px 0;background:#f8fbfb;color:#23413e;border:1px solid #b9cdcb;border-radius:4px;cursor:pointer}
+.variants{list-style:none;padding:0;overflow-wrap:anywhere}.variants>li{border-top:1px solid #e0e6e5;padding:7px 0}.variant-status{margin-left:4px}
 </style>
 <main><header><div><h1>${escape(title)}</h1><p>${rows.length} photos · Worst first within each group</p></div><label>Find a photo or issue<input id="search" type="search" placeholder="Filename, correction, or reason"></label></header>
 <nav aria-label="Result groups">${groups.filter(group => group.rows.length).map(group => `<a href="#${group.status}">${group.name} <strong>${group.rows.length}</strong></a>`).join('')}<a href="./triage.json">Download JSON</a></nav>
