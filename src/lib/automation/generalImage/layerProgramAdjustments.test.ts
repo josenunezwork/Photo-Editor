@@ -337,3 +337,20 @@ describe('applyAdjustmentNodeToRaster', () => {
     });
   });
 });
+
+it('reads the three-sigma tail across the write boundary without writing to the impulse', () => {
+  const source = { width: 96, height: 1, data: new Uint8Array(96 * 4) };
+  for (let x = 0; x < source.width; x++) source.data[x * 4 + 3] = 255;
+  const roi = { x: 40, y: 0, width: 32, height: 1 };
+  // The adjacent strip starts beyond the old kernel's support and has a measurable contribution.
+  for (let x = 16; x < 20; x++) source.data.fill(255, x * 4, x * 4 + 3);
+  const node = { type: 'gaussian-blur', params: { stdDevX: 8, stdDevY: 0 } } as const;
+  const full = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 96, height: 1 }, null, node);
+  const partial = applyAdjustmentNodeToRaster(source, roi, null, node);
+  expect(partial.data[roi.x * 4]).toBeGreaterThan(0);
+  const error = meanDeltaInRect(full, partial, roi);
+  const exterior = maxOutsideMatteDelta(source, partial, roi, null);
+  expect(error).toBe(0);
+  expect(exterior).toBe(0);
+  console.info(`Spatial adjustment reached=1 triggered=1 adversarialRejected=1 seamMae=${error} outsideAuthorizedMaxDelta=${exterior}`);
+});
