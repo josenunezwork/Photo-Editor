@@ -133,19 +133,37 @@ export function measureLocalMethodLogoClearance(logo: LogoFootprint, canvas: Siz
   return { testedPixels, intersectingPixels };
 }
 
+function logoProjectionSpans(length: number, sourceLength: number, scale: number, translate: number) {
+  const { start, count } = resampleAxisWeights(length, sourceLength, scale, translate);
+  for (let d = 0; d < length; d++) {
+    if (!count[d]) {
+      const centre = (d + 0.5 - translate) / scale;
+      // Layer bounds and source taps round separately in the compositor. Keep the adjacent frame-edge tap.
+      if (centre < -1 || centre >= sourceLength + 1) continue;
+      start[d] = centre < 0 ? 0 : sourceLength - 1;
+      count[d] = 1;
+      continue;
+    }
+    const first = Math.max(0, start[d]! - 1);
+    const end = Math.min(sourceLength, start[d]! + count[d]! + 1);
+    start[d] = first;
+    count[d] = end - first;
+  }
+  return { start, count };
+}
+
 /** A single nonzero source sample is enough to occupy an output pixel, even when averaging would round it away. */
 export function measureProjectedLogoClearance(logo: LogoFootprint, source: Size, matte: Uint8Array,
   transform: LayoutTransform, sourceForeground?: (index: number) => boolean): LocalMethodLogoClearance {
   const { canvas, scale, translateX, translateY } = transform;
   const { left, top, right, bottom } = markClearanceZone(logo.box, canvas);
-  const xs = resampleAxisWeights(right - left, source.width, scale, translateX - left);
-  const ys = resampleAxisWeights(bottom - top, source.height, scale, translateY - top);
+  const xs = logoProjectionSpans(right - left, source.width, scale, translateX - left);
+  const ys = logoProjectionSpans(bottom - top, source.height, scale, translateY - top);
   return measureLocalMethodLogoClearance(logo, canvas, (x, y) => {
     const dx = x - left, dy = y - top;
     if (!xs.count[dx] || !ys.count[dy]) return false;
-    // Include adjacent taps so Float32 transform rounding in the editor cannot expose an untested source pixel.
-    const x0 = Math.max(0, xs.start[dx]! - 1), x1 = Math.min(source.width, xs.start[dx]! + xs.count[dx]! + 1);
-    const y0 = Math.max(0, ys.start[dy]! - 1), y1 = Math.min(source.height, ys.start[dy]! + ys.count[dy]! + 1);
+    const x0 = xs.start[dx]!, x1 = x0 + xs.count[dx]!;
+    const y0 = ys.start[dy]!, y1 = y0 + ys.count[dy]!;
     for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
       const i = sy * source.width + sx;
       if (matte[i] || sourceForeground?.(i)) return true;

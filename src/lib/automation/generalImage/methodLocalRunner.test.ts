@@ -368,6 +368,19 @@ describe('product outline logo clearance', () => {
       .toEqual({ testedPixels: 98, intersectingPixels: 0 });
   });
 
+  it('counts a native frame-edge tap even when the output centre rounds just outside', () => {
+    const source = { width: 32, height: 32 };
+    const matte = new Uint8Array(source.width * source.height);
+    matte[10 * source.width] = 1;
+    const box = { x: 25, y: 10, width: 4, height: 1 };
+    const logo = { box, rgba: new Uint8Array(16).fill(255) };
+    const transform: NonNullable<ReturnType<typeof framing.planLocalMethodLayout>> = {
+      canvas: { width: 80, height: 80 }, scale: 1, translateX: 32.500001, translateY: 0,
+      mode: 'centre', placedBox: { left: 32.500001, right: 64.500001, top: 0, bottom: 32 },
+    };
+    expect(framing.measureProjectedLogoClearance(logo, source, matte, transform).intersectingPixels).toBe(1);
+  });
+
   it('keeps the full L layout through both runners and full-size review', async () => {
     const base = await whiteMethod();
     const rgba = new Uint8Array(40 * 40 * 4);
