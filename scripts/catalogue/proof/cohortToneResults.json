@@ -1,0 +1,4438 @@
+{
+  "sourceRevision": "eda3569b9cb52c625c007cdf2a52f5f8125b44b4",
+  "planSha256": "24e598db5e1818060f7b150ae2f64be84d2187d2386a13286c9045c04695ce4c",
+  "railReplaySha256": "fd7b4f5363bab95add9b45891ebe1460ad2341e3a03a359ea5b959a99634a03e",
+  "summary": {
+    "fixed": {
+      "count": 43,
+      "before": 2.4776282760790784,
+      "after": 1.341934602190487,
+      "beforeP90": 4.912403100775194,
+      "afterP90": 2.686046511627907,
+      "medianMs": 550.4464579999985,
+      "medianCpuMs": 423.984
+    },
+    "stacked": {
+      "count": 24,
+      "before": 1.9982572060207244,
+      "after": 1.1122775927876307,
+      "beforeP90": 4.363888888888885,
+      "afterP90": 2.329166666666668,
+      "medianMs": 609.5716039999998,
+      "medianCpuMs": 492.9685
+    },
+    "diagonal": {
+      "count": 19,
+      "before": 3.0831496277317383,
+      "after": 1.6320276666993576,
+      "beforeP90": 5.605263157894736,
+      "afterP90": 3.136842105263157,
+      "medianMs": 488.8505830000031,
+      "medianCpuMs": 389.722
+    },
+    "stackedRing": {
+      "count": 2,
+      "before": 3.378946895228074,
+      "after": 1.3383464075695786,
+      "beforeP90": 6.166666666666666,
+      "afterP90": 2.783333333333341,
+      "medianMs": 667.6071665000018,
+      "medianCpuMs": 448.851
+    },
+    "planted": {
+      "count": 20,
+      "before": 7.867635995370371,
+      "after": 1.910112847222221,
+      "naiveHaloP95": 40.10416666666667,
+      "stoppedHaloP95": 7.9816666666666665,
+      "drift": 0.13621238425925938,
+      "maxDrift": 1.0117187499999998
+    }
+  },
+  "fixed": [
+    {
+      "id": "v2-catalogue-mask-0005",
+      "artwork": "custom-diagonal",
+      "route": null,
+      "cropBoxes": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          380,
+          430,
+          544,
+          546
+        ],
+        [
+          482,
+          387,
+          646,
+          503
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "d413850695b2afff503e0188c3ed5f0d93fe9a2c16771ae6e6c7a14ef3e613b1",
+      "maskSha256": "e178815297d047cce4879617483041fee21ca67d3817056b9900d6ca9d03165b",
+      "draftPngSha256": "f1cb31452bf7491402592c767608b3f73f51b0becd93164ed71c6e310571be41",
+      "resultRgbaSha256": "ca0d0a103df99ad86901deb58d9f81b7dfe1d01d4ddc79aa84639606e5cf5546",
+      "metrics": null,
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 0.03408399999989342,
+      "cpuMilliseconds": 0.027
+    },
+    {
+      "id": "v2-catalogue-mask-0012",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          284,
+          363,
+          448,
+          479
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          311,
+          654,
+          427
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "b5e64e35a6f9c1c4504bb5ddad3120ce0274e1801531e31682587f4171bb62f0",
+      "maskSha256": "77b683579dd8c27daf481aa746cdf655176b8248475c21efa23dcaff2074cce5",
+      "draftPngSha256": "7dcc4c2aef2254403f662ed96e6f0c93ff59277725a102cda3b70e78639fa5f2",
+      "resultRgbaSha256": "7c55bedced209fbbe1726d5748e4dc358fac71b0968ea35c830aa7113782adfb",
+      "metrics": {
+        "pixels": 70762,
+        "activeBoundary": 2868,
+        "stoppedBoundary": 382,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2721,
+          "mean": 1.2437829229449957,
+          "p90": 2.3333333333333335
+        },
+        "status": "applied",
+        "iterations": 67,
+        "changed": 25508,
+        "after": {
+          "count": 2721,
+          "mean": 0.6699742741639103,
+          "p90": 1.3333333333333333
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 680.1845000000003,
+      "cpuMilliseconds": 329.363
+    },
+    {
+      "id": "v2-catalogue-mask-0027",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          285,
+          365,
+          449,
+          481
+        ],
+        [
+          338,
+          411,
+          502,
+          527
+        ],
+        [
+          391,
+          309,
+          555,
+          425
+        ],
+        [
+          439,
+          412,
+          603,
+          528
+        ],
+        [
+          492,
+          312,
+          656,
+          428
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "sourcePngSha256": "67351165960496be2b2f4515d51deb42c3d830828783a5d28d965e5057d1200d",
+      "maskSha256": "741a13399643ab167f44063888304c211206ebdcacbad63429c71afd88fc0e39",
+      "draftPngSha256": "6f925f29094e7b3fcdf9531dadc7f9a62a74d8ffa945f1fb87f97f1b21891a6a",
+      "resultRgbaSha256": "459fcedcbe03f88b88f8d7274ed9ac1dd3175f595ed934242515cbd017b275e4",
+      "metrics": {
+        "pixels": 70617,
+        "activeBoundary": 2231,
+        "stoppedBoundary": 1031,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2203,
+          "mean": 1.7621425329096687,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 123,
+        "changed": 45227,
+        "after": {
+          "count": 2203,
+          "mean": 1.0889695869269178,
+          "p90": 2
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 660.8652090000005,
+      "cpuMilliseconds": 588.204
+    },
+    {
+      "id": "v2-catalogue-mask-0046",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          286,
+          556,
+          450,
+          672
+        ],
+        [
+          380,
+          430,
+          544,
+          546
+        ],
+        [
+          482,
+          387,
+          646,
+          503
+        ],
+        [
+          600,
+          268,
+          764,
+          384
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "377cebe8fc41ca1561b4ba34a7ea7fd1f38abbcde94d0182ef23f5d7ec86b7cc",
+      "maskSha256": "9af79cd4b8e782b39afcc51aec16b4e96ac03c01de3bd1e064c2146527e1a9eb",
+      "draftPngSha256": "cf00dfd250030d9b6c4a74f6eb7a4096b505b4514ef297db20e29be7672febf5",
+      "resultRgbaSha256": "566cdd94cdb7fa28e72ffc332ce2d3bca786d2fc95638e489604397556d5be29",
+      "metrics": {
+        "pixels": 81473,
+        "activeBoundary": 2966,
+        "stoppedBoundary": 3532,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2391,
+          "mean": 3.1307681583716716,
+          "p90": 5.333333333333333
+        },
+        "status": "applied",
+        "iterations": 90,
+        "changed": 77539,
+        "after": {
+          "count": 2391,
+          "mean": 1.9195594590826712,
+          "p90": 3.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 493.817959,
+      "cpuMilliseconds": 499.937
+    },
+    {
+      "id": "v2-catalogue-mask-0065",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "dcef1018580ea840dc331af41d15fdee76a961d88db2321717660904a2160933",
+      "maskSha256": "e0b31597f93bc6c15f6506df0d8838b1ee21022472c8c31e807491b180a09cde",
+      "draftPngSha256": "01f14d4284fd694e33d4d9daecc96cf7db88ffe43d7275f825a4e86f1a2198a7",
+      "resultRgbaSha256": "e14afadeb57641346a67d99d8e07c7a94e6921373f2d49f523d01d5476ffb00e",
+      "metrics": {
+        "pixels": 85404,
+        "activeBoundary": 5117,
+        "stoppedBoundary": 1357,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3457,
+          "mean": 2.1886028348278854,
+          "p90": 3.6666666666666665
+        },
+        "status": "applied",
+        "iterations": 61,
+        "changed": 81312,
+        "after": {
+          "count": 3457,
+          "mean": 1.1156108379134124,
+          "p90": 2
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 782.9069579999996,
+      "cpuMilliseconds": 392.753
+    },
+    {
+      "id": "v2-catalogue-mask-0083",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "b8a7d5a34331154f07f9c74ff08299f81f2c3931038e30e88c4a767b727f8c91",
+      "maskSha256": "cefa262392d25e1d98855b0ee89daa2e957c2451ce587ccd2d08cbfb7a9a0ef8",
+      "draftPngSha256": "523ab734c6dc20b1ae89c859930d022d10775f2f261f239acd5fbb03672a3473",
+      "resultRgbaSha256": "63eaa67a5439d82b1998ad7f39b896e7a8cce89e313c22583102c54ce6c2cba6",
+      "metrics": {
+        "pixels": 83763,
+        "activeBoundary": 3202,
+        "stoppedBoundary": 3274,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2770,
+          "mean": 3.196630565583634,
+          "p90": 5.333333333333333
+        },
+        "status": "applied",
+        "iterations": 88,
+        "changed": 81128,
+        "after": {
+          "count": 2770,
+          "mean": 1.815884476534296,
+          "p90": 3.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 631.5688750000008,
+      "cpuMilliseconds": 491.353
+    },
+    {
+      "id": "v2-catalogue-mask-0086",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          284,
+          364,
+          448,
+          480
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          312,
+          654,
+          428
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "817e872f3240d283014e0dfeb3402974f3986aa1d300b6c59b888b6f98fbb033",
+      "maskSha256": "880b3b72242c175c82a713e62ab965cc32fa94ae97b1c0ba169a68c7d8604c2d",
+      "draftPngSha256": "ff8696cc65a6caae5d223a0fe49ecb484c8c00437854e881440bd48e6ccf3b5e",
+      "resultRgbaSha256": "7136ae6e83e16eb21b8565b18f0b7ca9050eef5abfa95d857f30135b7cf4e84d",
+      "metrics": {
+        "pixels": 70741,
+        "activeBoundary": 1301,
+        "stoppedBoundary": 1951,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1549,
+          "mean": 2.057241230901657,
+          "p90": 4
+        },
+        "status": "applied",
+        "iterations": 127,
+        "changed": 50176,
+        "after": {
+          "count": 1549,
+          "mean": 1.3171938885302346,
+          "p90": 2.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 954.4071660000009,
+      "cpuMilliseconds": 615.741
+    },
+    {
+      "id": "v2-catalogue-mask-0089",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          281,
+          364,
+          445,
+          480
+        ],
+        [
+          333,
+          410,
+          497,
+          526
+        ],
+        [
+          386,
+          309,
+          550,
+          425
+        ],
+        [
+          434,
+          412,
+          598,
+          528
+        ],
+        [
+          487,
+          312,
+          651,
+          428
+        ],
+        [
+          539,
+          471,
+          703,
+          587
+        ]
+      ],
+      "sourcePngSha256": "e9ec8b76a8894f1b71bd1b7232b19748fc26be6d2be6c677fb1ef5dd2d30a32d",
+      "maskSha256": "316298b1eb8dc4be7faa9d6b0c1af203743e8751ad67adb72591e29068825908",
+      "draftPngSha256": "52c4f5706f35dd4101b9937cc49f25084b6281377b8d7aba66fd56d3785709f8",
+      "resultRgbaSha256": "fdde11f3f7802bf39de70b56a64855f9fdcbf85a7c849ad9d4bdb2dbe25dc2cb",
+      "metrics": {
+        "pixels": 70737,
+        "activeBoundary": 2247,
+        "stoppedBoundary": 1005,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2598,
+          "mean": 2.149858865794201,
+          "p90": 5
+        },
+        "status": "applied",
+        "iterations": 100,
+        "changed": 25833,
+        "after": {
+          "count": 2598,
+          "mean": 1.2190146266358737,
+          "p90": 2.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 607.652333,
+      "cpuMilliseconds": 484.494
+    },
+    {
+      "id": "v2-catalogue-mask-0106",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          286,
+          363,
+          450,
+          479
+        ],
+        [
+          338,
+          412,
+          502,
+          528
+        ],
+        [
+          391,
+          309,
+          555,
+          425
+        ],
+        [
+          439,
+          412,
+          603,
+          528
+        ],
+        [
+          492,
+          311,
+          656,
+          427
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "sourcePngSha256": "eed287027615cce76a2dcf44950903a4f7c2299a5d849359ded0f11ffe387c74",
+      "maskSha256": "d8a8d413353a8dacd46411c6fb7b1e53d3d42ad9f645cd62b8acf383b1e26b0f",
+      "draftPngSha256": "f5dfcc348a9e320c47ba11d7e4947c9856b83259687eb5cc236310f0bf833ba2",
+      "resultRgbaSha256": "eb923d0b493ddffb5dea480465acbd4dc3c19808345aeb70144bf393ef29b4e3",
+      "metrics": {
+        "pixels": 70594,
+        "activeBoundary": 1802,
+        "stoppedBoundary": 1456,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1457,
+          "mean": 2.003660489590483,
+          "p90": 3.6666666666666665
+        },
+        "status": "applied",
+        "iterations": 124,
+        "changed": 35786,
+        "after": {
+          "count": 1457,
+          "mean": 1.2319835277968427,
+          "p90": 2.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 531.5032090000004,
+      "cpuMilliseconds": 543.163
+    },
+    {
+      "id": "v2-catalogue-mask-0131",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          285,
+          364,
+          449,
+          480
+        ],
+        [
+          338,
+          410,
+          502,
+          526
+        ],
+        [
+          391,
+          309,
+          555,
+          425
+        ],
+        [
+          439,
+          412,
+          603,
+          528
+        ],
+        [
+          492,
+          312,
+          656,
+          428
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "sourcePngSha256": "82931bbf0c28cb3f2d69867d905e3791ba93f48b9ee98909b12be64488beef4b",
+      "maskSha256": "8af546e7fd62da51d7ac98b311e1d049392147a9f3faf1942d95e6dd1243e67c",
+      "draftPngSha256": "2abdb1afae67c36644c5073f354460dc4ec46612024748cae524652b4de8a55f",
+      "resultRgbaSha256": "8f7aa3d26309580d2ed0566c1c9b3906b543b5b235c4aacbb90c31e7822de229",
+      "metrics": {
+        "pixels": 70732,
+        "activeBoundary": 2343,
+        "stoppedBoundary": 911,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2388,
+          "mean": 2.7338079285315464,
+          "p90": 5
+        },
+        "status": "applied",
+        "iterations": 132,
+        "changed": 39373,
+        "after": {
+          "count": 2388,
+          "mean": 2.1226968174204357,
+          "p90": 3.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 546.478916,
+      "cpuMilliseconds": 601.162
+    },
+    {
+      "id": "v2-catalogue-mask-0135",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "696812a15b8ab4473a1c360e629fa0eeb087b3f87fa40aad0d2d347d7af5f129",
+      "maskSha256": "6e431587027d5e98a9d6d066f7fd7d07789790e38807b65fe423b8beb7b70971",
+      "draftPngSha256": "98a001565f3cbaae06e8f08d599da24b04370a526403dd72b3fe4f2905ad2494",
+      "resultRgbaSha256": "ec787b9c8add5dc0919d72f4ce1594f23a34c3f1eff93436a2bc6219e431a531",
+      "metrics": {
+        "pixels": 85410,
+        "activeBoundary": 5044,
+        "stoppedBoundary": 1430,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3216,
+          "mean": 2.461442786069652,
+          "p90": 4.333333333333333
+        },
+        "status": "applied",
+        "iterations": 62,
+        "changed": 80097,
+        "after": {
+          "count": 3216,
+          "mean": 1.281301824212272,
+          "p90": 2.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 422.37141599999995,
+      "cpuMilliseconds": 370.137
+    },
+    {
+      "id": "v2-catalogue-mask-0155",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          269,
+          763,
+          385
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "b08c11812dfe80370438d099d5fb141e59bd715f75172edf1a0ebdbb46bbfdb1",
+      "maskSha256": "ccb9aea8a66c3e5445fba6d9ef609cf1636f9292ede8ab225208903b5730cace",
+      "draftPngSha256": "9ec1a6b5e10ca052440cf9f08439fee3fe97d6b6c38a2046ef71be9791f53295",
+      "resultRgbaSha256": "cdd42b62e1e51964b8819efd55ad3d4061f46af4906ff1ea9df6258570a65ffc",
+      "metrics": {
+        "pixels": 85468,
+        "activeBoundary": 3822,
+        "stoppedBoundary": 2648,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2958,
+          "mean": 2.7542258282623395,
+          "p90": 5
+        },
+        "status": "applied",
+        "iterations": 75,
+        "changed": 79165,
+        "after": {
+          "count": 2958,
+          "mean": 1.5801217038539555,
+          "p90": 3.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 407.33579100000134,
+      "cpuMilliseconds": 423.984
+    },
+    {
+      "id": "v2-catalogue-mask-0156",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          284,
+          364,
+          448,
+          480
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          411,
+          601,
+          527
+        ],
+        [
+          490,
+          311,
+          654,
+          427
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "54a381f16e4b0c25aca2ebd93917b764516444fba01aee12d9645e986df19c91",
+      "maskSha256": "59f00b9b0aea5750f4c68a8d72ae04041cc7b25346d069c81faeea761890da8d",
+      "draftPngSha256": "d264000262311f5c71f8798991b219174887038a2877a8285d701e4357f9de04",
+      "resultRgbaSha256": "f852a1f3d1a11aeb8fb88b73e7a0349f20da313859438e89de5f9869ae7a3bb0",
+      "metrics": {
+        "pixels": 70782,
+        "activeBoundary": 2233,
+        "stoppedBoundary": 1017,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2609,
+          "mean": 1.9698479621821898,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 113,
+        "changed": 43468,
+        "after": {
+          "count": 2609,
+          "mean": 1.3140411396448193,
+          "p90": 2.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 612.8335410000018,
+      "cpuMilliseconds": 514.915
+    },
+    {
+      "id": "v2-catalogue-mask-0163",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          286,
+          364,
+          450,
+          480
+        ],
+        [
+          338,
+          410,
+          502,
+          526
+        ],
+        [
+          391,
+          310,
+          555,
+          426
+        ],
+        [
+          439,
+          413,
+          603,
+          529
+        ],
+        [
+          492,
+          311,
+          656,
+          427
+        ],
+        [
+          544,
+          470,
+          708,
+          586
+        ]
+      ],
+      "sourcePngSha256": "b4529d89f526d9a6fceab91cc178f69545f7700386d86cf20518721b5f898e99",
+      "maskSha256": "36803616c28864d827b7e2a76c66450a490c58fe5cf5c916b15536477432bf81",
+      "draftPngSha256": "82e319826f755f278fe524fd113329da9c8b0ef8ff981ff3b2d7d9381d15d218",
+      "resultRgbaSha256": "ca27bbbfc6c605860f1005c29296ab6028471cfa83dbfec2ce1d3463badddd50",
+      "metrics": {
+        "pixels": 70555,
+        "activeBoundary": 1682,
+        "stoppedBoundary": 1584,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1717,
+          "mean": 1.4568045039798097,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 115,
+        "changed": 38757,
+        "after": {
+          "count": 1717,
+          "mean": 1.0363036303630364,
+          "p90": 2
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 525.3950000000004,
+      "cpuMilliseconds": 514.615
+    },
+    {
+      "id": "v2-catalogue-mask-0173",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          286,
+          364,
+          450,
+          480
+        ],
+        [
+          338,
+          410,
+          502,
+          526
+        ],
+        [
+          391,
+          309,
+          555,
+          425
+        ],
+        [
+          439,
+          412,
+          603,
+          528
+        ],
+        [
+          492,
+          312,
+          656,
+          428
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "sourcePngSha256": "6075fe7ac1e6602c29076e5a2d3b7921bb9efa4e89c0f484bf3a722422641a6b",
+      "maskSha256": "f5f54e60de8fb9f7692392d85cc0ebdb8798e95d362254133dbbf230a4d3952d",
+      "draftPngSha256": "eec26bc6a3492154e3bd9cfcd506e6311461eca82260892502747a9529e98870",
+      "resultRgbaSha256": "56469e53784f337ef1ae92481eb5b101adb053c585fc79b693069ae71d70e2d5",
+      "metrics": {
+        "pixels": 70714,
+        "activeBoundary": 2453,
+        "stoppedBoundary": 801,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2457,
+          "mean": 1.5170261836928502,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 118,
+        "changed": 35168,
+        "after": {
+          "count": 2457,
+          "mean": 0.8933658933658933,
+          "p90": 1.6666666666666667
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 473.9500829999997,
+      "cpuMilliseconds": 484.774
+    },
+    {
+      "id": "v2-catalogue-mask-0180",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          609,
+          310,
+          725
+        ],
+        [
+          285,
+          557,
+          449,
+          673
+        ],
+        [
+          379,
+          430,
+          543,
+          546
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          269,
+          763,
+          385
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "d681bc7112480782202ae9d2ea2f515a39c5491bc47e42dd2abfee34b074c6e3",
+      "maskSha256": "4d568261a724362ea362d6e514e72025d0ed20ac898dc2855f0f648737488f82",
+      "draftPngSha256": "835d34e013a453066648667b7ce3c7c0e18cfdbed146cd06d33d14a435350c00",
+      "resultRgbaSha256": "4397cad62dbbe515f7f3d91b353e988c444ac99ecc6eb5e160f657e83e4da8e4",
+      "metrics": {
+        "pixels": 84823,
+        "activeBoundary": 4837,
+        "stoppedBoundary": 1637,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2965,
+          "mean": 3.0708263069139967,
+          "p90": 5.333333333333333
+        },
+        "status": "applied",
+        "iterations": 72,
+        "changed": 78185,
+        "after": {
+          "count": 2965,
+          "mean": 1.6821810005621136,
+          "p90": 3
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 383.64862500000163,
+      "cpuMilliseconds": 392.521
+    },
+    {
+      "id": "v2-catalogue-mask-0206",
+      "artwork": "custom-diagonal",
+      "route": null,
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          380,
+          429,
+          544,
+          545
+        ],
+        [
+          481,
+          387,
+          645,
+          503
+        ],
+        [
+          600,
+          268,
+          764,
+          384
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "c1833f981eef4b7bd374eb108c2198ebe3c213f98c13ce1b0c0aadd0c7708be0",
+      "maskSha256": "3e537e0d1eaf5f72bdfe709e77ba76d160c7b50d501cfaba0e903919ba133784",
+      "draftPngSha256": "c24d07ac0685b9808838307404ecbdfbb5d15cf6f36cd18a6631320777a1a79e",
+      "resultRgbaSha256": "69f493808157077410fff19f8cb1815804fb2fd3ef3f07412ff2c2ec615337b8",
+      "metrics": null,
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 0.01508299999841256,
+      "cpuMilliseconds": 0.01
+    },
+    {
+      "id": "v2-catalogue-mask-0215",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "03f273565da99ac34348e8d4c8656286eef67a739fb0ea76e204df26aa717eee",
+      "maskSha256": "31f4b0ae64424c48495cf5d2e486d9d2f103411908a5fb317bee40e1334bcb4b",
+      "draftPngSha256": "4a32e3c4152de0fe72c809bacf586890345fd31989010a8b9bb201f0a47adf53",
+      "resultRgbaSha256": "0377efeeb24ef2a01d45dc6465bcf9266453b51e9514c42402e2b59ea77d1627",
+      "metrics": {
+        "pixels": 84476,
+        "activeBoundary": 4677,
+        "stoppedBoundary": 1795,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2803,
+          "mean": 3.5010108217386136,
+          "p90": 6.333333333333333
+        },
+        "status": "applied",
+        "iterations": 67,
+        "changed": 80772,
+        "after": {
+          "count": 2803,
+          "mean": 1.7409917945058866,
+          "p90": 3.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 365.62612499999886,
+      "cpuMilliseconds": 379.36
+    },
+    {
+      "id": "v2-catalogue-mask-0222",
+      "artwork": "custom-colors-available",
+      "route": "fill:match-ring",
+      "cropBoxes": [
+        [
+          284,
+          364,
+          448,
+          480
+        ],
+        [
+          335,
+          411,
+          499,
+          527
+        ],
+        [
+          388,
+          310,
+          552,
+          426
+        ],
+        [
+          436,
+          413,
+          600,
+          529
+        ],
+        [
+          489,
+          312,
+          653,
+          428
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "12616768bd3e0c290626e525fc48150dd55f4c23159aa259e86897a978da85c7",
+      "maskSha256": "d0b297f66ae838597ca3cba14eda9485d1cc02738ec06816eabb4731b3c01cf4",
+      "draftPngSha256": "bba0cf76fb3a83aa9b5290468a1501b978a58d203c467e7c6f4af83bb8602f2e",
+      "resultRgbaSha256": "3531a2c3123cc38a56a71af2e2e74ae346f39d220d8b79e42c2ffb141780c8d4",
+      "metrics": {
+        "pixels": 70513,
+        "activeBoundary": 1387,
+        "stoppedBoundary": 1871,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1714,
+          "mean": 3.340528977051731,
+          "p90": 6
+        },
+        "status": "applied",
+        "iterations": 111,
+        "changed": 68818,
+        "after": {
+          "count": 1714,
+          "mean": 1.6271878646441074,
+          "p90": 3.2333333333333485
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 637.7945830000026,
+      "cpuMilliseconds": 501.163
+    },
+    {
+      "id": "v2-catalogue-mask-0231",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          284,
+          365,
+          448,
+          481
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          312,
+          654,
+          428
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "1e6424c55c6c1886eb87ac63f751c84690d6803d0d59bfe2ef23be7878a629b7",
+      "maskSha256": "6427a66bd90a555d8f93caee7874d7e36493d4cd9c178b1b7ff97c4e7ed0aed2",
+      "draftPngSha256": "0819d754f55b7234f398173be06c0e431d3ec809750963e6f0dd7a0d02116dee",
+      "resultRgbaSha256": "0111bb98a457a3ab3b779744dab8d7311542626d456abf47ce61f4a1cc8ebffb",
+      "metrics": {
+        "pixels": 70745,
+        "activeBoundary": 2191,
+        "stoppedBoundary": 1061,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2491,
+          "mean": 0.9993309246621169,
+          "p90": 2
+        },
+        "status": "applied",
+        "iterations": 77,
+        "changed": 22693,
+        "after": {
+          "count": 2491,
+          "mean": 0.6871403720058878,
+          "p90": 1.6666666666666667
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 381.10429099999965,
+      "cpuMilliseconds": 351.734
+    },
+    {
+      "id": "v2-catalogue-mask-0239",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          286,
+          364,
+          450,
+          480
+        ],
+        [
+          338,
+          411,
+          502,
+          527
+        ],
+        [
+          391,
+          309,
+          555,
+          425
+        ],
+        [
+          439,
+          412,
+          603,
+          528
+        ],
+        [
+          492,
+          311,
+          656,
+          427
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "sourcePngSha256": "ff7fed5aa88413d740e8e8ca696cf0f7b9d870636b8d46447f072f08818f2e6d",
+      "maskSha256": "61e8f727fbbc759b1ba081cbf011e0582588b8d0a8bb854fb2b1c0bc3a089156",
+      "draftPngSha256": "7a02742558ddb462c11193232ea9668ca98341d2b24e82809287c2a70d3f7d98",
+      "resultRgbaSha256": "c03eb1d8e61221988a9006ff8d707649e1d81e8b93310feb97d754e9c6e646b0",
+      "metrics": {
+        "pixels": 70705,
+        "activeBoundary": 2110,
+        "stoppedBoundary": 1148,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1982,
+          "mean": 1.7204843592330978,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 135,
+        "changed": 40543,
+        "after": {
+          "count": 1982,
+          "mean": 0.986209216279852,
+          "p90": 2
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 611.5310420000023,
+      "cpuMilliseconds": 587.79
+    },
+    {
+      "id": "v2-catalogue-mask-0291",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          281,
+          365,
+          445,
+          481
+        ],
+        [
+          333,
+          410,
+          497,
+          526
+        ],
+        [
+          386,
+          309,
+          550,
+          425
+        ],
+        [
+          434,
+          413,
+          598,
+          529
+        ],
+        [
+          487,
+          311,
+          651,
+          427
+        ],
+        [
+          539,
+          470,
+          703,
+          586
+        ]
+      ],
+      "sourcePngSha256": "4cd7f95df50f30d6e9f46601140bd687d619d63555c8476a147e7c9964fda122",
+      "maskSha256": "f028d2287c8546e6e6de0a0dd5f4e0dc9d5e806262358c4791985f0c5a065618",
+      "draftPngSha256": "ac8cc691f97e3a173d85f3509d91da61e74b75c571690f75c16a8fbc0d15516b",
+      "resultRgbaSha256": "76ece652acb9f30b0f9b8274752f199283cf0f37b19a1849c24b4a4072351d95",
+      "metrics": {
+        "pixels": 70621,
+        "activeBoundary": 1647,
+        "stoppedBoundary": 1619,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1981,
+          "mean": 1.9308430085815245,
+          "p90": 4
+        },
+        "status": "applied",
+        "iterations": 92,
+        "changed": 38350,
+        "after": {
+          "count": 1981,
+          "mean": 1.0651186269560828,
+          "p90": 2.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 569.3602089999986,
+      "cpuMilliseconds": 419.18
+    },
+    {
+      "id": "v2-catalogue-mask-0296",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          284,
+          363,
+          448,
+          479
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          411,
+          601,
+          527
+        ],
+        [
+          490,
+          311,
+          654,
+          427
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "064d985d6ffa8a283f929b1e0e233f7fe49bc0b9d26b98351db3e8addb015853",
+      "maskSha256": "2dd27742a163587cda29b77f15530832792aa3f584402f6c137a2790182e8006",
+      "draftPngSha256": "3453c0398ea000fcfb5387c6fd91e0708b70de5c0f88ad6f9544613268ff529b",
+      "resultRgbaSha256": "2313cc085e169963e33f8878c96be943806c611a089d7048e975d399f449d623",
+      "metrics": {
+        "pixels": 70998,
+        "activeBoundary": 2815,
+        "stoppedBoundary": 397,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2003,
+          "mean": 1.216841404559827,
+          "p90": 2.6666666666666665
+        },
+        "status": "applied",
+        "iterations": 71,
+        "changed": 25891,
+        "after": {
+          "count": 2003,
+          "mean": 0.6681644200366117,
+          "p90": 1.3333333333333333
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 315.101375000002,
+      "cpuMilliseconds": 333.512
+    },
+    {
+      "id": "v2-catalogue-mask-0313",
+      "artwork": "custom-diagonal",
+      "route": null,
+      "cropBoxes": [
+        [
+          146,
+          610,
+          310,
+          726
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          269,
+          763,
+          385
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "617092a5a7ef275546a2175dc11a45f94b4d9d765b6758b0348340e25a3692fe",
+      "maskSha256": "4677c1ebe34879bab8911705fa1b3856094b6cfb11a377347e0d1521c50892a0",
+      "draftPngSha256": "e13120b54ac7e3f0fab45029bde8763fa051c049949d675f2f2b9fbe4dfe22f3",
+      "resultRgbaSha256": "4b6bffc08eeea7aed37dfb00373b965288926e4179ed0ecb3586c435b7eb13fb",
+      "metrics": null,
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 0.01879199999893899,
+      "cpuMilliseconds": 0.013
+    },
+    {
+      "id": "v2-catalogue-mask-0403",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          145,
+          610,
+          309,
+          726
+        ],
+        [
+          285,
+          557,
+          449,
+          673
+        ],
+        [
+          379,
+          430,
+          543,
+          546
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          270,
+          763,
+          386
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "c1a96df081ea1fbde9a97da057a546c3a94765279df6d5b3d581ffeb3e5cf9fb",
+      "maskSha256": "8f5bca38a649cb82edaf8e820773bf3f86124db2cea7e11e227c2135cf750a7b",
+      "draftPngSha256": "f995cc8cd19ab3b4b4de363f8e517c15b7150b50c09288a2a58e821457575903",
+      "resultRgbaSha256": "0ad1874c26fa42a395f8b5449038de20f47be46073f2851fbf8392d3cbbe93ae",
+      "metrics": {
+        "pixels": 85585,
+        "activeBoundary": 4682,
+        "stoppedBoundary": 1788,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2422,
+          "mean": 3.599779796311588,
+          "p90": 8
+        },
+        "status": "applied",
+        "iterations": 69,
+        "changed": 83551,
+        "after": {
+          "count": 2422,
+          "mean": 1.6029452243325075,
+          "p90": 3
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 488.8505830000031,
+      "cpuMilliseconds": 392.994
+    },
+    {
+      "id": "v2-catalogue-mask-0473",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          286,
+          364,
+          450,
+          480
+        ],
+        [
+          338,
+          412,
+          502,
+          528
+        ],
+        [
+          390,
+          309,
+          554,
+          425
+        ],
+        [
+          438,
+          413,
+          602,
+          529
+        ],
+        [
+          492,
+          312,
+          656,
+          428
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "sourcePngSha256": "1c8bad35ea389dd87bc6bceb995964b19ade52fb45f92cda412574b4ea069cce",
+      "maskSha256": "59322f26a248bdb8116645c303fe62b2b3b6457d472a02c2f2803b86992d5fca",
+      "draftPngSha256": "a40319dc518f9612d0e86beeb7da7d169f1cef480f9731f7a34ece2be7ebf786",
+      "resultRgbaSha256": "c4a9c786b8685d2cc11422c79081f506678d01dec5c98417a652a3829e4b90bb",
+      "metrics": {
+        "pixels": 70569,
+        "activeBoundary": 1982,
+        "stoppedBoundary": 1280,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1682,
+          "mean": 3.213238208481966,
+          "p90": 12.333333333333334
+        },
+        "status": "applied",
+        "iterations": 145,
+        "changed": 43135,
+        "after": {
+          "count": 1682,
+          "mean": 1.676971858898137,
+          "p90": 5
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 691.0889160000006,
+      "cpuMilliseconds": 619.685
+    },
+    {
+      "id": "v2-catalogue-mask-0486",
+      "artwork": "custom-diagonal",
+      "route": null,
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "49ea901bc4d159d1e142887ec9b2acd7b51b2957ee308e3df562a76123f09930",
+      "maskSha256": "0fe94eb94951b1f2230f9ddcd6dd9548c59eddf6dc89924c2cd3f6734c61e548",
+      "draftPngSha256": "8b257a0c74489a134a8ac2efe82111197d42a4751ae07d50c69feb51ee7c45fa",
+      "resultRgbaSha256": "6f2fb86dc6d2a8d4966137e0c818337b0f0f2ec73c0c8ffb68f8f15f90cc2aec",
+      "metrics": null,
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 0.014917000000423286,
+      "cpuMilliseconds": 0.009
+    },
+    {
+      "id": "v2-catalogue-mask-0499",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          284,
+          363,
+          448,
+          479
+        ],
+        [
+          336,
+          412,
+          500,
+          528
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          413,
+          601,
+          529
+        ],
+        [
+          490,
+          312,
+          654,
+          428
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "54605bf5d34667e7c703a7da45cd0e940ce70fea49cb86901c36fbe417472655",
+      "maskSha256": "3cafda0d63c2884aa0e190ece7044304ae0a4d1317ac6aecfd228fbb5e8dbe53",
+      "draftPngSha256": "181f33c5b8748b897ed65d0044189df0a69952473c331ed97ad31bece39ea434",
+      "resultRgbaSha256": "5cd9c5e4e98c4f30d8e867e7926f05e0f92d7a95f7eb45c58480bbfd477ea7d9",
+      "metrics": {
+        "pixels": 70648,
+        "activeBoundary": 2333,
+        "stoppedBoundary": 923,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2635,
+          "mean": 2.6203668564199876,
+          "p90": 9.39999999999994
+        },
+        "status": "applied",
+        "iterations": 124,
+        "changed": 16566,
+        "after": {
+          "count": 2635,
+          "mean": 1.7849462365591398,
+          "p90": 4.333333333333333
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 611.4908749999995,
+      "cpuMilliseconds": 533.321
+    },
+    {
+      "id": "v2-catalogue-mask-0507",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "ccc557bd3139b1380431686e3884b0ce405fa6682350dbd10429ae1601f1f051",
+      "maskSha256": "5c61fc969c9ab825c781332544bde75837525ab39e7335303cdb1e9376896e30",
+      "draftPngSha256": "176c82ea2b1ac52262418e874c32201bba20df067d3c01ad5b4b43fcf302aa4d",
+      "resultRgbaSha256": "7d49682946a9fc76c7672c1c5e89a5d0e9bb017066370a70199a83422e2dd7ea",
+      "metrics": {
+        "pixels": 83825,
+        "activeBoundary": 4637,
+        "stoppedBoundary": 1835,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3054,
+          "mean": 2.968674961798734,
+          "p90": 5
+        },
+        "status": "applied",
+        "iterations": 67,
+        "changed": 80402,
+        "after": {
+          "count": 3054,
+          "mean": 1.6219166120934294,
+          "p90": 3
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 349.5127089999987,
+      "cpuMilliseconds": 363.453
+    },
+    {
+      "id": "v2-catalogue-mask-0518",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          286,
+          556,
+          450,
+          672
+        ],
+        [
+          380,
+          429,
+          544,
+          545
+        ],
+        [
+          482,
+          387,
+          646,
+          503
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "b10892c83cdbbcabfa55525160d175ba5bab834c69b524e49cf32eadc3546fd8",
+      "maskSha256": "fd207cdfeeee9a00cbdaa6052b3c3d1b6e0f1b4479fb56b6b51bf376e495ac24",
+      "draftPngSha256": "6874177372a3531e2481e2171dd1c058f33e64e4111489049cd26812b6206775",
+      "resultRgbaSha256": "7e2163a11f5564bb0a8b3bdb176c6db95102db8a742de34d4ec56cd3d5a25a0b",
+      "metrics": {
+        "pixels": 81468,
+        "activeBoundary": 2760,
+        "stoppedBoundary": 3738,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2487,
+          "mean": 3.459455837019166,
+          "p90": 6
+        },
+        "status": "applied",
+        "iterations": 81,
+        "changed": 77399,
+        "after": {
+          "count": 2487,
+          "mean": 2.1383192601527945,
+          "p90": 4.333333333333333
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 404.8236250000009,
+      "cpuMilliseconds": 419.129
+    },
+    {
+      "id": "v2-catalogue-mask-0534",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          281,
+          363,
+          445,
+          479
+        ],
+        [
+          333,
+          411,
+          497,
+          527
+        ],
+        [
+          386,
+          309,
+          550,
+          425
+        ],
+        [
+          434,
+          412,
+          598,
+          528
+        ],
+        [
+          487,
+          311,
+          651,
+          427
+        ],
+        [
+          539,
+          471,
+          703,
+          587
+        ]
+      ],
+      "sourcePngSha256": "eb6acf53d85f8b44c7a83e7591f1048ab3f33b31358a92f6b87f8a7c250e7a49",
+      "maskSha256": "c5b18a026d7f60414e4767df5a4399848ad757d902385ff7b366807a3ab95c78",
+      "draftPngSha256": "799de0a62fd43adf615afebfdcf9c8b85a437339978f3776e7a39b5cfed4340d",
+      "resultRgbaSha256": "9d74980e81fd22ee441f47cc356afd5e811e4c421601eca1ad5eb404e7bed435",
+      "metrics": {
+        "pixels": 70752,
+        "activeBoundary": 2170,
+        "stoppedBoundary": 1084,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2535,
+          "mean": 4.67034845496384,
+          "p90": 11.333333333333334
+        },
+        "status": "applied",
+        "iterations": 122,
+        "changed": 47325,
+        "after": {
+          "count": 2535,
+          "mean": 1.375016436554898,
+          "p90": 3
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 502.150916999999,
+      "cpuMilliseconds": 519.25
+    },
+    {
+      "id": "v2-catalogue-mask-0542",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          609,
+          310,
+          725
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "9b31477bb1be8525592767a7599f34eb7f37f7e27191eefaf9456e56ca075318",
+      "maskSha256": "f15ea96380f65d2750cfba5b9069fe5f61dca68030e550bfa7f5b9f5b3dc2518",
+      "draftPngSha256": "180b08e7f59f03b5db20bc45ddd0d4fc06fb57dc57d90563de55c84d236f9214",
+      "resultRgbaSha256": "be2c578ee97b9f4023121928945da283d31c43d8154996dc6c131866179a81e2",
+      "metrics": {
+        "pixels": 85383,
+        "activeBoundary": 3881,
+        "stoppedBoundary": 2593,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2186,
+          "mean": 3.0064043915828,
+          "p90": 5.5
+        },
+        "status": "applied",
+        "iterations": 77,
+        "changed": 80787,
+        "after": {
+          "count": 2186,
+          "mean": 1.5902714242146996,
+          "p90": 3.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 404.49704199999906,
+      "cpuMilliseconds": 432.404
+    },
+    {
+      "id": "v2-catalogue-mask-0574",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          380,
+          430,
+          544,
+          546
+        ],
+        [
+          482,
+          387,
+          646,
+          503
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "1ef20a2f93f7000d38b22c4e18d915722bf3ca342a977ccb5ff63b4cf0757a87",
+      "maskSha256": "ffa8fe1ecea997f0bdb7eeb231f05f443f03b054035e410bb1cf5bf3e2af8530",
+      "draftPngSha256": "b8bd4c60a8444d320e8f15a7db4201a97ea16ce4e89191f02e349d0e4461f741",
+      "resultRgbaSha256": "6d3689f671509857ce77f1a99b6c3ed3efd64d8f0141774933f43c398cbca7dd",
+      "metrics": {
+        "pixels": 81684,
+        "activeBoundary": 4856,
+        "stoppedBoundary": 1638,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3198,
+          "mean": 2.9940587867417134,
+          "p90": 5
+        },
+        "status": "applied",
+        "iterations": 65,
+        "changed": 76637,
+        "after": {
+          "count": 3198,
+          "mean": 1.5998540754638315,
+          "p90": 2.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 331.4130409999998,
+      "cpuMilliseconds": 359.778
+    },
+    {
+      "id": "v2-catalogue-mask-0589",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          284,
+          365,
+          448,
+          481
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          311,
+          654,
+          427
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "c531c779bce15148b8bd8ce5d36f3cfd459985a6c67694073829c3ad4246aecb",
+      "maskSha256": "11faf7bfdfc3b9bedadd8f8158deea33ec815c4fa6cd77f523daa0d94a4b7e2f",
+      "draftPngSha256": "ea19bf587e3e11e8ad2f12776ecf9c3d0115f31e3000dbe66ef75806e08377ab",
+      "resultRgbaSha256": "1f322d7a7938df3fff53c9067ecc8784dcf52768f06b11eb9c1077542d7f601c",
+      "metrics": {
+        "pixels": 70985,
+        "activeBoundary": 2938,
+        "stoppedBoundary": 276,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3043,
+          "mean": 1.129367948296637,
+          "p90": 2.3333333333333335
+        },
+        "status": "applied",
+        "iterations": 70,
+        "changed": 18498,
+        "after": {
+          "count": 3043,
+          "mean": 0.6384050827034724,
+          "p90": 1.3333333333333333
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 339.825291000001,
+      "cpuMilliseconds": 342.119
+    },
+    {
+      "id": "v2-catalogue-mask-0605",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          284,
+          364,
+          448,
+          480
+        ],
+        [
+          336,
+          411,
+          500,
+          527
+        ],
+        [
+          389,
+          310,
+          553,
+          426
+        ],
+        [
+          437,
+          413,
+          601,
+          529
+        ],
+        [
+          490,
+          312,
+          654,
+          428
+        ],
+        [
+          542,
+          470,
+          706,
+          586
+        ]
+      ],
+      "sourcePngSha256": "0f462375bbb843fc800d7b79bb513c203ef6378f3016c94b186ad50a4c3a65a6",
+      "maskSha256": "489bbc595d32cf3eb8158d1c2f8496aa8547a9b301d3591a05de90a64631978b",
+      "draftPngSha256": "b2db79263d948b25ef8b5530085394dfb0e118ed5cf427e8492a9bc16c636cb8",
+      "resultRgbaSha256": "1f00256d2c19ef7f327d3b6d6e8c66d519cb6d3a80198d6fe04ae81a49807b04",
+      "metrics": {
+        "pixels": 70632,
+        "activeBoundary": 2474,
+        "stoppedBoundary": 786,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2402,
+          "mean": 1.6602830974188176,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 95,
+        "changed": 45060,
+        "after": {
+          "count": 2402,
+          "mean": 1.0266444629475437,
+          "p90": 2
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 469.18349999999555,
+      "cpuMilliseconds": 441.979
+    },
+    {
+      "id": "v2-catalogue-mask-0615",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          284,
+          363,
+          448,
+          479
+        ],
+        [
+          336,
+          411,
+          500,
+          527
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          312,
+          654,
+          428
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "01dabd0f62a4a2a1b0f129ae1a9865de1169f8c08caf47d551a4c618710da637",
+      "maskSha256": "e0a329ef67dfc4773cd0ec2749547463af037b0fbad37f5e6d443aafde139143",
+      "draftPngSha256": "6adf8e2f5eab02c7cce4f4dee4ea0262a460a283258e984c916db4b8dfa4575d",
+      "resultRgbaSha256": "623f0c44cef95954bf9432a1b5f8cf97f6dbd8f10f7a88946e86a46dd9be1a7b",
+      "metrics": {
+        "pixels": 70556,
+        "activeBoundary": 1837,
+        "stoppedBoundary": 1435,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2076,
+          "mean": 1.0762684649967886,
+          "p90": 2
+        },
+        "status": "applied",
+        "iterations": 135,
+        "changed": 21072,
+        "after": {
+          "count": 2076,
+          "mean": 0.8036287732819525,
+          "p90": 1.6666666666666667
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 660.0608329999959,
+      "cpuMilliseconds": 589.091
+    },
+    {
+      "id": "v2-catalogue-mask-0640",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          284,
+          363,
+          448,
+          479
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          311,
+          654,
+          427
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "85e8f6aa30ff4ed27228230b2967a6e84b54efc965d325af6b9ec2b9562fd251",
+      "maskSha256": "88a1105df2367eb88435fc889cb74679e627d091009575a958055c671ffff0f4",
+      "draftPngSha256": "4b269ac7373c6f817d0e37fd9a952a3e1427e95b67bcfc4d5aa94c44b9721292",
+      "resultRgbaSha256": "c29c2a5bdef42a5e4d010784a36ae44e56c84c4f0c82aa4d01d760b95bd18ee6",
+      "metrics": {
+        "pixels": 70781,
+        "activeBoundary": 2771,
+        "stoppedBoundary": 477,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2021,
+          "mean": 1.4006267524327891,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 98,
+        "changed": 35478,
+        "after": {
+          "count": 2021,
+          "mean": 0.8349002144153059,
+          "p90": 2
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 780.2812080000003,
+      "cpuMilliseconds": 447.612
+    },
+    {
+      "id": "v2-catalogue-mask-0648",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          286,
+          555,
+          450,
+          671
+        ],
+        [
+          380,
+          429,
+          544,
+          545
+        ],
+        [
+          482,
+          387,
+          646,
+          503
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "cd5a9856c7b91a912906f0b3a2c66ff029ea299fbe193b1887d4e0a66db68d0b",
+      "maskSha256": "3610350b14d256071a696e5162940b5837542f5c576c9e1c8ed3e2bfef0b637d",
+      "draftPngSha256": "21ffc7469898ecd8996ce9e01bda3b18cb65069fdbb6769b23a1441cadcf0c0b",
+      "resultRgbaSha256": "30a05c74e4526412460dab425b51b977e278fa6ae32a266a2a81f565d850686f",
+      "metrics": {
+        "pixels": 82153,
+        "activeBoundary": 4636,
+        "stoppedBoundary": 1856,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2693,
+          "mean": 3.2018814209679416,
+          "p90": 6
+        },
+        "status": "applied",
+        "iterations": 69,
+        "changed": 80196,
+        "after": {
+          "count": 2693,
+          "mean": 1.7003341997772001,
+          "p90": 3.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 550.4464579999985,
+      "cpuMilliseconds": 365.506
+    },
+    {
+      "id": "v2-catalogue-mask-0688",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          609,
+          310,
+          725
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          270,
+          763,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "84f3bc9adae01dec23b8a9abba94b73c4676b60b6bfec2b5e451101a2752b2b0",
+      "maskSha256": "ca96d6c17eccaa7b9e2441d27e5033a3e00ccac36ab3a22cd3d73ec38df1a322",
+      "draftPngSha256": "65471976ad1b5100194fe28935d648f8bdc1a5e47ab741fc92697781e6c6220f",
+      "resultRgbaSha256": "b9fe4737fd81ff2879f1781ec3fa51e3293a0a9c54daec41bb06bb1c6ac3f287",
+      "metrics": {
+        "pixels": 85896,
+        "activeBoundary": 5171,
+        "stoppedBoundary": 1295,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3434,
+          "mean": 2.547854785478548,
+          "p90": 4.333333333333333
+        },
+        "status": "applied",
+        "iterations": 63,
+        "changed": 80264,
+        "after": {
+          "count": 3434,
+          "mean": 1.3057658707047175,
+          "p90": 2.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 597.9549999999945,
+      "cpuMilliseconds": 362.401
+    },
+    {
+      "id": "v2-catalogue-mask-0689",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "dbac404cc03381bb1ce84b1689018a424cbc78e91c2839127d624d4ba5a25c57",
+      "maskSha256": "b08ab0184e271d5bdbd3db59d7566749fc76940cb92b9acba8d019b67b541517",
+      "draftPngSha256": "dafdbba1d8dac97b1b57872ce57fd1c243cee3cd9a15babb913ccb2d5b680d36",
+      "resultRgbaSha256": "02fea5ef333f9e9164f093f9f796413f00c6348019999cbbdab398a97999d2bb",
+      "metrics": {
+        "pixels": 83769,
+        "activeBoundary": 4603,
+        "stoppedBoundary": 1871,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3045,
+          "mean": 3.0067870826491516,
+          "p90": 5.333333333333333
+        },
+        "status": "applied",
+        "iterations": 72,
+        "changed": 79421,
+        "after": {
+          "count": 3045,
+          "mean": 1.6110563765736179,
+          "p90": 3
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 416.70262500000536,
+      "cpuMilliseconds": 387.223
+    },
+    {
+      "id": "v2-catalogue-mask-0697",
+      "artwork": "custom-colors-available",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          284,
+          364,
+          448,
+          480
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          411,
+          601,
+          527
+        ],
+        [
+          490,
+          311,
+          654,
+          427
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "sourcePngSha256": "d4a3844b2361da475ffb934736ef9d39b08c5acfea5e3074ec0cac651026bdd2",
+      "maskSha256": "d3c4a5893c4dc8aedf54edc2e1b5aa9267b9fd8045233041bc07d178c6ab2c4b",
+      "draftPngSha256": "69b1dfa359e163ac58f4a098ad37729d37b4ba83a8e1cfa7d44d75c6f5a4f0e4",
+      "resultRgbaSha256": "727041c93c17e0c6d05c9246fe417fa97bd5b5e9627cfcea9ee112744c1db306",
+      "metrics": {
+        "pixels": 70562,
+        "activeBoundary": 2895,
+        "stoppedBoundary": 367,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3035,
+          "mean": 1.4685337726523888,
+          "p90": 3
+        },
+        "status": "applied",
+        "iterations": 83,
+        "changed": 46951,
+        "after": {
+          "count": 3035,
+          "mean": 0.7116968698517299,
+          "p90": 1.3333333333333333
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 409.6000419999982,
+      "cpuMilliseconds": 385.415
+    },
+    {
+      "id": "v2-catalogue-mask-0728",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          270,
+          763,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "4c060211f597ff428275a9811166d8dd1d26e333e4f86e905a9e5b3c4f1460f9",
+      "maskSha256": "ffcdbd439f2e591cc629812125aa5c08ee237f255db50618b7816defdd45ed38",
+      "draftPngSha256": "405a69822a88cf60010bb4ce73e131c4f5be72651cff9802546b07f26934e50d",
+      "resultRgbaSha256": "9ff8c1c8f78c70e8ff0376edbd0495c6f4fd699a02c5e38b9d3f27a39519b7bb",
+      "metrics": {
+        "pixels": 86356,
+        "activeBoundary": 5122,
+        "stoppedBoundary": 1334,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3071,
+          "mean": 3.1011614023662215,
+          "p90": 6.666666666666667
+        },
+        "status": "applied",
+        "iterations": 63,
+        "changed": 84042,
+        "after": {
+          "count": 3071,
+          "mean": 1.3794638011505482,
+          "p90": 2.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 769.903416000001,
+      "cpuMilliseconds": 359.785
+    },
+    {
+      "id": "v2-catalogue-mask-0730",
+      "artwork": "custom-colors-available",
+      "route": "inpaint:donor",
+      "cropBoxes": [
+        [
+          284,
+          365,
+          448,
+          481
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          310,
+          553,
+          426
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          312,
+          654,
+          428
+        ],
+        [
+          542,
+          470,
+          706,
+          586
+        ]
+      ],
+      "sourcePngSha256": "c8ee3db81fe76081a5fcb2a9539578ae1c6be73be336810bb714790842ebd22f",
+      "maskSha256": "4aa236d91d1b4c0082e8f6567f8507fda22ce33bd700af547befadec658d6957",
+      "draftPngSha256": "243c253b12cb983778024f5d26eaadb6ab929beeced91e0ed0a91238255daaa2",
+      "resultRgbaSha256": "0b29095e324ca16fd7d7eeb07abbbeb2476f4672059eb77fcc5d16e489e3ad0d",
+      "metrics": {
+        "pixels": 70524,
+        "activeBoundary": 1748,
+        "stoppedBoundary": 1516,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2031,
+          "mean": 1.199573280814049,
+          "p90": 2.3333333333333335
+        },
+        "status": "applied",
+        "iterations": 94,
+        "changed": 35729,
+        "after": {
+          "count": 2031,
+          "mean": 0.8655834564254062,
+          "p90": 2
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 702.6040409999987,
+      "cpuMilliseconds": 458.964
+    },
+    {
+      "id": "v2-catalogue-mask-0731",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          557,
+          449,
+          673
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          482,
+          388,
+          646,
+          504
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "ff932d47410abb6503b023c4cb3f93505dd711c35fe112ff910b2212ccdd7031",
+      "maskSha256": "bc5e4b6f6160186c92e2066fc941da4c3e4a423b2420aeee2afaf27b36765a39",
+      "draftPngSha256": "823d7739c522f227ed001b4fa89489fe73540c19b951764b61de049aeff52a14",
+      "resultRgbaSha256": "90769fc718aca86a02eadc47b499eb1324ba7de0877d09cf653dea6f2359787b",
+      "metrics": {
+        "pixels": 86719,
+        "activeBoundary": 2675,
+        "stoppedBoundary": 3777,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 1903,
+          "mean": 3.321772639691715,
+          "p90": 6
+        },
+        "status": "applied",
+        "iterations": 93,
+        "changed": 82580,
+        "after": {
+          "count": 1903,
+          "mean": 2.00175162024873,
+          "p90": 4.2666666666666515
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 998.2439579999991,
+      "cpuMilliseconds": 536.803
+    },
+    {
+      "id": "v2-catalogue-mask-0745",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          146,
+          609,
+          310,
+          725
+        ],
+        [
+          284,
+          557,
+          448,
+          673
+        ],
+        [
+          379,
+          430,
+          543,
+          546
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          270,
+          763,
+          386
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "69f15d541c53e1a7404f2932f81af037619823f29485eba6abac0dca2fad4772",
+      "maskSha256": "4ed90c3d1b4f371c5de6a5ab091a6a9c88ba57478d63440207c343666ebf6532",
+      "draftPngSha256": "3596787f93d2570e48d33df3881f821dbcfc85674609a38b77324b5a80eaad9b",
+      "resultRgbaSha256": "dd9f98d200bef26144f554c597d1422b94d2293c7a4f5a78023412eec0ef70c1",
+      "metrics": {
+        "pixels": 81780,
+        "activeBoundary": 4251,
+        "stoppedBoundary": 2247,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2054,
+          "mean": 4.17948717948718,
+          "p90": 8.333333333333334
+        },
+        "status": "applied",
+        "iterations": 71,
+        "changed": 79533,
+        "after": {
+          "count": 2054,
+          "mean": 1.8971113274910743,
+          "p90": 3.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 848.5006670000002,
+      "cpuMilliseconds": 389.722
+    },
+    {
+      "id": "v2-catalogue-mask-0756",
+      "artwork": "custom-colors-available",
+      "route": "fill:match-ring",
+      "cropBoxes": [
+        [
+          281,
+          363,
+          445,
+          479
+        ],
+        [
+          333,
+          412,
+          497,
+          528
+        ],
+        [
+          385,
+          309,
+          549,
+          425
+        ],
+        [
+          434,
+          413,
+          598,
+          529
+        ],
+        [
+          487,
+          311,
+          651,
+          427
+        ],
+        [
+          539,
+          471,
+          703,
+          587
+        ]
+      ],
+      "sourcePngSha256": "9e46d18be2b00df66b121581a270821f5a5c2bc95685b632bec4c52e0125d78e",
+      "maskSha256": "b78c8a73c5ea055828f15f59e29a9ac765c0ebe3682900529cbaac9a1e43f1f9",
+      "draftPngSha256": "a4b6f6859bc1336e42158a89f0062ff85c8f8f9c258377826a46a0dcd972ce8d",
+      "resultRgbaSha256": "c1bed273140f1386777ad2b442edd9aeec1ca7c6ba499cee28b2df486fb8de69",
+      "metrics": {
+        "pixels": 70616,
+        "activeBoundary": 2343,
+        "stoppedBoundary": 911,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 2626,
+          "mean": 3.4173648134044172,
+          "p90": 6.333333333333333
+        },
+        "status": "applied",
+        "iterations": 82,
+        "changed": 58985,
+        "after": {
+          "count": 2626,
+          "mean": 1.0495049504950495,
+          "p90": 2.3333333333333335
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 697.4197500000009,
+      "cpuMilliseconds": 396.539
+    },
+    {
+      "id": "v2-catalogue-mask-0761",
+      "artwork": "custom-diagonal",
+      "route": "op:remove-mark",
+      "cropBoxes": [
+        [
+          145,
+          609,
+          309,
+          725
+        ],
+        [
+          283,
+          559,
+          447,
+          675
+        ],
+        [
+          378,
+          430,
+          542,
+          546
+        ],
+        [
+          480,
+          389,
+          644,
+          505
+        ],
+        [
+          599,
+          270,
+          763,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "sourcePngSha256": "b7c4cd76eedbb6a8bc26dce5afba52d40c1a12ea95c74bd4af3cae36ccd5bdfa",
+      "maskSha256": "2ad5fc02bb88617a089719712f8c36c87877863ad6f1543ef7804a92286ef071",
+      "draftPngSha256": "75cc9f0f0c510975c37eb230aabc3dd3a86620d250b96a3b52d22f1e1c86bdda",
+      "resultRgbaSha256": "b91cca3e0fc243e8a4cc7ba47eb476675a3a94d4712c58e1a8dd9c4ac10da37d",
+      "metrics": {
+        "pixels": 87300,
+        "activeBoundary": 5425,
+        "stoppedBoundary": 1025,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 3460,
+          "mean": 2.8890173410404625,
+          "p90": 5
+        },
+        "status": "applied",
+        "iterations": 62,
+        "changed": 84883,
+        "after": {
+          "count": 3460,
+          "mean": 1.4240847784200386,
+          "p90": 2.6666666666666665
+        }
+      },
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 788.737540999995,
+      "cpuMilliseconds": 360.428
+    },
+    {
+      "id": "v2-catalogue-mask-0787",
+      "artwork": "custom-diagonal",
+      "route": null,
+      "cropBoxes": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          286,
+          555,
+          450,
+          671
+        ],
+        [
+          380,
+          429,
+          544,
+          545
+        ],
+        [
+          482,
+          388,
+          646,
+          504
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "sourcePngSha256": "d68b3d12a8d46b93da4941a7d38742dbab8c7887c6fa2b4cb342f35bdf2dec9a",
+      "maskSha256": "4975d9956cd19a4ee785acdc051394c9f64d5a91e82ac3c130e4655d86993ca5",
+      "draftPngSha256": "6a798b59601fe79b66b86f2b4fcc44da85803efd1b86b43fff207500dfd591e2",
+      "resultRgbaSha256": "55e8fb960d6eaa69ff89136eeda38372f0df83d65bc9513976113f696b86ea27",
+      "metrics": null,
+      "exterior": 0,
+      "sourceExterior": 0,
+      "alphaChanges": 0,
+      "milliseconds": 0.012708000002021436,
+      "cpuMilliseconds": 0.009
+    }
+  ],
+  "planted": [
+    {
+      "id": "planted-1",
+      "inputSha256": "e3cfe5656f10b0f8f7c83bcb25eaf01284d4f18b18898837966380d1c5654d53",
+      "box": [
+        296,
+        177,
+        392,
+        201
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 31.536541999999827,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 181,
+        "stoppedBoundary": 59,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 188,
+          "mean": 8.113475177304965,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 80,
+        "changed": 2304,
+        "after": {
+          "count": 188,
+          "mean": 1.6382978723404256,
+          "p90": 4
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 8.004774305555557,
+      "after": 2.2844328703703725,
+      "haloPixels": 48,
+      "naiveHaloP95": 34.333333333333336,
+      "stoppedHaloP95": 8
+    },
+    {
+      "id": "planted-2",
+      "inputSha256": "c7540d1d20fa8144c33d8c31e5b513ffbc1af0a2b3dbe92a03cd4db070cd5779",
+      "box": [
+        347,
+        160,
+        443,
+        184
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 24.360457999999653,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 182,
+        "stoppedBoundary": 58,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 182,
+          "mean": 8.128205128205128,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 46,
+        "changed": 2304,
+        "after": {
+          "count": 182,
+          "mean": 0.8241758241758241,
+          "p90": 2
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 7.993055555555555,
+      "after": 1.2738715277777788,
+      "haloPixels": 48,
+      "naiveHaloP95": 53.43333333333333,
+      "stoppedHaloP95": 5
+    },
+    {
+      "id": "planted-3",
+      "inputSha256": "d01c3abd80ca8e6ba6fb8ef986704b5d19537a644a180d56d05c7184e8fe8dc5",
+      "box": [
+        160,
+        279,
+        256,
+        303
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 7.398416999999881,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 221,
+        "stoppedBoundary": 19,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 225,
+          "mean": 7.826666666666667,
+          "p90": 13
+        },
+        "status": "applied",
+        "iterations": 37,
+        "changed": 2304,
+        "after": {
+          "count": 225,
+          "mean": 1.7125925925925927,
+          "p90": 4.199999999999998
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "applied",
+      "drift": 0.1494502314814815,
+      "before": 8.006944444444445,
+      "after": 1.8716724537037048,
+      "haloPixels": 48,
+      "naiveHaloP95": 19.883333333333333,
+      "stoppedHaloP95": 5
+    },
+    {
+      "id": "planted-4",
+      "inputSha256": "ae1da245f71b78e57b5a99a3ed9d054d6d38654e35e2c335c8e59d19dfabe96f",
+      "box": [
+        296,
+        568,
+        392,
+        592
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 14.4157909999999,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 202,
+        "stoppedBoundary": 38,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 204,
+          "mean": 8.120915032679738,
+          "p90": 14.666666666666666
+        },
+        "status": "applied",
+        "iterations": 37,
+        "changed": 2304,
+        "after": {
+          "count": 204,
+          "mean": 1.3823529411764706,
+          "p90": 4
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 7.993055555555555,
+      "after": 1.4097222222222232,
+      "haloPixels": 48,
+      "naiveHaloP95": 46.416666666666664,
+      "stoppedHaloP95": 4
+    },
+    {
+      "id": "planted-5",
+      "inputSha256": "a37ce999c27bf2c2e091b819811c32c108c1ec77ff69c86331e7b7ca0115aa24",
+      "box": [
+        262,
+        160,
+        358,
+        184
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 10.044582999999875,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 175,
+        "stoppedBoundary": 65,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 176,
+          "mean": 7.9393939393939394,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 57,
+        "changed": 2304,
+        "after": {
+          "count": 176,
+          "mean": 1.128787878787879,
+          "p90": 2.3333333333333335
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "applied",
+      "drift": 0.36443865740740766,
+      "before": 8.001012731481481,
+      "after": 1.525607638888887,
+      "haloPixels": 48,
+      "naiveHaloP95": 38,
+      "stoppedHaloP95": 3.883333333333333
+    },
+    {
+      "id": "planted-6",
+      "inputSha256": "9c9cba4638fa27a2403745f53b66a60dd01717a9c14474507a7c24111ffd11aa",
+      "box": [
+        245,
+        177,
+        341,
+        201
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 12.012541000000056,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 171,
+        "stoppedBoundary": 69,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 171,
+          "mean": 7.8011695906432745,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 54,
+        "changed": 2304,
+        "after": {
+          "count": 171,
+          "mean": 0.8693957115009746,
+          "p90": 2
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 7.993055555555555,
+      "after": 1.3695023148148113,
+      "haloPixels": 48,
+      "naiveHaloP95": 80.65,
+      "stoppedHaloP95": 4
+    },
+    {
+      "id": "planted-7",
+      "inputSha256": "83fa634f73d04528c76f6be435b27c02966b172db09b924fe27b78e5e53cd3a4",
+      "box": [
+        160,
+        398,
+        256,
+        422
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 6.175000000000182,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 236,
+        "stoppedBoundary": 4,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 226,
+          "mean": 7.889380530973451,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 25,
+        "changed": 2304,
+        "after": {
+          "count": 226,
+          "mean": 0.48525073746312686,
+          "p90": 1
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 8.006944444444445,
+      "after": 1.3985821759259265,
+      "haloPixels": 48,
+      "naiveHaloP95": 31.316666666666666,
+      "stoppedHaloP95": 14.549999999999999
+    },
+    {
+      "id": "planted-8",
+      "inputSha256": "d731414a3726a2648224d9e9e7a8963e12eacf24e183dc86647f2f10f3562c8a",
+      "box": [
+        449,
+        160,
+        545,
+        184
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 6.956833000000188,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 240,
+        "stoppedBoundary": 0,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 234,
+          "mean": 5.293447293447294,
+          "p90": 13
+        },
+        "status": "applied",
+        "iterations": 27,
+        "changed": 2153,
+        "after": {
+          "count": 234,
+          "mean": 0.2037037037037037,
+          "p90": 1
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 5.487413194444451,
+      "after": 1.1100983796296295,
+      "haloPixels": 48,
+      "naiveHaloP95": 2,
+      "stoppedHaloP95": 2
+    },
+    {
+      "id": "planted-9",
+      "inputSha256": "aa4c993588ecd90f76e3fa5cf4d1042ae99efef9e4efd59bd5f9471ae6b42935",
+      "box": [
+        194,
+        160,
+        290,
+        184
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 15.15466699999979,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 226,
+        "stoppedBoundary": 14,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 226,
+          "mean": 8.349557522123893,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 39,
+        "changed": 2304,
+        "after": {
+          "count": 226,
+          "mean": 2.230088495575221,
+          "p90": 6
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 8.006944444444445,
+      "after": 1.9878472222222223,
+      "haloPixels": 48,
+      "naiveHaloP95": 15,
+      "stoppedHaloP95": 5
+    },
+    {
+      "id": "planted-10",
+      "inputSha256": "9328feea2a9c85df23dd098adfec5884aa988e18c449c66379f641161872ae0c",
+      "box": [
+        483,
+        194,
+        579,
+        218
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 7.503958000000239,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 223,
+        "stoppedBoundary": 17,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 223,
+          "mean": 7.896860986547085,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 34,
+        "changed": 2304,
+        "after": {
+          "count": 223,
+          "mean": 0.7877428998505231,
+          "p90": 2
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 7.993055555555555,
+      "after": 1.0299479166666667,
+      "haloPixels": 48,
+      "naiveHaloP95": 49,
+      "stoppedHaloP95": 3
+    },
+    {
+      "id": "planted-11",
+      "inputSha256": "ebdb64c4aa3b79912d69b0908889f76bf7932082886a2afab64b611e1bbb1e19",
+      "box": [
+        160,
+        160,
+        256,
+        184
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 21.271999999999935,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 226,
+        "stoppedBoundary": 14,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 226,
+          "mean": 7.669616519174041,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 35,
+        "changed": 2302,
+        "after": {
+          "count": 226,
+          "mean": 1.3259587020648969,
+          "p90": 3.6666666666666665
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "applied",
+      "drift": 0.43214699074074364,
+      "before": 8.006944444444445,
+      "after": 1.5013020833333315,
+      "haloPixels": 48,
+      "naiveHaloP95": 34.21666666666667,
+      "stoppedHaloP95": 4
+    },
+    {
+      "id": "planted-12",
+      "inputSha256": "244316aa9ce5b729542242ce85b4f77dfb0e73f7c6b16787607a0107b5aabb0f",
+      "box": [
+        160,
+        398,
+        256,
+        422
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 6.945749999999862,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 236,
+        "stoppedBoundary": 4,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 236,
+          "mean": 8.43361581920904,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 26,
+        "changed": 2304,
+        "after": {
+          "count": 236,
+          "mean": 0.6299435028248588,
+          "p90": 1
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 7.992332175925926,
+      "after": 1.5606192129629524,
+      "haloPixels": 48,
+      "naiveHaloP95": 24.216666666666665,
+      "stoppedHaloP95": 23
+    },
+    {
+      "id": "planted-13",
+      "inputSha256": "97864558fd3dcdfa942c305fe4a7f346fdc7d4bc8795ed4fd8a9c24638e78f1d",
+      "box": [
+        381,
+        466,
+        477,
+        490
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 25.120666000000256,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 37,
+        "stoppedBoundary": 203,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 35,
+          "mean": 10.695238095238095,
+          "p90": 19
+        },
+        "status": "applied",
+        "iterations": 89,
+        "changed": 2251,
+        "after": {
+          "count": 35,
+          "mean": 5.152380952380953,
+          "p90": 11
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "applied",
+      "drift": 1.0117187499999998,
+      "before": 7.875434027777776,
+      "after": 4.570167824074072,
+      "haloPixels": 48,
+      "naiveHaloP95": 31.666666666666668,
+      "stoppedHaloP95": 8
+    },
+    {
+      "id": "planted-14",
+      "inputSha256": "676f9403e4709a50a83dec1cb42eff6b9a4a559f08c55520c1ee3ea269edefe8",
+      "box": [
+        262,
+        177,
+        358,
+        201
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 11.761167000000569,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 185,
+        "stoppedBoundary": 55,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 184,
+          "mean": 8.072463768115941,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 70,
+        "changed": 2304,
+        "after": {
+          "count": 184,
+          "mean": 0.6485507246376812,
+          "p90": 1.6666666666666667
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 7.993055555555555,
+      "after": 1.4118923611111092,
+      "haloPixels": 48,
+      "naiveHaloP95": 91.08333333333333,
+      "stoppedHaloP95": 10
+    },
+    {
+      "id": "planted-15",
+      "inputSha256": "dd17b20a641314bfbec46bb5fc8df630d3201fdf70a5b08b69a5afb251af8c1f",
+      "box": [
+        381,
+        160,
+        477,
+        184
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 6.147707999999511,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 216,
+        "stoppedBoundary": 24,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 207,
+          "mean": 8.045088566827697,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 27,
+        "changed": 2304,
+        "after": {
+          "count": 207,
+          "mean": 0.3027375201288245,
+          "p90": 1
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 8.00564236111111,
+      "after": 0.4864004629629622,
+      "haloPixels": 48,
+      "naiveHaloP95": 1,
+      "stoppedHaloP95": 1
+    },
+    {
+      "id": "planted-16",
+      "inputSha256": "2d1b6f3edb623af39f7a4b04a3f5860f360b563d153fce83515e5b1bf899f8dd",
+      "box": [
+        381,
+        211,
+        477,
+        235
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 20.05120799999986,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 224,
+        "stoppedBoundary": 16,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 193,
+          "mean": 8.974093264248705,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 30,
+        "changed": 2276,
+        "after": {
+          "count": 193,
+          "mean": 0.9637305699481865,
+          "p90": 1
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 7.993055555555555,
+      "after": 2.150896990740741,
+      "haloPixels": 48,
+      "naiveHaloP95": 33.766666666666666,
+      "stoppedHaloP95": 29.666666666666668
+    },
+    {
+      "id": "planted-17",
+      "inputSha256": "a49ad3a22734367b6af16a3e4ee7426949804c3d722b2fb0223d790f3e42a09e",
+      "box": [
+        364,
+        262,
+        460,
+        286
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 8.347667000000001,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 217,
+        "stoppedBoundary": 23,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 209,
+          "mean": 8.095693779904305,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 42,
+        "changed": 2304,
+        "after": {
+          "count": 209,
+          "mean": 0.6794258373205742,
+          "p90": 2
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 8.006944444444445,
+      "after": 1.1597222222222219,
+      "haloPixels": 48,
+      "naiveHaloP95": 68.33333333333333,
+      "stoppedHaloP95": 10.883333333333333
+    },
+    {
+      "id": "planted-18",
+      "inputSha256": "b3c5313a6db2dcb20ecf200ddb8669ccad99a69b493527d4eeb9cc2cfd77c0a8",
+      "box": [
+        364,
+        262,
+        460,
+        286
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 8.711333000000195,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 11,
+        "stoppedBoundary": 229,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 6,
+          "mean": 4.222222222222222,
+          "p90": 7
+        },
+        "status": "applied",
+        "iterations": 46,
+        "changed": 374,
+        "after": {
+          "count": 6,
+          "mean": 0.5,
+          "p90": 1
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "applied",
+      "drift": 0.4149305555555551,
+      "before": 7.993055555555555,
+      "after": 8.035011574074069,
+      "haloPixels": 48,
+      "naiveHaloP95": 65.1,
+      "stoppedHaloP95": 12
+    },
+    {
+      "id": "planted-19",
+      "inputSha256": "bfa6f088de2553e31ae8c0f99763e5cb219eb34f763c969326bd4a429fd9f99f",
+      "box": [
+        160,
+        160,
+        256,
+        184
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 14.021208000000115,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 226,
+        "stoppedBoundary": 14,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 226,
+          "mean": 7.889380530973451,
+          "p90": 14
+        },
+        "status": "applied",
+        "iterations": 35,
+        "changed": 2304,
+        "after": {
+          "count": 226,
+          "mean": 1.1460176991150441,
+          "p90": 3
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "already-smooth",
+      "drift": 0,
+      "before": 8.006944444444445,
+      "after": 1.308449074074074,
+      "haloPixels": 48,
+      "naiveHaloP95": 21.666666666666668,
+      "stoppedHaloP95": 4
+    },
+    {
+      "id": "planted-20",
+      "inputSha256": "678aea81e100cfa8f62c76fbaa93de257719913ec654dd56379277777212de71",
+      "box": [
+        381,
+        177,
+        477,
+        201
+      ],
+      "width": 1000,
+      "height": 1000,
+      "milliseconds": 6.672958000000108,
+      "metrics": {
+        "pixels": 2304,
+        "activeBoundary": 226,
+        "stoppedBoundary": 14,
+        "protectedBoundary": 0,
+        "before": {
+          "count": 213,
+          "mean": 8.183098591549296,
+          "p90": 15
+        },
+        "status": "applied",
+        "iterations": 32,
+        "changed": 2294,
+        "after": {
+          "count": 213,
+          "mean": 0.9014084507042254,
+          "p90": 2
+        }
+      },
+      "naiveStatus": "applied",
+      "exactStatus": "applied",
+      "drift": 0.3515625,
+      "before": 7.993055555555555,
+      "after": 0.7565104166666666,
+      "haloPixels": 48,
+      "naiveHaloP95": 61,
+      "stoppedHaloP95": 2.6499999999999986
+    }
+  ],
+  "unsuitablePanels": [],
+  "native": {
+    "id": "native-photo",
+    "inputSha256": "a29d8f0f4578f1486e3b64f45d6632f13327ac89b183e009157db9d8cbfd139f",
+    "box": [
+      776,
+      1456,
+      1160,
+      1552
+    ],
+    "width": 4000,
+    "height": 4000,
+    "milliseconds": 297.25025000000005,
+    "metrics": {
+      "pixels": 36864,
+      "activeBoundary": 910,
+      "stoppedBoundary": 50,
+      "protectedBoundary": 0,
+      "before": {
+        "count": 910,
+        "mean": 7.633699633699634,
+        "p90": 12.666666666666666
+      },
+      "status": "applied",
+      "iterations": 102,
+      "changed": 36864,
+      "after": {
+        "count": 910,
+        "mean": 1.2695970695970695,
+        "p90": 3.6666666666666665
+      }
+    },
+    "naiveStatus": "applied",
+    "exactStatus": "already-smooth",
+    "drift": 0,
+    "before": 7.887107566550758,
+    "after": 2.228515625000141,
+    "haloPixels": 768,
+    "naiveHaloP95": 14,
+    "stoppedHaloP95": 5
+  },
+  "timingRepeat": {
+    "count": 43,
+    "fixedReceiptSha256": "edfbaa5508c1de4cd806c1e3d369c35bf4a873496196baadc1f08cd3f2321232",
+    "medianWallMs": 397.6563330000008,
+    "medianCpuMs": 402.382,
+    "timing": [
+      {
+        "id": "v2-catalogue-mask-0012",
+        "ms": 259.59804199999996,
+        "cpuMs": 308.036
+      },
+      {
+        "id": "v2-catalogue-mask-0027",
+        "ms": 504.68054099999995,
+        "cpuMs": 541.742
+      },
+      {
+        "id": "v2-catalogue-mask-0046",
+        "ms": 459.1624170000001,
+        "cpuMs": 507.641
+      },
+      {
+        "id": "v2-catalogue-mask-0065",
+        "ms": 311.6825839999999,
+        "cpuMs": 358.902
+      },
+      {
+        "id": "v2-catalogue-mask-0083",
+        "ms": 433.1748339999999,
+        "cpuMs": 442.912
+      },
+      {
+        "id": "v2-catalogue-mask-0086",
+        "ms": 520.8378750000002,
+        "cpuMs": 534.493
+      },
+      {
+        "id": "v2-catalogue-mask-0089",
+        "ms": 437.6088749999999,
+        "cpuMs": 466.845
+      },
+      {
+        "id": "v2-catalogue-mask-0106",
+        "ms": 518.8396250000001,
+        "cpuMs": 536.926
+      },
+      {
+        "id": "v2-catalogue-mask-0131",
+        "ms": 552.3587909999997,
+        "cpuMs": 584.217
+      },
+      {
+        "id": "v2-catalogue-mask-0135",
+        "ms": 327.10670800000025,
+        "cpuMs": 365.412
+      },
+      {
+        "id": "v2-catalogue-mask-0155",
+        "ms": 318.9932920000001,
+        "cpuMs": 340.369
+      },
+      {
+        "id": "v2-catalogue-mask-0156",
+        "ms": 483.99424999999974,
+        "cpuMs": 484.655
+      },
+      {
+        "id": "v2-catalogue-mask-0163",
+        "ms": 487.7354580000001,
+        "cpuMs": 500.572
+      },
+      {
+        "id": "v2-catalogue-mask-0173",
+        "ms": 441.06183299999975,
+        "cpuMs": 453.333
+      },
+      {
+        "id": "v2-catalogue-mask-0180",
+        "ms": 340.7192500000001,
+        "cpuMs": 344.547
+      },
+      {
+        "id": "v2-catalogue-mask-0215",
+        "ms": 337.7167500000005,
+        "cpuMs": 351.396
+      },
+      {
+        "id": "v2-catalogue-mask-0222",
+        "ms": 449.9219170000006,
+        "cpuMs": 456.927
+      },
+      {
+        "id": "v2-catalogue-mask-0231",
+        "ms": 327.317833000001,
+        "cpuMs": 346.282
+      },
+      {
+        "id": "v2-catalogue-mask-0239",
+        "ms": 640.2834999999995,
+        "cpuMs": 572.256
+      },
+      {
+        "id": "v2-catalogue-mask-0291",
+        "ms": 386.70883400000093,
+        "cpuMs": 387.672
+      },
+      {
+        "id": "v2-catalogue-mask-0296",
+        "ms": 309.0072079999991,
+        "cpuMs": 318.126
+      },
+      {
+        "id": "v2-catalogue-mask-0403",
+        "ms": 360.4737089999999,
+        "cpuMs": 360.303
+      },
+      {
+        "id": "v2-catalogue-mask-0473",
+        "ms": 592.7698330000003,
+        "cpuMs": 603.899
+      },
+      {
+        "id": "v2-catalogue-mask-0499",
+        "ms": 522.4950000000008,
+        "cpuMs": 516.807
+      },
+      {
+        "id": "v2-catalogue-mask-0507",
+        "ms": 335.8209999999999,
+        "cpuMs": 347.202
+      },
+      {
+        "id": "v2-catalogue-mask-0518",
+        "ms": 434.65787499999897,
+        "cpuMs": 422.019
+      },
+      {
+        "id": "v2-catalogue-mask-0534",
+        "ms": 498.6110829999998,
+        "cpuMs": 513.924
+      },
+      {
+        "id": "v2-catalogue-mask-0542",
+        "ms": 397.6563330000008,
+        "cpuMs": 405.497
+      },
+      {
+        "id": "v2-catalogue-mask-0574",
+        "ms": 468.9170830000003,
+        "cpuMs": 334.156
+      },
+      {
+        "id": "v2-catalogue-mask-0589",
+        "ms": 329.8539579999997,
+        "cpuMs": 306.251
+      },
+      {
+        "id": "v2-catalogue-mask-0605",
+        "ms": 393.57487500000025,
+        "cpuMs": 406.004
+      },
+      {
+        "id": "v2-catalogue-mask-0615",
+        "ms": 1256.6905000000024,
+        "cpuMs": 570.328
+      },
+      {
+        "id": "v2-catalogue-mask-0640",
+        "ms": 446.34154200000194,
+        "cpuMs": 420.184
+      },
+      {
+        "id": "v2-catalogue-mask-0648",
+        "ms": 348.4888749999991,
+        "cpuMs": 341.709
+      },
+      {
+        "id": "v2-catalogue-mask-0688",
+        "ms": 364.03904200000034,
+        "cpuMs": 347.07
+      },
+      {
+        "id": "v2-catalogue-mask-0689",
+        "ms": 411.4111249999987,
+        "cpuMs": 398.322
+      },
+      {
+        "id": "v2-catalogue-mask-0697",
+        "ms": 337.80787500000224,
+        "cpuMs": 342.894
+      },
+      {
+        "id": "v2-catalogue-mask-0728",
+        "ms": 309.442417000002,
+        "cpuMs": 322.741
+      },
+      {
+        "id": "v2-catalogue-mask-0730",
+        "ms": 385.5889160000006,
+        "cpuMs": 402.382
+      },
+      {
+        "id": "v2-catalogue-mask-0731",
+        "ms": 463.7923750000009,
+        "cpuMs": 468.302
+      },
+      {
+        "id": "v2-catalogue-mask-0745",
+        "ms": 336.58091700000296,
+        "cpuMs": 345.753
+      },
+      {
+        "id": "v2-catalogue-mask-0756",
+        "ms": 338.1153750000012,
+        "cpuMs": 355.87
+      },
+      {
+        "id": "v2-catalogue-mask-0761",
+        "ms": 310.03691700000127,
+        "cpuMs": 315.059
+      }
+    ]
+  }
+}

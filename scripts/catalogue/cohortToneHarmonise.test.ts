@@ -55,7 +55,8 @@ it('uses independent area-protected preview and native write planes on a fractio
   const downsample = (raster: Raster) => ({ width: 41, height: 31,
     data: downsampleWholePhotoRgba(raster.data, raster.width, raster.height, 41, 31) });
   const working = downsample(input.source);
-  const atlas = { workingSize: working, nativeSize: input.source, getMask: () => null, isReliable: () => true };
+  const atlas = { workingSize: working, nativeSize: input.source, getMask: () => null, isReliable: () => true,
+    listPicks: () => [], listParts: () => [] };
   const { limit, work, workProtected } = removalMaskAtlas(atlas, 'example', input.source, working, input.permission, input.protectedPixels);
   const workingDraft = downsample(input.draft);
   const preview = harmoniseCatalogueTone({ source: working, draft: workingDraft, permission: work, protectedPixels: workProtected });
