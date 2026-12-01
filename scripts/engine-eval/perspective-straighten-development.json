@@ -354,5 +354,155 @@
       "sameFailureAtBase": true,
       "addedPythonCharacters": 0
     }
+  },
+  "relandVerification": {
+    "base": "eacd3cdfbe05bcc8e3bfe9504eac83cdd0566139",
+    "implementation": "fac9399803dff70fc50d04c5c1dc2b00afd65988",
+    "node": "24.20.0",
+    "typecheck": "passed",
+    "focused": {
+      "filesPassed": 10,
+      "testsPassed": 217
+    },
+    "perspectiveScope": {
+      "guardedOperations": [
+        "preview",
+        "native-keep"
+      ],
+      "deniedCases": 6,
+      "disabledGuardFailures": 2,
+      "restoredGuardPasses": 2
+    },
+    "developmentRooms": {
+      "ids": [
+        "S30",
+        "band",
+        "locker-room",
+        "wood",
+        "country-club",
+        "high-school"
+      ],
+      "lowerMeasuredVerticalError": 6,
+      "worstResidualDegrees": 0.4244079116151134,
+      "unfilledNativePixels": 0,
+      "measurementMs": [
+        26,
+        161
+      ]
+    },
+    "identity": {
+      "mode": "landing",
+      "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+      "banks": [
+        "retained",
+        "v1",
+        "physics-v2"
+      ],
+      "wallSeconds": 392.31023737500004,
+      "removals": 94,
+      "nativeKeep": "v2-native-3",
+      "unexpectedDifferences": [],
+      "allowedDifferences": []
+    },
+    "catalogue": {
+      "files": 33,
+      "testsPassed": 213,
+      "timeouts": 3,
+      "timeoutsReproducedAtBase": 3,
+      "casesPassedOnExtendedRerun": 3,
+      "savedLookDigestsMatched": 30,
+      "roleProgramDigestsMatched": 30,
+      "insetTimeoutMsOnRerun": 120000,
+      "e15TimeoutMsOnRerun": 900000
+    },
+    "runtime": {
+      "files": 41,
+      "testsPassed": 562
+    },
+    "worker": {
+      "files": 146,
+      "testsPassed": 1874,
+      "failures": 3,
+      "isolatedCriticTiming": {
+        "candidate": "passed",
+        "base": "passed"
+      },
+      "isolatedNativeKeepAndUndo": {
+        "candidate": "passed",
+        "candidateMs": 17536,
+        "base": "passed",
+        "baseMs": 14318
+      }
+    },
+    "packing": {
+      "testsPassed": 10,
+      "failures": 1,
+      "skipped": 10,
+      "removalHeadroomCharacters": 1479,
+      "requiredHeadroomCharacters": 1500,
+      "addedPythonCharacters": 0,
+      "sameFailureAtBase": true
+    },
+    "browser": {
+      "commit": "fac9399803dff70fc50d04c5c1dc2b00afd65988",
+      "viewport": [
+        1440,
+        900
+      ],
+      "externalRequests": 0,
+      "errors": [],
+      "receipts": [
+        {
+          "id": "S30",
+          "copy": "Straightened verticals and cropped to 1707 × 1046 px using the original photo.",
+          "before": [
+            1742,
+            1067
+          ],
+          "kept": [
+            1707,
+            1046
+          ],
+          "readyMs": 2775,
+          "keepMs": 1585,
+          "historyAddedOnPreview": 0,
+          "historyAddedOnKeep": 1,
+          "exactUndo": true,
+          "originalSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57",
+          "restoredSha256": "e745256ff929342d03bb6d82164d8b3306e6e5cfcfc26785013f4de00c5f9b57"
+        },
+        {
+          "id": "S31",
+          "copy": "Straightened verticals and cropped to 3634 × 5451 px using the original photo.",
+          "before": [
+            4032,
+            6048
+          ],
+          "kept": [
+            3634,
+            5451
+          ],
+          "readyMs": 2681,
+          "keepMs": 4815,
+          "historyAddedOnPreview": 0,
+          "historyAddedOnKeep": 1,
+          "exactUndo": true,
+          "originalSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d",
+          "restoredSha256": "c68afb91b39fde8b8c150f848544ac3738c382af45fb224c9e299cdf5ce2ae1d"
+        },
+        {
+          "id": "S29",
+          "refusal": true,
+          "before": [
+            3120,
+            4160
+          ],
+          "historyAdded": 0,
+          "originalSha256": "fd039355ae577eba7b0f7dc515bee4336bdf559c54bf5a1292f3ee7efce21d0a",
+          "refusedMs": 2610
+        }
+      ]
+    },
+    "paidCalls": 0
   }
 }
