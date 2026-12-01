@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +27,7 @@ async function turn(): Promise<void> { await new Promise(resolve => setTimeout(r
 
 function supervisedFixture() {
   const sent: string[] = [];
+  const dispatches = new EventEmitter();
   const spawn = vi.fn<Sam31Spawn>(() => {
     const child = fakeChild();
     child.kill = () => {
@@ -37,7 +38,10 @@ function supervisedFixture() {
     child.stdin.on('data', (chunk: Buffer) => {
       const input = JSON.parse(chunk.toString()) as Sam31Request;
       sent.push(input.requestId);
-      if (input.requestId === 'abort') return;
+      if (input.requestId === 'abort') {
+        dispatches.emit('in-flight');
+        return;
+      }
       queueMicrotask(() => {
         if (input.requestId === 'crash') child.emit('close', 1);
         else child.stdout.write(JSON.stringify(response(input)) + '\n');
@@ -47,33 +51,27 @@ function supervisedFixture() {
     return child as never;
   });
   const runner = new Sam31Runner({ python: '/trusted/python', checkpoint: '/trusted/model.pt', codeRoot: '/trusted/code', spawn, verifyRuntime: async () => undefined });
-  return { runner, spawn, sent };
+  return { runner, spawn, sent, dispatches };
 }
 
-async function stopSharedRequest(runner: Sam31Runner, sent: string[], shutdownSignal: AbortSignal): Promise<void> {
-  const before = sent.length;
+async function stopSharedRequest(runner: Sam31Runner, dispatches: EventEmitter, shutdownSignal: AbortSignal): Promise<void> {
   const task = new AbortController();
+  const dispatched = once(dispatches, 'in-flight');
   const pending = runner.segmentShared({ ...request(), requestId: 'abort' }, task.signal, shutdownSignal);
-  const refused = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-  await vi.advanceTimersByTimeAsync(8_001);
-  expect(sent.slice(before)).toEqual(['abort']);
+  await Promise.race([dispatched, pending]);
   task.abort();
-  await refused;
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 }
 
 describe('SAM 3.1 native runner lifecycle', () => {
   it('serves each of five normal requests after five in-flight Stops', async () => {
-    vi.useFakeTimers();
-    const { runner, sent } = supervisedFixture();
+    const { runner, sent, dispatches } = supervisedFixture();
     const shutdown = new AbortController().signal;
     const input = request();
     try {
       for (let cycle = 0; cycle < 5; cycle++) {
-        await stopSharedRequest(runner, sent, shutdown);
-        const normal = runner.segmentShared(input, shutdown, shutdown);
-        const finished = expect(normal).resolves.toEqual(response(input));
-        await vi.advanceTimersByTimeAsync(8_001);
-        await finished;
+        await stopSharedRequest(runner, dispatches, shutdown);
+        await expect(runner.segmentShared(input, shutdown, shutdown)).resolves.toEqual(response(input));
       }
       expect(sent).toEqual(Array.from({ length: 5 }, () => ['abort', input.requestId]).flat());
     } finally {
@@ -82,20 +80,15 @@ describe('SAM 3.1 native runner lifecycle', () => {
   });
 
   it('allows a Stop after three crash replacements but refuses a fourth crash replacement', async () => {
-    vi.useFakeTimers();
-    const { runner, spawn, sent } = supervisedFixture();
+    const { runner, spawn, dispatches } = supervisedFixture();
     const signal = new AbortController().signal;
     const crash = { ...request(), requestId: 'crash' };
     try {
       for (let count = 0; count < 3; count++) {
-        const failed = expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
-        await vi.advanceTimersByTimeAsync(8_001);
-        await failed;
+        await expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
       }
-      await stopSharedRequest(runner, sent, signal);
-      const lastCrash = expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
-      await vi.advanceTimersByTimeAsync(8_001);
-      await lastCrash;
+      await stopSharedRequest(runner, dispatches, signal);
+      await expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
       expect(spawn).toHaveBeenCalledTimes(5);
       await expect(runner.segment(request(), signal)).rejects.toThrow('sam31-unavailable');
       expect(spawn).toHaveBeenCalledTimes(5);
