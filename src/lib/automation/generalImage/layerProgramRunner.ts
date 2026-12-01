@@ -283,6 +283,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly cache: LayerRenderCache;
   readonly target: RenderTarget;
   readonly cacheOnly?: boolean;
+  readonly cacheOnlyRecolorLayerId?: string;
 }
 
 function canonicalJson(value: unknown): string {
@@ -1112,7 +1113,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         continue;
       }
 
-      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft pixels are no longer cached.');
+      const localRecolor = recolor && layer.id === input.cacheOnlyRecolorLayerId;
+      if (input.cacheOnly && !localRecolor) throw new SourceUnavailableError('cache', 'Draft pixels are no longer cached.');
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;

@@ -1305,9 +1305,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
         return isCompetitionEnabledForKind(kind, input.competitionConfig) || (planVariants !== undefined && planVariants.length > 0);
       };
-      const localAlternatives: (
-        Readonly<{ program: LayerProgram; option: string; parentDigest: string; layerHash: string; entry: LayerRenderCacheEntry }>
-      )[] = [];
+      const localAlternatives: Readonly<{
+        program: LayerProgram;
+        option: string;
+        layerId: string;
+        cached: Readonly<{ parentDigest: string; layerHash: string; entry: LayerRenderCacheEntry }> | null;
+      }>[] = [];
       const canRetainLocalVariants = input.onLocalVariants && !groundingDraftReview
         && ![...activeProgram.pre, ...activeProgram.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source);
       const hasEligiblePreCompete = activeProgram.pre.some(isCompeteEligibleLayer);
@@ -1499,13 +1502,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
-                        const runnerMatteDigest = await computeMatteDigest(effectiveMatte, writeLimit(proposal.source));
+                        // Named paint must use the runner's stricter write scope before it can be kept.
+                        const cached = nativeReplay?.kind === 'recolor' ? null : {
+                          parentDigest: runningDigest,
+                          layerHash: computeLayerHash(runnerLayer, await computeMatteDigest(effectiveMatte, writeLimit(proposal.source)), 'preview'),
+                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay },
+                        };
                         localAlternatives.push({
                           program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
                           option: proposal.id.slice(layer.id.length + 1),
-                          parentDigest: runningDigest,
-                          layerHash: computeLayerHash(runnerLayer, runnerMatteDigest, 'preview'),
-                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay },
+                          layerId: layer.id,
+                          cached,
                         });
                       }
                     }
@@ -1891,17 +1898,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }));
           if (localAlternatives.length > 0 && isLive()) {
             const variants: LayerProgramLocalVariant[] = [];
+            const distinctDrafts = new Set([execution.outputDigest]);
             for (const alternative of localAlternatives) {
-              const { program: variantProgram, option, parentDigest, layerHash, entry } = alternative;
-              const variantCache: LayerRenderCache = {
+              const { program: variantProgram, option, layerId, cached } = alternative;
+              const variantCache: LayerRenderCache = cached ? {
                 ...cache,
-                get: (parent, layer) => parent === parentDigest && layer === layerHash ? entry : cache.get(parent, layer),
-              };
+                get: (parent, layer) => parent === cached.parentDigest && layer === cached.layerHash ? cached.entry : cache.get(parent, layer),
+              } : cache;
               let variant: LayerProgramExecutionResult;
               try {
                 variant = await executeLayerProgram({
                   program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
-                  goal, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
+                  cacheOnlyRecolorLayerId: cached ? undefined : layerId,
+                  goal, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
                   writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
                   signal, isSteerEpochCurrent,
                 });
@@ -1910,13 +1919,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 throw error;
               }
               if (!isLive() || variant.aborted) break;
+              if (distinctDrafts.has(variant.outputDigest)) continue;
               const checks = measureLayerProgramExecution({
-                program: variantProgram, goal, execution: variant, workingSource, scene, atlas,
+                program: variantProgram, goal, recolorGoal, execution: variant, workingSource, scene, atlas,
                 resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
                 personMask, resolvePersonMask: input.resolvePersonMask,
               }).measured;
               const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
               if (checks.fastFailed || doubts.some(doubt => doubt.gating)) continue;
+              distinctDrafts.add(variant.outputDigest);
               variants.push({
                 program: variantProgram, execution: variant, option, steerEpoch, measuredChecksPassed: true,
                 verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [] }), checks.productFacts),
