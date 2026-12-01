@@ -378,6 +378,11 @@ export type StandardLayerEdgeReplay =
   | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
+  kind: 'studio-shadow';
+  atlas: PartAtlas;
+  source: Extract<Source, { op: string }>;
+  targetsBackdrop: boolean;
+}> | Readonly<{
   kind: 'silhouette';
   backdrop: Rgb | null;
   softness: number;
