@@ -86,6 +86,7 @@ import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
@@ -926,10 +927,19 @@ function contextMenuItems(
 
 // ── 3. Layers Panel Closure ───────────────────────────────────────────────────
 
+const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
+  'rasterize-text', 'text-to-selection', 'text-to-selection-add', 'text-to-selection-subtract',
+  'text-to-selection-intersect', 'fit-layer-canvas', 'fit-layer-selection', 'fill-layer-canvas',
+  'fill-layer-selection', 'crop-layer-canvas', 'crop-layer-selection', 'center-layer-canvas',
+  'center-layer-selection', 'reset-layer-transform', 'rotate-layer-90-ccw', 'rotate-layer-90-cw',
+  'flip-layer-horizontal', 'flip-layer-vertical', 'center-text', 'fit-text-canvas', 'fit-text-bounds',
+]);
+
 const LAYER_TOOLS_LABEL = 'Layer Tools';
 
 export function LayersPanel() {
   const actions = useCanvasActions();
+  const { canvasDraftIsOpen, admitEdit } = inlineTextDraftAdmission(actions);
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
@@ -1964,6 +1974,10 @@ export function LayersPanel() {
   };
 
   const runContextAction = (layer: Layer, action: string) => {
+    const layerAnchorTarget = layerAnchorFromAction(action);
+    const changesLayer = layer.id !== useEditorStore.getState().activeLayerId;
+    if ((changesLayer || layerAnchorTarget || CONTEXT_PLACEMENT_AND_TEXT_EDITS.has(action)) && !admitEdit()) return;
+
     retireLayerRowActionFocus();
     activateLayerForAction(layer.id);
 
@@ -2011,7 +2025,6 @@ export function LayersPanel() {
     if (action === 'copy-layer-html') copyLayerHandoff(layer, 'html');
     if (action === 'copy-layer-html-css') copyLayerHandoff(layer, 'html-css');
     if (action === 'center-layer-canvas') centerLayer(layer.id);
-    const layerAnchorTarget = layerAnchorFromAction(action);
     if (layerAnchorTarget) snapLayerToAnchor(layer.id, layerAnchorTarget.anchor, layerAnchorTarget.target);
     if (action === 'reset-layer-transform') resetLayerTransform(layer.id);
     if (action === 'rotate-layer-90-ccw') rotateLayerByDegrees(layer.id, -90);
@@ -2585,6 +2598,7 @@ export function LayersPanel() {
                 onContextAction={runContextAction}
                 onContextOpen={() => {
                   retireLayerRowActionFocus();
+                  if (layer.id !== useEditorStore.getState().activeLayerId && canvasDraftIsOpen()) return;
                   activateLayerForAction(layer.id);
                 }}
                 onDragEnd={() => retireLayerDrag()}
