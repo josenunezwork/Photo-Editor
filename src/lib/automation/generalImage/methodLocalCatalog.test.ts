@@ -111,9 +111,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b',
   }],
   ['src/lib/marketplace/toneMatch.ts', {
-    // The hardware anchor field is type-only, and toneMatch.test.ts pins the qualified tone outputs.
+    // Comparable views are opt-in for batch inputs. The qualified unlabelled samples keep their correction and raster digests.
     qualified: '186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9',
-    equivalent: 'daa24510b442065af356f86b0949048166bb7ecc9ce58eae025d680ce6554622',
+    equivalent: '9afa4e1e89c01f60d9d590b3771f336894704443b0eb03e3e8585324a5bad7ae',
   }],
   ['src/lib/selection/subjectBackgroundFill.ts', {
     // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
