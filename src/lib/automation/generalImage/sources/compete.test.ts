@@ -54,6 +54,49 @@ function makePeriodicStripedRaster(width: number, height: number): {
 }
 
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it('prefers a draft that carries exterior stripes through the mark over an interior phase break', async () => {
+    const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
+    const broken = truth.data.slice();
+    const continued = truth.data.slice();
+    const permit = matte.alpha.slice();
+    const protectedPixel = 35 * truth.width + 44;
+    permit[protectedPixel] = 0;
+    marked.data.set([225, 28, 32, 255], (protectedPixel - 1) * 4);
+    for (let y = 34; y < 58; y++) {
+      for (let x = 45; x < 67; x++) {
+        const offset = (y * truth.width + x) * 4;
+        const shifted = ((y + 2) * truth.width + x) * 4;
+        broken.set(truth.data.subarray(shifted, shifted + 3), offset);
+        if (x >= 52 && x < 60) {
+          continued.fill(truth.data[offset]! + ((x + y) % 2 ? 12 : -12), offset, offset + 3);
+        }
+      }
+    }
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false })
+      .filter(proposal => proposal.sourceKind !== 'fill:match-ring');
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, proposals, sharePreviews: false,
+      writeLimit: () => permit,
+      runSource: (source, crop) => ({ ...crop, data: source === proposals[0]!.source ? broken : continued }),
+    });
+    expect(result?.candidates).toHaveLength(2);
+    expect(result?.winner.proposal.id).toBe(proposals[1]!.id);
+    expect(result?.boundaryFluxWitnesses).toBeGreaterThanOrEqual(6);
+    const winner = result!.winner;
+    const native = resampleRgbaCatmullRom(marked, 241, 193);
+    const nativePermit = resampleRetainedMask(permit, marked.width, marked.height, native.width, native.height);
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: marked, roi: matte.roi, patch: winner.crop, workingSource: marked,
+      mask: winner.alpha, band: matte.band, detail: winner.proposal.detail,
+      nativeReplay: winner.nativeReplay, featherPx: 0,
+    }, nativePermit);
+    const outsideWrites = (before: Raster, data: Uint8Array, allowed: Uint8Array) =>
+      data.reduce((count, byte, i) => count + Number(!allowed[i >> 2] && byte !== before.data[i]), 0);
+    expect(outsideWrites(marked, winner.raster.data, permit)).toBe(0);
+    expect(outsideWrites(native, kept.data, nativePermit)).toBe(0);
+  });
+
   it('renders up to three candidates at once and preserves proposal order when they finish out of order', async () => {
     const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
     const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;

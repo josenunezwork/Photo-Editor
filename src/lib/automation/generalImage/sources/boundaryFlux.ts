@@ -1,0 +1,151 @@
+import { sampleResolvedMatteBuffer } from '@/lib/automation/generalImage/criticCoverageKernel';
+import type { Raster, ResolvedMatte, Rgb } from '@/lib/automation/generalImage/layerProgramTypes';
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface FluxWitness {
+  readonly weight: number;
+  readonly exterior: readonly [Rgb, Rgb];
+  readonly interior: readonly [Point, Point];
+}
+
+const MIN_WITNESSES = 6;
+const MAX_WITNESSES = 512;
+const MAX_SCAN_PIXELS = 32_768;
+const FLANK_OFFSET = 1.5;
+const TRACE_DEPTH = 3.5;
+const GRADIENT_RADIUS = 2;
+const MIN_EDGE = 12;
+const MIN_ENTRY_ALIGNMENT = 0.35;
+const INWARD_AXES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+function sampleRgb(raster: Raster, { x, y }: Point, admits?: (x: number, y: number) => boolean): Rgb | null {
+  const { data, width, height } = raster;
+  const x0 = Math.floor(x), x1 = Math.ceil(x), y0 = Math.floor(y), y1 = Math.ceil(y);
+  if (x0 < 0 || y0 < 0 || x1 >= width || y1 >= height) return null;
+  const a = (y0 * width + x0) * 4, b = (y0 * width + x1) * 4;
+  const c = (y1 * width + x0) * 4, d = (y1 * width + x1) * 4;
+  if (data[a + 3] !== 255 || data[b + 3] !== 255 || data[c + 3] !== 255 || data[d + 3] !== 255) return null;
+  if (admits && !(admits(x0, y0) && admits(x1, y0) && admits(x0, y1) && admits(x1, y1))) return null;
+  const u = x - x0, v = y - y0;
+  const channel = (i: number) =>
+    (data[a + i]! * (1 - u) + data[b + i]! * u) * (1 - v)
+    + (data[c + i]! * (1 - u) + data[d + i]! * u) * v;
+  return [channel(0), channel(1), channel(2)];
+}
+
+function flanks(x: number, y: number, nx: number, ny: number): readonly [Point, Point] {
+  return [
+    { x: x - nx * FLANK_OFFSET, y: y - ny * FLANK_OFFSET },
+    { x: x + nx * FLANK_OFFSET, y: y + ny * FLANK_OFFSET },
+  ];
+}
+
+function lumaAt(raster: Raster, x: number, y: number): number {
+  const i = (y * raster.width + x) * 4;
+  return 0.2126 * raster.data[i]! + 0.7152 * raster.data[i + 1]! + 0.0722 * raster.data[i + 2]!;
+}
+
+/** Trace exterior gradients across the same resolved matte once for all competing drafts. */
+export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonly FluxWitness[] {
+  if (!matte.reliable) return [];
+  const { width, height, data } = before;
+  const { roi, alpha, band, admitsEdgeWrites } = matte;
+  const coverage = (x: number, y: number) => sampleResolvedMatteBuffer(alpha, roi, x, y, width, height);
+  const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height
+    && data[(y * width + x) * 4 + 3] === 255;
+  const exterior = (x: number, y: number) => coverage(x, y) === 0
+    && (!admitsEdgeWrites || sampleResolvedMatteBuffer(band, roi, x, y, width, height) === 0);
+  const interior = (x: number, y: number) => coverage(x, y) >= 128 && opaque(x, y);
+  const onRay = (x: number, y: number) => interior(Math.round(x), Math.round(y));
+  const witnesses: FluxWitness[] = [];
+
+  const scanFace = (x: number, y: number, dx: number, dy: number) => {
+    // The closest centre is 1.5 px beyond the face. A farther sample can recover
+    // an edge obscured by matte feathering, while each face contributes only once.
+    for (let distance = 2; distance <= 5; distance++) {
+      const ex = x - dx * distance, ey = y - dy * distance;
+      if (!opaque(ex, ey) || !exterior(ex, ey)) continue;
+      const clean = (px: number, py: number) => opaque(px, py) && exterior(px, py);
+      if (!clean(ex - 1, ey) || !clean(ex + 1, ey) || !clean(ex, ey - 1) || !clean(ex, ey + 1)) continue;
+      const localX = lumaAt(before, ex + 1, ey) - lumaAt(before, ex - 1, ey);
+      const localY = lumaAt(before, ex, ey + 1) - lumaAt(before, ex, ey - 1);
+      if (Math.hypot(localX, localY) < MIN_EDGE) continue;
+      // A wider derivative resolves the direction of a one-pixel stair step on a slanted edge.
+      let gx = 0, gy = 0, span = 0;
+      for (let offset = -GRADIENT_RADIUS; offset <= GRADIENT_RADIUS; offset++) {
+        if (!clean(ex - GRADIENT_RADIUS, ey + offset) || !clean(ex + GRADIENT_RADIUS, ey + offset)
+          || !clean(ex + offset, ey - GRADIENT_RADIUS) || !clean(ex + offset, ey + GRADIENT_RADIUS)) continue;
+        gx += lumaAt(before, ex + GRADIENT_RADIUS, ey + offset) - lumaAt(before, ex - GRADIENT_RADIUS, ey + offset);
+        gy += lumaAt(before, ex + offset, ey + GRADIENT_RADIUS) - lumaAt(before, ex + offset, ey - GRADIENT_RADIUS);
+        span++;
+      }
+      if (span < 3) continue;
+      const weight = Math.hypot(gx, gy);
+      if (weight < MIN_EDGE * span) continue;
+      const nx = gx / weight, ny = gy / weight;
+      const alignment = ny * dx - nx * dy;
+      if (Math.abs(alignment) < MIN_ENTRY_ALIGNMENT) continue;
+      const tx = alignment > 0 ? ny : -ny, ty = alignment > 0 ? -nx : nx;
+      const [outsideLeft, outsideRight] = flanks(ex, ey, nx, ny);
+      const left = sampleRgb(before, outsideLeft, exterior), right = sampleRgb(before, outsideRight, exterior);
+      if (!left || !right) continue;
+
+      let entry = 0.5;
+      const reach = (distance + 0.5) / Math.abs(alignment);
+      while (entry <= reach && !onRay(ex + tx * entry, ey + ty * entry)) entry += 0.5;
+      if (entry > reach) continue;
+      const depth = entry + TRACE_DEPTH;
+      let step = entry + 0.5;
+      while (step <= depth && onRay(ex + tx * step, ey + ty * step)) step += 0.5;
+      if (step <= depth) continue;
+      const inside = flanks(ex + tx * depth, ey + ty * depth, nx, ny);
+      if (!sampleRgb(before, inside[0], interior) || !sampleRgb(before, inside[1], interior)) continue;
+      witnesses.push({ weight: weight / span, exterior: [left, right], interior: inside });
+      return;
+    }
+  };
+
+  const stride = Math.max(1, Math.ceil(Math.sqrt(roi.width * roi.height / MAX_SCAN_PIXELS)));
+  const right = Math.min(width, roi.x + roi.width), bottom = Math.min(height, roi.y + roi.height);
+  for (let y = Math.max(0, roi.y); y < bottom; y += stride) {
+    for (let x = Math.max(0, roi.x); x < right; x += stride) {
+      if (!interior(x, y)) continue;
+      for (const [dx, dy] of INWARD_AXES) {
+        for (let offset = 0; offset < stride; offset++) {
+          const bx = x - dx * offset, by = y - dy * offset;
+          if (!interior(bx, by)) break;
+          if (interior(bx - dx, by - dy)) continue;
+          scanFace(bx, by, dx, dy);
+          break;
+        }
+      }
+      if (witnesses.length >= MAX_WITNESSES) return witnesses;
+    }
+  }
+  return witnesses;
+}
+
+export function boundaryFluxPenalty(after: Raster, witnesses: readonly FluxWitness[]): number {
+  if (witnesses.length < MIN_WITNESSES) return 0;
+  let total = 0, weight = 0;
+  for (const witness of witnesses) {
+    const left = sampleRgb(after, witness.interior[0]), right = sampleRgb(after, witness.interior[1]);
+    weight += witness.weight;
+    if (!left || !right) {
+      total += witness.weight * 255;
+      continue;
+    }
+    const [outsideLeft, outsideRight] = witness.exterior;
+    let error = 0;
+    for (let channel = 0; channel < 3; channel++) {
+      const l = left[channel]! - outsideLeft[channel]!, r = right[channel]! - outsideRight[channel]!;
+      error += (Math.abs(l) + Math.abs(r)) / 2 + Math.abs(r - l);
+    }
+    total += witness.weight * (error / 6);
+  }
+  return weight ? Math.min(1.5, total / weight / 22) * 0.55 : 0;
+}

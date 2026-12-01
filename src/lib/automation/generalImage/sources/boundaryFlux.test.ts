@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { boundaryFluxPenalty, traceBoundaryFlux } from './boundaryFlux';
+
+const width = 64, height = 64;
+const roi = { x: 16, y: 16, width: 32, height: 32 };
+const matte: ResolvedMatte = {
+  roi, alpha: new Uint8Array(roi.width * roi.height).fill(255),
+  band: new Uint8Array(roi.width * roi.height), reliable: true,
+};
+
+function raster(tone: (x: number, y: number) => number, stamp = false, opaque = true): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const inside = x >= roi.x && x < roi.x + roi.width && y >= roi.y && y < roi.y + roi.height;
+      data.fill(stamp && inside ? 210 : tone(x, y), i, i + 3);
+      data[i + 3] = opaque || inside ? 255 : 140;
+    }
+  }
+  return { width, height, data };
+}
+
+describe('boundary flux', () => {
+  it.each([
+    { name: 'horizontal', coordinate: (_x: number, y: number) => y },
+    { name: 'vertical', coordinate: (x: number, _y: number) => x },
+    { name: 'diagonal', coordinate: (x: number, y: number) => y - x / 3 },
+  ])('detects a displaced $name edge using the same exterior evidence for every draft', ({ coordinate }) => {
+    const tone = (shift: number) => (x: number, y: number) => {
+      const phase = ((coordinate(x, y) + shift) % 14 + 14) % 14;
+      return phase < 7 ? 45 : 180;
+    };
+    const witnesses = traceBoundaryFlux(raster(tone(0), true), matte);
+    expect(witnesses.length).toBeGreaterThanOrEqual(6);
+    const continued = boundaryFluxPenalty(raster(tone(0)), witnesses);
+    expect(boundaryFluxPenalty(raster(tone(3)), witnesses)).toBeGreaterThan(continued);
+    expect(boundaryFluxPenalty(raster(() => 112), witnesses)).toBeGreaterThan(continued);
+  });
+
+  it('preserves existing ranking with flat context or non-opaque exterior flanks', () => {
+    const flat = traceBoundaryFlux(raster(() => 48, true), matte);
+    const translucent = traceBoundaryFlux(raster((_x, y) => y % 10 < 5 ? 48 : 166, true, false), matte);
+    expect(flat).toHaveLength(0);
+    expect(translucent).toHaveLength(0);
+    expect(boundaryFluxPenalty(raster(() => 255), flat)).toBe(0);
+  });
+});
