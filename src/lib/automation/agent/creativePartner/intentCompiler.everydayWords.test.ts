@@ -342,6 +342,16 @@ describe('photo corrections respect reviewed region capabilities', () => {
       expect(reply?.text).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection);
     }
   });
+  it('keeps a marquee boundary when automatic exposure lacks regional statistics', () => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph = { ...EMPTY, regions: [region] };
+    const scope = { kind: 'region' as const, regionId: region.regionId };
+    const result = interpretCreativeAssignmentLocallyV1({
+      ...request('fix the exposure', graph), scope,
+      requireRegionalAdjustment: true, photoStatistics: measured(40, 40, 40),
+    });
+    expect(result).toMatchObject({ code: 'interpreted', graph, brief: { clauses: [{ scope, support: 'guided', operation: null }] } });
+  });
   it('moves the entire correction to the whole photo when even one area operation is unsupported', () => {
     const region = creativeAssignmentRegionFixtureV1();
     const graph = { ...EMPTY, regions: [region] };

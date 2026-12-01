@@ -290,7 +290,7 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     expect(uploadedMasks.has(publishedDoc.layers[2]!.id)).toBe(true);
   }, 30_000);
 
-  it('commits adjustments-only LayerProgram without duplicating the native base raster', async () => {
+  it.each([false, true])('adjustments-only Keep with an empty native mask=%s', async emptyAtNative => {
     const docW = 320;
     const docH = 240;
     const nativeRgba = makeLargeRgba(docW, docH);
@@ -341,7 +341,12 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     const issued = issueLayerProgramFrameKeep({
       binding: capture.binding,
       sourcePixels: capture.asset,
-      execution: exec,
+      execution: emptyAtNative ? {
+        ...exec,
+        retainedAdjustments: exec.retainedAdjustments.map(adjustment => ({
+          ...adjustment, nativeWriteLimit: roi => new Uint8Array(roi.width * roi.height),
+        })),
+      } : exec,
       nativeSize: { width: docW, height: docH },
     })!;
     const kept = await port.publish({
@@ -352,6 +357,13 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
       frameKeep: issued.frameKeep,
       signal,
     });
+    if (emptyAtNative) {
+      expect(kept.status).toBe('invalid');
+      expect(useEditorStore.getState().document).toBe(originalDoc);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(installedRasters.size + uploadedMasks.size).toBe(0);
+      return;
+    }
     expect(kept.status).toBe('published');
     expect(installedRasters.size).toBe(0);
     expect(uploadedMasks.size).toBe(1);
