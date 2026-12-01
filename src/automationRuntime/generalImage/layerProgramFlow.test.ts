@@ -2117,6 +2117,7 @@ describe('runLayerProgramFlow', () => {
     const alternative = variant === 'terminal' ? onLocalVariants.mock.calls[0]?.[1][0]
       : await onDeferredLocalVariant.mock.calls[0]?.[1](() => true);
     expect.soft(run.mock.calls.map(([candidate]) => 'op' in candidate ? candidate.op : candidate)).toEqual(['remove-mark', { inpaint: 'lama' }]);
+    expect(run.mock.calls.map(([, , alpha]) => alpha.filter(Boolean).length)).toEqual([870, 870]);
     expect.soft(result.execution.traces[0]?.fromCache).toBe(true);
     if (!alternative) throw new Error('Expected a replayable alternative.');
     for (const [draft, value] of [[result.execution, 180], [alternative.execution, 170]] as const) {
