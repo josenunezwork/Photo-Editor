@@ -18,12 +18,14 @@ import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/gen
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
+import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
 import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { ModelAdmissionError } from './generalImageModelTurns';
-import { adaptResolveMatteForRunner, computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, computeRasterMeanAbsError, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
 
 const okGroundQuery: PartQueryResolver = entry => Object.freeze({
   kind: 'resolved' as const,
@@ -90,6 +92,27 @@ const baseScene: LayerProgramWireScene = {
     { pick: 2, id: 'badge', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
   ],
 };
+
+it.each([[9, 10], [31, 34], [33, 34]])('keeps scene ambiguity with picks %i and %i', async (first, second) => {
+  const pixels = operationTestPhoto(true);
+  const scene = buildTier0SceneModel({
+    pixels, nativeSize: pixels, documentRevision: 'pick-control',
+  })!;
+  const firstPart = { ...scene.getPart('product')!, name: 'left-tag', label: 'Tag', unreliable: undefined };
+  const secondPart = { ...scene.getPart('corner-mark:bottom-right')!, name: 'right-tag', label: 'Tag', unreliable: undefined };
+  vi.spyOn(scene, 'groundPartQuery').mockResolvedValue({ status: 'ambiguous', candidates: [firstPart, secondPart], reason: 'Two tags match.' });
+  vi.spyOn(scene, 'getPickForPart').mockImplementation(name => name === firstPart.name ? first : second);
+  vi.spyOn(scene, 'getPartByPick').mockImplementation(pick => pick === first ? firstPart : pick === second ? secondPart : null);
+  const resolve = createSceneModelQueryResolver(scene);
+  const entry = { id: 'tag', query: { kind: 'find', noun: 'tag', count: 'one' } } as const;
+  const signal = new AbortController().signal;
+  const wirePicks = [first, second].filter(pick => pick <= 32);
+  expect(await resolve(entry, signal)).toMatchObject({ kind: wirePicks.length === 2 ? 'ambiguous' : 'missing' });
+  expect(await resolve(entry, signal, { mayAskPerson: true })).toMatchObject({
+    kind: 'ambiguous', candidates: wirePicks.map(pick => expect.objectContaining({ pick })),
+    sceneChoices: [first, second].map(pick => expect.objectContaining({ candidate: expect.objectContaining({ pick }) })),
+  });
+});
 
 describe('runLayerProgramFlow', () => {
   it.each([true, false])('overlaps warmup with planning only with preview sharing (%s)', async sharePreviews => {

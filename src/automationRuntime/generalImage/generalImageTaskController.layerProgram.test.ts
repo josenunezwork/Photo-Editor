@@ -22,6 +22,7 @@ import { attachGeneralImageDeliveryGatePeopleMeta } from './generalImageWorkerDe
 import { useEditorStore } from '@/state/editorStore';
 import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
 import { createGeneralImageFollowupController } from './generalImageFollowupController';
+import { buildScenePickFixture, sceneOverflowTags } from '@/test/scenePickOverflowFixture';
 
 function makeSourceAsset(width: number, height: number): GeneralImageAsset {
   const data = new Uint8Array(width * height * 4);
@@ -972,6 +973,132 @@ describe('generalImageTaskController LayerProgram integration', () => {
     // Resumed without making a second Plan model call!
     expect(propose).toHaveBeenCalledTimes(1);
     controller.dispose();
+  });
+
+  it('binds Ask choices to the scene and intent, preserving preview and native Keep across overflow', async () => {
+    const working = { width: 160, height: 160 };
+    const native = { width: 321, height: 323 };
+    const painted = (size: typeof working) => {
+      const data = new Uint8Array(size.width * size.height * 4).fill(240);
+      for (let p = 0; p < size.width * size.height; p++) data[p * 4 + 3] = 255;
+      for (const [x0, y0, x1, y1] of sceneOverflowTags) {
+        for (let y = Math.round(y0 * size.height / 1000); y < Math.round(y1 * size.height / 1000); y++) {
+          for (let x = Math.round(x0 * size.width / 1000); x < Math.round(x1 * size.width / 1000); x++) {
+            data.set([48, 48, 48], (y * size.width + x) * 4);
+          }
+        }
+      }
+      return { ...size, data };
+    };
+    const raster = painted(working);
+    const nativeRaster = painted(native);
+    const source = { id: 'source', role: 'source' as const, name: 'Lockers',
+      ...encodeGeneralImagePixels(working.width, working.height, raster.data)! };
+    const binding = { documentId: 'locker-photo', revision: 1, generation: 1 };
+    const start = async (mode: Parameters<typeof buildScenePickFixture>[2], sharePreviews = false) => {
+      const built = buildScenePickFixture(source, native, mode);
+      const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-tag', layerId: 'remove-tag', say: 'Remove the number tag.' }],
+        queries: [{ id: 'tag', query: { kind: 'find', noun: 'number tag', count: 'one' } }],
+        pre: [{ id: 'remove-tag', kind: 'patch', where: { part: 'tag' }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null, post: [], summary: 'Remove the number tag.',
+      }));
+      const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+        status: 'published', historyEntryId: 'keep-tag', layerId: 'tag', form: 'overlay', binding, sourceKey: 'kept',
+      }));
+      const controller = createGeneralImageTaskController({
+        status: async () => ({ ...candidateFixtureStatus, imageService: null, layerProgram: true }),
+        propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
+      }, { capture: vi.fn(), publish }, {
+        allowSharedGroundingQuestion: true,
+        layerProgramHooks: { buildSceneAndAtlas: () => built, review: async () => ({ state: 'clean', doubts: [] }) },
+      });
+      onTestFinished(() => controller.dispose());
+      await controller.start({
+        goal: 'Remove the number tag.', nativeSourceSize: native, assets: [source], requireInitialPlan: true,
+        binding, sourceKey: 'locker-photo', sharePreviews, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'needs-input', candidates: [] });
+      expect(publish).not.toHaveBeenCalled();
+      return { ...built, controller, propose, publish };
+    };
+    const keep = async (task: Awaited<ReturnType<typeof start>>) => {
+      const view = task.controller.getSnapshot();
+      expect(view.phase, view.error ?? view.summary).toBe('ready');
+      expect(view.groundingQuestion).toBeNull();
+      expect(task.propose).toHaveBeenCalledOnce();
+      expect(task.publish).not.toHaveBeenCalled();
+      await expect(task.controller.keep()).resolves.toMatchObject({ status: 'published' });
+      expect(task.publish).toHaveBeenCalledOnce();
+      const receipt = task.publish.mock.calls[0]![0];
+      const preview = decodeGeneralImagePixels(receipt.pixels)!;
+      const kept = renderLayerProgramPublication(nativeRaster, receipt.frameKeep!.operationRaster!.programSteps!).after.data;
+      const pixel = (size: typeof working, x: number, y: number) => (Math.floor(y * size.height) * size.width + Math.floor(x * size.width)) * 4;
+      for (const [size, bytes] of [[working, preview], [native, kept]] as const) {
+        expect(bytes[pixel(size, .36, .279)]).toBe(48);
+        expect(bytes[pixel(size, .45, .275)]).toBeGreaterThan(48);
+        const original = size === working ? raster.data : nativeRaster.data;
+        const bounds = size === working ? task.parts[1]!.bounds.working : task.parts[1]!.bounds.native;
+        let changedOutside = 0;
+        for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+          if (x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height) continue;
+          const offset = (y * size.width + x) * 4;
+          if (bytes.subarray(offset, offset + 4).some((value, channel) => value !== original[offset + channel])) changedOutside++;
+        }
+        expect(changedOutside).toBe(0);
+      }
+      return { preview, kept };
+    };
+
+    const ordinary = await start('ordinary');
+    const low = ordinary.controller.getSnapshot().groundingQuestion!;
+    const lowPick = ordinary.sceneModel.getPickForPart(ordinary.parts[1]!.name)!;
+    expect(low.picks.map(pick => pick.pick)).toEqual(ordinary.parts.map(part => ordinary.sceneModel.getPickForPart(part.name)));
+    const lowRevision = ordinary.controller.getSnapshot().intentRevision;
+    await ordinary.controller.answer(String(lowPick), [], undefined, { question: { ...low } });
+    expect(ordinary.controller.getSnapshot().intentRevision).toBe(lowRevision);
+    await ordinary.controller.answer(String(lowPick), [], undefined, { question: low });
+    const baseline = await keep(ordinary);
+    expect(ordinary.controller.getSnapshot().layerProgram?.pre[0]?.where).toEqual({ pick: lowPick });
+
+    const overflow = await start('overflow');
+    const before = overflow.controller.getSnapshot();
+    const question = before.groundingQuestion!;
+    expect(overflow.sceneModel.getPickForPart(overflow.parts[0]!.name)).toBeGreaterThan(32);
+    expect(question.picks.map(pick => [pick.pick, pick.label])).toEqual([[1, 'Number tag'], [2, 'Number tag']]);
+    for (const text of ['0', '3', '34', 'Number tag', '2. Other tag']) {
+      await overflow.controller.answer(text, [], undefined, { question });
+    }
+    await overflow.controller.answer('2', [], undefined, { question: { ...question } });
+    expect(overflow.controller.getSnapshot()).toEqual(before);
+
+    overflow.sceneModel.registerPart({ ...overflow.parts[0]! });
+    await overflow.controller.answer('1', [], undefined, { question });
+    const refreshed = overflow.controller.getSnapshot();
+    expect(refreshed).toMatchObject({ phase: 'needs-input', intentRevision: before.intentRevision, candidates: [] });
+    expect(refreshed.groundingQuestion).not.toBe(question);
+    expect(refreshed.groundingQuestion).toMatchObject({ point: true, picks: [] });
+    await overflow.controller.answer('2', [], undefined, { question });
+    expect(overflow.controller.getSnapshot()).toEqual(refreshed);
+    await overflow.controller.answer('', [], undefined, { question: refreshed.groundingQuestion!, point: { x: 4500, y: 2750 } });
+    expect(await keep(overflow)).toEqual(baseline);
+    expect(overflow.controller.getSnapshot().layerProgram?.pre[0]?.where).toEqual({ part: overflow.parts[1]!.name });
+
+    const numbered = await start('overflow', true);
+    await numbered.controller.answer('2. Number tag', [], undefined, { question: numbered.controller.getSnapshot().groundingQuestion! });
+    expect(await keep(numbered)).toEqual(baseline);
+
+    const point = await start('point');
+    const paused = point.controller.getSnapshot();
+    const pointQuestion = paused.groundingQuestion!;
+    expect(pointQuestion).toMatchObject({ point: true, picks: [] });
+    for (const invalid of [{ x: 10_000, y: 2750 }, { x: 0, y: 0 }]) {
+      await point.controller.answer('', [], undefined, { question: pointQuestion, point: invalid });
+    }
+    expect(point.controller.getSnapshot()).toEqual(paused);
+    await point.controller.answer('', [], undefined, { question: pointQuestion, point: { x: 4500, y: 2750 } });
+    expect(await keep(point)).toEqual(baseline);
   });
 
   it.each([

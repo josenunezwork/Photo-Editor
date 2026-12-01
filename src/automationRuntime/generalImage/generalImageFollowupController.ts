@@ -574,10 +574,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     setAssignmentAllowance: allowanceMicros => active.setAssignmentAllowance?.(allowanceMicros) ?? Promise.resolve(false),
     resetUnreadableSpendLedger: () => active.resetUnreadableSpendLedger?.() ?? Promise.resolve(false),
     refreshSpendLedger: assignmentId => active.refreshSpendLedger?.(assignmentId) ?? Promise.resolve(false),
-    answer: async (text, references, area) => {
+    answer: async (text, references, area, grounding) => {
       const owner = active;
       const before = owner.getSnapshot().intentRevision;
-      const completion = area ? owner.answer(text, references, area) : owner.answer(text, references);
+      const completion = grounding ? owner.answer(text, references, area, grounding)
+        : area ? owner.answer(text, references, area) : owner.answer(text, references);
       if (area) await completion;
       if (!disposed && owner === active && original && owner.getSnapshot().intentRevision !== before) {
         if (area) {

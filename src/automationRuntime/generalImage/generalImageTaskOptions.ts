@@ -6,6 +6,7 @@ import type { createGeneralImagePreview } from '@/lib/automation/generalImage/pi
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import type { ProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
+import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import type { GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
 export interface GeneralImageTaskControllerOptions {
@@ -36,6 +37,8 @@ export interface GeneralImageTaskControllerOptions {
     ) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
   }>;
   readonly includeLocalVariants?: boolean;
+  /** Single-photo Ask can ask the person when a shared review cannot represent the choices. */
+  readonly allowSharedGroundingQuestion?: boolean;
   readonly upscale?: GeneralImageUpscaler;
   readonly programMemory?: ProgramMemoryStore;
   readonly programMemoryForProject?: (projectId: string | null) => ProgramMemoryStore | undefined;
@@ -51,7 +54,8 @@ export interface GeneralImageTaskControllerOptions {
     readonly buildSceneAndAtlas?: (
       source: GeneralImageAsset,
       nativeSize: Readonly<{ width: number; height: number }>,
-    ) => Promise<Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>> | Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>;
+    ) => Promise<Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas; sceneModel?: SceneModel }>>
+      | Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas; sceneModel?: SceneModel }>;
     readonly personMask?: Uint8Array | null;
   }>;
 }

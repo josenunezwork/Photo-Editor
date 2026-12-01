@@ -7,14 +7,14 @@ import type { ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 
 interface CheckResults {
-  readonly options: readonly ProjectSampleOption[];
+  readonly seed: readonly ProjectSampleOption[];
   readonly anchorClipped: boolean;
   readonly markSet: BrandMarkSet | null;
   readonly results: ReadonlyMap<string, ProjectSampleSubject | null>;
 }
 
 interface Session {
-  readonly options: readonly ProjectSampleOption[];
+  readonly seed: readonly ProjectSampleOption[];
   readonly anchorClipped: boolean;
   readonly markSet: BrandMarkSet | null;
   readonly results: Map<string, ProjectSampleSubject | null>;
@@ -29,6 +29,7 @@ interface Session {
 export function useProjectSampleSubjectChecks(
   active: boolean,
   options: readonly ProjectSampleOption[] | null,
+  seed: readonly ProjectSampleOption[] | null,
   selectedSamples: readonly string[] | null,
   suggest: (results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => readonly string[],
   project: Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>,
@@ -44,7 +45,7 @@ export function useProjectSampleSubjectChecks(
   const latestProject = useRef(project);
   useEffect(() => { latestProject.current = project; }, [project]);
 
-  const exactSubjects = completed?.options === options
+  const exactSubjects = completed?.seed === seed
     && completed.anchorClipped === anchorClipped
     && completed.markSet === markSet ? completed.results : null;
   const suggested = useMemo(() => suggest(exactSubjects), [suggest, exactSubjects]);
@@ -53,16 +54,17 @@ export function useProjectSampleSubjectChecks(
   const sessionRef = useRef<Session | null>(null);
 
   useEffect(() => {
-    if (!active || !options) {
+    if (!active || !options || !seed) {
       sessionRef.current?.stop();
       return;
     }
     let session = sessionRef.current;
-    if (!session || session.options !== options || session.anchorClipped !== anchorClipped || session.markSet !== markSet) {
+    // Appending options can add checks to this session without invalidating work on the first batch.
+    if (!session || session.seed !== seed || session.anchorClipped !== anchorClipped || session.markSet !== markSet) {
       session?.stop();
       const results = new Map<string, ProjectSampleSubject | null>();
       const nextSession: Session = {
-        options,
+        seed,
         anchorClipped,
         markSet,
         results,
@@ -93,7 +95,7 @@ export function useProjectSampleSubjectChecks(
           }
           const publish = () => {
             if (sessionRef.current !== nextSession) return;
-            setCompleted({ options, anchorClipped, markSet, results: new Map(results) });
+            setCompleted({ seed, anchorClipped, markSet, results: new Map(results) });
           };
           const unavailable = () => {
             if (sessionRef.current !== nextSession) return;
@@ -168,7 +170,7 @@ export function useProjectSampleSubjectChecks(
       session.pending.push(substituteId);
     }
     session.pump();
-  }, [active, options, anchorClipped, markSet, samples, substituteId]);
+  }, [active, options, seed, anchorClipped, markSet, samples, substituteId]);
 
   useEffect(() => () => {
     sessionRef.current?.stop();

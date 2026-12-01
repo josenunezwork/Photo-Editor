@@ -305,9 +305,9 @@ import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
-import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -1038,9 +1038,9 @@ describe('menu information architecture', () => {
       });
   }
 
-  function renderMenusWithDocument(): void {
+  function renderMenusWithDocument(document = createBlankDocument(64, 48, 'Menu shape')): void {
     useEditorStore.setState({
-      document: createBlankDocument(64, 48, 'Menu shape'),
+      document,
       experienceMode: 'pro',
       hubOpen: false,
     });
@@ -1213,6 +1213,43 @@ describe('menu information architecture', () => {
       'Crosshatch Sketch…',
       'Pixel Art…',
     ]);
+  });
+
+  it.each<[keyof typeof BAKED_FILTER_SOURCE_COPY, Pick<Layer, 'text' | 'vector' | 'smartObject'>]>([
+    ['text', { text: { ...createTextContent(64, 48), content: 'AVAILABILITY\nDELIVERIES' } }],
+    ['vector', { vector: { shapes: [] } }],
+    ['smartObject', { smartObject: createSmartObjectContent('Embedded photo') }],
+  ])('refuses baked filters on editable %s layers', (kind, source) => {
+    const document = createBlankDocument(64, 48, 'Editable layer over a photo');
+    const layer = createRasterLayer({ name: 'Filter target', width: 64, height: 48 });
+    const rasterDocument = { ...document, activeLayerId: layer.id, layers: [...document.layers, layer] };
+    renderMenusWithDocument({ ...rasterDocument, layers: [...document.layers, { ...layer, ...source }] });
+
+    const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
+      if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
+        return item.children?.filter((child) => child.label !== MATCH_COLOR_COPY.menu) ?? [];
+      }
+      return item.label === 'Canny Edges…' || item.label === 'Normal Map…' ? [item] : [];
+    });
+    const filterMenuDenoise = () => capturedMenu('Filter').find((item) => item.label === 'Noise')
+      ?.children?.find((item) => item.label === DENOISE_PHOTO_ACTION_COPY.title + '…');
+    const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
+      ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
+    const cannyInPalette = () => [...registeredCommands.current].reverse()
+      .find((command) => command.id === 'editor.image.canny-edges');
+
+    const blocked = bakedFilterRows();
+    const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
+    expect(blocked).toHaveLength(23);
+    for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
+    expect(filterMenuDenoise()).toMatchObject({ disabled: true, disabledReason });
+    expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
+    expect(referencePicker()).toMatchObject({ disabled: false });
+
+    act(() => useEditorStore.setState({ document: rasterDocument }));
+    for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);
+    expect(filterMenuDenoise()).toMatchObject({ disabled: false });
+    expect(cannyInPalette()).toMatchObject({ enabled: true });
   });
 
   it('moves the Edit menu’s handoff and colour utilities into two named submenus', () => {
