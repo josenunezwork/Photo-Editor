@@ -1539,6 +1539,37 @@ it('keeps light studio backgrounds outside every local look, steers once, and ex
   expect(useEditorStore.getState().history).toBe(before.history);
 });
 
+it('keeps a white catalogue backdrop out of a warm look when the product legs and a caption badge run into the border', async () => {
+  const size = 64, f = fixture(size, size);
+  const data = new Uint8Array(size * size * 4).fill(255);
+  const paint = (x0: number, y0: number, x1: number, y1: number, rgb: readonly number[]) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set([...rgb, 255], (y * size + x) * 4);
+  };
+  paint(20, 2, 45, 54, [12, 97, 135]);
+  for (const x of [21, 30, 38, 43]) paint(x, 54, x + 2, size, [10, 60, 90]);
+  paint(48, 56, 63, 61, [20, 40, 110]);
+  for (let x = 48; x < 63; x += 2) paint(x, 62, x + 1, 63, [60, 60, 60]);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: size, height: size, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+  let capability: SubjectBackgroundCapabilityV1 | undefined;
+  vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+    expect(alpha8[0]).toBe(0); expect(alpha8[30 * size + 32]).toBe(255); expect(alpha8[(size - 1) * size + 22]).toBe(255);
+    const region = { regionId: 'catalogue-subject', acceptanceId: 'catalogue-acceptance', source: attempt.source,
+      referenceBranchId: 'catalogue-source', referenceFrameId: 'catalogue-frame', width: size, height: size,
+      mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(size, size, alpha8)!,
+      provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+    capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+    return { code: 'accepted', region, capability: capability! };
+  });
+  f.adapter.getSubjectBackgroundCapability = () => capability;
+  await f.session.admitSource(f.document);
+  f.session.client.dispatch({ type: 'submit', text: 'make it warmer', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  const graph = f.session.client.getView().currentDraft!.graph;
+  expect(graph.operations.map(op => op.kind)).toContain('temperature');
+  expect(graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === 'catalogue-subject')).toBe(true);
+  expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
+});
+
 it('leaves an entirely white photo alone when there is no subject for a look to grade', async () => {
   const f = fixture(30, 20);
   f.environment.renderer = { captureCompositeSample: () => ({ width: 30, height: 20, data: new Uint8Array(2400).fill(255) }) } as unknown as Compositor;
