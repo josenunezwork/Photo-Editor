@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3c3fe91b8709fade37d722342268f47865c6cc61",
-  "editorRevision": "3c3fe91b8709fade37d722342268f47865c6cc61",
+  "qualifiedBase": "7231f550e5535efb8e1b665e10cf5e39a9499f3e",
+  "editorRevision": "7231f550e5535efb8e1b665e10cf5e39a9499f3e",
   "files": [
     {
       "path": "index.html",
@@ -12321,8 +12321,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "7f19769b0027ca7c47fd9c5fe1fb914243d8664d8ed62b6d3fa4a4541656a747",
-      "bytes": 545174
+      "sha256": "b48c29cfc44125a6e6c60facf7c5c91f47ecdbe26f843f109b267e0bdcb58ccf",
+      "bytes": 544881
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14126,8 +14126,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "5983b7a9d54231da1357135805376c77c1c7f0efbf9782cda6f652fe437c0a65",
-      "bytes": 50686
+      "sha256": "fbb38f03867f92c62960292fce486ff917bf0036bc2768abd2893bca8cb15a08",
+      "bytes": 50260
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -14201,8 +14201,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "a914c9e061b0646ed741f06e64ebf51e6e4f87a1e500be7bf0a2590450bd5da6",
-      "bytes": 105526
+      "sha256": "be7ce3cd6e751cb77b79f618e8a810a8ad7fb7f70423707ed2b3049a77c054d4",
+      "bytes": 105637
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
