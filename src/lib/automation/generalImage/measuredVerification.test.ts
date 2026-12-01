@@ -488,7 +488,78 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     ]);
   });
 
-  it('scopes backdrop findings to the final unprotected background edit', () => {
+  it('reports a cutout island with or without a trailing product exposure adjustment', () => {
+    const before = solidRaster(128, 96, [245, 245, 245]);
+    const after = solidRaster(128, 96, [245, 245, 245], 0);
+    for (let y = 24; y < 77; y++) {
+      for (let x = 36; x < 79; x++) {
+        const offset = 4 * (y * before.width + x);
+        before.data.set([62, 75, 89, 255], offset);
+        after.data.set([62, 75, 89, 255], offset);
+      }
+    }
+    const island = { x: 87, y: 4, width: 14, height: 10 };
+    const clean = { ...after, data: after.data.slice() };
+    for (let y = island.y; y < island.y + island.height; y++) {
+      for (let x = island.x; x < island.x + island.width; x++) after.data[4 * (y * after.width + x) + 3] = 255;
+    }
+    const cutout: Layer = {
+      id: 'cutout', kind: 'patch', where: { not: { part: 'product' } }, detail: 'none',
+      source: { op: 'cutout-background', params: { mode: 'transparent' } },
+    };
+    const exposure: Layer = {
+      id: 'exposure', kind: 'adjust', where: { part: 'product' },
+      node: { type: 'exposure', params: { exposure: 0.2 } },
+    };
+    for (const pre of [[cutout], [cutout, exposure]]) {
+      const measured = evaluateProgramMeasuredChecks({ before, after, program: makeProgram({ pre }) });
+      expect(measured.measurements.backgroundChecks).toEqual(['background-alpha', 'background-flat-fill']);
+      expect(measured.failedCheckIds).toContain('cutout:background-alpha');
+      expect(measured.doubts).toContainEqual(expect.objectContaining({
+        layerId: 'cutout', box: pixelRectToNormRect(island, after.width, after.height), gating: false,
+      }));
+      expect(measured.fastFailed).toBe(false);
+    }
+    const cleanMeasured = evaluateProgramMeasuredChecks({ before, after: clean, program: makeProgram({ pre: [cutout, exposure] }) });
+    expect(cleanMeasured.measurements.backgroundChecks).toEqual(['background-alpha', 'background-flat-fill']);
+    expect(cleanMeasured.failedCheckIds).toEqual([]);
+
+    const exposureOnly = evaluateProgramMeasuredChecks({ before, after, program: makeProgram({ pre: [exposure] }) });
+    expect(exposureOnly.measurements.backgroundChecks).toEqual([]);
+
+    const reframe: ReframeSpec = { kind: 'frame', width: 104, height: 96, padding: 'auto' };
+    const framed = solidRaster(104, 96, [245, 245, 245], 0);
+    for (let y = 0; y < after.height; y++) {
+      framed.data.set(after.data.subarray(4 * (y * after.width + 24), 4 * (y + 1) * after.width), 4 * y * framed.width);
+    }
+    const preFrameCutout = evaluateProgramMeasuredChecks({
+      before, after: framed, preReframe: after, postReframe: framed,
+      reframeTransform: { source: before, output: framed, centerX: 76, centerY: 48, scale: 1, rotation: 0 },
+      program: makeProgram({ pre: [cutout], reframe, post: [exposure] }),
+    });
+    expect(preFrameCutout.failedCheckIds).toContain('cutout:background-alpha');
+    expect(preFrameCutout.doubts).toContainEqual(expect.objectContaining({
+      layerId: 'cutout', box: pixelRectToNormRect({ ...island, x: 63 }, framed.width, framed.height), gating: false,
+    }));
+
+    const cropped = solidRaster(80, 96, [245, 245, 245], 0);
+    const croppedOut = evaluateProgramMeasuredChecks({
+      before, after: cropped, preReframe: after, postReframe: cropped,
+      reframeTransform: { source: before, output: cropped, centerX: 40, centerY: 48, scale: 1, rotation: 0 },
+      program: makeProgram({ pre: [cutout], reframe: { ...reframe, width: 80 }, post: [exposure] }),
+    });
+    expect(croppedOut.measurements.backgroundChecks).toEqual(['background-alpha', 'background-flat-fill']);
+    expect(croppedOut.failedCheckIds).not.toContain('cutout:background-alpha');
+
+    const framedSource = solidRaster(104, 96, [245, 245, 245]);
+    const postFrameCutout = evaluateProgramMeasuredChecks({
+      before, after: framed, postReframe: framedSource,
+      program: makeProgram({ reframe, post: [cutout, exposure] }),
+    });
+    expect(postFrameCutout.failedCheckIds).toContain('cutout:background-alpha');
+  });
+
+  it('uses the latest backdrop target and leaves protected areas to visual review', () => {
     const before = solidRaster(32, 32, [245, 245, 245]);
     const after = solidRaster(32, 32, [190, 181, 179]);
     for (let y = 12; y < 20; y++) {
@@ -508,9 +579,19 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
       before, after, program, userPermissionMask: { alpha: new Uint8Array(32 * 32).fill(255), size: before },
     });
     expect(limited.measurements.backgroundChecks).toEqual([]);
+    const logo = { ...layer, id: 'logo', where: { part: 'logo' } } as const;
+    const withLogo = evaluateProgramMeasuredChecks({ before, after, program: makeProgram({ pre: [layer, logo] }) });
+    expect(withLogo.failedCheckIds).toContain('bg:background-residue');
+
+    const replacement = { ...layer, id: 'replacement', source: { fill: [35, 54, 63] } } as const;
+    const replaced = evaluateProgramMeasuredChecks({
+      before, after: solidRaster(32, 32, replacement.source.fill), program: makeProgram({ pre: [layer, replacement, logo] }),
+    });
+    expect(replaced.measurements.backgroundChecks).toEqual(['background-residue']);
+    expect(replaced.failedCheckIds).toEqual([]);
     for (const pre of [
       [{ ...layer, protect: { part: 'product' } }],
-      [layer, { ...layer, id: 'logo', where: { part: 'logo' } }],
+      [layer, { ...replacement, protect: { part: 'product' } }, logo],
     ]) {
       const deferred = evaluateProgramMeasuredChecks({ before, after, program: makeProgram({ pre }) });
       expect(deferred.measurements.backgroundChecks).toEqual([]);

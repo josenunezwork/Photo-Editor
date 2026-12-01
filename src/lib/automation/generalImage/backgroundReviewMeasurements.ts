@@ -8,8 +8,8 @@ interface BackgroundFinding {
   readonly box: PixelRect;
 }
 
-export function backgroundReviewTarget(layer: Layer): BackgroundReviewTarget | null {
-  if (layer.kind !== 'patch' || layer.protect) return null;
+function backgroundReviewTarget(layer: Layer): BackgroundReviewTarget | null {
+  if (layer.kind !== 'patch') return null;
   const { source, where } = layer;
   if ('fill' in source) {
     const backdrop = 'part' in where && (where.part === 'backdrop' || where.part === 'background');
@@ -21,6 +21,15 @@ export function backgroundReviewTarget(layer: Layer): BackgroundReviewTarget | n
   if (mode === 'transparent') return mode;
   if (mode === 'solid' && typeof red === 'number' && typeof green === 'number' && typeof blue === 'number') {
     return [red, green, blue];
+  }
+  return null;
+}
+
+export function latestBackgroundReviewEdit(layers: readonly Layer[]) {
+  for (let index = layers.length - 1; index >= 0; index--) {
+    const layer = layers[index]!;
+    const target = backgroundReviewTarget(layer);
+    if (target !== null) return { layer, target };
   }
   return null;
 }
