@@ -1,10 +1,18 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CALIBRATED_PRIMITIVE_CALIBRATION } from '@/lib/automation/generalImage/reviewContract';
 import { replaySavedV3Live4Drafts } from './replayV3Live4Review';
 
-const SAVED_V3LIVE4_DIR = '/Users/josenunez/.gimpshop-worktrees/cx-v3live4/.tmp/v3live4-score/frontier-dev-v2';
+// This test replays one historical archive: the 20 saved drafts of the v3live4 frontier-dev-v2
+// run (evaluation.json, per-run receipts and result images), and its exact counts describe that
+// run alone. The archive lived in a worktree that has since been deleted and was never committed,
+// so no small fixture can reproduce it. Point V3LIVE4_ARCHIVE_DIR at a restored
+// copy to run it; otherwise it is skipped rather than reading files outside the repository.
+const SAVED_V3LIVE4_DIR = process.env.V3LIVE4_ARCHIVE_DIR ?? '';
+const archivePresent = SAVED_V3LIVE4_DIR !== '' && existsSync(join(SAVED_V3LIVE4_DIR, 'evaluation.json'));
 
-describe('replaySavedV3Live4Drafts', () => {
+describe.skipIf(!archivePresent)('replaySavedV3Live4Drafts (needs V3LIVE4_ARCHIVE_DIR: one-off historical archive)', () => {
   it('replays saved v3live4 drafts offline with the shipped CALIBRATED_PRIMITIVE_CALIBRATION table', async () => {
     const summary = await replaySavedV3Live4Drafts({
       v3live4Dir: SAVED_V3LIVE4_DIR,

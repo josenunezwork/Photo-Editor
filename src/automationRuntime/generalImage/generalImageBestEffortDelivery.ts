@@ -14,7 +14,7 @@ import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/
 export type GeneralImageBestEffortCause = 'uncertain-stopped' | 'deadline' | 'budget' | 'repair-limit' | 'model-call-limit' | 'model-allowance' | 'inspection-limit' | 'planner-complete' | 'provider-unavailable' | 'variants-partial';
 /** Summary copy for a best-effort delivery, one line per stop cause; the runner and summarize mirror these strings byte for byte. */
 export const GENERAL_IMAGE_BEST_EFFORT_COPY: Readonly<Record<GeneralImageBestEffortCause, string>> = Object.freeze({
-  'uncertain-stopped': 'Best effort: the critic could not reach a verdict, so the best result that passed the host checks is delivered without an accepted review.',
+  'uncertain-stopped': 'Best effort: the model review could not reach a verdict, so the best result that passed the host checks is delivered without an accepted review.',
   deadline: 'Best effort: little task time remains, so the best result that passed the host checks is delivered without an accepted review.',
   budget: 'Best effort: the task model-call budget is nearly spent, so the best result that passed the host checks is delivered without an accepted review.',
   'repair-limit': 'Best effort: the repair-route call limit was reached, so the best result that passed the host checks is delivered without an accepted review.',
@@ -27,7 +27,7 @@ export const GENERAL_IMAGE_BEST_EFFORT_COPY: Readonly<Record<GeneralImageBestEff
 });
 
 /** Summary/unmet reason when every candidate failed the host delivery gate and nothing can be delivered. */
-export const GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY = 'No candidate passed the host identity check.';
+export const GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY = 'No result passed the identity check on this device.';
 
 /** The gate result recorded when no gate is configured. */
 export const GENERAL_IMAGE_DELIVERY_NO_GATE: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured: Object.freeze([]) });

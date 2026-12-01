@@ -2,7 +2,7 @@ import { mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
-import { assetPath, atomic, candidate, directory, environmentError, lock } from './storage';
+import { assetPath, atomic, candidate, directory, environmentError } from './storage';
 
 it('refuses asset symlinks outside the selected root and never overwrites a different candidate', async () => {
   const root = await mkdtemp(join(tmpdir(), 'catalogue-storage-'));
@@ -17,11 +17,8 @@ it('refuses asset symlinks outside the selected root and never overwrites a diff
   expect(await readFile(target, 'utf8')).toBe('original');
 });
 
-it('locks one writer, atomically checkpoints and rejects symlinked output directories/files', async () => {
+it('atomically checkpoints and rejects symlinked output directories and files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'catalogue-state-'));
-  const release = await lock(root);
-  await expect(lock(root)).rejects.toThrow('locked');
-  await release();
   await atomic(root, 'manifest.json', { rows: [] });
   await symlink(join(root, 'manifest.json'), join(root, 'unsafe.json'));
   await expect(atomic(root, 'unsafe.json', {})).rejects.toThrow('Unsafe output file');

@@ -5,6 +5,7 @@ import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -82,6 +83,8 @@ export interface CloneSession {
   backupId: string;
   stroke: BrushStroke;
   sourceSnapshot?: ReturnType<Compositor['createRasterStrokeSource']>;
+  /** Tile cache over `sourceSnapshot`, created by the first scoped CPU frame and dropped with the session. */
+  sourceTileCache?: CloneSourceTileCache;
   sourcePixels: PixelBuffer;
   destPixels: PixelBuffer | null;
   /**

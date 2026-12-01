@@ -7,6 +7,7 @@ export const evalTaskPhotoCount = (task: EvalTaskDefinition): number => task.set
 export const isFreshHoldout = (task: EvalTaskDefinition): boolean => task.split === 'heldout' && task.id.startsWith('H');
 
 export const HOLDOUT_FIXTURE_PREFIX = 'holdout-fixtures/';
+export const CENSUS_DEV_TASK_FILE = 'scripts/engine-eval/censusDevTasks.json';
 
 const crop = (label: string, x: number, y: number, width: number, height: number): EvalCropBox => ({ label, x, y, width, height });
 const size = (width: number, height = width): EvalMeasure => ({ id: 'size', kind: 'size', width, height, full: 0, zero: 1 });

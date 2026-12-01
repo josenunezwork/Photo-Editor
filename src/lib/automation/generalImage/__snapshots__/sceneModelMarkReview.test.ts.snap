@@ -30,6 +30,21 @@ exports[`declines top sticker when the only detector hit is at the opposite end 
 }
 `;
 
+exports[`excludes adjacent branding from the promotional ink footprint 1`] = `
+{
+  "keep": {
+    "pixels": 3492,
+    "sha256": "9c34752272aec54b110e075d0adffd24b6105855e1f1202c845deca89ae9bf76",
+  },
+  "preview": {
+    "pixels": 873,
+    "sha256": "99c1143bfba6f67c8d316f07d67e185e42bcb010822ff79b0540cac5fdf50572",
+  },
+  "scene": "d5b4c1ad56c0cdf0c7d639caecf7e2ba7173b9cce2ea7a636b0b861156052edd",
+  "status": "resolved",
+}
+`;
+
 exports[`keeps a low-score blemish detection over a face out of the edit 1`] = `
 {
   "keep": {
@@ -356,21 +371,6 @@ exports[`retains faint watermark at a two-tone seam 1`] = `
     "sha256": "5e0e41394809c43de8b8ba5a34248b42a5906c513e6a0aac392e800b5e5b6180",
   },
   "scene": "bb8b494964a28a68f75e5402a82a56f2dbf3faf2092fdcbae81dbc6b6c377125",
-  "status": "resolved",
-}
-`;
-
-exports[`retains only the ordinary collar where promotional ink touches adjacent branding 1`] = `
-{
-  "keep": {
-    "pixels": 3672,
-    "sha256": "8ac71a9dd666278f1011b115366e3c095bcf211fb232df29951b4b06c638e742",
-  },
-  "preview": {
-    "pixels": 918,
-    "sha256": "0e040cb6d89528fdc31ddaed40606ea0e68cb6895a6143c3e9843bf787cd8374",
-  },
-  "scene": "2eaa7a4ab30a255ec48f2060ad7a461823896aae7b1474065e600474de40f732",
   "status": "resolved",
 }
 `;

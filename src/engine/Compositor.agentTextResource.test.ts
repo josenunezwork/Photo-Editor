@@ -34,6 +34,9 @@ describe('Compositor checked Agent text installation', () => {
     expect(method).toContain('this.convertProgram.use()');
     expect(method).toContain('installed !== destination || installed.width !== width || installed.height !== height');
     expect(method).toContain('this.textureMatchesRgba8(installed, width, height, pixels)');
+    // Every texel is still compared, on the GPU, before the upload texture is destroyed.
+    expect(method).toContain('this.readback.verifyInstalledMatchesUploadRgba8Sync(installed, upload, width, height)');
+    expect(method.indexOf('verifyInstalledMatchesUploadRgba8Sync')).toBeLessThan(method.indexOf('upload.destroy()'));
     expect(method).toContain('return true;');
     expect(method).toContain('return false;');
   });

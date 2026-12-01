@@ -17,12 +17,12 @@ Each output directory must be new and outside the original input tree. Re-runnin
 existing destination fails without changing it; run again into a fresh directory. Fixed PNGs
 and the correction manifest are byte-identical for the same input bytes, grouping, report,
 policy and installed implementation. Runtime measurements live in a separate file and vary.
-Neither command changes an editor document, approves a candidate or publishes to a shop.
+Neither command changes an editor document, approves an output or publishes to a shop.
 
 ## Existing coverage and this extension
 
 `catalogue:prepare` already coordinates listing continuity, marketplace cutouts, sizing, marks,
-hash-bound resume and an exception ledger. It summarizes prepared-candidate geometry and
+hash-bound resume and an exception ledger. It summarizes prepared-output geometry and
 background across a set. `marketplace:batch` already implements source decoding, alpha and
 plain-background separation, linear-light resampling, marketplace quality checks and contact
 sheets. `catalogue:tone` already applies explicit local tone policies with editable projects.
@@ -30,7 +30,7 @@ sheets. `catalogue:tone` already applies explicit local tone policies with edita
 This extension reuses the marketplace decoder, local plain-background cutout, centred layout
 and linear-light resampler. It adds **source** measurements per product, inferred bounded tone
 matching and an independent second command for corrections. Its outputs are flattened PNG
-candidates with operation records; use `catalogue:tone` when an editable tone project is needed.
+outputs with operation records; use `catalogue:tone` when an editable tone project is needed.
 It does not duplicate listing scraping, marks, campaign editions, web delivery, photo crops or
 marketplace release checks. Each report includes the existing-coverage explanation.
 
@@ -98,7 +98,7 @@ normalized, a usable subject box still permits a crop (`bounds-and-tone`) while 
 edges and background, or fits the full frame with measured plain-background padding when that crop
 cannot fit inside the source.
 
-Textured/lifestyle backgrounds and preserved frames receive `tone-and-size-only` candidates:
+Textured/lifestyle backgrounds and preserved frames receive `tone-and-size-only` outputs:
 no background removal or inferred subject crop. Full-frame exposure uses only other full-frame
 measurements in that product set, needs two comparable images and is bounded to ±0.25 EV;
 subject exposure remains bounded to ±0.5 EV. On a partial plain-background correction, exposure
@@ -117,7 +117,7 @@ recovery. Sharp nonrectangular holes matching the border can be removed, while r
 labels and ambiguous detail stay protected.
 The heuristic can still misidentify products, shadows, holes or reflections. A uniform border is
 not semantic evidence of a correct cutout. Exposure varies legitimately with view, product contents
-and composition; a measured match is a candidate, not proof of faithful colour. Inspect the
+and composition; a measured match is a proposal, not proof of faithful colour. Inspect the
 before/after sheet and full-size edges, detail and clipping before using outputs.
 
 `manifest.json` (`catalogue-consistency-fix-v1`) binds the input report hash and each source/output
@@ -128,9 +128,9 @@ after flags and withheld corrections. Additive fields retain the v1 schemas: eac
 framing, white balance, exposure and size. “Fully” means all five correction paths were available
 without a bounded exposure shortfall; it is not photographic approval. The operations record
 also identifies `cutout`, `plain-background`, `bounds-and-tone` or `tone-and-size-only` mode. Older reports without
-full-frame set targets still produce size candidates and explicitly withhold frame exposure.
+full-frame set targets still produce size-only outputs and explicitly withhold frame exposure.
 
-`images/` contains candidates; `previews/` retains original
+`images/` contains the outputs; `previews/` retains original
 thumbnails; `contact-sheet.html` compares before and after. Per-image exceptions continue to the
 next image. `performance.json` holds worker wall time and peak process RSS per image, including
 runtime and codecs; worker wall time excludes launch; `processWallMs` includes launch and IPC. Each image gets a fresh sequential worker,

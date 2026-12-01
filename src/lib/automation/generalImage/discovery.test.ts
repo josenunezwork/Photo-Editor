@@ -10,6 +10,11 @@ describe('engine discovery parser', () => {
     expect(parseGeneralImageDiscovery(JSON.stringify({ ...discovery, futureField: true }))).toEqual(discovery);
   });
 
+  it('preserves a worker’s requirement for out-of-band proof', () => {
+    const requiresProof = { ...discovery, proofRequired: true };
+    expect(parseGeneralImageDiscovery(JSON.stringify(requiresProof))).toEqual(requiresProof);
+  });
+
   it.each(['{', 'null', '[]', '42', '{}', JSON.stringify({ ...discovery, challenge: 'b'.repeat(63) }), JSON.stringify({ ...discovery, challenge: 'B'.repeat(64) }), JSON.stringify({ ...discovery, challenge: 1 })])('refuses malformed discovery %s', text => {
     expect(parseGeneralImageDiscovery(text)).toBeNull();
   });
