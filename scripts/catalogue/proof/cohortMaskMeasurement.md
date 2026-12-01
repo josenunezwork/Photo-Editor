@@ -328,8 +328,15 @@ The ordinary pass completed all 275 rows across partitions of 92, 92 and
 91. It produced 266 drafts and nine deadline refusals. The winning
 routes were measured removal (49), same-photo donor (96), and ring fill
 (121). The observed packing maximum was 30,830 characters, leaving 1,938.
-These are draft outcomes. The per-photo validator still determines which
-drafts can be published or need a cohort fallback.
+
+The per-photo validator accepted **0/275 ordinary drafts**. All 266
+available drafts changed the native exterior beyond the fitted footprints,
+with 16,577,469 changed pixels across the rejected drafts. The other nine
+photos had no passing engine candidate after the deadline. The aligned
+80 diagonal and 50 stacked placements therefore had zero accepts in the
+ordinary arm. All three cohort partitions started, including ten fallback
+drafts recovered from the paired sample after verifying their source,
+mask and ordinary result bytes.
 
 `npm run typecheck` and `npm run typecheck:scripts` passed. The lane branch
 contains no new merges from main and its tracked `src` and `scripts` files
