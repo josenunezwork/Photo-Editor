@@ -1,5 +1,5 @@
 /**
- * Clone, heal and coverage sampling for one raster gesture — the pure pixel
+ * Clone, heal, Blur/Sharpen and coverage sampling for one raster gesture — the pure pixel
  * helpers of the canvas interaction coordinator, extracted under ADR 0068 §4.4
  * (module scope only; SHAPE2 lane B, 2026-09-16).
  *
@@ -16,16 +16,24 @@ import { type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import {
+  readStrokeCoverageRegion,
   strokeCoverageAt,
+  strokeCoverageSource,
   strokeDirtyRect,
   type BrushOptions,
   type BrushStroke,
   type StrokeDirtyRect,
 } from '@/tools/paint/brush';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
+import {
+  convolveRegion,
+  convolveSourceRect,
+  convolveStroke,
+  type ConvolveSourceWindow,
+} from '@/tools/paint/convolve';
 import { healRegion } from '@/tools/paint/heal';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import type { CloneSession } from '@/ui/canvas/hooks/interactionTypes';
+import type { CloneSession, ConvolveSession } from '@/ui/canvas/hooks/interactionTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 
@@ -224,6 +232,44 @@ export function cloneSourceRegion(
   const right = Math.min(width, Math.max(...points.map((p) => p.x)) + 1);
   const bottom = Math.min(height, Math.max(...points.map((p) => p.y)) + 1);
   return right > x && bottom > y ? { x, y, w: right - x, h: bottom - y } : null;
+}
+
+/**
+ * One Blur/Sharpen frame over `rect` — the pixels whose coverage changed since
+ * the previous frame — rect-packed in the session's reused buffer. Only `rect`
+ * and its one-pixel kernel ring are read from the stroke-start source, through a
+ * gesture-lifetime tile cache when the source is the backup, so neither the
+ * photo's size nor the stroke's length enters a frame's cost.
+ */
+export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyRect): Uint8Array {
+  const pixelCount = rect.w * rect.h;
+  if (!session.coverageBuffer || session.coverageBuffer.length < pixelCount) session.coverageBuffer = new Float32Array(pixelCount);
+  if (!session.frameBuffer || session.frameBuffer.length < pixelCount * 4) session.frameBuffer = new Uint8Array(pixelCount * 4);
+  const coverage = readStrokeCoverageRegion(session.stroke, rect, session.coverageBuffer);
+  let source: ConvolveSourceWindow;
+  if (session.sourceSnapshot) {
+    const sourceRect = convolveSourceRect(rect, session.width, session.height);
+    session.sourceTileCache ??= createCloneSourceTileCache(session.sourceSnapshot);
+    const pixels = session.sourceTileCache.readRegion(sourceRect);
+    if (!pixels) throw new Error('Could not read the Blur/Sharpen source region.');
+    source = { x: sourceRect.x, y: sourceRect.y, width: pixels.width, height: pixels.height, data: pixels.data };
+  } else {
+    source = { x: 0, y: 0, width: session.sourcePixels.width, height: session.sourcePixels.height, data: session.sourcePixels.data };
+  }
+  return convolveRegion(source, session.width, session.height, coverage, rect, session.mode, session.rate, session.frameBuffer);
+}
+
+/**
+ * The whole-drawable Blur/Sharpen image for the stroke so far, for the fallback
+ * when the region upload is refused. Reads the complete stroke-start source, so
+ * it costs what every frame used to; null when that source cannot be read.
+ */
+export function convolveWholeDrawablePixels(session: ConvolveSession): Uint8Array | null {
+  const source = session.sourceSnapshot
+    ? session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.width, h: session.height })
+    : session.sourcePixels;
+  if (!source || source.width !== session.width || source.height !== session.height) return null;
+  return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.mode, session.rate);
 }
 /** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
 const HEAL_SOLVE_CAP = 320;
