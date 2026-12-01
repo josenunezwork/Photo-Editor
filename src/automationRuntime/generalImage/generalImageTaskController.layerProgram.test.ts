@@ -46,7 +46,7 @@ it('packs source, previous draft and repair once each at 1:1', async () => {
 });
 
 describe('generalImageTaskController LayerProgram integration', () => {
-  it('binds the single captured reference to an offline tone plan and stages editable Keep', async () => {
+  it.each([false, true])('binds the captured reference to the offline tone plan (clarification=%s)', async viaAnswer => {
     const size = { width: 240, height: 240 };
     const asset = (role: 'source' | 'reference', paper: readonly [number, number, number]): GeneralImageAsset => {
       const data = new Uint8Array(size.width * size.height * 4);
@@ -59,14 +59,19 @@ describe('generalImageTaskController LayerProgram integration', () => {
     const source = asset('source', [213, 215, 221]);
     const reference = asset('reference', [238, 236, 234]);
     const goal = 'Match the lighting and studio backdrop to this reference.';
-    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, request.role === 'critic'
-      ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
-      : {
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+      if (!request.layerProgram?.scene.toneReference) {
+        return generalImageTestTurn(request, { kind: 'question', question: 'Which studio photo should I match?', options: [] });
+      }
+      return generalImageTestTurn(request, request.role === 'critic'
+        ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
+        : {
           kind: 'layer-program-plan', queries: [], intent: [{ id: 'tone', layerId: 'match', say: goal }],
           pre: [{ id: 'match', kind: 'patch', where: { part: 'whole-photo' },
             source: { op: 'match-reference-look', params: {} }, detail: 'none' }],
           post: [], reframe: null, summary: goal,
-        }));
+        });
+    });
     const imageEdit = vi.fn();
     const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published' }));
     const controller = createGeneralImageTaskController({
@@ -75,10 +80,16 @@ describe('generalImageTaskController LayerProgram integration', () => {
     }, { capture: vi.fn(), publish });
     onTestFinished(() => controller.dispose());
     await controller.start({
-      goal, assets: [source, reference], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null,
+      goal, assets: viaAnswer ? [source] : [source, reference], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null,
       sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
     });
-    const request = propose.mock.calls[0]?.[0];
+    if (viaAnswer) {
+      expect(controller.getSnapshot().phase).toBe('needs-input');
+      const completion = controller.answer('Use the attached photo.', [reference]);
+      Object.assign(reference, { rgbaBase64: source.rgbaBase64 });
+      await completion;
+    }
+    const request = propose.mock.calls.at(-1)?.[0];
     expect(request?.layerProgram?.scene.toneReference).toBe(true);
     expect(request?.previews).toEqual([]);
     expect(parseGeneralImageModelRequest(request)).not.toBeNull();

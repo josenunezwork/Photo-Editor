@@ -1314,11 +1314,12 @@ export function createGeneralImageTaskController(
         stopForDeadline(view.taskId!);
         return;
       }
-      const assets = [...input.assets, ...references];
+      const attached = references.map(detachAsset);
+      const assets = [...input.assets, ...attached];
       const ids = new Set(assets.map(asset => asset.id));
       const source = sourceAsset(assets)!;
       if (
-        references.some(
+        attached.some(
           asset =>
             asset.role !== 'reference'
             || !isValidAsset(asset)
