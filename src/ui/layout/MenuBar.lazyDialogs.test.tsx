@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -180,6 +180,56 @@ describe('MenuBar lazy dialog group', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Image Size' });
     expect(dialog).toBeTruthy();
     expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
+  });
+
+  it.each([
+    { title: 'Image Size', defaultLock: true },
+    { title: 'Canvas Size', defaultLock: undefined },
+    { title: 'Content-Aware Scale', defaultLock: false },
+  ])('starts each $title visit from the document after Cancel', async ({ title, defaultLock }) => {
+    const user = renderEditorMenuBar();
+    const open = async () => {
+      await user.click(screen.getByRole('button', { name: `${title}…` }));
+      return within(await screen.findByRole('dialog', { name: title }));
+    };
+    const width = (dialog: ReturnType<typeof within>) =>
+      dialog.getByRole('spinbutton', { name: 'Width in pixels' }) as HTMLInputElement;
+    const height = (dialog: ReturnType<typeof within>) =>
+      dialog.getByRole('spinbutton', { name: 'Height in pixels' }) as HTMLInputElement;
+    const dialog = await open();
+    expect([width(dialog).value, height(dialog).value]).toEqual(['16', '8']);
+
+    await user.clear(width(dialog));
+    await user.type(width(dialog), '12');
+    await user.tab();
+    if (defaultLock === undefined) {
+      const bottomRight = dialog.getByRole('button', { name: 'Anchor Bottom right' });
+      await user.click(bottomRight);
+      expect(bottomRight.getAttribute('aria-pressed')).toBe('true');
+    } else {
+      const lock = dialog.getByRole('checkbox', { name: 'Constrain proportions' }) as HTMLInputElement;
+      await user.click(lock);
+      expect(lock.checked).toBe(!defaultLock);
+    }
+
+    // Non-geometry revisions can replace the document while a dialog is open.
+    const revised = { ...useEditorStore.getState().document! };
+    act(() => useEditorStore.setState({ document: revised }));
+    expect([width(dialog).value, height(dialog).value]).toEqual(['12', defaultLock ? '6' : '8']);
+    const history = useEditorStore.getState().history;
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull());
+
+    const reopened = await open();
+    expect([width(reopened).value, height(reopened).value]).toEqual(['16', '8']);
+    if (defaultLock === undefined) {
+      expect(reopened.getByRole('button', { name: 'Anchor Center' }).getAttribute('aria-pressed')).toBe('true');
+    } else {
+      const lock = reopened.getByRole('checkbox', { name: 'Constrain proportions' }) as HTMLInputElement;
+      expect(lock.checked).toBe(defaultLock);
+    }
+    expect(useEditorStore.getState().document).toBe(revised);
+    expect(useEditorStore.getState().history).toBe(history);
   });
 
   it('returns focus to the menu trigger after Escape closes a lazily mounted dialog', async () => {
