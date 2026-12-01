@@ -12,8 +12,8 @@
       625,
       625
     ],
-    "previewMs": 174,
-    "keepMs": 73,
+    "previewMs": 346,
+    "keepMs": 160,
     "previewCheck": {
       "changed": 9738,
       "changedProduct": 0,
@@ -28,9 +28,9 @@
       }
     },
     "keepCheck": {
-      "changed": 24989,
+      "changed": 25160,
       "changedProduct": 0,
-      "changedSoftEdge": 703,
+      "changedSoftEdge": 874,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -50,7 +50,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 703,
+    "changedSincePrior": 874,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -58,7 +58,7 @@
       "y": 75
     },
     "nativeRgbaSha256": "7d9d501bbedf941e6966ed78d5e6ce82b07cddbe72fa985785694eda7c35daf1",
-    "keepRgbaSha256": "4adfa0c37e7711f6229edb1681a652b0cfc450ddd6b115597043f2ec6ad59140"
+    "keepRgbaSha256": "35fc166edada6041aa688b7e0d574cfb6904e34bea18ab43fc52e2fb1f1fded8"
   },
   {
     "id": "photo-02",
@@ -80,8 +80,8 @@
       625,
       625
     ],
-    "previewMs": 195,
-    "keepMs": 78,
+    "previewMs": 211,
+    "keepMs": 188,
     "previewCheck": {
       "changed": 8700,
       "changedProduct": 0,
@@ -96,9 +96,9 @@
       }
     },
     "keepCheck": {
-      "changed": 22546,
+      "changed": 22692,
       "changedProduct": 0,
-      "changedSoftEdge": 562,
+      "changedSoftEdge": 708,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -118,7 +118,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 562,
+    "changedSincePrior": 708,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -126,7 +126,7 @@
       "y": 85
     },
     "nativeRgbaSha256": "653bace917cf0a255188c875e9794591eb06392cc7686a3bda73c7db5ca09e35",
-    "keepRgbaSha256": "5168229915c7cc18d8ec3cfab3d32347f7f0ea847f0728fa45fab72ce73f92c8"
+    "keepRgbaSha256": "f8198b764e2f7ff6344359dae8f059abfef52071d5d2e86e8bf05155951e6b24"
   },
   {
     "id": "photo-04",
@@ -141,8 +141,8 @@
       625,
       625
     ],
-    "previewMs": 104,
-    "keepMs": 59,
+    "previewMs": 108,
+    "keepMs": 329,
     "previewCheck": {
       "changed": 33441,
       "changedProduct": 0,
@@ -157,9 +157,9 @@
       }
     },
     "keepCheck": {
-      "changed": 86081,
+      "changed": 86420,
       "changedProduct": 0,
-      "changedSoftEdge": 1380,
+      "changedSoftEdge": 1719,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -179,7 +179,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 1380,
+    "changedSincePrior": 1719,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -187,7 +187,7 @@
       "y": 98
     },
     "nativeRgbaSha256": "e62afce174c7903c1e53ff4ea14c378a644b8cc0614393b66687e1c405e045cb",
-    "keepRgbaSha256": "a1d96ad9948427558dd073eff4456337164eba19a4b1d06b824788b96da2ac96"
+    "keepRgbaSha256": "d28ce2f935f9f8080bc4af18f98e397641b89daf92208d2be0d3e18247dbdb02"
   },
   {
     "id": "photo-05",
@@ -202,8 +202,8 @@
       625,
       625
     ],
-    "previewMs": 98,
-    "keepMs": 54,
+    "previewMs": 93,
+    "keepMs": 57,
     "previewCheck": {
       "changed": 8254,
       "changedProduct": 0,
@@ -218,9 +218,9 @@
       }
     },
     "keepCheck": {
-      "changed": 21231,
+      "changed": 21377,
       "changedProduct": 0,
-      "changedSoftEdge": 430,
+      "changedSoftEdge": 576,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -240,7 +240,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 430,
+    "changedSincePrior": 576,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -248,7 +248,7 @@
       "y": 79
     },
     "nativeRgbaSha256": "8f19bee6b5fd98a0e04f5c7ed9a2fae30e2b39f42538aaeecf016ee7ecd8076f",
-    "keepRgbaSha256": "96e449fa004bae36e6ef18abecaa1ec6a87fc8cd7379a8417a64578aace7cdc2"
+    "keepRgbaSha256": "ed063f3de355281072494dc76bbf6c9375129988dd749a98d42c5c32f8eb18fa"
   },
   {
     "id": "photo-06",
@@ -263,8 +263,8 @@
       625,
       625
     ],
-    "previewMs": 79,
-    "keepMs": 46,
+    "previewMs": 114,
+    "keepMs": 59,
     "previewCheck": {
       "changed": 13943,
       "changedProduct": 0,
@@ -279,9 +279,9 @@
       }
     },
     "keepCheck": {
-      "changed": 35838,
+      "changed": 36007,
       "changedProduct": 0,
-      "changedSoftEdge": 981,
+      "changedSoftEdge": 1150,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -301,7 +301,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 981,
+    "changedSincePrior": 1150,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -309,7 +309,7 @@
       "y": 50
     },
     "nativeRgbaSha256": "2013b099b75ee11ef20f8d00af2fc01de676bbf1c935b04fa1f34c8b52faa490",
-    "keepRgbaSha256": "4c5b5485e54fe19694433e8c52d6bef3b10b1d93b719ff19cee7ae065b5a106b"
+    "keepRgbaSha256": "75df804d3c3921179930482f0e893dbd0a45839223e8791f56bcb656b9e96d39"
   },
   {
     "id": "photo-07",
@@ -324,8 +324,8 @@
       625,
       625
     ],
-    "previewMs": 71,
-    "keepMs": 26,
+    "previewMs": 174,
+    "keepMs": 52,
     "previewCheck": {
       "changed": 11149,
       "changedProduct": 0,
@@ -340,9 +340,9 @@
       }
     },
     "keepCheck": {
-      "changed": 28687,
+      "changed": 28886,
       "changedProduct": 0,
-      "changedSoftEdge": 776,
+      "changedSoftEdge": 975,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -362,7 +362,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 776,
+    "changedSincePrior": 975,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -370,7 +370,7 @@
       "y": 49
     },
     "nativeRgbaSha256": "2988c819b5956a27474f6f28487e3992ec88509431e0a2713a0f9996fe04f1bf",
-    "keepRgbaSha256": "71dbce1be5a777bd40178b6f3887b72bd78e154f1bc9430f88f652d6bee830a6"
+    "keepRgbaSha256": "6bac08d01b30e55b1607851eb57f3d3a7dd529b0c070a9c8b2b4a179289e59b1"
   },
   {
     "id": "photo-08",
@@ -385,8 +385,8 @@
       625,
       625
     ],
-    "previewMs": 66,
-    "keepMs": 44,
+    "previewMs": 167,
+    "keepMs": 42,
     "previewCheck": {
       "changed": 13731,
       "changedProduct": 0,
@@ -401,9 +401,9 @@
       }
     },
     "keepCheck": {
-      "changed": 35233,
+      "changed": 35449,
       "changedProduct": 0,
-      "changedSoftEdge": 900,
+      "changedSoftEdge": 1116,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -423,7 +423,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 900,
+    "changedSincePrior": 1116,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -431,7 +431,7 @@
       "y": 49
     },
     "nativeRgbaSha256": "401bfd9ff60e4d8b9d786ab84dfb7e73c4219e67536cc145195445f4aea2dc41",
-    "keepRgbaSha256": "2a6e5001d6b1b9a3e7be1e58e54c035395c4e916b3aeb55df4010825a4392d9c"
+    "keepRgbaSha256": "0b75924fca0538274abba378ec5dec4686a7dd09e05b796528a095d8396f1903"
   },
   {
     "id": "photo-09",
@@ -446,8 +446,8 @@
       625,
       625
     ],
-    "previewMs": 52,
-    "keepMs": 31,
+    "previewMs": 93,
+    "keepMs": 60,
     "previewCheck": {
       "changed": 14569,
       "changedProduct": 0,
@@ -462,9 +462,9 @@
       }
     },
     "keepCheck": {
-      "changed": 37306,
+      "changed": 37569,
       "changedProduct": 0,
-      "changedSoftEdge": 816,
+      "changedSoftEdge": 1079,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -484,7 +484,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 816,
+    "changedSincePrior": 1079,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -492,7 +492,7 @@
       "y": 49
     },
     "nativeRgbaSha256": "fe23f82dbe59b9df8d3c4012fae3cf790b57614e533b509356cb2fe54df8226f",
-    "keepRgbaSha256": "04f236ecf3e3f2f69cdf5a9b8b3bbac6b1360f3b7afdb15fe3f42dcd19197793"
+    "keepRgbaSha256": "b380a124346e3fae8c86793e4c9a3b436f2873488202a7c9ceba3446a04be120"
   },
   {
     "id": "photo-10",
@@ -507,8 +507,8 @@
       625,
       625
     ],
-    "previewMs": 50,
-    "keepMs": 46,
+    "previewMs": 104,
+    "keepMs": 27,
     "previewCheck": {
       "changed": 11788,
       "changedProduct": 0,
@@ -523,9 +523,9 @@
       }
     },
     "keepCheck": {
-      "changed": 30303,
+      "changed": 30483,
       "changedProduct": 0,
-      "changedSoftEdge": 746,
+      "changedSoftEdge": 926,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -545,7 +545,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 746,
+    "changedSincePrior": 926,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -553,7 +553,7 @@
       "y": 49
     },
     "nativeRgbaSha256": "e21900b17ed04ecca38f5d2e89ac33086b8c0c03812a6ea090107fee3a402a54",
-    "keepRgbaSha256": "0523e3c556dd54291398d3b186e8185b6fec309055a4a4389c29cab7e084046e"
+    "keepRgbaSha256": "24bfee96c6d0938da2f9453ac8d7adf5cd1769e24b4ba832e567f37c5afd5a4e"
   },
   {
     "id": "photo-11",
@@ -568,8 +568,8 @@
       625,
       625
     ],
-    "previewMs": 55,
-    "keepMs": 45,
+    "previewMs": 146,
+    "keepMs": 74,
     "previewCheck": {
       "changed": 16001,
       "changedProduct": 0,
@@ -584,9 +584,9 @@
       }
     },
     "keepCheck": {
-      "changed": 41005,
+      "changed": 41251,
       "changedProduct": 0,
-      "changedSoftEdge": 939,
+      "changedSoftEdge": 1185,
       "alphaChanges": 0,
       "maxDelta": 27,
       "roi": {
@@ -606,7 +606,7 @@
       "working": 2,
       "native-roi": 2
     },
-    "changedSincePrior": 939,
+    "changedSincePrior": 1185,
     "changedOutsideSoftEdge": 0,
     "maxAdditionalDarkening": 27,
     "focus": {
@@ -614,13 +614,6 @@
       "y": 82
     },
     "nativeRgbaSha256": "e80c0422c0723ec97def49d29715a5b5e8f513137063a1d8d1c7d74fd88caec5",
-    "keepRgbaSha256": "eb0a1e15d8788c2b4c9289bd9b4a1b20ee10bd117d2ce4fc7183e522efffd5b0"
-  },
-  {
-    "id": "photo-12",
-    "folder": "stores/eatfishwife.com",
-    "name": "albacore-tuna-with-soy-ginger-1-pack-1.jpg",
-    "sceneKind": "plain",
-    "refusal": "LayerSourceRefusedError: I couldn’t find a clear product base and a light backdrop for the shadow."
+    "keepRgbaSha256": "b04ef726464167959c06c7419bebaef6cbd9c25e0e5524e9a08bd576e5d84539"
   }
 ]

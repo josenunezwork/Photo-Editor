@@ -33,8 +33,8 @@
       625,
       458
     ],
-    "previewMs": 121,
-    "keepMs": 1391,
+    "previewMs": 231,
+    "keepMs": 1460,
     "previewCheck": {
       "changed": 19836,
       "changedProduct": 0,
@@ -49,9 +49,9 @@
       }
     },
     "keepCheck": {
-      "changed": 1042087,
+      "changed": 1046829,
       "changedProduct": 0,
-      "changedSoftEdge": 23114,
+      "changedSoftEdge": 27856,
       "alphaChanges": 0,
       "maxDelta": 26,
       "roi": {
@@ -66,6 +66,6 @@
       "native-roi": 2
     },
     "nativeRgbaSha256": "f21accc2342f925ff6bf89e5cd719dd8a5f068b587757d30865bd20362561d78",
-    "keepRgbaSha256": "1cf56e035abd4938200793f835675b727efe67fadd4d0b26e49c9304749fdf45"
+    "keepRgbaSha256": "494aa46973ef929ae3f64181ca2eb25fda0a3d583985b957c07b620fd729cfeb"
   }
 ]
