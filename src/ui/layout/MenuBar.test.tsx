@@ -1205,7 +1205,8 @@ describe('menu information architecture', () => {
       ?.children?.find((item) => item.label === DENOISE_PHOTO_ACTION_COPY.title + '…');
     const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
       ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
-    const cannyInPalette = () => registeredCommands.current.findLast((command) => command.id === 'editor.image.canny-edges');
+    const cannyInPalette = () => [...registeredCommands.current].reverse()
+      .find((command) => command.id === 'editor.image.canny-edges');
 
     const blocked = bakedFilterRows();
     const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
