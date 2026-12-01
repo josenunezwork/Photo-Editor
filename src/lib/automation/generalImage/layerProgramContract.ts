@@ -754,6 +754,17 @@ export function parseReframeSpec(value: unknown): ReframeSpec | null {
         padding,
       });
     }
+    case 'crop': {
+      const v = readExactDataRecord(value, { required: ['kind', 'box', 'width', 'height', 'margin', 'padding'], optional: ['native'] });
+      if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION)
+        || (v.width === 0) !== (v.height === 0) || !finiteNum(v.margin, 0, 0.49)
+        || (v.native !== undefined && typeof v.native !== 'boolean')) return null;
+      const box = parseNormRect(v.box);
+      const padding = v.padding === 'refuse' || v.padding === 'auto' ? v.padding : parseRgb(v.padding);
+      if (!box || !padding) return null;
+      return Object.freeze({ kind: 'crop', box, width: v.width, height: v.height,
+        ...(v.native === true ? { native: true } : {}), margin: v.margin, padding });
+    }
     case 'straighten': {
       const v = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'rotationDegrees'] });
       if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION)) return null;
@@ -1517,6 +1528,7 @@ function reframeAdmitted(
     }
     return scene.subject !== null || reframe.subject !== undefined;
   }
+  if (reframe.kind === 'crop') return true;
   if (reframe.kind === 'straighten') return scene.tilt !== null || reframe.rotationDegrees !== null;
   if (reframe.kind === 'perspective') return scene.perspective === true && !scene.hasUserMask;
   return scene.upscale;
@@ -2101,6 +2113,20 @@ function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EX
       },
     });
   }
+  variants.push({
+    type: 'object',
+    additionalProperties: false,
+    required: ['kind', 'box', 'width', 'height', 'margin', 'padding'],
+    properties: {
+      kind: { type: 'string', enum: ['crop'] },
+      box: NORM_RECT_SCHEMA,
+      width: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+      height: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+      native: { type: 'boolean' },
+      margin: { type: 'number', minimum: 0, maximum: 0.49 },
+      padding: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['auto', 'refuse'] }] },
+    },
+  });
   return { anyOf: variants };
 }
 

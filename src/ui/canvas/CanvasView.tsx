@@ -3047,7 +3047,9 @@ export function CanvasView() {
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
         uploadMaskTopDown: (layerId, width, height, data) => compositor.uploadMaskDataTopDown(layerId, width, height, data),
         uploadMask: (layerId, width, height, data) => compositor.uploadMaskData(layerId, width, height, data),
-        readEffectiveMaskPixels: (layer) => compositor.readEffectiveMaskPixelsSrgb(layer),
+        readEffectiveMaskPixelsAsync: (layer, signal) =>
+          compositor.readEffectiveMaskPixelsSrgbAsync(layer, signal, () => !sourceDocumentEditIsActive()),
+        isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),

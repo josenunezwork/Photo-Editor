@@ -37,6 +37,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   groundingStatus: 'Finding the parts to edit…',
   groundingDraftLook: 'Check the newly selected area before keeping this draft.',
   renderingStatus: 'Rendering the draft…',
+  cropCannotFit: 'The selected area and its margins won’t fit this aspect ratio. Allow padding with the backdrop or choose another crop.',
+  cropTooLarge: 'The requested crop exceeds the supported canvas size.',
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
   markRemovalRepairRegressed: 'The repair left more of the removed mark visible than the current draft.',

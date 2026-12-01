@@ -2037,10 +2037,10 @@ export function LayersPanel() {
     if (action === 'mask-selection') addLayerMask('selection');
     if (action === 'mask-selection-inverted') addLayerMask('selection-inverted');
     const maskState = useEditorStore.getState();
-    if (action === 'mask-select-replace') maskState.selectFromActiveLayerMask();
-    if (action === 'mask-select-add') maskState.selectFromActiveLayerMask('add');
-    if (action === 'mask-select-subtract') maskState.selectFromActiveLayerMask('subtract');
-    if (action === 'mask-select-intersect') maskState.selectFromActiveLayerMask('intersect');
+    if (action === 'mask-select-replace') void maskState.selectFromActiveLayerMask();
+    if (action === 'mask-select-add') void maskState.selectFromActiveLayerMask('add');
+    if (action === 'mask-select-subtract') void maskState.selectFromActiveLayerMask('subtract');
+    if (action === 'mask-select-intersect') void maskState.selectFromActiveLayerMask('intersect');
     if (action === 'mask-copy') maskState.copyLayerMaskToClipboard(layer.id);
     if (action === 'mask-paste') maskState.pasteLayerMask(layer.id);
     if (action === 'mask-copy-to') openMaskCommand('copyTo', layer.id);
@@ -2630,7 +2630,7 @@ export function LayersPanel() {
                 onSelectMask={(event) => {
                   activateLayerForAction(layer.id);
                   if (event.ctrlKey || event.metaKey) {
-                    useEditorStore.getState().selectFromActiveLayerMask(event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace');
+                    void useEditorStore.getState().selectFromActiveLayerMask(event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace');
                     return;
                   }
                   if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');

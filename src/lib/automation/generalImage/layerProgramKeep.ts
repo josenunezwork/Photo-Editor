@@ -6,7 +6,7 @@ import {
   type GeneralImageRetainedFrame,
   type GeneralImageFrameKeep,
 } from './framing';
-import { generalImageFrameExtensionMask, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { generalImageFrameExtensionMask, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
 import {
   applyNativeRetainedAdjustment,
@@ -109,7 +109,9 @@ export function buildLayerProgramOperationRaster(
         if (!adj.mask?.some(value => value !== 0)) continue;
         programSteps.push(Object.freeze({ kind: 'adjust', adjustment: adj }));
         const frame = section === 'pre' ? execution.reframeFrame : null;
-        const mask = frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
+        const mask = frame?.crop
+          ? warpGeneralImageFrameMaskOnto(adj.mask, frame.crop.transform, adj.maskSize, frame.transform.output)
+          : frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
         if (mask.some(value => value !== 0)) {
           adjustments.push(Object.freeze({ ...adj, mask, maskSize: frame?.transform.output ?? adj.maskSize }));
         }
@@ -180,7 +182,7 @@ export function layerProgramKeepRegion(execution: LayerProgramExecutionResult, s
     }
   }
   if (frame) {
-    const original = unwarpGeneralImageFrameMask(postAlpha, frame.transform);
+    const original = unwarpRetainedFrameMask(postAlpha, frame);
     for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, original[index]!);
   }
   return alpha;
@@ -247,7 +249,7 @@ function* renderPublication(
     if (!retainedLayerUpscale(frame)) return renderRetainedOperationFrame(raster, framedSize, frame);
     return yield { raster, output: framedSize, frame };
   }
-  const retainedTransform = frame && framedSize ? retainedExpansionTransform(frame, source, framedSize) : null;
+  const retainedTransform = frame && framedSize ? retainedFrameTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) =>
     retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(mask, retainedTransform, source, framedSize) : mask;
   const hasExteriorPatch = steps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
