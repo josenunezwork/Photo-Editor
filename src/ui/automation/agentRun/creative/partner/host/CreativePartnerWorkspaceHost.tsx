@@ -72,9 +72,11 @@ import { AskAreaCanvasOverlay } from '@/ui/automation/agentRun/creative/partner/
 import {
   cancelAskAreaPendingRequest,
   clearAskMarkedArea,
+  isAskMarkedArea,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
   getAskAreaRawState,
+  useActiveAskArea,
   isEngineAskAreaRequest,
   useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -1386,6 +1388,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             photoStatistics: live.peekPhotoStatistics?.() ?? null,
             assignmentId: currentLiveView.assignmentId,
             earlierKeep: readEarlierKeep(),
+            markedArea: isAskMarkedArea(resolveActiveAskArea(requestedDocument)),
           })
         : { kind: 'admit-first' as const };
       if (fast.kind === 'instant-unserved' && requestedDocument && fast.refusal !== null && fast.brief.clauses.length === 1) {
@@ -1447,7 +1450,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           void live.subjectBackground?.warmWorking?.();
         }
         void admitSource(request.text).then(admitted => {
-          const markRemoval = readMarkRemovalRequest(request.text);
+          const markRemoval = readMarkRemovalRequest(request.text, { markedArea: isAskMarkedArea(resolveActiveAskArea(requestedDocument)) });
           if (!initialRequest.settle(request, sessionRef.current, (admitted || markRemoval !== null)
             && useEditorStore.getState().document === requestedDocument)) {
             dropInitialPreview();
@@ -1531,7 +1534,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || readPerspectiveStraightenRequest(text) !== null)
       || autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || readSubjectCorrectionV1(text) !== null
-      || readMarkRemovalRequest(text)?.supported === true
+      || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(activeArea) })?.supported === true
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
       || (keptUndo.available && splitKeepUndoPrefix(text) !== null)
@@ -1950,12 +1953,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
-  // Recompute on-device routing only when the draft words, photo or statistics change, never on unrelated renders.
+  const hasMarkedAskArea = isAskMarkedArea(useActiveAskArea(currentDocumentRevision));
+  // Area changes can give removal requests a target even when the draft words stay the same.
   const engineWordsPending = useMemo(
     () => generalImageTasksAvailable && draft.text.trim().length > 0
-      && !readMarkRemovalRequest(draft.text) && !onDeviceServes(draft.text),
+      && !readMarkRemovalRequest(draft.text, { markedArea: hasMarkedAskArea }) && !onDeviceServes(draft.text),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
-    [currentDocumentId, draft.text, measuredStatistics],
+    [currentDocumentId, draft.text, measuredStatistics, hasMarkedAskArea],
   );
   const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
   const engineOffered = generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && (engineSetup !== null || engineOffer !== null);

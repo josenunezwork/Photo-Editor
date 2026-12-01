@@ -603,8 +603,15 @@ GIMP path: `GimpCurve` → `gimp_curve_map_pixels` (`app/core/gimpcurve-map.c`),
 
 **Spline → LUT.** Each channel's smooth curve is precomputed into a sample LUT, **default 256 samples**
 (`GIMP_CURVE_SMOOTH`). GIMP 2.10/3.0 build the smooth curve with a **piecewise cubic Bézier** between control points
-(`gimp_curve_plot`): inner control points at thirds in x (`x1=⅔x0+⅓x3`, `x2=⅓x0+⅔x3`), y via standard cubic Bézier
-`y=y0(1-t)³+3y1(1-t)²t+3y2(1-t)t²+y3t³`, endpoint tangents parallel to the line through the opposite neighbor.
+(`gimp_curve_plot`). The inner control points are at thirds in x (`x1=⅔x0+⅓x3`, `x2=⅓x0+⅔x3`). Evaluate
+`y=y0(1-t)³+3y1(1-t)²t+3y2(1-t)t²+y3t³` with the following handle heights.
+
+- A left neighbor sets the left tangent parallel to the line from that neighbor to the right endpoint.
+  A right neighbor sets the right tangent parallel to the line from the left endpoint to that neighbor.
+- With only a right neighbor, calculate `y2` from the right tangent, then set `y1=y0+(y2-y0)/2`.
+  With only a left neighbor, calculate `y1` from the left tangent, then set `y2=y3+(y1-y3)/2`.
+- With neither neighbor, set `y1=y0+(y3-y0)/3` and `y2=y0+2(y3-y0)/3` for a straight line.
+
 `GIMP_CURVE_FREE` stores the LUT directly (no interpolation).
 
 **LUT lookup** (per channel `v ∈ 0..1`):

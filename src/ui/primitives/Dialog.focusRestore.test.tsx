@@ -13,7 +13,7 @@
 // frame after close, falling back to the canvas workspace when the opener has
 // unmounted. Both halves are pinned here, and the third case proves the 46
 // `<Dialog>` hosts and 18 `<ConfirmDialog>` hosts inherit it from one place.
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -133,6 +133,38 @@ describe('Dialog focus restore', () => {
     view.rerender(<Host open={false} />);
     await settle();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }));
+  });
+
+  it.each([false, true])('resolves the completion target after the dialog exits (focus claimed: %s)', async (claimed) => {
+    let connectedAtResolution: boolean | undefined;
+    let surface: HTMLElement;
+    const returnFocusTarget = vi.fn(() => {
+      connectedAtResolution = surface.isConnected;
+      return screen.getByRole('heading', { name: 'Review Results' });
+    });
+    function Host({ open }: { open: boolean }) {
+      return <TooltipProvider>
+        <button type="button">Open Review</button>
+        <button type="button">Continue</button>
+        <h3 tabIndex={-1}>Review Results</h3>
+        <Dialog open={open} onOpenChange={() => {}} returnFocusTarget={returnFocusTarget} showCloseButton={false} title="Review">
+          <p>Review the photos.</p>
+        </Dialog>
+      </TooltipProvider>;
+    }
+    const view = render(<Host open={false} />);
+    screen.getByRole('button', { name: 'Open Review' }).focus();
+    view.rerender(<Host open />);
+    surface = screen.getByRole('dialog', { name: 'Review' });
+    expect(document.activeElement).toBe(surface);
+    expect(returnFocusTarget).not.toHaveBeenCalled();
+
+    view.rerender(<Host open={false} />);
+    const next = screen.getByRole('button', { name: 'Continue' });
+    if (claimed) next.focus();
+    await waitFor(() => expect(returnFocusTarget).toHaveBeenCalledOnce());
+    expect(connectedAtResolution).toBe(false);
+    expect(document.activeElement).toBe(claimed ? next : screen.getByRole('heading', { name: 'Review Results' }));
   });
 
   it('lands on the canvas workspace when the opener has unmounted', async () => {

@@ -106,7 +106,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
         <p id={`${id}-keep-reason`} className={partial || reason !== null && !checking && !pending ? 'text-[11px] leading-4 text-secondary' : 'sr-only'}>
           {partial && canKeep ? ASK_COPY.keepPartialDetail : reason}</p>
       </> : decision?.kind === 'clarification' || decision?.kind === 'constraint' ? clarification ?? <>
-        <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.clarification(view.brief?.originalText ?? '')}</p>
+        <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.clarification(view.brief?.originalText ?? '', view.currentDraft !== null)}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={onReply}>{ASK_COPY.writeReply}</button>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={onUseCurrentPhoto} disabled={!view.actions['dismiss-preview'].enabled}>{ASK_COPY.discardQuestionedDraft}</button>
       </> : <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.decisionUnavailable}</p>}

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale, saveLastExportPreset, saveQuickExportPreset } from './quickPresets';
+import {
+  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale,
+  saveLastExportPreset, saveQuickExportPreset,
+} from './quickPresets';
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); vi.restoreAllMocks(); });
 describe('quick export presets', () => {
@@ -10,6 +13,11 @@ describe('quick export presets', () => {
     expect(quickExportScale(QUICK_EXPORT_PRESETS[1]!, 4000, 6000)).toBe(2000 / 6000);
     expect(quickExportScale(QUICK_EXPORT_PRESETS[2]!, 6000, 4000)).toBe(1);
   });
+  it('fits photos within the Web limit while retaining the Shop square scale', () => {
+    expect(quickExportScale(QUICK_EXPORT_PRESETS[0]!, 525, 639)).toBe(1);
+    expect(quickExportScale(QUICK_EXPORT_PRESETS[0]!, 2048, 1024)).toBe(1);
+    expect(quickExportScale(QUICK_EXPORT_PRESETS[1]!, 525, 639)).toBe(2000 / 639);
+  });
   it('keeps edits and last successful export separately in local storage', () => {
     const edited = { ...QUICK_EXPORT_PRESETS[0]!, quality: .73, size: { kind: 'long-edge', pixels: 1600 } as const };
     expect(saveQuickExportPreset(edited)).toBe(true);
@@ -17,6 +25,23 @@ describe('quick export presets', () => {
     expect(loadLastExportPreset()).toBeNull();
     saveLastExportPreset(edited);
     expect(loadLastExportPreset()).toEqual(edited);
+  });
+  it('loads a legacy override without its authored metadata and uses the effective opaque matte', () => {
+    const original = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!;
+    localStorage.setItem('gimpshop:export-quick-presets:v1', JSON.stringify([{
+      ...original, format: 'jpeg', metadata: { author: 'Earlier photo author' },
+    }]));
+
+    const loaded = loadQuickExportPresets().find((preset) => preset.id === original.id);
+    expect(loaded).toEqual({ ...original, format: 'jpeg', background: 'white' });
+  });
+
+  it.each([.5, 1.25])('round-trips a deliberate %s scale without rebasing it to pixels', (value) => {
+    const preset = { ...QUICK_EXPORT_PRESETS[0]!, size: { kind: 'scale', value } as const };
+    expect(saveQuickExportPreset(preset)).toBe(true);
+    expect(saveLastExportPreset(preset)).toBe(true);
+    expect(quickExportScale(loadQuickExportPresets()[0]!, 800, 528)).toBe(value);
+    expect(quickExportScale(loadLastExportPreset()!, 320, 320)).toBe(value);
   });
   it('persists reusable settings and remembers authored values only for the exporting document', () => {
     const settings = { ...QUICK_EXPORT_PRESETS[2]!, metadataPolicy: 'keep' as const };
@@ -46,6 +71,7 @@ describe('quick export presets', () => {
     localStorage.setItem('gimpshop:export-quick-presets:v1', '{');
     expect(loadQuickExportPresets()).toEqual(QUICK_EXPORT_PRESETS);
     expect(saveQuickExportPreset({ ...QUICK_EXPORT_PRESETS[0]!, size: { kind: 'square', pixels: Infinity } })).toBe(false);
+    expect(saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[0]!, size: { kind: 'scale', value: 9 } })).toBe(false);
     localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({ ...QUICK_EXPORT_PRESETS[0], quality: 9 }));
     expect(loadLastExportPreset()).toBeNull();
   });

@@ -115,7 +115,7 @@ it('prepares a mark removal on the device when the model route is selected', asy
   expect(f.session.client.dispatch({ type: 'submit', text: 'remove the watermark', context: f.session.client.getView().inputContext }).code).toBe('accepted');
   await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
-    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal));
+    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal), null);
   expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ kind: 'mark-removal' });
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
 });
@@ -130,7 +130,7 @@ it('drafts the named corner logo repair while preserving the rest of the locker 
   expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
   await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
-    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal));
+    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal), null);
   expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]);
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(before.document);
@@ -152,6 +152,41 @@ it('keeps a compound native draft available when a logo step requires a separate
   expect(f.session.client.getView().brief?.clauses).toContainEqual(expect.objectContaining({
     wording: 'Remove the small logo', support: 'unsupported',
   }));
+});
+
+it.each(['Remove this text', 'Remove this', 'Remove this and keep everything else unchanged'])('prepares a brushed removal locally for “%s”', async text => {
+  const f = fixture(20, 10);
+  const prepare = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['prepareMarkRemoval']>>(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  f.session.provider.setRoute('model');
+  await f.session.admitSource(f.document);
+  const { id, revision, width, height } = f.document;
+  const mask = new Float32Array(width * height);
+  mask.fill(1, 43, 49);
+  setAskMarkedArea({ documentId: id, revision, width, height }, mask);
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ origin: 'local' }), expect.objectContaining({ supported: true }),
+    expect.any(AbortSignal), Uint8Array.from(mask, value => value * 255),
+  );
+  expect(f.session.client.getView().currentDraft?.graph.regions).toEqual([]);
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+});
+
+it('withdraws an in-flight brushed repair when the marked area is cleared', async () => {
+  const f = fixture(20, 10);
+  f.adapter.prepareMarkRemoval = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['prepareMarkRemoval']>>(
+    async () => { clearAskMarkedArea(f.document); return true; },
+  );
+  await f.session.admitSource(f.document);
+  const { id, revision, width, height } = f.document;
+  const mask = new Float32Array(width * height).fill(1, 43, 49);
+  setAskMarkedArea({ documentId: id, revision, width, height }, mask);
+  expect(f.session.client.dispatch({ type: 'submit', text: 'Remove this', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('stale-region'));
+  expect(f.adapter.prepareMarkRemoval).toHaveBeenCalledOnce();
+  expect(f.adapter.native.prepare).not.toHaveBeenCalled();
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
@@ -364,7 +399,9 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(admitted.alpha8[15 * width + 24]).toBe(0);
     expect(admitted.alpha8[3 * width + 4]).toBe(0);
     const keepAlpha = await admitted.forKeep?.(new AbortController().signal) ?? admitted.alpha8;
-    expect(keepAlpha[15 * width + 24]).toBe(0);
+    for (const mask of [admitted.alpha8, keepAlpha]) {
+      expect(mask.filter((coverage, i) => coverage !== 0 && (handle(i) || detachedMark(i)))).toHaveLength(0);
+    }
     const view = f.session.client.getView();
     expect(view.currentDraft?.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
@@ -381,6 +418,34 @@ describe('source-bound subject proposals through the canvas host', () => {
     } else {
       expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
       expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+      const initialOperation = view.currentDraft?.graph.operations[0];
+      for (const followUp of ['a deeper, more saturated forest green', 'a lighter forest green']) {
+        const current = f.session.client.getView();
+        const context = current.inputContext;
+        if (!context) throw new Error('A checked recolour draft must admit steering.');
+        expect(f.session.client.dispatch({ type: 'steer', text: followUp, context }).code).toBe('accepted');
+        await vi.waitFor(() => {
+          const steered = f.session.client.getView();
+          expect(steered.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(followUp) });
+          expect(steered.publicationReview).not.toBeNull();
+          expect(steered.currentDraft?.graph.regions).toEqual(view.currentDraft?.graph.regions);
+          expect(steered.currentDraft?.graph.operations).toEqual([expect.objectContaining({
+            kind: 'color-range', instanceId: initialOperation?.instanceId, scope: initialOperation?.scope,
+          })]);
+          expect(steered.currentDraft?.graph.operations[0]).not.toEqual(initialOperation);
+        });
+      }
+      const revisedDraft = f.session.client.getView();
+      if (!revisedDraft.inputContext) throw new Error('A checked recolour draft must admit steering.');
+      const changedMark = Float32Array.from(alpha, (_, i) => detachedMark(i) || (inSubject(i) && i % width < 19) ? 1 : 0);
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, changedMark);
+      expect(f.session.client.dispatch({
+        type: 'steer', text: 'a deeper forest green', context: revisedDraft.inputContext,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses).toContainEqual(
+        expect.objectContaining({ wording: 'a deeper forest green', support: 'needs-target' }),
+      ));
+      expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(1);
     }
     expect(f.adapter.keep).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -1531,6 +1596,37 @@ it('keeps light studio backgrounds outside every local look, steers once, and ex
   expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
   expect(f.adapter.keep).not.toHaveBeenCalled();
   expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+it('keeps a white catalogue backdrop out of a warm look when the product legs and a caption badge run into the border', async () => {
+  const size = 64, f = fixture(size, size);
+  const data = new Uint8Array(size * size * 4).fill(255);
+  const paint = (x0: number, y0: number, x1: number, y1: number, rgb: readonly number[]) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set([...rgb, 255], (y * size + x) * 4);
+  };
+  paint(20, 2, 45, 54, [12, 97, 135]);
+  for (const x of [21, 30, 38, 43]) paint(x, 54, x + 2, size, [10, 60, 90]);
+  paint(48, 56, 63, 61, [20, 40, 110]);
+  for (let x = 48; x < 63; x += 2) paint(x, 62, x + 1, 63, [60, 60, 60]);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: size, height: size, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+  let capability: SubjectBackgroundCapabilityV1 | undefined;
+  vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+    expect(alpha8[0]).toBe(0); expect(alpha8[30 * size + 32]).toBe(255); expect(alpha8[(size - 1) * size + 22]).toBe(255);
+    const region = { regionId: 'catalogue-subject', acceptanceId: 'catalogue-acceptance', source: attempt.source,
+      referenceBranchId: 'catalogue-source', referenceFrameId: 'catalogue-frame', width: size, height: size,
+      mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(size, size, alpha8)!,
+      provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+    capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+    return { code: 'accepted', region, capability: capability! };
+  });
+  f.adapter.getSubjectBackgroundCapability = () => capability;
+  await f.session.admitSource(f.document);
+  f.session.client.dispatch({ type: 'submit', text: 'make it warmer', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  const graph = f.session.client.getView().currentDraft!.graph;
+  expect(graph.operations.map(op => op.kind)).toContain('temperature');
+  expect(graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === 'catalogue-subject')).toBe(true);
+  expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
 });
 
 it('leaves an entirely white photo alone when there is no subject for a look to grade', async () => {

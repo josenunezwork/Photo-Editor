@@ -1575,6 +1575,7 @@ describe('selection commands that can legitimately find nothing', () => {
   const original = {
     selectFromActiveLayerMask: useEditorStore.getState().selectFromActiveLayerMask,
     selectLuminosity: useEditorStore.getState().selectLuminosity,
+    alphaToSelection: useEditorStore.getState().alphaToSelection,
   };
 
   afterEach(() => {
@@ -1582,7 +1583,7 @@ describe('selection commands that can legitimately find nothing', () => {
   });
 
   function renderWithResult(
-    result: ReturnType<typeof useEditorStore.getState>['selectLuminosity'] extends () => infer R ? R : never,
+    result: Awaited<ReturnType<ReturnType<typeof useEditorStore.getState>['selectLuminosity']>>,
   ): ReturnType<typeof vi.fn> {
     const showToast = vi.fn();
     canvasActionsMock.current = { showToast };
@@ -1600,7 +1601,8 @@ describe('selection commands that can legitimately find nothing', () => {
       experienceMode: 'pro',
       hubOpen: false,
       selectFromActiveLayerMask: async () => result,
-      selectLuminosity: () => result,
+      selectLuminosity: async () => result,
+      alphaToSelection: async () => result,
     });
     render(<MenuBar />);
 
@@ -1647,18 +1649,21 @@ describe('selection commands that can legitimately find nothing', () => {
 
     await runSelectCommand('Mask to Selection');
     await runSelectCommand('Luminosity');
+    await runSelectCommand('Alpha to Selection');
 
     expect(showToast.mock.calls).toEqual([
       [MENU_BAR_SELECTION_COPY.maskUnavailable, 'error'],
       [MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error'],
+      [MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error'],
     ]);
   });
 
-  it('says nothing at all when the selection was actually built', async () => {
-    const showToast = renderWithResult('applied');
+  it.each(['applied', 'superseded'] as const)('stays quiet when the result is %s', async (result) => {
+    const showToast = renderWithResult(result);
 
     await runSelectCommand('Mask to Selection');
     await runSelectCommand('Luminosity');
+    await runSelectCommand('Alpha to Selection');
 
     expect(showToast).not.toHaveBeenCalled();
   });

@@ -529,6 +529,42 @@ describe('Project Detail notes recovery', () => {
 });
 
 describe('Project Detail confirmation recovery', () => {
+  it('focuses removal results when the busy confirmation has focused the dialog surface', async () => {
+    const copy = PROJECT_DOCUMENT_SELECTION_COPY;
+    const shown = project();
+    const remaining = project(shown.id, []);
+    let finishRemoval!: () => void;
+    const pendingRemoval = new Promise<void>(resolve => { finishRemoval = resolve; });
+    const remove = vi.fn(async () => {
+      await pendingRemoval;
+      useLibraryStore.setState({ projects: [remaining] });
+      return { status: 'changed' as const, project: remaining };
+    });
+    useLibraryStore.setState({ projects: [shown], removeDocumentFromProject: remove });
+    writeProjectGridView(shown.id, { selected: ['ref-1'], selectionMode: false });
+    const user = userEvent.setup();
+    render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><RoutedProjectDetail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
+
+    await user.click(screen.getByRole('button', { name: copy.actions }));
+    await user.click(await screen.findByRole('menuitem', { name: copy.remove }));
+    const dialog = await screen.findByRole('alertdialog', { name: copy.removeOneTitle });
+    const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: copy.removeOneTitle });
+    await user.click(confirm);
+    await waitFor(() => expect(confirm.disabled).toBe(true));
+    // Chromium parks focus here when the focused confirm button becomes disabled.
+    dialog.focus();
+    expect(document.activeElement).toBe(dialog);
+    await act(async () => { finishRemoval(); });
+
+    const heading = await screen.findByRole('heading', { name: copy.results });
+    expect(screen.queryByRole('button', { name: copy.actions })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: copy.dismiss }));
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }));
+  });
+
   it('retains the exact document after rejected removal and retries it once', async () => {
     const remove = vi.fn().mockRejectedValueOnce(new Error('Removal write failed.')).mockResolvedValueOnce({ status: 'changed', project: project() });
     useLibraryStore.setState({ removeDocumentFromProject: remove });

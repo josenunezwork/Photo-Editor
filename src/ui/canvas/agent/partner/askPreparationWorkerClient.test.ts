@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { prepareSubjectRecolor, readSubjectRecolor } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
@@ -36,6 +37,31 @@ function createLoopbackWorker(): AskPreparationWorkerLike {
 }
 
 describe('askPreparationWorkerClient', () => {
+  it('transfers the marked area and returns the bounded repair from the worker', async () => {
+    const width = 160, height = 120;
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    const markedArea = new Uint8Array(width * height);
+    for (let y = 20; y < 100; y++) {
+      for (let x = 62; x < 140; x++) rgba.set([84, 99, 77, 255], (y * width + x) * 4);
+    }
+    for (let y = 49; y < 55; y++) {
+      for (let x = 10; x < 18; x++) rgba.set([128, 128, 128, 255], (y * width + x) * 4);
+    }
+    for (let y = 44; y < 60; y++) markedArea.fill(255, y * width + 5, y * width + 23);
+    const source = { width, height, rgba };
+    const request = readMarkRemovalRequest('Remove this', { markedArea: true })!;
+    const signal = new AbortController().signal;
+    const worker = createLoopbackWorker();
+    const post = vi.spyOn(worker, 'postMessage');
+    const client = createAskPreparationWorkerClient(() => worker);
+    const patch = await client.prepareMarkRemoval(source, request, signal, markedArea);
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'mark-removal', markedArea }), [rgba.buffer, markedArea.buffer],
+    );
+    expect(patch).toMatchObject({ x: 8, y: 47, width: 12, height: 10 });
+    expect(await client.prepareMarkRemoval(source, request, signal, new Uint8Array(1))).toBeNull();
+  });
+
   it('prepares the exact recolor operation and mask off the interaction thread', async () => {
     const width = 64, height = 48;
     const alpha8 = Uint8Array.from({ length: width * height }, (_, i) => i % width < 32 ? 255 : 0);

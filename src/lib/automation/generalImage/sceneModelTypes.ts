@@ -1,7 +1,7 @@
 import type { NativeMarkRead } from './nativeMarkGrounding';
 import type { MatteWriteScope } from './layerProgramTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import type { PartAtlas, PartGridCell, PartGridIndex, PartId, PartQuery, PartRef } from './layerProgramTypes';
+import type { GroundedMarkTarget, PartAtlas, PartGridCell, PartGridIndex, PartId, PartQuery, PartRef } from './layerProgramTypes';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import type { GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
@@ -172,6 +172,7 @@ export interface ScenePart {
   readonly surface: SceneSurfaceDescriptor;
   readonly mask: ScenePartMaskHandle;
   readonly markCore?: Uint8Array;
+  readonly markTargets?: readonly GroundedMarkTarget[];
   readonly writeScope?: MatteWriteScope;
   readonly parentName?: ScenePartName;
   readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;

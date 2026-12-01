@@ -8,6 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { AskWorkspaceFrame } from '@/ui/automation/agentRun/creative/partner/AskWorkspaceFrame';
+import { Dialog } from '@/ui/primitives/Dialog';
 import { useGlobalKeymap } from './keymap';
 
 const initialEditor = useEditorStore.getState();
@@ -76,6 +77,28 @@ describe('document chords from Ask controls', () => {
     expect(redo).toHaveBeenCalledOnce();
     expect(setActiveTool).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(button);
+  });
+
+  it('gives an open operation dialog priority over shared Ask commands', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    const editor = (open: boolean) => <>
+      <Keymap />
+      <AskFrame />
+      <Dialog onOpenChange={vi.fn()} open={open} showCloseButton={false} title="Canvas Size">
+        <button type="button">Inside the dialog</button>
+      </Dialog>
+    </>;
+    const view = render(editor(false));
+    const button = screen.getByRole('button', { name: ASK_COPY.showPanels });
+
+    view.rerender(editor(true));
+    expect(fireEvent.keyDown(button, { key: 'z', metaKey: true })).toBe(true);
+    expect(undo).not.toHaveBeenCalled();
+
+    view.rerender(editor(false));
+    expect(fireEvent.keyDown(button, { key: 'z', metaKey: true })).toBe(false);
+    expect(undo).toHaveBeenCalledOnce();
   });
 
   it('leaves text, local controls, composition, and nested automation to their own handlers', () => {

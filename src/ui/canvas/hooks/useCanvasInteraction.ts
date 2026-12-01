@@ -50,7 +50,7 @@ import {
   guidePositionInBounds,
   snapLayerOffsetToGuides,
 } from '@/lib/shell/guides';
-import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
+import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
@@ -240,6 +240,7 @@ import {
 } from './gestureGeometry';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
+import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import type { StraightPaintGesturePort } from './useStraightPaintGesture';
@@ -2003,6 +2004,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
+    isCanvasPointerTarget: (target: EventTarget | null) => {
+      const container = containerRef.current;
+      return container !== null && isCanvasToolTarget({ target, currentTarget: container });
+    },
     getViewState: useEditorStore.getState,
     spacePressedRef,
     setSpacePanning,
@@ -2010,7 +2015,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
-  }), [interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
+  }), [containerRef, interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
   const canvasPointerCoordinatePorts = useMemo(() => ({
@@ -7019,7 +7024,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
+      // Keys on Hub tiles and panes reach this listener outside editable controls.
+      if (editorSurfaceKeysSuspended() || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }
       if (!event.isComposing && event.keyCode !== 229 && spacePressedRef.current) straightPaintGesture?.leave();

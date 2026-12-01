@@ -57,11 +57,19 @@ describe('Dialog escape and an active numeric draft', () => {
     fireEvent.change(input, { target: { value: '77' } });
     expect(input.value).toBe('77');
 
-    await user.keyboard('{Escape}');
+    const outsideKeyDown = vi.fn();
+    window.addEventListener('keydown', outsideKeyDown);
+    try {
+      await user.keyboard('{Escape}');
+    } finally {
+      window.removeEventListener('keydown', outsideKeyDown);
+    }
 
+    expect(outsideKeyDown).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Canvas Size' })).toBeTruthy();
     expect(input.value).toBe('1024');
+    expect(document.activeElement).toBe(input);
     expect(input.getAttribute('data-draft-active')).toBeNull();
 
     await user.keyboard('{Escape}');

@@ -3328,12 +3328,12 @@ export function MenuBar() {
               : 'Select a pixel layer before selecting its luminosity',
             // A fully dark or fully transparent layer yields no luma coverage;
             // the store refuses it rather than committing an empty selection.
-            onSelect: () => {
-              const result = selectLuminosity();
+            onSelect: async () => {
+              const result = await selectLuminosity();
 
               if (result === 'empty') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
-              } else if (result !== 'applied') {
+              } else if (result !== 'applied' && result !== 'superseded') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error');
               }
             },
@@ -3415,12 +3415,12 @@ export function MenuBar() {
             // The store reports why it could not build a selection; without this
             // an empty layer or a torn-down compositor would look like a menu
             // item that simply does nothing.
-            onSelect: () => {
-              const result = useEditorStore.getState().alphaToSelection();
+            onSelect: async () => {
+              const result = await useEditorStore.getState().alphaToSelection();
 
               if (result === 'empty') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
-              } else if (result !== 'applied') {
+              } else if (result !== 'applied' && result !== 'superseded') {
                 actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
               }
             },
@@ -4022,14 +4022,15 @@ export function MenuBar() {
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
-      const { saveLastExportPreset } = await import('@/lib/export/quickPresets');
+      const { quickExportSizeForTarget, saveLastExportPreset } = await import('@/lib/export/quickPresets');
+      const repeatLongEdge = scope === 'document' ? target.repeatLongEdge
+        : target.scale === 1 ? undefined : Math.max(target.width, target.height);
       saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
         quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
         fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
         scope, bitDepth: target.bitDepth,
         ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
-        size: target.squareSize !== undefined ? { kind: 'square', pixels: target.squareSize }
-          : target.scale === 1 ? { kind: 'full' } : { kind: 'long-edge', pixels: Math.max(target.width, target.height) } },
+        size: quickExportSizeForTarget({ ...target, repeatLongEdge }) },
       documentId !== undefined && target.metadata ? {
         documentId, replacementEpoch: sourceExpectation.replacementEpoch, values: target.metadata,
       } : undefined);
@@ -4130,7 +4131,7 @@ export function MenuBar() {
         suggestions={contextualSuggestions}
         visible={contextualActionBarVisible}
       />
-      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
+      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app" data-editor-menu-bar="true">
         <button
           aria-current={hubOpen ? 'page' : undefined}
           aria-disabled={hubOpen}

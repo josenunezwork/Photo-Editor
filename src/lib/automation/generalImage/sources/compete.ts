@@ -12,6 +12,7 @@ import type {
   CandidateRankerFn,
   CandidateRankSummary,
   DetailTransferMode,
+  GroundedMarkTarget,
   Layer,
   LayerIntent,
   PixelRect,
@@ -408,6 +409,7 @@ export interface RunLayerCompetitionInput {
   readonly recolorTarget?: RecolorTarget | null;
   readonly baseRaster: Raster;
   readonly matte: ResolvedMatte;
+  readonly groundedMarkTargets?: readonly GroundedMarkTarget[];
   readonly runSource: RunSourceFn;
   readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
@@ -513,6 +515,7 @@ async function competeStructuralFill(
   }
   const score = scoreLayerCandidate({
     kind: 'removal', before: baseRaster, after: raster, matte,
+    groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
     personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
   });
   if (!score.passedHardChecks) return;
@@ -583,6 +586,8 @@ export async function runLayerCompetition(
       before: input.baseRaster,
       after: raster,
       matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
+      groundedMarkTargets: input.groundedMarkTargets,
+      writeLimit: limit,
       targetRgb: recolorReviewTarget(proposal.source, swatch),
       targetLab,
       personMask: input.personMask,

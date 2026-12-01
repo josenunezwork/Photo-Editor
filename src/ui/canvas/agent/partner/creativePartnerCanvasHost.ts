@@ -15,14 +15,14 @@ import {
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
-import type { SubjectRecolorOperation } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import { readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
-import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
@@ -164,7 +164,6 @@ export const CREATIVE_PARTNER_BEFORE_IMAGE_MAX_EDGE_V1 = 4096;
 type NativeFrame = Readonly<{ attempt: CreativeAssignmentAttemptV1; frame: CreativeAssignmentFrameV1 }>;
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 
-
 // ── 2. Session State and Source Guards ───────────────────────────────────────
 
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
@@ -188,6 +187,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   let pendingSubjectCorrection: { readonly text: string; readonly previousMark: Float32Array | null } | null = null;
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
+  const subjectRecolors = new Map<string, SubjectRecolorRequest>();
   const inferredBackdropAcceptanceIds = new Set<string>();
   let cropBounds: Readonly<{ key: string; bounds: CreativeAssignmentSubjectBoundsV1 | null }> | null = null;
   let cropAlternative: Readonly<{ key: string; frameInstanceId: string; crop: CropOperationValueV1 }> | null = null;
@@ -632,7 +632,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const baseGraph = keptGraph()?.draft.graph ?? null;
       const liveDoc = bound?.document ?? read()?.document ?? null;
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
-      const hasMarkedAskArea = activeAskArea !== null && activeAskArea.source === 'ask' && activeAskArea.featheredMask !== null;
+      const hasMarkedAskArea = activeAskArea !== null && isAskMarkedArea(activeAskArea);
       const shopOperation = request.attempt.origin === 'local' ? readCreativeAssignmentShopOperationV1(request.text, request) : null;
       if (shopOperation) {
         if (shopOperation.kind === 'invalid-product-frame') {
@@ -664,25 +664,29 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const correctedWording = subjectCorrection?.replacement ?? priorBackgroundWording;
       const subjectRequest = correctedWording ? { ...request, text: correctedWording } : request;
       let targets = readSubjectBackgroundRequest(subjectRequest.text, request.attempt.origin, request.attempt.source);
+      const palette = !targets && request.attempt.origin === 'local' && stepOffset === undefined && request.currentDraft
+        ? readSubjectRecolorFollowUp(request.text) : null;
+      let recolorRevision: { request: SubjectRecolorRequest; region: CreativeAssignmentRegionV1 } | null = null;
+      if (palette) {
+        const draft = request.currentDraft!;
+        const regions = request.graph.regions.filter(region => subjectRecolors.has(region.acceptanceId)
+          && draft.graph.regions.some(previous => previous.acceptanceId === region.acceptanceId)
+          && request.graph.operations.some(op => op.kind === 'color-range' && op.scope.kind === 'region'
+            && op.scope.regionId === region.regionId));
+        if (regions.length > 1) return refused('needs-clarification');
+        const region = regions[0];
+        if (region) {
+          const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette };
+          recolorRevision = { request: recolor, region };
+          targets = [{ target: 'subject', operations: [], recolor }];
+        }
+      }
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
       const namesMaskedTarget = correctedWording !== null || targets?.some(target => target.recolor
         || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
           && !/\bthem\b/iu.test(request.text));
       if (hasMarkedAskArea && !namesMaskedTarget && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
-      const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text) : null;
-      if (markRemoval) {
-        // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
-        if (stepOffset !== undefined) return refused('unsupported');
-        const adapter = native;
-        const markRemovalReady = request.scope.kind === 'whole-photo' && !hasMarkedAskArea
-          && request.graph.operations.length === 0 && request.graph.regions.length === 0 && !request.graph.protection
-          && !!(await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal));
-        if (signal.aborted) return refused('cancelled');
-        if (adapter !== native || !environmentCurrent()) return refused('stale-source');
-        if (!markRemovalReady) return refused('unsupported');
-        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady });
-      }
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
         if (!activeArea?.hasArea || !activeArea.featheredMask || activeArea.featheredMask.length !== width * height) return null;
@@ -696,6 +700,23 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         return hasEditable && hasProtected ? out : null;
       };
+      const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text, { markedArea: hasMarkedAskArea }) : null;
+      if (markRemoval) {
+        // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
+        if (stepOffset !== undefined) return refused('unsupported');
+        const adapter = native;
+        // The marked area says where the mark is, so the repair is built inside it instead of searching the photo
+        // for a single detached mark. The patch's own guards still refuse a non-plain backdrop or the product.
+        const markedArea = hasMarkedAskArea ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
+        const markRemovalReady = request.scope.kind === 'whole-photo' && (!hasMarkedAskArea || markedArea !== null)
+          && request.graph.operations.length === 0 && request.graph.regions.length === 0 && !request.graph.protection
+          && !!(await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea));
+        if (signal.aborted) return refused('cancelled');
+        if (adapter !== native || !environmentCurrent()) return refused('stale-source');
+        if (markedArea && resolveActiveAskArea(liveDoc).featheredMask !== activeAskArea?.featheredMask) return refused('stale-region');
+        if (!markRemovalReady) return refused('unsupported');
+        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady, markRemovalInMarkedArea: markedArea !== null });
+      }
       const needsAreaInterpretation = () => {
         const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
         const consolidated = consolidateCreativeAssignmentClausesV1({
@@ -1063,7 +1084,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             if (!prepared) return refused('unsupported');
-            let region = request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === prepared.digest);
+            // Revisions keep the published scope of the draft even if a mark or detected matte has moved.
+            if (recolorRevision && prepared.digest !== recolorRevision.region.maskDigest) return needsAreaInterpretation();
+            let region = recolorRevision?.region
+              ?? request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === prepared.digest);
             if (!region) {
               const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt,
                 target: 'subject', alpha8: prepared.alpha8, precomputed: {
@@ -1072,6 +1096,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region;
             }
+            if (!recolorRevision) subjectRecolors.set(region.acceptanceId, target.recolor);
             bindings.push({ target: 'subject', region, recolorOperation: prepared.operation });
             continue;
           }
@@ -1141,6 +1166,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
           studioLightBackground,
           nearWhiteBackground,
+          ...(recolorRevision ? { recolorRevision: recolorRevision.request } : {}),
           ...(supersededBackgroundRegionIds.size > 0 ? { supersededBackgroundRegionIds } : {}),
         }, bindings);
       } else if (!interpreted) {
@@ -1353,7 +1379,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const correction = request.attempt.origin === 'local' ? readSubjectCorrectionV1(request.text) : null;
       const correctsBackground = correction && (correction.replacement
         ?? correctedBackgroundWordingV1(request.brief, request.graph, request.attempt.source));
-      const compound = request.attempt.origin === 'local' && !correctsBackground
+      const markedRemoval = request.attempt.origin === 'local'
+        && isAskMarkedArea(resolveActiveAskArea(bound?.document ?? read()?.document ?? null))
+        && readMarkRemovalRequest(request.text, { markedArea: true })?.supported;
+      const compound = request.attempt.origin === 'local' && !correctsBackground && !markedRemoval
         && !readCreativeAssignmentShopOperationV1(request.text, request)
         && !readSubjectBackgroundRequest(request.text, 'local', request.attempt.source)
         ? readCreativeAssignmentCompoundStepsV1(request.text, request.attempt.source) : null;
@@ -1475,10 +1504,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null,
     stages: provider.composition.stages, coverage: provider.composition.coverage,
     restoreLocalDraft: stages.showRetained,
-    getOrigin: (text, graph) => readMarkRemovalRequest(text) || graph.operations.some(op => op.kind === 'mark-removal')
+    getOrigin: (text, graph) => readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(resolveActiveAskArea(bound?.document ?? read()?.document ?? null)) })
+      || graph.operations.some(op => op.kind === 'mark-removal')
       ? 'local' : provider.composition.getOrigin(),
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
-    targetForSubjectBackgroundRegion: region => [...subjectBackgroundRegions].find(([, binding]) =>
+    targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId) ? 'subject' : [...subjectBackgroundRegions].find(([, binding]) =>
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
@@ -2092,7 +2122,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
-      subjectBackgroundRegions.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
+      subjectBackgroundRegions.clear(); subjectRecolors.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
       markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {
