@@ -32,6 +32,8 @@ export interface SubjectCutoutSource {
 }
 
 export interface ComputeSubjectCutoutOptions {
+  /** The native raster is the one being delivered, so it needs no GPU matte replay. */
+  readonly refineNativeEdge?: boolean;
   readonly retainRuntime?: boolean;
   readonly onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void;
   readonly onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
@@ -224,6 +226,8 @@ export async function computeSubjectCutout(
 
   const hasFace = faceGrid !== null;
   const sourceBuffer = { width: pixels.width, height: pixels.height, data: pixels.rgba };
+  const refine = (seed: Uint8Array, grid?: Parameters<typeof refineSubjectCutout>[2]) =>
+    refineSubjectCutout(pixels, seed, grid, options?.refineNativeEdge === true);
   const region = pixels.hint?.regionMask;
   const regionWidth = pixels.hint?.regionWidth ?? pixels.width;
   const regionHeight = pixels.hint?.regionHeight ?? pixels.height;
@@ -242,7 +246,7 @@ export async function computeSubjectCutout(
     if (hasFace) {
       const candidate = contrastSubjectCutout(sourceBuffer, alpha);
       if (candidate) {
-        const refined = refineSubjectCutout(pixels, candidate.alpha, candidate);
+        const refined = refine(candidate.alpha, candidate);
         const constrained = guided && pixels.hint ? constrainAlphaWithHint(refined, sourceBuffer, pixels.hint) : refined;
         if (constrained && maskSanity(constrained, pixels).sane) return withFace({ alpha: constrained, seedAlpha: constrained, method: 'contrast' }, validRegion && !pixels.hint?.point);
       }
@@ -265,7 +269,7 @@ export async function computeSubjectCutout(
       }
       const fallback = pixels.hint?.point ? contrastSubjectCutout(sourceBuffer, alpha) : null;
       if (fallback) {
-        const refined = refineSubjectCutout(pixels, fallback.alpha, fallback);
+        const refined = refine(fallback.alpha, fallback);
         const constrained = constrainAlphaWithHint(refined, sourceBuffer, pixels.hint!);
         if (constrained && maskSanity(constrained, pixels).sane) {
           return withFace({ alpha: constrained, seedAlpha: constrained, method: 'contrast' });
@@ -277,7 +281,7 @@ export async function computeSubjectCutout(
 
     const candidate = contrastSubjectCutout(sourceBuffer, alpha);
     if (candidate && !isBusySceneOrMultiObject(sourceBuffer, candidate)) {
-      const refined = refineSubjectCutout(pixels, candidate.alpha, candidate);
+      const refined = refine(candidate.alpha, candidate);
       signal.throwIfAborted();
       if (maskSanity(refined, pixels).sane) {
         return withFace({ alpha: refined, seedAlpha: refined, method: 'contrast' });
@@ -294,7 +298,7 @@ export async function computeSubjectCutout(
       return withFace({ alpha: busy.alpha, seedAlpha: busy.alpha, method: 'contrast' });
     }
     if (candidate) {
-      const refined = refineSubjectCutout(pixels, candidate.alpha, candidate);
+      const refined = refine(candidate.alpha, candidate);
       if (maskSanity(refined, pixels).sane) return withFace({ alpha: refined, seedAlpha: refined, method: 'contrast' });
     }
     if (unavailable) throw new Error('subject-cutout-unavailable');
@@ -305,7 +309,7 @@ export async function computeSubjectCutout(
 
   if (chosen.method === 'portrait') {
     let usedRegion = false;
-    const refined = refineSubjectCutout(pixels, chosen.alpha);
+    const refined = refine(chosen.alpha);
     let detailed = preserveAttachedCutoutParts(sourceBuffer, refined);
     const statistics = cutoutBorderStatistics(sourceBuffer);
     if (statistics) {
@@ -357,7 +361,7 @@ export async function computeSubjectCutout(
       const modelCov = modelOn / Math.max(1, detailed.length);
       if (modelCov < 0.36) {
         const candidate = contrastSubjectCutout(sourceBuffer, alpha);
-        const refined = candidate ? refineSubjectCutout(pixels, candidate.alpha, candidate) : null;
+        const refined = candidate ? refine(candidate.alpha, candidate) : null;
         const recovered = refined && maskSanity(refined, pixels).sane
           ? withFace({ alpha: refined, seedAlpha: refined, method: 'contrast' }) : null;
         if (recovered) {
