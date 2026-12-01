@@ -45,7 +45,9 @@ describe('menu effect presets', () => {
     expect(capture).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
-  it('previews without touching document or History, and applies the exact staged pixels as one command', () => {
+  it('previews a selected document and commits the staged effect as one witnessed command', () => {
+    useEditorStore.getState().selectAll();
+    useEditorStore.getState().clearHistory();
     const before = useEditorStore.getState();
     let audition = before.document!;
     const render = vi.fn((request: LookPresetPreviewRequest) => {
@@ -59,9 +61,18 @@ describe('menu effect presets', () => {
     expect(useEditorStore.getState().history).toBe(before.history);
     item.preview.hide();
     expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'hide' }));
-    item.onSelect();
+    const serialize = vi.spyOn(JSON, 'stringify');
+    try {
+      item.onSelect();
+      const serializedDocuments = serialize.mock.calls.filter(([value]) => value instanceof Float32Array
+        || (typeof value === 'object' && value !== null && 'layers' in value && 'selection' in value));
+      expect(serializedDocuments.length, 'JSON.stringify calls that received a document or pixel buffer').toBe(0);
+    } finally {
+      serialize.mockRestore();
+    }
     const after = useEditorStore.getState();
     expect(after.document!.layers).toEqual(audition.layers);
+    expect(after.document!.selection).toBe(before.document!.selection);
     expect(after.history.undoStack).toHaveLength(1);
     expect(after.document!.revision).toBe(before.document!.revision + 1);
     expect(after.history.undoStack[0]?.label).toBe('Add Film Grain');
@@ -69,7 +80,7 @@ describe('menu effect presets', () => {
     expect(readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.step).toMatchObject({ type: 'minted-effect-add', op: 'film-grain' });
     expect(fallback).not.toHaveBeenCalled();
     after.undo();
-    expect(useEditorStore.getState().document!.layers).toEqual(before.document!.layers);
+    expect(useEditorStore.getState().document).toBe(before.document);
   });
   it('keeps the ordinary click path when no preview has been prepared', () => {
     const fallback = vi.fn();
