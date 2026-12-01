@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "ff38c6b6229a958f3be63faa7f44fb71206a93f1",
+  "implementationCommit": "b8fa3a09a61a99b1ebf44974e5050b37ff29798e",
+  "reproductionCommit": "edb6cea3f",
+  "plannerReplay": {
+    "replySource": "Authored offline fixture",
+    "baselineFailures": 4,
+    "baselinePlannerCallsOnSupportedCompoundInputs": 0,
+    "branchPlannerCalls": 7,
+    "publishedOperationOrders": [
+      [
+        "perspective",
+        "exposure"
+      ],
+      [
+        "exposure",
+        "perspective"
+      ],
+      [
+        "perspective-crop"
+      ]
+    ],
+    "invalidInputRefusals": 4,
+    "zeroAllowanceRefusals": 1,
+    "invalidReplyRefusals": 3,
+    "standalonePreviewAndNativeDigestMatches": 2,
+    "blindPlannerPreviews": 0
+  },
+  "browser": {
+    "developmentPhoto": "S31",
+    "sourceJpegSha256": "b912470df1588520c7103a42a9c54a8d25c88fb405869aaba78de16986a70119",
+    "viewport": [
+      1440,
+      900
+    ],
+    "sourceSize": [
+      4032,
+      6048
+    ],
+    "keptSize": [
+      3634,
+      5451
+    ],
+    "sendToKeepAvailableMs": 5510,
+    "keepMs": 4104,
+    "plannerTurnsBeforeSend": 0,
+    "mockedPlannerTurns": 1,
+    "mockedCriticTurns": 1,
+    "historyAddedOnPreview": 0,
+    "historyAddedOnKeep": 1,
+    "restoredOriginalDocumentAndLayer": true,
+    "editableAdjustmentRetained": true,
+    "unimplementedLoopbackHelperEndpoints": [
+      "/v1/spend/allowance",
+      "/v1/sam/prewarm"
+    ],
+    "receiptSha256": "1fbbcaafb7dd2f0b7418ae7fd8a5583c3cf8afe94bbb417fb169776aa1b73d88",
+    "screenshotSha256": "01d58e6d4bd7297a6e314a3ce3ef46808862b87cad163de54ad75326ea83cdd2"
+  },
+  "landingIdentity": {
+    "removalControls": 94,
+    "plantedV1Controls": 52,
+    "nativeKeepControls": 1,
+    "removalControlsUsingCompoundPerspective": 0,
+    "unexpectedDifferences": 0,
+    "allowChanged": [],
+    "seconds": 365.5,
+    "receiptSha256": "0d995ad21c9da3b6ccb2c19bd762ac10d7c9e135d86d4f67aee7691cf87e1fbd"
+  },
+  "verification": {
+    "typecheck": "passed",
+    "conflictMarkers": 0,
+    "focusedFilesPassed": 4,
+    "focusedTestsPassed": 83,
+    "packingTestsPassed": 11,
+    "packingMinimumHeadroomCharacters": 1500,
+    "folderRun": {
+      "filesPassed": 391,
+      "filesFailed": 5,
+      "filesSkipped": 1,
+      "testsPassed": 4661,
+      "testsFailed": 6,
+      "testsSkipped": 6,
+      "testsTodo": 1,
+      "runtimeTestsPassed": 619,
+      "workerTestsPassed": 1937,
+      "workerTestsFailed": 2,
+      "libraryTestsPassed": 1899,
+      "libraryTestsFailed": 4,
+      "askHostTestsPassed": 206,
+      "logSha256": "fd652c3bffe41f437b479d4655e3d9c7a3e12d369471a7e757e7b4c8cf9fd19c"
+    },
+    "timingFailuresPassingOnIsolatedReruns": {
+      "branch": 6,
+      "main": 6
+    },
+    "scriptsTypecheckDiagnosticsAlsoObservedOnMain": [
+      "scripts/catalogueTone/run.ts:197 TS2339",
+      "scripts/generalImageWorker/service.layerSource.process.test.ts:832 TS2345",
+      "scripts/generalImageWorker/service.layerSource.process.test.ts:833 TS2345"
+    ]
+  },
+  "providerCalls": 0
+}

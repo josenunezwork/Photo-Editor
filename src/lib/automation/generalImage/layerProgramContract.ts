@@ -42,6 +42,7 @@ import {
   type OperationCorner,
 } from './operationRegistry';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
+import { isPerspectiveToneLayer, perspectiveProgramScopeAllowed, type PerspectiveCompoundRequest } from './perspectiveStraightenRequest';
 import {
   candidateRankResponseSchema,
   CANDIDATE_LABELS,
@@ -230,6 +231,7 @@ export interface LayerProgramWireScene {
   readonly toneReference?: true;
   readonly upscale: boolean;
   readonly perspective?: true;
+  readonly perspectiveCompound?: PerspectiveCompoundRequest;
   readonly hasUserMask?: true;
   readonly markRemoval?: true;
   readonly localSkills?: 'evaluation' | 'qualified';
@@ -779,7 +781,9 @@ export function parseReframeSpec(value: unknown): ReframeSpec | null {
     }
     case 'perspective': {
       const v = readExactDataRecord(value, { required: ['kind', 'width', 'height'] });
-      return v?.width === 0 && v.height === 0 ? Object.freeze({ kind: 'perspective', width: 0, height: 0 }) : null;
+      if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION)
+        || (v.width === 0) !== (v.height === 0)) return null;
+      return Object.freeze({ kind: 'perspective', width: v.width, height: v.height });
     }
     case 'upscale': {
       const v = readExactDataRecord(value, { required: ['kind', 'scale', 'width', 'height'] });
@@ -888,9 +892,8 @@ export function parseLayerProgram(value: unknown): LayerProgram | null {
   const pre = rawPre.map(item => parseLayer(item));
   const post = rawPost.map(item => parseLayer(item));
   const reframe = v.reframe === null ? null : parseReframeSpec(v.reframe);
-  if (pre.some(l => l === null) || post.some(l => l === null) || (v.reframe !== null && !reframe)
-    || (reframe?.kind === 'perspective' && (pre.length || post.length || queries.length))) return null;
-  return Object.freeze({
+  if (pre.some(l => l === null) || post.some(l => l === null) || (v.reframe !== null && !reframe)) return null;
+  const program = Object.freeze({
     programId: v.programId,
     sourceSha256: v.sourceSha256,
     steerEpoch: v.steerEpoch,
@@ -901,6 +904,7 @@ export function parseLayerProgram(value: unknown): LayerProgram | null {
     post: Object.freeze(post as Layer[]),
     attempts,
   });
+  return perspectiveProgramScopeAllowed(program) ? program : null;
 }
 
 /** Describe a rejected host program using field names and limits only. */
@@ -928,11 +932,43 @@ export function describeLayerProgramRejection(program: LayerProgram): string {
   return 'Invalid program metadata.';
 }
 
+function parsePerspectiveCompound(value: unknown): PerspectiveCompoundRequest | null {
+  if (!isExactDataRecord(value)) return null;
+  if (value.kind === 'tone') {
+    const tone = readExactDataRecord(value, { required: ['kind', 'position'] });
+    return tone?.position === 'pre' || tone?.position === 'post'
+      ? Object.freeze({ kind: 'tone', position: tone.position }) : null;
+  }
+  if (value.kind !== 'output-crop') return null;
+  const crop = readExactDataRecord(value, { required: ['kind', 'width', 'height'] });
+  const size = crop && parseSize({ width: crop.width, height: crop.height });
+  return size ? Object.freeze({ kind: 'output-crop', ...size }) : null;
+}
+
+function perspectivePlanAdmitted(
+  scene: LayerProgramWireScene,
+  reframe: ReframeSpec | null,
+  pre: readonly Layer[],
+  post: readonly Layer[],
+  queryCount: number,
+): boolean {
+  const compound = scene.perspectiveCompound;
+  if (reframe?.kind !== 'perspective') return !compound;
+  if (!scene.perspective || scene.hasUserMask || queryCount) return false;
+  if (compound?.kind === 'output-crop') {
+    return reframe.width === compound.width && reframe.height === compound.height && !pre.length && !post.length;
+  }
+  if (reframe.width || reframe.height) return false;
+  if (!compound) return !pre.length && !post.length;
+  const [tone, other] = compound.position === 'pre' ? [pre, post] : [post, pre];
+  return !other.length && tone.length > 0 && tone.every(isPerspectiveToneLayer);
+}
+
 function parseWireScene(value: unknown): LayerProgramWireScene | null {
   const v = readExactDataRecord(value, {
     required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale', 'parts'],
     optional: [
-      'hasUserMask', 'perspective', 'markRemoval', 'localSkills', 'localSkillSegmentation', 'semanticSegmentation', 'toneReference',
+      'hasUserMask', 'perspective', 'perspectiveCompound', 'markRemoval', 'localSkills', 'localSkillSegmentation', 'semanticSegmentation', 'toneReference',
       'inpaintDonorAvailable', 'inpaintLamaAvailable', 'generativeEditAvailable', 'qualifiedMethods',
     ],
   });
@@ -949,6 +985,8 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
   if (v.toneReference !== undefined && v.toneReference !== true) return null;
   if (v.hasUserMask !== undefined && v.hasUserMask !== true) return null;
   if (v.perspective !== undefined && v.perspective !== true) return null;
+  const perspectiveCompound = v.perspectiveCompound === undefined ? null : parsePerspectiveCompound(v.perspectiveCompound);
+  if (v.perspectiveCompound !== undefined && (!perspectiveCompound || !v.perspective || v.hasUserMask || v.logoReference)) return null;
   if (v.markRemoval !== undefined && v.markRemoval !== true) return null;
   if (v.localSkills !== undefined && v.localSkills !== 'evaluation' && v.localSkills !== 'qualified') return null;
   if (v.localSkillSegmentation !== undefined && v.localSkillSegmentation !== true) return null;
@@ -1006,6 +1044,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
     ...(v.toneReference ? { toneReference: true as const } : {}),
     upscale: v.upscale,
     ...(v.perspective ? { perspective: true as const } : {}),
+    ...(perspectiveCompound ? { perspectiveCompound } : {}),
     ...(v.hasUserMask ? { hasUserMask: true as const } : {}),
     ...(v.markRemoval ? { markRemoval: true as const } : {}),
     ...(v.localSkills ? { localSkills: v.localSkills } : {}),
@@ -1711,7 +1750,7 @@ export function generalImageLayerProgramReplyAllowed(
 
   if (reply.kind === 'layer-program-plan') {
     if (context.mode !== 'plan') return false;
-    if (reply.reframe?.kind === 'perspective' && (reply.pre.length || reply.post.length || reply.queries.length)) return false;
+    if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) return false;
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
     if (!validateQueries(reply.queries) || !postFrameSourcesAdmitted(reply.post, reply.reframe)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
@@ -1784,7 +1823,8 @@ export function generalImageLayerProgramReplyAllowed(
     if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
       || reply.upsertPre.some(isReferenceLookLayer))) return false;
     const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
-    if (effectiveReframe?.kind === 'perspective' && (allPreIds.size || effectivePost.length || reply.queries.length || baseProgram.queries.length)) return false;
+    const effectivePre = [...existingPre.filter(layer => !upsertPreIds.has(layer.id)), ...reply.upsertPre];
+    if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) return false;
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
@@ -2098,10 +2138,18 @@ function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EX
     },
   });
   if (scene.perspective && !scene.hasUserMask) {
+    const compound = scene.perspectiveCompound;
+    const width = compound?.kind === 'output-crop' ? compound.width : 0;
+    const height = compound?.kind === 'output-crop' ? compound.height : 0;
+    const description = compound?.kind === 'tone'
+      ? `Measure verticals on device and crop to original pixels. Put whole-photo tone adjustments in ${compound.position}; leave the other layer list and queries empty.`
+      : compound?.kind === 'output-crop'
+        ? 'Measure verticals on device and crop to the exact requested dimensions in one transform. Leave pre, post and queries empty.'
+        : 'For an explicit whole-photo keystone request, measure verticals on device and crop to original pixels. Leave pre, post and queries empty.';
     variants.push({
       type: 'object', additionalProperties: false, required: ['kind', 'width', 'height'],
-      description: 'For an explicit whole-photo keystone request, measure verticals on device and crop to original pixels. Leave pre, post and queries empty.',
-      properties: { kind: { type: 'string', enum: ['perspective'] }, width: { type: 'integer', enum: [0] }, height: { type: 'integer', enum: [0] } },
+      description,
+      properties: { kind: { type: 'string', enum: ['perspective'] }, width: { type: 'integer', enum: [width] }, height: { type: 'integer', enum: [height] } },
     });
   }
   if (scene.upscale) {

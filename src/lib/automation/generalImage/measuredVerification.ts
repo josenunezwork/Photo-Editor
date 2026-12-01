@@ -1098,7 +1098,7 @@ export function evaluateProgramMeasuredChecks(
       height: nativeSource.height + expansion.top + expansion.bottom,
     } : reframe.kind === 'upscale' ? expectedUpscaleSize(nativeSource, reframe, input.requestedOutputSize)
       : reframe.kind === 'crop' ? expectedCropSize(nativeSource, reframe, input.cropMarks)
-        : perspective ? input.requestedOutputSize : layerPhotoReframeSize(reframe, nativeSource);
+        : perspective ? (reframe.width > 0 ? reframe : input.requestedOutputSize) : layerPhotoReframeSize(reframe, nativeSource);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
