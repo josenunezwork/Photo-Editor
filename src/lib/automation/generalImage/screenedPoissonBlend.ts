@@ -2,6 +2,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { assertRgba } from '@/lib/marketplace/types';
 import type { Raster } from './layerProgramTypes';
 import type { PhotoPhysicsProfile } from './photoPhysicsProfile';
+import { applyContourColour, collectContourSample, type ContourSample } from './seamContourColour';
 
 // A positive screen pulls the correction toward zero away from the measured seam.
 const SCREEN = 0.015;
@@ -10,6 +11,7 @@ const INTERIOR_SCALE = 6;
 const QUANTIZATION_FLOOR = 2;
 const MIN_SEAM_COVERAGE = 0.25;
 const SMOOTH_EDGE = Math.exp(-1);
+const STRONG_BOUNDARY_WEIGHT = 16;
 const LINEAR = Float64Array.from({ length: 256 }, (_, byte) => srgbToLinearChannel(byte / 255));
 const LINEAR_MIDPOINT = Float64Array.from({ length: 255 }, (_, byte) => srgbToLinearChannel((byte + 0.5) / 255));
 
@@ -27,7 +29,15 @@ export interface ScreenedPoissonBlendResult {
   readonly drivenSamples: number;
   readonly stoppedBoundarySamples: number;
   readonly stoppedInteriorEdges: number;
+  readonly contourSamples?: number;
+  readonly contourInliers?: number;
+  readonly contourRejected?: number;
+  readonly contourApplied?: boolean;
 }
+
+export type SeamRefinement =
+  | { readonly kind: 'strong-boundary' }
+  | { readonly kind: 'contour-colour'; readonly foreground?: Raster };
 
 interface Grid {
   readonly width: number;
@@ -84,6 +94,8 @@ interface Boundary {
   readonly draft: Raster;
   readonly mask: Uint8Array;
   readonly noise: number;
+  readonly refinement?: SeamRefinement;
+  readonly contour: ContourSample[];
   boundarySamples: number;
   corroboratedSamples: number;
   stoppedBoundarySamples: number;
@@ -136,15 +148,21 @@ function addBoundary(boundary: Boundary, grid: Grid, site: number, x: number, y:
   // The exterior term is w_b · (δ - expectedOffset), so even a zero-offset
   // anchor contributes to the diagonal.
   grid.ground[site]! += weight;
+  if (weight >= SMOOTH_EDGE && boundary.refinement?.kind === 'contour-colour') {
+    collectContourSample(boundary.contour, boundary.draft, boundary.mask, boundary.refinement.foreground,
+      x, y, dx, dy, p, q, next, gradient);
+  }
   const tolerance = boundary.noise + gradient;
   if (weight < SMOOTH_EDGE || rgbStep(data, p, q) <= tolerance
     || !(sameStep(boundary, p, q, x, y, dx, dy, -1, tolerance)
       || sameStep(boundary, p, q, x, y, dx, dy, 1, tolerance))) return;
   boundary.corroboratedSamples++;
+  const anchor = boundary.refinement?.kind === 'strong-boundary' ? STRONG_BOUNDARY_WEIGHT * weight : weight;
+  if (anchor !== weight) grid.ground[site]! += anchor - weight;
   for (let channel = 0; channel < 3; channel++) {
     // Extrapolate the measured exterior slope one pixel to the interior site.
     const expected = 2 * LINEAR[data[q + channel]!]! - LINEAR[data[next + channel]!]!;
-    grid.rhs[3 * site + channel]! += weight * (expected - LINEAR[data[p + channel]!]!);
+    grid.rhs[3 * site + channel]! += anchor * (expected - LINEAR[data[p + channel]!]!);
   }
 }
 
@@ -326,6 +344,7 @@ export function screenedPoissonBlend(
   draft: Raster,
   authorizedWriteMask: Uint8Array,
   physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'>,
+  refinement?: SeamRefinement,
 ): ScreenedPoissonBlendResult {
   assertRgba(draft, 'Seam draft');
   if (authorizedWriteMask.length !== draft.width * draft.height) {
@@ -333,8 +352,16 @@ export function screenedPoissonBlend(
   }
   const sigma = physics?.sigmaFlat ?? 0;
   if (!Number.isFinite(sigma) || sigma < 0) throw new RangeError('Seam noise estimate must be finite and nonnegative.');
+  const foreground = refinement?.kind === 'contour-colour' ? refinement.foreground : undefined;
+  if (foreground) {
+    assertRgba(foreground, 'Seam foreground');
+    if (foreground.width !== draft.width || foreground.height !== draft.height) {
+      throw new RangeError('Seam foreground must use the draft grid.');
+    }
+  }
   const boundary: Boundary = {
     draft, mask: authorizedWriteMask, noise: Math.max(QUANTIZATION_FLOOR, 3 * sigma),
+    refinement, contour: [],
     boundarySamples: 0, corroboratedSamples: 0, stoppedBoundarySamples: 0, stoppedInteriorEdges: 0,
   };
   const grid = setUp(boundary);
@@ -342,7 +369,12 @@ export function screenedPoissonBlend(
   // A few locally consistent steps also occur where an ordinary mask crosses
   // real hardware. Require evidence along a substantial part of the contour.
   const drivenSamples = corroboratedSamples >= MIN_SEAM_COVERAGE * boundarySamples ? corroboratedSamples : 0;
+  const counts = { boundarySamples, corroboratedSamples, drivenSamples, stoppedBoundarySamples, stoppedInteriorEdges };
   let raster = draft;
+  const contour = refinement?.kind === 'contour-colour'
+    ? applyContourColour(draft, authorizedWriteMask, foreground, boundary.contour, Boolean(drivenSamples))
+    : undefined;
+  if (contour?.raster) return { ...counts, ...contour, raster: contour.raster };
   if (drivenSamples) {
     indexGrid(grid);
     const levels = [grid];
@@ -351,5 +383,5 @@ export function screenedPoissonBlend(
     cycle(levels, 0);
     raster = applyCorrection(draft, grid);
   }
-  return { raster, boundarySamples, corroboratedSamples, drivenSamples, stoppedBoundarySamples, stoppedInteriorEdges };
+  return { ...counts, ...contour, raster };
 }
