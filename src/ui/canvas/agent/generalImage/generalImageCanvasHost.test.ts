@@ -2,6 +2,8 @@ import { issueGeneralImageFrameKeep } from '@/lib/automation/generalImage/framin
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { prepareLocalPhotoFrame, renderRetainedLocalPhotoFrame } from '@/lib/automation/generalImage/localFrameRunner';
 import { issueGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
+import { planLocalGeometry } from '@/automationRuntime/generalImage/generalImageLocalGeometry';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -225,6 +227,58 @@ describe('general image canvas host', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(dispose).toHaveBeenCalledOnce();
     expect(decodeGeneralImagePixels(asset)).toEqual(native);
+  });
+
+  it.each([false, true])('publishes the native Ask resize only without a selection (selected=%s)', async selected => {
+    const native = { width: 401, height: 399 };
+    const output = { width: 200, height: 199 };
+    const base = createRasterLayer({ id: 'base', name: 'Source', ...native });
+    const source = createDocument({ id: 'local-resize', name: 'Source', ...native, layers: [base], activeLayerId: base.id });
+    const data = new Uint8Array(native.width * native.height * 4);
+    for (let y = 0; y < native.height; y++) for (let x = 0; x < native.width; x++) {
+      const pixel = x < 7 ? [240, 20, 30, 255] : x < 45 || x >= 140 || y < 74 || y >= 234
+        ? [210, 220, 228, x === native.width - 1 ? 0 : 255]
+        : [40, 65, 110, 255];
+      data.set(pixel, (y * native.width + x) * 4);
+    }
+    const mask = new Float32Array(native.width * native.height);
+    mask.fill(1, 10, 50);
+    const before = selected ? setDocumentSelection(source, createSelectionFromMask(native.width, native.height, mask)) : source;
+    useEditorStore.getState().setDocument(before);
+    const install = vi.fn(() => true);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const compositor = { ...compositorWithPixels(native.width, native.height, data), caps: { maxTextureSize: 4096 } };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const signal = new AbortController().signal;
+    const { asset, binding } = (await port.capture(signal, { selection: 'ignore', providerTarget: null }))!;
+    const goal = 'Resize to 200 × 199';
+    const plan = await planLocalGeometry({ binding, goal, assets: [asset], sourceKey: null,
+      sharePreviews: false, maxModelCostMicros: 0, maxImageCostMicros: 0 }, asset, signal);
+    if (plan?.kind !== 'frame') throw new Error('Expected a local resize draft.');
+    const { pixels, frame } = plan.draft;
+    expect(frame.resizeSource).toEqual(native);
+    const frameKeep = issueGeneralImageFrameKeep({ ...frame, binding, source: asset, pixels });
+    const request = { binding, pixels, name: 'Resize', form: 'replacement' as const, signal };
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(port.publish({ ...request, frameKeep: { ...frameKeep } })).resolves.toMatchObject({ status: 'invalid' });
+    if (selected) {
+      await expect(port.publish({ ...request, frameKeep })).resolves.toMatchObject({ status: 'invalid' });
+      expect(install).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toMatchObject(before);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      return;
+    }
+    await expect(port.publish({ ...request, frameKeep })).resolves.toMatchObject({ status: 'published' });
+    expect(install.mock.calls[0]).toContainEqual(downsampleWholePhotoRgba(data, native.width, native.height, output.width, output.height));
+    expect(useEditorStore.getState().document).toMatchObject(output);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toMatchObject({ ...native, layers: before.layers, activeLayerId: base.id });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(decodeGeneralImagePixels((await port.capture(signal))!.asset)).toEqual(data);
   });
 
   it('captures the current selection as an immutable editable mask with the source witness', async () => {

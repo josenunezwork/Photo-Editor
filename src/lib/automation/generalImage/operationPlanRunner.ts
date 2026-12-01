@@ -26,6 +26,7 @@ import { renderStudioShadowPatch } from './studioShadowRaster';
 import { resampleRetainedMask } from './nativeMaskReplay';
 import { replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
+import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 export { resampleRetainedMask } from './nativeMaskReplay';
 
@@ -82,6 +83,9 @@ const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
 export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
+  if (frame.resizeSource) {
+    return { ...output, data: downsampleWholePhotoRgba(source.data, source.width, source.height, output.width, output.height) };
+  }
   if (frame.crop) return { ...output, data: renderSelectiveCrop(source, output, frame.crop) };
   if (retainedLayerUpscale(frame)) {
     const replay = replayLayerUpscale(frame, source, output);
