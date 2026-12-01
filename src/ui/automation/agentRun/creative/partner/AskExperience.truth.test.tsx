@@ -75,9 +75,11 @@ it('answers the latest failure even when an earlier request retains an editor to
 });
 
 it.each([
-  ['remove the red promotional text', 'text', true],
-  ['remove the logo in the corner', 'logo', true],
-] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, offerEngine) => {
+  ['remove the red promotional text', 'text', 'mark-removal-not-isolated', ASK_COPY.markRemovalDeclined],
+  ['remove the logo in the corner', 'logo', 'unsupported', ASK_COPY.markRemovalUnavailable],
+  ['remove the badge from the product', 'badge', 'unsupported', ASK_COPY.markRemovalScope],
+] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, refusal, describeFailure) => {
+  const offerEngine = true;
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const description = 'Sharper, +90 %';
@@ -93,13 +95,13 @@ it.each([
   const props = { ...input(initial), onConnectEngine, editorCommands: tools, getEditorCommands: () => tools, onKeep };
   const mounted = render(<AskExperience {...props} messages={[priorRequest]} />);
   const clause = { ...checked.brief!.clauses[0]!, wording: text, support: 'unsupported' as const, operation: null };
-  const failure = { ...initial, reply: null, refusal: 'unsupported' as const,
+  const failure = { ...initial, reply: null, refusal,
     brief: { ...checked.brief!, clauses: [clause] }, viewRevision: initial.viewRevision + 1 };
   mounted.rerender(<AskExperience {...props} view={{ ...failure, execution: 'interpreting', refusal: null }} messages={[priorRequest, failedRequest]} />);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Healing Brush' })).toBeNull();
   mounted.rerender(<AskExperience {...props} view={failure} messages={[priorRequest, failedRequest]} />);
-  const line = `${ASK_COPY.markRemovalDeclined(target)} ${ASK_COPY.retouchTools(target, offerEngine)}`;
+  const line = `${describeFailure(target)} ${ASK_COPY.retouchTools(target, offerEngine)}`;
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
   expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);

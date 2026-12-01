@@ -144,7 +144,8 @@ export interface CreativePartnerManualDemonstrationV1 {
   readonly isCurrent: () => boolean;
 }
 export interface CreativePartnerCandidateAdapterV1 {
-  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal): Promise<boolean>;
+  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal):
+    Promise<'ready' | 'not-isolated' | 'unavailable'>;
   inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): AcceptedRegionInspectionV1 | CreativeAssignmentRefusedV1;
   prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
   acceptManualDemonstration(prepared: CreativePartnerManualDemonstrationV1, signal: AbortSignal): Promise<Readonly<{ code: 'reconciled'; source: CreativeAssignmentSourceV1; graph: CreativeAssignmentGraphV1 }> | CreativeAssignmentRefusedV1>;
@@ -998,24 +999,26 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async prepareMarkRemoval(attempt, target, signal) {
       if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
         || !same(attempt.source, source) || anchor.document.selection !== null || anchor.document.layers.length !== 1
-        || !(simpleSource || streamedSourceShape)) return false;
+        || !(simpleSource || streamedSourceShape)) return 'unavailable';
       const expectedSource = source;
       const expectedDocument = anchor.document;
       const sample = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
-      if (!sample || signal.aborted || !anchorCurrent() || source !== expectedSource) return false;
+      if (!sample || signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
+      if (sample.width < 32 || sample.height < 32) return 'unavailable';
       const patch = await askPreparationWorkerClient.prepareMarkRemoval(
         { width: sample.width, height: sample.height, rgba: sample.data }, target, signal,
       );
-      if (!patch || signal.aborted || !anchorCurrent() || source !== expectedSource) return false;
+      if (patch === undefined || signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
+      if (patch === null) return 'not-isolated';
       // Only the graph instance minted for this observation may use the patch. New observations
       // cannot replace the bytes owned by a displayed or retained draft.
       const instanceId = `owned-${attempt.intentRevision}-0`;
-      if (markPatches.has(instanceId)) return false;
+      if (markPatches.has(instanceId)) return 'unavailable';
       markPatches.set(instanceId, { source, patch });
       for (const [id] of markPatches) {
         if (id !== instanceId && ![...candidates.values()].some(candidate => candidate.split.markRemoval?.instanceId === id)) markPatches.delete(id);
       }
-      return true;
+      return 'ready';
     },
     native: {
       async prepare(inputAttempt, inputDraft, signal) {

@@ -73,4 +73,41 @@ describe('local mark removal', () => {
     expect(readMarkRemovalRequest('remove the logo and export the photo')).toBeNull();
     expect(readMarkRemovalRequest('remove the logo from the product')).toMatchObject({ supported: false });
   });
+
+  it.each([
+    'Remove the Salsbury logo in the bottom-right corner',
+    'Remove the blue logo in the bottom-right corner',
+    'Please remove the logo in the bottom-right corner of the photo',
+    'Remove the blue Salsbury badge in the bottom-right corner',
+    'Take off the acme studio emblem in the lower right of this image',
+  ])('prepares the same corner patch for “%s”', words => {
+    const photo = cataloguePhoto();
+    const plain = readMarkRemovalRequest('Remove the logo in the bottom-right corner')!;
+    const expected = prepareMarkRemovalPatch(photo, plain);
+    expect(expected).not.toBeNull();
+    const request = readMarkRemovalRequest(words);
+    expect(request).toMatchObject({ target: 'logo', corner: 'bottom-right', supported: true });
+    expect(prepareMarkRemovalPatch(photo, request!)).toEqual(expected);
+  });
+
+  it.each([
+    'Remove the door logo in the bottom-right corner',
+    'Remove the logo on the door in the bottom-right corner',
+    'Remove the top of the logo in the bottom-right corner',
+    'Remove the top-left logo in the bottom-right corner',
+    'Remove the blue logo in the bottom-right corner of the product',
+    'Remove the blue logo and the badge in the bottom-right corner',
+  ])('does not turn “%s” into a whole-photo corner repair', words => {
+    expect(readMarkRemovalRequest(words)?.supported ?? false).toBe(false);
+  });
+
+  it('declines a named badge that touches same-colour product hardware', () => {
+    const photo = cataloguePhoto();
+    photo.paint(190, 160, 255, 260, [32, 32, 32]);
+    const initial = photo.rgba.slice();
+    const request = readMarkRemovalRequest('Remove the black Acme badge in the bottom-right corner')!;
+    expect(request.supported).toBe(true);
+    expect(prepareMarkRemovalPatch(photo, request)).toBeNull();
+    expect(photo.rgba).toEqual(initial);
+  });
 });

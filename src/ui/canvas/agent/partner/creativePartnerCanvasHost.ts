@@ -665,15 +665,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text) : null;
       if (markRemoval) {
         // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
-        if (stepOffset !== undefined) return refused('unsupported');
+        if (stepOffset !== undefined || !markRemoval.supported || request.scope.kind !== 'whole-photo' || hasMarkedAskArea
+          || request.graph.operations.length !== 0 || request.graph.regions.length !== 0 || request.graph.protection) return refused('unsupported');
         const adapter = native;
-        const markRemovalReady = request.scope.kind === 'whole-photo' && !hasMarkedAskArea
-          && request.graph.operations.length === 0 && request.graph.regions.length === 0 && !request.graph.protection
-          && !!(await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal));
+        const preparation = await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal);
         if (signal.aborted) return refused('cancelled');
         if (adapter !== native || !environmentCurrent()) return refused('stale-source');
-        if (!markRemovalReady) return refused('unsupported');
-        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady });
+        if (preparation === 'not-isolated') return refused('mark-removal-not-isolated');
+        if (preparation !== 'ready') return refused('unsupported');
+        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady: true });
       }
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;

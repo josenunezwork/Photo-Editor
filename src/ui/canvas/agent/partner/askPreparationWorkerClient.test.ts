@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { prepareSubjectRecolor, readSubjectRecolor } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
@@ -36,6 +37,18 @@ function createLoopbackWorker(): AskPreparationWorkerLike {
 }
 
 describe('askPreparationWorkerClient', () => {
+  it('distinguishes a completed mark check with no patch from a worker that could not run', async () => {
+    const source = { width: 64, height: 64, rgba: new Uint8Array(64 * 64 * 4).fill(255) };
+    const request = readMarkRemovalRequest('remove the badge in the bottom-right corner')!;
+    const signal = new AbortController().signal;
+    const worker = createLoopbackWorker();
+    const post = vi.spyOn(worker, 'postMessage');
+    await expect(createAskPreparationWorkerClient(() => worker).prepareMarkRemoval(source, request, signal)).resolves.toBeNull();
+    expect(post).toHaveBeenCalledOnce();
+    await expect(createAskPreparationWorkerClient(() => { throw new Error('no worker'); })
+      .prepareMarkRemoval(source, request, signal)).resolves.toBeUndefined();
+  });
+
   it('prepares the exact recolor operation and mask off the interaction thread', async () => {
     const width = 64, height = 48;
     const alpha8 = Uint8Array.from({ length: width * height }, (_, i) => i % width < 32 ? 255 : 0);

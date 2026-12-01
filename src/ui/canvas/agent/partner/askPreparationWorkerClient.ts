@@ -306,7 +306,7 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
         request: { id, kind: 'mark-removal', source, target },
         transfer: source.rgba.buffer instanceof ArrayBuffer ? [source.rgba.buffer] : [],
       }), signal);
-      return response?.ok && response.kind === 'mark-removal' ? response.patch : null;
+      return response?.ok && response.kind === 'mark-removal' ? response.patch : undefined;
     },
     async analysePhotoStatistics(input: Readonly<{
       width: number;

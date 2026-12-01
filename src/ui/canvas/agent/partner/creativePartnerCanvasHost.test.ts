@@ -107,7 +107,7 @@ it('readmits the exact same photo over a restored draft and retires that draft�
 
 it('prepares a mark removal on the device when the model route is selected', async () => {
   const f = fixture();
-  const prepare = vi.fn(async () => true);
+  const prepare = vi.fn(async () => 'ready' as const);
   f.adapter.prepareMarkRemoval = prepare;
   expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
   f.session.provider.setRoute('model');
@@ -122,7 +122,7 @@ it('prepares a mark removal on the device when the model route is selected', asy
 
 it('drafts the named corner logo repair while preserving the rest of the locker photo', async () => {
   const f = fixture();
-  const prepare = vi.fn(async () => true);
+  const prepare = vi.fn(async () => 'ready' as const);
   f.adapter.prepareMarkRemoval = prepare;
   await f.session.admitSource(f.document);
   const before = useEditorStore.getState();
@@ -137,9 +137,26 @@ it('drafts the named corner logo repair while preserving the rest of the locker 
   expect(useEditorStore.getState().history).toBe(before.history);
 });
 
+it.each([
+  ['Remove the blue Acme badge in the bottom-right corner of the photo', 'not-isolated', 'mark-removal-not-isolated', 1],
+  ['Remove the logo in the bottom-right corner', 'unavailable', 'unsupported', 1],
+  ['Remove the logo from the product', 'not-isolated', 'unsupported', 0],
+] as const)('reports the removal outcome for “%s”', async (text, preparation, refusal, calls) => {
+  const f = fixture();
+  const prepare = vi.fn(async () => preparation);
+  f.adapter.prepareMarkRemoval = prepare;
+  await f.session.admitSource(f.document);
+  f.session.provider.setRoute('model');
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe(refusal));
+  expect(prepare).toHaveBeenCalledTimes(calls);
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+  expect(f.session.client.getView().publicationReview).toBeNull();
+});
+
 it('keeps a compound native draft available when a logo step requires a separate repair', async () => {
   const f = fixture();
-  const prepare = vi.fn(async () => true);
+  const prepare = vi.fn(async () => 'ready' as const);
   f.adapter.prepareMarkRemoval = prepare;
   await f.session.admitSource(f.document);
   const text = 'Remove the small logo, warm it and darken the background';
