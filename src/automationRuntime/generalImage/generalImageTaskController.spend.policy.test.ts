@@ -2292,7 +2292,7 @@ it.each([false, true])('keeps paid disclosure in the task receipt after ledger s
     }, {
       signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels,
     });
-    if (failure) await expect(dispatched).rejects.toMatchObject({ dispatch: 'sent' });
+    if (failure) await expect(dispatched).rejects.toMatchObject({ sourceKind: 'source:generative' });
     else await expect(dispatched).resolves.toEqual(editedPixels(15));
     expect(imageEdit).toHaveBeenCalledOnce();
     expect(view.imageReceipts).toEqual([receipt]);
