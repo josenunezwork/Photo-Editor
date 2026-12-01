@@ -75,6 +75,26 @@ function makeRequest(
 }
 
 describe('modelContract LayerProgram integration', () => {
+  it('advertises and admits a selective marketplace crop without an image service', () => {
+    const req = makeRequest({ mode: 'plan', scene: { ...scene, subject: null }, refusedRungs: [] },
+      { goal: 'Crop tightly around the lock and window for a 4:5 detail photo.' });
+    const prepared = prepareGeneralImageModelContract(req);
+    expect(prepared.instructions).toContain('reframe.kind=crop');
+    expect(JSON.stringify(prepared.schema)).toContain('"enum":["crop"]');
+    const compact = projectAgyRequest(req);
+    expect(compact.schemaText).toContain('"enum":["crop"]');
+    expect(compact.schemaText.length).toBeLessThan(55 * 1024);
+    const reframe = {
+      kind: 'crop', width: 4, height: 5, native: true, margin: 0.04, padding: 'refuse',
+      box: { left: 3500, top: 2000, right: 6000, bottom: 7800 },
+    };
+    expect(validateGeneralImageModelProposal({ proposal: {
+      kind: 'layer-program-plan', queries: [], pre: [], post: [], reframe,
+      intent: [{ id: 'crop', layerId: 'reframe', say: 'Crop around the lock and window.' }],
+      summary: 'Crop to the selected detail.',
+    } }, req)).toMatchObject({ reframe });
+  });
+
   it('shares a compact ACP schema and tool prefix across photos and planner repairs', () => {
     const req = makeRequest({ mode: 'plan', scene, refusedRungs: [] });
     const plan = projectAgyRequest(req);
