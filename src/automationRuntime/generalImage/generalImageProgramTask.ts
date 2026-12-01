@@ -110,6 +110,7 @@ import {
   type GeneralImageAreaOrigin,
 } from '@/lib/automation/generalImage/editScope';
 import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { canAutoRetryPaidImageFailure } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createGeneralImageModelTurns, ModelAdmissionError } from './generalImageModelTurns';
 import {
@@ -209,6 +210,8 @@ export interface GeneralImageFrameHandoff {
   readonly direction: string;
 }
 
+const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
+
 interface ProgramTaskPorts<RequestToken> {
   readonly lifecycle: GeneralImageTaskLifecycle;
   readonly spend: ReturnType<typeof createGeneralImageSpendLedger>;
@@ -231,6 +234,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly session: () => GeneralImageProgramSession | null;
   readonly saveSession: (session: GeneralImageProgramSession) => void;
   readonly now: () => number;
+  readonly remainingTaskMs: () => number;
   readonly disposed: () => boolean;
   readonly stopping: () => boolean;
   readonly hasPendingDirection: () => boolean;
@@ -239,7 +243,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly approvedReferences: () => readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[];
   readonly live: (run: number) => boolean;
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial', cause?: GeneralImageModelRefusalCause | null) => void;
-  readonly imageServiceCapacity: () => boolean;
+  readonly imageServiceCapacity: (regional?: boolean) => boolean;
   readonly waitBeforeReview: (run: number, current: () => boolean) => Promise<boolean>;
   readonly beginRequest: (kind: 'image-edit', extra: { reservedMicros: number }) => RequestToken;
   readonly endRequest: (request: RequestToken) => void;
@@ -353,6 +357,13 @@ function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
   return new Set([...program.pre, ...program.post]
     .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
     .map(layer => layer.id));
+}
+
+function explicitlyRequestsImageSynthesis(goal: string): boolean {
+  // Read only the person's instruction. A prompt or layer invented by the planner has no admission authority.
+  return /^\s*(?:please\s+)?(?:generate|synthesize|outpaint)\b/iu.test(goal)
+    || /^\s*(?:please\s+)?extend\b[^.!?]{0,48}\b(?:canvas|frame|edges?|borders?)\b/iu.test(goal)
+    || /^\s*(?:please\s+)?use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(goal);
 }
 
 function namesSelectedMethod(goal: string, name: string): boolean {
@@ -794,8 +805,15 @@ export function createGeneralImageProgramTask<RequestToken>(
               reason: 'Scene model unavailable for query grounding.',
             }));
     // ── 2. Source dispatch ────────────────────────────────────────────
-    const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity();
+    const canUseImageService = () => status.imageService !== null && ports.imageServiceCapacity(true);
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
+    const canUseConfiguredImageService = status.imageService !== null && ports.imageServiceCapacity();
+    const canDispatchInitialGenerative = canUseConfiguredImageService && (
+      ports.clickScope.currentWholePhotoScope() !== null
+      || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
+      || userMask !== null || Boolean(captured.canonicalRegionKey)
+      || explicitlyRequestsImageSynthesis(steerDirection ?? ports.view().goal)
+    );
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
       if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
       if (source.width === nativeSize.width && source.height === nativeSize.height) return false;
@@ -815,16 +833,25 @@ export function createGeneralImageProgramTask<RequestToken>(
       req: Readonly<{
         prompt: string;
         refs: readonly string[];
+        cropOnly?: true;
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
       }>,
       frame: GeneralImageRetainedFrame | null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
-      const { prompt, rgbCrop: crop, alpha: matte } = req;
+      const { prompt, rgbCrop: crop, alpha: matte, cropOnly } = req;
+      if (cropOnly && ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
+        throw new SourceUnavailableError('source:generative', 'There is too little time left to check this paid patch.');
+      }
       const activeImageService = status?.imageService;
-      const serviceCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
-      if (!activeImageService || !ports.imageServiceCapacity() || serviceCeiling <= 0) {
+      const configuredCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
+      const serviceCeiling = cropOnly ? Math.min(
+        configuredCeiling,
+        ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
+        captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
+      ) : configuredCeiling;
+      if (!activeImageService || !ports.imageServiceCapacity(cropOnly) || serviceCeiling <= 0) {
         throw new SourceUnavailableError(
           'source:generative',
           'Generative image service is not allowed within the current consent or spending limit.',
@@ -846,7 +873,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         generativeRegionRequiresGrant(originalAlpha)
         || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
       );
-      if (wholePhotoRequested && ports.clickScope.currentWholePhotoScope() === null) {
+      if (wholePhotoRequested && (cropOnly || ports.clickScope.currentWholePhotoScope() === null)) {
         throw new WholePhotoScopeRequiredError();
       }
       const scopeTransform = frame?.transform ?? (userMask ? {
@@ -869,7 +896,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
       const approvedReferences = ports.approvedReferences();
       const approvedRefsToSend =
-        approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
+        !cropOnly && approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
           ? approvedReferences
           : [];
       const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
@@ -882,6 +909,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           prompt,
           source,
           mask: serviceMask,
+          ...(cropOnly ? { cropOnly, quality: 'low' as const } : {}),
           ...(framedInput ? { framedInput } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
@@ -923,7 +951,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               const stagePixels = frame ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data) : source;
               if (!stagePixels) throw new Error('Could not encode the framed image.');
               const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
-                ...(frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
+                ...(cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
                 mutate: true,
               });
               if (!locked.ok) throw new Error(locked.message);
@@ -960,13 +988,12 @@ export function createGeneralImageProgramTask<RequestToken>(
           || blockReason.includes('BLOCKLIST')
           || blockReason.includes('POLICY');
         const canRetryTransient =
-          classified !== null
+          !cropOnly && classified !== null
           && classified.dispatch === 'sent'
           && !classified.imageProviderRefusal
           && !classified.reason
           && (classified.kind === 'unknown' || classified.kind === 'rate' || classified.kind === 'invalid')
-          && (classified.receipt?.usageStatus === 'not-billed-provider-docs'
-            || classified.receipt?.usageStatus === 'estimated-failed-no-image')
+          && canAutoRetryPaidImageFailure(classified.receipt)
           && !classified.receipt?.usage
           && !isPolicyBlock
           && (classified.receipt?.upstreamFailure?.httpStatus === undefined || classified.receipt.upstreamFailure.httpStatus >= 500)
@@ -980,9 +1007,6 @@ export function createGeneralImageProgramTask<RequestToken>(
             );
           }
           throw firstError;
-        }
-        if (classified.receipt?.usageStatus === 'estimated-failed-no-image') {
-          ports.spend.reusePaidTurnSlot();
         }
         ports.journal('experiment', 'Retrying once automatically after a transient upstream failure.');
         try {
@@ -1072,12 +1096,17 @@ export function createGeneralImageProgramTask<RequestToken>(
       // Preserve native 1:1 contact-sheet resolution (up to 1184×792) instead of downscaling to 1024 px.
       const nativeContactEdge = Math.min(CANDIDATE_CONTACT_SHEET_MAX_EDGE, Math.max(width, height));
       const reply = await proposeReview({
-        instructions: payload.instructions,
+        instructions: input.amplifiedDifference
+          ? payload.instructions + ' The second image shows the absolute difference at four times intensity. Use it to locate differences and rank the original tiles for the requested finish and preservation.'
+          : payload.instructions,
         allowedLayerIds: [input.layerId],
         candidateLabels: input.candidates.map(candidate => candidate.label),
         ...(status.layerRepairFindings ? { candidateRejections: true as const } : {}),
       }, [
         renderGeneralImagePreviewFromBytes(width, height, data, CANDIDATE_CONTACT_SHEET_ID, 'candidate', nativeContactEdge),
+        ...(input.amplifiedDifference ? [renderGeneralImagePreviewFromBytes(
+          input.amplifiedDifference.width, input.amplifiedDifference.height, input.amplifiedDifference.data, 'candidate-difference', 'candidate', nativeContactEdge,
+        )] : []),
       ]);
       return reply?.kind === 'layer-program-rank' ? reply.decision : null;
     };
@@ -1773,6 +1802,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         pace: ports.view().pace,
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService(),
+        initialGenerativeAdmission: canDispatchInitialGenerative ? 'dispatch'
+          : canUseConfiguredImageService && inferGenerativeRegion ? 'scope-check' : undefined,
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
@@ -1784,6 +1815,11 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (region && generativeRegionRequiresGrant(region)) throw new WholePhotoScopeRequiredError();
         },
         hasImageServiceCapacity: canUseImageService,
+        hasPaidComparisonCapacity: () => {
+          const budget = ports.modelTurns.budgetFields(false);
+          return ports.remainingTaskMs() >= REGIONAL_PAID_HEADROOM_MS
+            && (budget.modelCallCapacity?.remainingGlobalCalls ?? budget.remainingModelCalls) >= 4;
+        },
         waitBeforeReview: () => ports.waitBeforeReview(runEpoch, current),
         personMask: resolveSessionPersonMask(),
         resolvePersonMask: resolveSessionPersonMask,
@@ -1903,7 +1939,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             },
             maxModelCostMicros: captured.maxModelCostMicros,
             maxImageCostMicros: captured.maxImageCostMicros,
-            imageServicesAllowed: canUseImageService(),
+            imageServicesAllowed: canUseImageService() && !lpContext.refusedRungs.includes('source:generative'),
             ...(status!.imageService ? { imageService: status!.imageService } : {}),
             shareEvidence: captured.sharePreviews,
             planAllowed: false,

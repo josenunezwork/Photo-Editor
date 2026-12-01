@@ -193,17 +193,18 @@ describe('mask composition goldens', () => {
     })).toThrow('The result did not line up with your photo.');
   });
   it('keeps structural pixel goldens and records restoration revision 3 and detail guard revision 2', () => {
+    // The masked hashes include the shared linear-light inward blend.
     // Per-channel RGB structural protection in guardLocalDetail prevents re-injecting source noise over the masked R-channel edit;
     // exterior pixels stay bit-for-bit identical to source and unmasked pixels keep b1fa0790bca091c9.
     const golden: Record<string, string> = {
-      maskPlain: 'e533eac7f35d6573 879c19666491a3bf',
+      maskPlain: 'e0198ee7644c9f94 163cb1d15e19fbd9',
       maskNoMask: 'b1fa0790bca091c9 9a15b7a2c202799e',
-      maskRegions: 'e533eac7f35d6573 40bbb99ab80b2722',
-      maskGate: 'e533eac7f35d6573 6e94c956f4009605',
-      maskGateRegions: 'e533eac7f35d6573 6853e5847d3653ec',
-      maskGatePrompt: 'e533eac7f35d6573 d1cb89913c01aa1f',
+      maskRegions: 'e0198ee7644c9f94 03022e9bd5f2bc57',
+      maskGate: 'e0198ee7644c9f94 0aac3583385b2052',
+      maskGateRegions: 'e0198ee7644c9f94 4851fafc11147566',
+      maskGatePrompt: 'e0198ee7644c9f94 6a1a03a23cb5d986',
     };
-    for (const [name, c] of Object.entries(cases)) expect([name, compose(c)]).toEqual([name, golden[name]]);
+    expect(Object.fromEntries(Object.entries(cases).map(([name, c]) => [name, compose(c)]))).toEqual(golden);
   });
 });
 

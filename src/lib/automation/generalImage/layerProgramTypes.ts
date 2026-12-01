@@ -608,6 +608,7 @@ export interface CandidateRankInput {
   readonly layerId: string;
   readonly intent: string;
   readonly contactSheet: Raster;
+  readonly amplifiedDifference?: Raster;
   readonly cropNormRect: NormRect;
   readonly candidates: readonly CandidateRankSummary[];
 }

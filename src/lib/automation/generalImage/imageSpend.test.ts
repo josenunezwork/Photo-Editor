@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { generalImageSpendCopy, generalImageSpendMoney, generalImageStopSettlementCopy } from './imageSpend';
-import { isGeneralImageUpstreamSafetyOrPolicyBlock, parseGeneralImageImageReceipt } from './imageReceipt';
+import { generalImageReceiptFromResult, isGeneralImageUpstreamSafetyOrPolicyBlock, parseGeneralImageImageReceipt } from './imageReceipt';
 import { formatGeneralImageMoney } from './money';
 import { parseGeneralImageServiceResult } from './protocol';
 
@@ -141,4 +141,14 @@ it('classifies upstream safety and policy blocks separately from transient 5xx a
   expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 504, blockReason: 'DEADLINE_EXCEEDED', message: 'Request timed out.' })).toBe(false);
   expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 408, message: 'Request timeout.' })).toBe(false);
   expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, blockReason: 'INVALID_ARGUMENT', message: 'Malformed request envelope.' })).toBe(false);
+});
+
+it('retains only bounded outbound disclosure on both receipt paths', () => {
+  const disclosure = { scope: 'crop' as const, cropRect: { x: 16, y: 20, width: 256, height: 256 }, referenceCount: 0, outboundBytes: 521126 };
+  const sent = { ...result, disclosure };
+  const receipt = { chargedMicros: 0, costStatus: 'reported', disclosure };
+  expect(parseGeneralImageServiceResult(sent)).toEqual(sent);
+  expect(parseGeneralImageImageReceipt(generalImageReceiptFromResult(sent))?.disclosure).toEqual(disclosure);
+  expect(parseGeneralImageImageReceipt(receipt)).toEqual(receipt);
+  expect(parseGeneralImageImageReceipt({ ...receipt, disclosure: { ...disclosure, payload: 'never retain bytes' } })).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { encodeLinear, SRGB8_TO_LINEAR, percentileSorted } from './color';
+import { encodeLinear, linearLuma709, SRGB8_TO_LINEAR, percentileSorted } from './color';
 import { compactHardware } from './toneCompactHardware';
 import { dilate, erode, labelComponents, type MaskComponent } from './morphology';
 
@@ -56,7 +56,7 @@ interface AnchorInput {
   };
 }
 
-export const luma = ([r, g, b]: ToneRgb): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+export const luma = ([r, g, b]: ToneRgb): number => linearLuma709(r, g, b);
 export function meanOne(rgb: ToneRgb): ToneRgb {
   const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
   return mean > 0 ? [rgb[0] / mean, rgb[1] / mean, rgb[2] / mean] : [1, 1, 1];
@@ -224,7 +224,7 @@ export function extractToneAnchors(input: AnchorInput, diagnose?: (data: ToneAnc
     const r = SRGB8_TO_LINEAR[r8]!, g = SRGB8_TO_LINEAR[g8]!, b = SRGB8_TO_LINEAR[b8]!;
     if (Math.abs(g - (r + b) / 2) > 0.11 * (r + g + b) / 3) continue;
     const sat = 1 - Math.min(r, g, b) / Math.max(r, g, b);
-    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const y = linearLuma709(r, g, b);
     lum[i] = y;
     neutralMaterial[i] = Number(sat <= satLimit && max8 <= 246 && y >= 0.09 && y <= 0.86);
     metal[i] = Number(neutralMaterial[i] && localMax[i]! - localMin[i]! >= 65);

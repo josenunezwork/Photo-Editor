@@ -144,8 +144,71 @@ describe('standalone OpenAI Images v1 service', () => {
     expect(imageServiceSupportsApprovedReferences(await service.status(signal))).toBe(true);
     const result = await service.imageEdit({ ...request, approvedReferences: references, approvedReferenceDigests: digests }, signal);
     expect(result.pixels).toMatchObject({ width: 2, height: 1 });
-    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([150, 60, 25, 255, 48, 49, 50, 255]));
+    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([79, 35, 39, 255, 48, 49, 50, 255]));
     expect(parseGeneralImageServiceResult(result)?.pricingBasis).toBe(pricingBasis);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a crop-only call before transport when the photo cannot provide enough crop context', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(setup(fetcher).imageEdit({ ...request, cropOnly: true, quality: 'low' }, signal))
+      .rejects.toMatchObject({ dispatch: 'notSent', reason: 'local-mask-required' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('prices explicit low quality below high while preserving the per-call ceiling', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init?.body as FormData;
+      expect(form.get('quality')).toBe('low');
+      return (await fixtureResponse(form)).response;
+    });
+    const service = createOpenAIImageService({ apiKey: 'fixture-key', maxCostMicrosPerCall: 55_000, fetcher });
+    await expect(service.imageEdit({ ...request, maxCostMicros: 55_000, quality: 'high' }, signal))
+      .rejects.toMatchObject({ dispatch: 'notSent', reason: 'allowance-insufficient' });
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(service.imageEdit({ ...request, maxCostMicros: 55_000, quality: 'low' }, signal)).resolves.toMatchObject({
+      reservedMicros: 55_000,
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('settles no speculative charge on low quality moderation refusals under a quarter-dollar cap', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      expect((init?.body as FormData).get('quality')).toBe('low');
+      return Response.json({ error: { code: 'moderation_blocked' } }, { status: 400 });
+    });
+    const ledger = createInMemoryImageReservationLedger();
+    const capped = { ...request, quality: 'low' as const, maxCostMicros: 250_000 };
+    const assignmentId = 'low-edit';
+    await ledger.checkOrCreateAssignment(assignmentId, capped.maxCostMicros);
+    const runner = createPaidImageCallRunner(() => ledger);
+    const reservationId = await runner.reserveSingle({ assignmentId, taskId: request.taskId, reservedMicros: capped.maxCostMicros });
+    const outcome = await runner.dispatchReserved({ assignmentId, reservationId: reservationId!, reservedMicros: capped.maxCostMicros, signal,
+      dispatch: adapterSignal => setup(fetcher).imageEdit(capped, adapterSignal) });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(outcome).toMatchObject({ kind: 'failed-settled', receipt: { chargedMicros: 0, disclosure: { scope: 'full-frame', referenceCount: 0 } } });
+    expect(ledger.assignmentSnapshot(assignmentId)).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+  });
+
+  it('releases the hold for malformed provider pixels without usage', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ data: [{ b64_json: 'not a PNG' }] }));
+    await expect(setup(fetcher).imageEdit({ ...request, quality: 'low' }, signal)).rejects.toMatchObject({
+      dispatch: 'sent', receipt: { chargedMicros: 0, usageStatus: 'no-charge-reported' },
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the reservation estimate if a completed provider image arrives after Stop', async () => {
+    const stopped = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const { response } = await fixtureResponse(init?.body as FormData);
+      const payload = await response.json() as { data: unknown };
+      stopped.abort();
+      return Response.json({ data: payload.data });
+    });
+    await expect(setup(fetcher).imageEdit({ ...request, quality: 'low' }, stopped.signal)).rejects.toMatchObject({
+      dispatch: 'sent', receipt: { chargedMicros: hold, costStatus: 'upper-bound' },
+    });
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
@@ -203,7 +266,7 @@ describe('standalone OpenAI Images v1 service', () => {
   it.each(recorded.failures)('makes one request and classifies $status as $kind', async ({ status, body, kind, reason }) => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json(body, { status }));
     await expect(setup(fetcher).imageEdit(request, signal)).rejects.toMatchObject({
-      kind, reason, dispatch: 'sent', receipt: { chargedMicros: hold, costStatus: 'upper-bound' },
+      kind, reason, dispatch: 'sent', receipt: { chargedMicros: 0, costStatus: 'reported', usageStatus: 'no-charge-reported' },
     });
     expect(fetcher).toHaveBeenCalledOnce();
   });

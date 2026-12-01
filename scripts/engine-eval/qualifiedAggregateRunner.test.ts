@@ -1,8 +1,14 @@
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { PNG } from 'pngjs';
 import { qualifySealedFolder } from './qualifiedAggregateRunner';
+
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawnSync: vi.fn(actual.spawnSync) };
+});
 
 const MAIN = '40bf5141ddef50b77fa95d66a93f2a1f07f2cf23';
 const scratch: string[] = [];
@@ -30,8 +36,7 @@ async function photo(root: string, name: string, shade: number, mark: boolean) {
   await writeFile(join(root, name), PNG.sync.write(pixels));
 }
 
-it('runs the pinned worker on a dummy pack, emits aggregates and consumes a revision across aliases', async () => {
-  const { root, sealed, ledger } = await setup();
+async function writeDummyPack(sealed: string) {
   const cases = [0, 1].map(index => ({
     family: 'text', clean: `secret-clean-${index}.png`, marked: `secret-marked-${index}.png`, box: [48, 48, 62, 62],
   }));
@@ -40,6 +45,11 @@ it('runs the pinned worker on a dummy pack, emits aggregates and consumes a revi
     await photo(sealed, item.marked, 205 + index, true);
   }
   await writeFile(join(sealed, 'qualification.json'), JSON.stringify({ version: 1, cases }));
+}
+
+it('runs the pinned worker on a dummy pack, emits aggregates and consumes a revision across aliases', async () => {
+  const { root, sealed, ledger } = await setup();
+  await writeDummyPack(sealed);
   const alias = join(root, 'alias');
   await symlink(sealed, alias);
   const attempts = await Promise.allSettled([sealed, alias].map(folder => qualifySealedFolder(folder, MAIN, MAIN, ledger)));
@@ -65,3 +75,31 @@ it('logs a failed attempt without exposing a symlink or allowing retries', async
   expect(log).toContain('"status":"error"');
   expect(log).not.toContain(evidence);
 });
+
+it.each([
+  { forbiddenWrites: 0, alphaWrites: 0, pass: true },
+  { forbiddenWrites: 1, alphaWrites: 0, pass: false },
+  { forbiddenWrites: 0, alphaWrites: 1, pass: false },
+])('keeps the sealed decision aggregate-only with $forbiddenWrites forbidden and $alphaWrites alpha writes',
+  async ({ forbiddenWrites, alphaWrites, pass }) => {
+    const { sealed, ledger } = await setup();
+    await writeDummyPack(sealed);
+
+    const score = (truthError: number, exteriorWrites: number) => ({ truthError, exteriorWrites, forbiddenWrites: 0, alphaWrites: 0 });
+    const rows = [
+      { main: score(26, 12), candidate: score(14, 1) },
+      { main: score(5, 0), candidate: { ...score(16, 11), forbiddenWrites, alphaWrites } },
+    ];
+    const measure = vi.mocked(spawnSync);
+    measure.mockClear();
+    for (const row of rows) {
+      const stdout = JSON.stringify(row);
+      measure.mockReturnValueOnce({ stdout, stderr: '', output: [null, stdout, ''], pid: 1, status: 0, signal: null });
+    }
+    await expect(qualifySealedFolder(sealed, MAIN, MAIN, ledger)).resolves.toEqual({
+      pass, families: { text: { cases: 2, mainMAE: 15.5, candidateMAE: 15, exteriorWrites: 12, pass } },
+    });
+    expect(measure).toHaveBeenCalledTimes(2);
+    const logs = (await readFile(join(ledger, MAIN + '.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    expect(logs.map(log => log.status)).toEqual(['started', pass ? 'passed' : 'failed']);
+  });
