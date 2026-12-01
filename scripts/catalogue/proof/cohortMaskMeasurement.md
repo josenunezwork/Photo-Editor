@@ -212,6 +212,56 @@ Each artwork had one better and four worse ordinary drafts in this subset.
 
 The snapshot sheets are under `.tmp/p32measure/catalogue-main-review/`.
 
+### Ordinary review on the 48 fixed cases
+
+The whole-image overviews and six unscaled crops per photo are under
+`.tmp/p32measure/ordinary-full-review/`. A draft ranks worse when it hides
+or invents a product feature, even if it removes more of the lettering.
+A better draft can still show a seam or residual lettering at 1:1.
+
+| Artwork | Better | Same | Worse |
+| --- | ---: | ---: | ---: |
+| Diagonal | 11 | 0 | 13 |
+| Stacked | 2 | 0 | 22 |
+
+| Artwork | Case suffix | Why the ordinary draft is worse than the input |
+| --- | --- | --- |
+| Diagonal | 0180 | Pale fill erased the dark cabinet face, locks, numbers and seams. Gray letters remained. |
+| Diagonal | 0083 | A pale gradient erased the cabinet body, labels and slots. |
+| Diagonal | 0486 | A pale slab erased dark doors and trim. Gray lettering remained. |
+| Diagonal | 0046 | A rectangular patch erased locks and door numbers and repeated vertical trim. |
+| Diagonal | 0745 | White dotted fill erased most of a black cabinet and clipped the caption. |
+| Diagonal | 0313 | A gray slab obscured the dark cabinet middle, shelves and locks. Gray letters remained. |
+| Diagonal | 0689 | Pale fill obscured dark doors and hardware. The letter shapes remained. |
+| Diagonal | 0507 | Pale fill erased number plates, locks and a dark cavity. Gray lettering remained. |
+| Diagonal | 0155 | White fill erased the tan cabinet middle, plates and dark openings. |
+| Diagonal | 0206 | White dotted donor fill erased the shape of the cabinet face. |
+| Diagonal | 0518 | Repeated donor stripes cut across labels and hardware. |
+| Diagonal | 0005 | Pale fill obscured the dark cabinet center and caption. Gray letters remained. |
+| Diagonal | 0787 | Pale fill erased numbered silver doors and the pocket opening. |
+| Stacked | 0131 | A copied panel crossed several seams and obscured locks and trim. |
+| Stacked | 0239 | A copied panel erased the mail slot, labels and door seams. |
+| Stacked | 0534 | Embossed lettering replaced numbered plates and cut the horizontal seams. |
+| Stacked | 0291 | Blotted lettering covered the lock faces and removed numbers and door edges. |
+| Stacked | 0756 | Ghost lettering and fill obscured parcel labels, locks and trim. |
+| Stacked | 0106 | A horizontal patch replaced the plate and outgoing slot with copied hardware. |
+| Stacked | 0086 | White fragments and repeated trim broke the numbered doors. |
+| Stacked | 0222 | Pale fill displaced numbers and locks and erased the outgoing slot. |
+| Stacked | 0089 | Raised letter outlines, pale blotches and mismatched trim obscured door detail. |
+| Stacked | 0730 | Fill erased numbers and hardware and left pale letter silhouettes. |
+| Stacked | 0697 | Relief lettering remained prominent and interrupted long panel seams. |
+| Stacked | 0163 | Flat gray erased the mail slot, plate numbers and lock faces. |
+| Stacked | 0156 | Raised glyphs covered the parcel number and cut door borders and seams. |
+| Stacked | 0473 | A copied panel replaced the number 6 and outgoing mail slot with parcel trim. |
+| Stacked | 0640 | A new horizontal frame cut across the side of the enclosure. |
+| Stacked | 0589 | Embossed lettering remained legible and cut the vertical trim. |
+| Stacked | 0615 | Flat raised glyphs erased the number 4 and the US Mail plate. |
+| Stacked | 0605 | Disconnected trim and scattered rivets replaced parcel labels and borders. |
+| Stacked | 0027 | Bright blocks and broken seams erased plate and hardware detail across the central doors. |
+| Stacked | 0173 | A pale block erased a parcel number and lock and broke the door borders. |
+| Stacked | 0499 | Opaque glyph fills erased the 4P label and made door rails discontinuous. |
+| Stacked | 0231 | Light letter-shaped patches covered parcel labels, locks and rail joints. |
+
 One catalogue partition's toolkit process exited with code 137 after ten
 completed rows. Its retry required matching plan and worker digests, checked
 that each retained draft matched its recorded route, and scheduled the other
