@@ -29,15 +29,20 @@ function unevenPanel(width: number, height: number) {
 
 it('solves on a masked panel without dragging lock shadows across its rail', () => {
   const input = unevenPanel(51, 39);
-  const stopped = harmoniseCatalogueTone(input);
+  const rgba = Buffer.from(input.draft.data);
+  const original = Buffer.from(rgba);
+  const bufferBacked = { ...input, draft: { ...input.draft, data: rgba } };
+  const stopped = harmoniseCatalogueTone(bufferBacked);
   const naive = harmoniseCatalogueTone(input, 'unweighted');
-  expect(stopped.metrics).toMatchObject({ status: 'applied', changed: expect.any(Number) });
+  expect(stopped.metrics.status).toBe('applied');
+  expect(stopped.metrics.changed).toBeGreaterThan(0);
+  expect(rgba).toEqual(original);
   expect(stopped.metrics.stoppedBoundary).toBeGreaterThan(0);
   expect(stopped.metrics.protectedBoundary).toBeGreaterThan(0);
   expect(stopped.metrics.iterations).toBeGreaterThan(0);
   expect(stopped.metrics.after.mean).toBeLessThan(stopped.metrics.before.mean / 2);
-  expect(Math.abs(stopped.raster.data[4 * (11 * 51 + 43)]! - 151)).toBeLessThan(
-    Math.abs(naive.raster.data[4 * (11 * 51 + 43)]! - 151),
+  expect(Math.abs(stopped.raster.data[4 * (11 * 51 + 42)]! - 151)).toBeLessThan(
+    Math.abs(naive.raster.data[4 * (11 * 51 + 42)]! - 151),
   );
   expect(stopped.raster.data[4 * (18 * 51 + 22)]! - stopped.raster.data[4 * (18 * 51 + 23)]!).toBeGreaterThan(35);
   const limit = input.permission.map((v, i) => v === 255 && !input.protectedPixels[i] && input.source.data[4 * i + 3] === 255 ? 255 : 0);

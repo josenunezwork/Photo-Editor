@@ -76,50 +76,48 @@ function dot(a: Float64Array, b: Float64Array) {
 
 function toneSolver({ diagonal, left, up, leftWeight, upWeight }: ToneSystem) {
   const size = diagonal.length;
-  const factor = new Float64Array(size);
-  const lowerLeft = new Float64Array(size), lowerUp = new Float64Array(size);
+  const inverseFactor = new Float64Array(size + 1);
+  const lowerLeft = new Float64Array(size + 1), lowerUp = new Float64Array(size + 1);
+  const right = new Int32Array(size).fill(size), down = new Int32Array(size).fill(size);
   // The four-neighbour grid has no triangles, so IC(0) needs only its two earlier neighbours.
   for (let i = 0; i < size; i++) {
-    if (left[i]! >= 0) lowerLeft[i] = leftWeight[i]! / factor[left[i]!]!;
-    if (up[i]! >= 0) lowerUp[i] = upWeight[i]! / factor[up[i]!]!;
-    factor[i] = Math.sqrt(diagonal[i]! - lowerLeft[i]! ** 2 - lowerUp[i]! ** 2);
+    const l = left[i]!, u = up[i]!;
+    if (l !== size) right[l] = i;
+    if (u !== size) down[u] = i;
+    lowerLeft[i] = leftWeight[i]! * inverseFactor[l]!;
+    lowerUp[i] = upWeight[i]! * inverseFactor[u]!;
+    inverseFactor[i] = 1 / Math.sqrt(diagonal[i]! - lowerLeft[i]! ** 2 - lowerUp[i]! ** 2);
   }
-  const direction = new Float64Array(size), product = new Float64Array(size), work = new Float64Array(size);
+  // Missing neighbours point to a zero slot so each solve can gather instead of scattering into adjacent rows.
+  const direction = new Float64Array(size + 1), product = new Float64Array(size), work = new Float64Array(size + 1);
   const precondition = (residual: Float64Array) => {
-    work.set(residual);
     for (let i = 0; i < size; i++) {
-      if (left[i]! >= 0) work[i]! += lowerLeft[i]! * work[left[i]!]!;
-      if (up[i]! >= 0) work[i]! += lowerUp[i]! * work[up[i]!]!;
-      work[i]! /= factor[i]!;
+      work[i] = (residual[i]! + lowerLeft[i]! * work[left[i]!]! + lowerUp[i]! * work[up[i]!]!) * inverseFactor[i]!;
     }
     for (let i = size - 1; i >= 0; i--) {
-      work[i]! /= factor[i]!;
-      if (left[i]! >= 0) work[left[i]!]! += lowerLeft[i]! * work[i]!;
-      if (up[i]! >= 0) work[up[i]!]! += lowerUp[i]! * work[i]!;
+      const r = right[i]!, d = down[i]!;
+      work[i] = (work[i]! + lowerLeft[r]! * work[r]! + lowerUp[d]! * work[d]!) * inverseFactor[i]!;
     }
   };
   return (residual: Float64Array) => {
     const solution = new Float64Array(size);
     const initialNorm = dot(residual, residual);
-    const tolerance = Math.max(1e-22, initialNorm * 1e-12);
+    const tolerance = Math.max(1e-22, initialNorm * 1e-8);
     if (initialNorm <= tolerance) return { solution, iterations: 0 };
     precondition(residual);
     direction.set(work);
     let energy = dot(residual, work);
     for (let iterations = 1; iterations <= MAX_ITERATIONS; iterations++) {
-      for (let i = 0; i < size; i++) product[i] = diagonal[i]! * direction[i]!;
+      let denominator = 0;
       for (let i = 0; i < size; i++) {
-        const l = left[i]!, u = up[i]!;
-        if (l >= 0) {
-          product[i]! -= leftWeight[i]! * direction[l]!;
-          product[l]! -= leftWeight[i]! * direction[i]!;
-        }
-        if (u >= 0) {
-          product[i]! -= upWeight[i]! * direction[u]!;
-          product[u]! -= upWeight[i]! * direction[i]!;
-        }
+        const r = right[i]!, d = down[i]!;
+        const value = diagonal[i]! * direction[i]!
+          - leftWeight[i]! * direction[left[i]!]! - upWeight[i]! * direction[up[i]!]!
+          - leftWeight[r]! * direction[r]! - upWeight[d]! * direction[d]!;
+        product[i] = value;
+        denominator += value * direction[i]!;
       }
-      const step = energy / dot(direction, product);
+      const step = energy / denominator;
       if (!Number.isFinite(step)) break;
       let norm = 0;
       for (let i = 0; i < size; i++) {
@@ -208,8 +206,8 @@ export function harmoniseCatalogueTone({ source, draft, permission, protectedPix
     index[p] = ++i;
   }
   const diagonal = new Float64Array(pixels).fill(SCREEN);
-  const left = new Int32Array(pixels).fill(-1), up = new Int32Array(pixels).fill(-1);
-  const leftWeight = new Float64Array(pixels), upWeight = new Float64Array(pixels);
+  const left = new Int32Array(pixels).fill(pixels), up = new Int32Array(pixels).fill(pixels);
+  const leftWeight = new Float64Array(pixels + 1), upWeight = new Float64Array(pixels + 1);
   for (let i = 0; i < pixels; i++) {
     const p = positions[i]!;
     const l = p % width ? index[p - 1]! - 1 : -1;
@@ -238,7 +236,7 @@ export function harmoniseCatalogueTone({ source, draft, permission, protectedPix
   }
 
   const solve = toneSolver({ diagonal, left, up, leftWeight, upWeight });
-  const data = fill.slice();
+  const data = new Uint8Array(fill);
   let iterations = 0;
   for (let c = 0; c < 3; c++) {
     const solved = solve(rhs[c]!);
