@@ -19,6 +19,12 @@
 
 ## Worker timeout
 
+The ordinary arm uses the engine sources at main ancestor `40bf5141d`,
+with the cohort support unset on lane base `934e12a89`. The current main
+tip `eacd3cdfb` has newer engine changes and is outside this replay. The
+plant, saved-draft and full catalogue comparisons use the same local
+toolkit worker and default grounding for the ordinary arm.
+
 The fully provisioned local worker at `04fab6e4efb6` reached the
 300-second rehearsal deadline on the first diagonal plant. It exited with
 `TimeoutError` before producing any scored arm. Preparation had registered
@@ -171,6 +177,8 @@ test. [Source-bound replay receipt](cohortMaskSavedMeasurements.json)
 Preparation bound 794 files in the named Mailboxes directory to the census.
 All 275 red-artwork photos registered across six artwork labels. The
 largest aligned placements contain 80 diagonal and 50 stacked photos.
+All 275 labelled originals are 1,000 × 1,000. The real comparison uses
+those exact native dimensions.
 The preparation took 192.02 s, including 139.30 s of per-photo mask fitting.
 The 24 review cases per artwork were fixed from the census and earlier
 review sample before their new draft comparisons.
