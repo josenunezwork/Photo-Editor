@@ -1,7 +1,7 @@
-import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { BrandMarkBox } from '@/lib/marketplace/brandMarks';
-import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
+import type { RgbCrop } from './layerProgramTypes';
+import { replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 import { decodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels } from './types';
 
@@ -10,6 +10,7 @@ export interface GeneralImageCornerRepair {
   readonly box: BrandMarkBox;
   readonly background: readonly [number, number, number];
   readonly replacement: GeneralImagePixels | null;
+  readonly mark?: DetectedBrandMark;
 }
 
 const BACKDROP_EDGE_TOLERANCE = 18;
@@ -65,7 +66,11 @@ function smoothedEdgeRgb(
 }
 
 export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImageCornerRepair): RgbaImage | null {
-  const { box, grid, background, replacement } = repair;
+  const { box, grid, background, replacement, mark } = repair;
+  if (replacement) {
+    const data = decodeGeneralImagePixels(replacement);
+    return data && mark ? replaceDetectedBrandMark(source, { ...replacement, data }, mark) : null;
+  }
   const x0 = Math.max(0, Math.floor(box.x * source.width / grid.width));
   const y0 = Math.max(0, Math.floor(box.y * source.height / grid.height));
   const x1 = Math.min(source.width, Math.ceil((box.x + box.width) * source.width / grid.width));
@@ -118,38 +123,38 @@ export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImage
     Math.max(0, Math.min(255, Math.max(perimeterBg[channel]! - 6, Math.min(perimeterBg[channel]! + 6, Math.round(value)))));
 
   const data = source.data.slice();
-  let logo: Uint8Array | null = null, logoWidth = 0, logoHeight = 0;
-  if (replacement) {
-    const ink = decodeGeneralImagePixels(replacement);
-    const scale = Math.min(width / replacement.width, height / replacement.height);
-    logoWidth = Math.max(1, Math.floor(scale * replacement.width));
-    logoHeight = Math.max(1, Math.floor(scale * replacement.height));
-    const size = { width: logoWidth, height: logoHeight };
-    const transform = planGeneralImageFrame({ width: replacement.width, height: replacement.height }, size, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 }, null);
-    if (!ink || !transform) return null;
-    logo = renderGeneralImageFrame({ width: replacement.width, height: replacement.height, data: ink }, size, transform, null);
-    if (!logo.some((value, index) => index % 4 === 3 && value > 0)) return null;
-  }
-  const logoX = Math.floor((width - logoWidth) / 2), logoY = Math.floor((height - logoHeight) / 2);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const output = ((y0 + y) * source.width + x0 + x) * 4;
-      if (!replacement && data[output + 3] !== 255) return null;
-      const insideLogo = logo && x >= logoX && x < logoX + logoWidth && y >= logoY && y < logoY + logoHeight;
-      const logoOffset = ((y - logoY) * logoWidth + x - logoX) * 4;
-      const alpha = insideLogo ? logo![logoOffset + 3]! / 255 : 0;
+      if (data[output + 3] !== 255) return null;
       for (let channel = 0; channel < 3; channel++) {
         let weighted = 0, weightSum = 0;
         if (topEdge.length > 0) { const w = 1 / (y + 1); weighted += topEdge[x * 3 + channel]! * w; weightSum += w; }
         if (bottomEdge.length > 0) { const w = 1 / (height - y); weighted += bottomEdge[x * 3 + channel]! * w; weightSum += w; }
         if (leftEdge.length > 0) { const w = 1 / (x + 1); weighted += leftEdge[y * 3 + channel]! * w; weightSum += w; }
         if (rightEdge.length > 0) { const w = 1 / (width - x); weighted += rightEdge[y * 3 + channel]! * w; weightSum += w; }
-        const fill = weightSum > 0 ? clampToPerimeter(weighted / weightSum, channel) : perimeterBg[channel]!;
-        data[output + channel] = alpha === 0 ? fill
-          : encodeLinear(SRGB8_TO_LINEAR[logo![logoOffset + channel]!]! * alpha + SRGB8_TO_LINEAR[fill]! * (1 - alpha));
+        data[output + channel] = weightSum > 0 ? clampToPerimeter(weighted / weightSum, channel) : perimeterBg[channel]!;
       }
-      data[output + 3] = 255;
     }
   }
   return { width: source.width, height: source.height, data };
+}
+
+/** Bind a scene-space replacement to the crop matte without deriving placement from a clipped mask. */
+export function replaceCornerInCrop(
+  photo: RgbaImage, crop: RgbCrop, alpha: Uint8Array, asset: RgbaImage, mark: DetectedBrandMark, surfaceAlreadyClean = false,
+): RgbCrop | null {
+  const { roi } = crop;
+  const allowed = new Uint8Array(photo.width * photo.height);
+  for (let y = 0; y < crop.height; y++) {
+    allowed.set(alpha.subarray(y * crop.width, (y + 1) * crop.width), (roi.y + y) * photo.width + roi.x);
+  }
+  const replaced = replaceDetectedBrandMark(photo, asset, mark, allowed, surfaceAlreadyClean);
+  if (!replaced) return null;
+  const data = new Uint8Array(crop.data.length);
+  for (let y = 0; y < crop.height; y++) {
+    const start = ((roi.y + y) * photo.width + roi.x) * 4;
+    data.set(replaced.data.subarray(start, start + crop.width * 4), y * crop.width * 4);
+  }
+  return { ...crop, data };
 }

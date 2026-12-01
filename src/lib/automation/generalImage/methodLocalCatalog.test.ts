@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
-import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
+import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
+import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
 
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
@@ -56,7 +57,28 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: '3db2d97ca1af7d53a119e49b9172810f05536cdf66b77255f97f121f16bab34f',
+    equivalent: '66e80ba3214a0c853b7737dd98e0a50da4fe65d6be8c2ada3574f445678c6c0f',
+  }],
+  // Placement is opt-in in the saved Look. The absent field uses the qualified algorithms.
+  ['src/lib/automation/generalImage/methodBrandMarks.ts', {
+    qualified: 'b26066bc243c7b03ca921aa89abf8e655f4a9487dba300fbfcf5af9ec1831355',
+    equivalent: '1637836188b5d779068740846c7a37f232bc904da5bc8c2baaace7174f5dff4c',
+  }],
+  ['src/lib/automation/generalImage/methodLocalSubject.ts', {
+    qualified: 'f4979710f4b32b2056d490c7cfc94d91a4985d78d41f17b92421b349991d7465',
+    equivalent: '873f4725680da6a92ef4bcbdcd9d59f4a174fa14d1f303fc7c3950853ac0855d',
+  }],
+  ['src/lib/automation/generalImage/methodRecipeProtocol.ts', {
+    qualified: '441e195ca77b33dc89501900354c242876fcfb4b0eefe6c0dc3da441de0cc0e0',
+    equivalent: 'f43290e025af71b0208b08ef4b05a0e6f8aaf32d6dd5f5ff7ff0ec4f60c0d840',
+  }],
+  ['src/lib/automation/generalImage/methodRecipeSchema.ts', {
+    qualified: '7102e466327b5c183b6a9d20c17269680bc414be19f86cc5f6ec44ed852018d7',
+    equivalent: '6b3bf9299b8e36665881398d473ede8079f8235d94362da1b0e7797ca52e3217',
+  }],
+  ['src/lib/automation/generalImage/methodRecipeTypes.ts', {
+    qualified: '77197ad8998855d7b7c0e2d4d4607b5023c8aa1b6992b016ff23f7363ca33cbe',
+    equivalent: 'cdfa5c0fee4f259f2d71c3b975ed8f04e1d4b5e271da1d8f671f1e9031d8f4c2',
   }],
   ['scripts/catalogue/localMethod.ts', {
     qualified: '9302d7e6977854779cb2634e0fccddb8f76a93c63e7f6b1751829c399530af06',
@@ -75,6 +97,24 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '49a5ce58aafc1b7d82c45596b11508fead9c2ca0a7db8293e225a9dd1b54671e',
     equivalent: '291b70e9cd2565aa1139d327d93eaf92979745708413d04299fcab073f34e4ea',
   }],
+  // The colour modules share the same transfer, luma and CIEDE2000 arithmetic.
+  ['src/lib/automation/agent/agentColorDifference.ts', {
+    qualified: '56629d6dae296ef20c6d9e835cd164dfc4bd2e6052f1632726d6f66f722fec49',
+    equivalent: 'fff4315a6ad190c82e9b98196c4c3e7b1699506c63e27eac54947e950229f751',
+  }],
+  ['src/lib/marketplace/color.ts', {
+    qualified: '119605bfc4f3782c59c9699adaf849fead89655381fc3600c9256e228059cc08',
+    equivalent: '6b6b60fa38e0e713cd56d6f53c9c1829d944ea37e57ae02469f1af4612d86d7b',
+  }],
+  ['src/lib/color/color.ts', {
+    qualified: '7820fb73bdc1bc2cebb7e586dd1e44753c6ce70b26298562f6f18d1981b91055',
+    equivalent: '2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b',
+  }],
+  ['src/lib/marketplace/toneMatch.ts', {
+    // The hardware anchor field is type-only, and toneMatch.test.ts pins the qualified tone outputs.
+    qualified: '186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9',
+    equivalent: 'daa24510b442065af356f86b0949048166bb7ecc9ce58eae025d680ce6554622',
+  }],
   ['src/lib/selection/subjectBackgroundFill.ts', {
     // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
     qualified: 'fb367664ce7d0ecee2e2c9bde4afc736917eb07481294fd30f82eebd0cc71938',
@@ -83,6 +123,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 ]);
 
 const additionalPinnedSources = [
+  ['src/lib/automation/generalImage/logoPlacement.ts', '6bbab2f220ce47a3b474ee195cbc634e6dff0f46588f318abd055967e3ab144f'],
+  ['src/lib/automation/generalImage/detailTransfer.ts', 'da7dcafc0f1fa79179ad51f02f91f1f6341a56ff79089d875bef3450ef859611'],
+  ['src/lib/homography.ts', 'a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954'],
   ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],
   ['src/lib/library/projectSnapshotLimits.ts', '61bb8a89cf270c28e7dacd66eeb0ebafd493fdb6e7af7d250865e39fd0ebc4d8'],
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
@@ -110,6 +153,25 @@ describe('installed local helper and check identities', () => {
     for (const entry of catalog.helpers) expect(entry).toEqual(await localMethodIdentity(entry.op));
     for (const entry of catalog.checks) expect(entry).toEqual(await localMethodIdentity(entry.metric));
     expect(catalog.helpers.map(h => h.op)).toEqual(expect.arrayContaining(['frame-subject', 'background-fill', 'shadow', 'reference-tone']));
+  });
+
+  it('requires fresh qualification of Looks bound to the pre-recovery SAM runner', async () => {
+    const catalog = await localMethodCatalog();
+    const subjectHelper = await localMethodIdentity('subject-evidence');
+    const oldDigest = await digestCanonicalJson({
+      revision: subjectHelper.revision,
+      semantics: LOCAL_METHOD_HELPER_DESCRIPTIONS['subject-evidence'],
+      implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1',
+      runner: 'local-method-runner-v1',
+    }, AUTOMATION_CORE_BUDGETS.parser);
+    const artifact = {
+      capabilityRevision: catalog.revision,
+      targetProfile: { shadow: 'keep' },
+      checks: [],
+    };
+    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [{ ...subjectHelper, digest: oldDigest }] }))
+      .resolves.toBeNull();
+    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [subjectHelper] })).resolves.toEqual(catalog);
   });
 
   it('produces independent catalog data with stable canonical digests', async () => {

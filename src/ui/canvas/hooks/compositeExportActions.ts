@@ -98,11 +98,16 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     compositeSnapshotIdentityMatches,
     compositorRef,
     consumedReviewedExportsRef,
+    hasInlineTextDraft,
     rememberRecentFile,
     reviewedExportSourceFitsBound,
     reviewedExportsRef,
     showToast,
   } = ports;
+
+  const assertTextEditSettled = (documentId: string) => {
+    if (hasInlineTextDraft(documentId)) throw new ExportRefusal(EXPORT_DELIVERY_COPY.activeTextEdit);
+  };
 
   const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
@@ -125,6 +130,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
       let handoffCompleted = false;
       try {
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
+        // Inline text is shown in the overlay, so committed pixel readback cannot include the draft.
+        assertTextEditSettled(currentDocument.id);
         validateExportMaxBytes(maxBytes);
         if (format === 'tiff' && bitDepth === 16) {
           // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
@@ -161,6 +168,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
             : normalizeExportFileName(currentDocument.name, format);
           await beforeDownload?.();
           if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
+          assertTextEditSettled(currentDocument.id);
           if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
           downloadBlob(deepBlob, deepFileName);
           handoffCompleted = true;
@@ -196,6 +204,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         // fence before the browser download, recent entry and completion notice.
         await beforeDownload?.();
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
+        assertTextEditSettled(currentDocument.id);
         if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
         downloadBlob(blob, fileName);
         handoffCompleted = true;

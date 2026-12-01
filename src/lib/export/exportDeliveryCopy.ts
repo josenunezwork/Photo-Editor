@@ -8,6 +8,7 @@ export const EXPORT_DELIVERY_COPY = {
   publicationWarning: 'The editor requested the download. Check your browser’s downloads for the file.',
   invalidMaximum: 'The file size limit is invalid. Enter a positive whole number of bytes and try again.',
   unavailable: 'The export tools are still loading. Your photo is unchanged. Try again in a moment.',
+  activeTextEdit: 'Commit or cancel your text edit before exporting.',
   deepUnavailable: 'This device cannot export at 16-bit color. Your photo is unchanged. Choose 8-bit to export here.',
   deepNative: '16-bit TIFF exports use the photo’s original size. Keep that size or choose 8-bit to resize the export.',
   canceled: 'Export canceled. Your photo is unchanged.',

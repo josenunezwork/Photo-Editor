@@ -103,10 +103,6 @@ export type Layer =
       detail: DetailTransferMode;
     }>;
 
-export const FRAME_EXTENSION_PART = 'frame-extension';
-export function isFrameExtensionMatte(matte: MatteExpr): boolean {
-  return 'part' in matte && matte.part === FRAME_EXTENSION_PART;
-}
 export type LayerFrameExpansion = Readonly<{ left: number; top: number; right: number; bottom: number }>;
 
 /** Single geometry resample between `pre` (source grid) and `post` (output grid) layers. */
@@ -128,6 +124,7 @@ export type ReframeSpec =
       height: number;
       rotationDegrees: number | null;
     }>
+  | Readonly<{ kind: 'perspective'; width: 0; height: 0 }>
   | Readonly<{
       kind: 'upscale';
       scale: number;
@@ -273,6 +270,7 @@ export interface PartAtlasPartMeta {
   readonly coverage: number;
   readonly dominantRgb: Rgb;
   readonly reliable: boolean;
+  readonly nativeMarkGrounded?: true;
   readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
 }
 
@@ -391,6 +389,7 @@ export interface LayerRenderCacheEntry {
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly preserveCoverage?: true;
 }
 
 export type RenderTarget = 'preview' | 'native-keep';

@@ -1,4 +1,4 @@
-import { isFrameExtensionMatte } from './layerProgramTypes';
+import { isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   Attempt,
   CandidateLabel,

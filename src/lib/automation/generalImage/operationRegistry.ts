@@ -171,7 +171,7 @@ export const GENERAL_IMAGE_OPERATIONS = {
     parameters: { corner: choice(...GENERAL_IMAGE_OPERATION_CORNERS) },
     measurements: ['replacement-matches-reference', 'outside-mark-exact'], executor: 'device',
     available: scene => scene.logoReference && scene.corners.length > 0,
-    description: 'Replace a detached corner mark using the supplied transparent logo, contained in the original mark footprint.',
+    description: 'Replace a detached corner mark using the supplied logo, aligned to the original mark.',
   },
   upscale: {
     parameters: { scale: number(1, UPSCALE_MODEL_SCALE), width: integer(0, MAX_PROJECT_DIMENSION), height: integer(0, MAX_PROJECT_DIMENSION) },

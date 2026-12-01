@@ -311,7 +311,7 @@ function validLogos(value: unknown): boolean {
   const logos = readExactDataRecord(value, { required: ['policy'], optional: ['mark'] });
   if (!logos || !oneOf(logos.policy, ['keep', 'remove', 'replace'])) return false;
   if (logos.policy !== 'replace') return !Object.hasOwn(logos, 'mark');
-  const mark = readExactDataRecord(logos.mark, { required: ['pngBase64', 'sha256', 'width', 'height', 'corner', 'size'], optional: ['inset', 'insetX', 'insetY'] });
+  const mark = readExactDataRecord(logos.mark, { required: ['pngBase64', 'sha256', 'width', 'height', 'corner', 'size'], optional: ['inset', 'insetX', 'insetY', 'placement'] });
   if (!mark || typeof mark.pngBase64 !== 'string') return false;
   const plainPng = inspectPlainPngBase64(mark.pngBase64, {
     maxBytes: MARK_LIMIT.maxPngBytes,
@@ -321,6 +321,7 @@ function validLogos(value: unknown): boolean {
     && integer(mark.width, MARK_LIMIT.maxDimension) && integer(mark.height, MARK_LIMIT.maxDimension)
     && plainPng.width === mark.width && plainPng.height === mark.height
     && oneOf(mark.corner, LOGO_CORNERS) && number(mark.size, MARK_LIMIT.minSizeFraction, MARK_LIMIT.maxSizeFraction)
+    && (mark.placement === undefined || oneOf(mark.placement, ['canvas-anchor', 'surface-quad']))
     && (mark.inset === undefined || number(mark.inset, 0, MARK_LIMIT.maxInsetFraction))
     && (mark.insetX === undefined || number(mark.insetX, 0, MARK_LIMIT.maxInsetFraction))
     && (mark.insetY === undefined || number(mark.insetY, 0, MARK_LIMIT.maxInsetFraction));

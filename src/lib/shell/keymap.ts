@@ -601,6 +601,7 @@ interface KeymapDialogs {
 
 const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
+const EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR = '[data-editor-control-shortcuts]';
 /** The grid roles whose keyboard model owns row navigation. */
 const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';
 const DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR = GRID_NAVIGATION_BOUNDARY_SELECTOR + ', [role="option"][data-history-index]';
@@ -630,9 +631,32 @@ export function isAutomationWorkspaceTarget(target: EventTarget | null): boolean
       || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null);
 }
 
-/** Whether the editor's global keymap must yield the complete event to automation UI. */
-export function shouldIgnoreGlobalEditorKeymapEvent(event: Pick<KeyboardEvent, 'target'>): boolean {
-  return isAutomationWorkspaceTarget(event.target);
+function editorControlShortcutTarget(target: EventTarget | null): Element | null {
+  return typeof Element !== 'undefined' && target instanceof Element
+    && target.closest(EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR) ? target : null;
+}
+
+type HistoryShortcutEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>;
+
+function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | 'redo' | null {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
+  const key = event.key.toLowerCase();
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+  if (key === 'y' && !event.metaKey && !event.shiftKey) return 'redo';
+  return null;
+}
+
+export function shouldIgnoreGlobalEditorKeymapEvent(
+  event: HistoryShortcutEvent & Pick<KeyboardEvent, 'defaultPrevented' | 'isComposing' | 'keyCode' | 'target'>,
+): boolean {
+  if (isAutomationWorkspaceTarget(event.target)) return true;
+  const controlTarget = editorControlShortcutTarget(event.target);
+  if (!controlTarget) return false;
+
+  // Inspector controls keep canvas keys local while sharing the document's history.
+  // Nested text fields and overlays still own their shortcuts.
+  return !documentHistoryShortcut(event) || event.defaultPrevented || event.isComposing || event.keyCode === 229
+    || isTextEntryTarget(controlTarget) || Boolean(controlTarget.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR));
 }
 
 export function isLocalShortcutBoundary(target: EventTarget | null): boolean {
@@ -663,18 +687,12 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (
-      target instanceof HTMLElement
-      && (
-        target.isContentEditable
-        || Boolean(target.closest?.(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR))
-      )
-    )
-  );
+  return isStandardEditableTarget(target) || editorControlShortcutTarget(target) !== null;
+}
+
+function isStandardEditableTarget(target: EventTarget | null): boolean {
+  return isTextEntryTarget(target)
+    || (target instanceof HTMLElement && Boolean(target.closest?.(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR)));
 }
 
 /**
@@ -824,7 +842,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       if (
-        (isEditableTarget(event.target) && !commandChordSurvivesBoundary(event)
+        (isStandardEditableTarget(event.target) && !commandChordSurvivesBoundary(event)
           && !(event.code === 'Backslash' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
             && store.activeEditTarget?.kind === 'mask' && isGridNavigationBoundary(event.target)))
         || event.repeat && event.code === 'Space'
@@ -859,6 +877,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         actions?.showToast?.(reason, 'info');
         return false;
       };
+
+      const historyShortcut = documentHistoryShortcut(event);
+      if (historyShortcut) {
+        if (admitEdit()) store[historyShortcut]();
+        event.preventDefault();
+        return;
+      }
 
       // Solo is handled first above. Comparison is the next local canvas view,
       // so a later Escape leaves it before it leaves Zen.
@@ -912,12 +937,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (shift && !alt) {
-          if (key === 'z') {
-            if (admitEdit()) store.redo();
-            event.preventDefault();
-            return;
-          }
-
           if (key === 'n') {
             if (hasDocument && admitEdit()) {
               dialogs.openNewLayer();
@@ -1000,18 +1019,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
-          return;
-        }
-
-        if (key === 'z') {
-          if (admitEdit()) store.undo();
-          event.preventDefault();
-          return;
-        }
-
-        if (key === 'y' && !event.metaKey) {
-          if (admitEdit()) store.redo();
-          event.preventDefault();
           return;
         }
 
