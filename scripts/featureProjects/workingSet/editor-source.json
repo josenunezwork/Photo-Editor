@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b2b030455379f4f4e35464a7821653fd623c0059",
-  "editorRevision": "b2b030455379f4f4e35464a7821653fd623c0059",
+  "qualifiedBase": "0065e05705d0687e47972646005849a601d65f8f",
+  "editorRevision": "0065e05705d0687e47972646005849a601d65f8f",
   "files": [
     {
       "path": "index.html",
@@ -9671,8 +9671,8 @@
     },
     {
       "path": "src/lib/shell/focusLayer.ts",
-      "sha256": "d9dc705c02496ffa6ece083e4d518c859275ec3db169cd6906053b5a9315247e",
-      "bytes": 837
+      "sha256": "27a381c314bc43496253e91f6cac5d0594992a5796730c7fca14c49aee795bf9",
+      "bytes": 1644
     },
     {
       "path": "src/lib/shell/fontCatalog.ts",
@@ -9701,8 +9701,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "4989c4d77d9e5a3e6b1f0e132260ed300d85b9acabfa5b3a50b55d1778cf16e3",
-      "bytes": 56175
+      "sha256": "b819e5c2ff21702cbd9ed07cb6efa8556e2df6a9870a6fe5e2648dd32ccf95f5",
+      "bytes": 56416
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -15716,13 +15716,13 @@
     },
     {
       "path": "src/ui/primitives/Dialog.tsx",
-      "sha256": "dfb07fd6263d479f989f31c8fd5be4ea0023e85e8331b60bb9fb769695ca4a19",
-      "bytes": 7521
+      "sha256": "f56ac2f2a68dea645fd0067c4cd79a8fe42fb4a79a10b1bc25fd736f258b90d0",
+      "bytes": 8254
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
-      "sha256": "0b3b512465c1d9f45fcb0a31e196a01f4b47b0a0898c0503362c9f0bccc64b9c",
-      "bytes": 3901
+      "sha256": "bee4b6dcaad65377e2e8ae46ef61817131ef502e7126bbe9f87f39a2781cf674",
+      "bytes": 4876
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
@@ -15796,8 +15796,8 @@
     },
     {
       "path": "src/ui/primitives/dialogLayout.tsx",
-      "sha256": "27864de2a24ec0d7f27e9f50585e7d541621071c3b0761787f3f1f325c2863c8",
-      "bytes": 4730
+      "sha256": "e5eb0a6c8ae6ab6a9ac3f85ab506ad45724570423fbace83684a3d2fef03ad8e",
+      "bytes": 4762
     },
     {
       "path": "src/ui/primitives/draftInput.ts",
@@ -15831,8 +15831,8 @@
     },
     {
       "path": "src/ui/primitives/useDialogFocusRestore.ts",
-      "sha256": "891a37860a79eb3594f88de9af438fd13a4b1afb262a91a63694bacc3596e68b",
-      "bytes": 11634
+      "sha256": "1e36d53395ac75576880cb12b7a99b1b73c19471d1a963388c486bc092cb08e3",
+      "bytes": 12145
     },
     {
       "path": "src/ui/projects/CullFilmstrip.tsx",
@@ -15901,8 +15901,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "c4e52a16932bbce649a569cc581955ce02e7302ff8449c94e2343b4b8c2eeda4",
-      "bytes": 185695
+      "sha256": "0d3467032770edfaf2a5c776f7fc92abcc9bf5ffc2ab85145cc60a5c6a1ec9a3",
+      "bytes": 185957
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -15916,13 +15916,13 @@
     },
     {
       "path": "src/ui/projects/ProjectDocumentSelectionResults.tsx",
-      "sha256": "315a2824d03cd1fc8ebdf3a34ae9af3dbe01aa04c6f56e8f79744aaec4f1dd0a",
-      "bytes": 12714
+      "sha256": "13ac8bea9d2e23a90a7bf1f4ac9fc5cbe964fb0b1c5e6355fbb37a34caa065d7",
+      "bytes": 12408
     },
     {
       "path": "src/ui/projects/ProjectDocumentSelectionToolbar.tsx",
-      "sha256": "b63ee27cb53c963b87c0b0a9ee2e124ad323cf699436227196bd252f6924c883",
-      "bytes": 12949
+      "sha256": "cbab92bf5f9148722728b58a38e7b3d96555800185a6f59ec852da24b002ffab",
+      "bytes": 12966
     },
     {
       "path": "src/ui/projects/ProjectDuplicateDialog.tsx",
@@ -17031,8 +17031,8 @@
     },
     {
       "path": "src/ui/projects/useProjectDocumentSelection.ts",
-      "sha256": "0a1eaf0a98bb8799d88894e4dfa81cdaea48887fc2dca934c9bffcd73e932ae0",
-      "bytes": 22384
+      "sha256": "5e9585857d09a96edac162c0e6266aa5624fc57c7c6bfadc57dc88a7fc42d43a",
+      "bytes": 22381
     },
     {
       "path": "src/ui/projects/useProjectDuplicateWorkflow.ts",
