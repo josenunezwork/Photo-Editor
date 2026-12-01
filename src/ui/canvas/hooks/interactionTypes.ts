@@ -288,6 +288,8 @@ export interface MagneticLassoInteraction {
 
 interface GradientInteraction {
   type: 'gradient';
+  pointerId: number;
+  pressClient: LocalPoint;
   start: LocalPoint;
   current: LocalPoint;
   expectedDocument: EditorDocument;
