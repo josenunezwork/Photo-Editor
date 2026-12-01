@@ -142,13 +142,15 @@ describe('layerMaskApplySummary', () => {
   it('returns null without a valid raster mask target', () => {
     const raster = makeRasterLayer({ id: 'base', name: 'Retouch Base' });
     const group = makeGroupLayer({ id: 'group', name: 'Group Mask', hasMask: true });
-    const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [raster, group] });
+    const locked = makeRasterLayer({ id: 'locked', name: 'Locked Mask', hasMask: true, locked: true });
+    const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [raster, group, locked] });
 
     expect(layerMaskApplySummary(null, raster.id)).toBeNull();
     expect(layerMaskApplySummary(doc, null)).toBeNull();
     expect(layerMaskApplySummary(doc, 'missing')).toBeNull();
     expect(layerMaskApplySummary(doc, raster.id)).toBeNull();
     expect(layerMaskApplySummary(doc, group.id)).toBeNull();
+    expect(layerMaskApplySummary(doc, locked.id)).toBeNull();
   });
 
   it('describes applying a raster layer mask by layer name', () => {

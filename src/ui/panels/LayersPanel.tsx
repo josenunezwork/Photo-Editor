@@ -45,7 +45,7 @@ import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFi
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
-import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
@@ -316,6 +316,7 @@ function contextMenuItems(
   hasMaskClipboard: boolean,
 ): LayerContextMenuItem[] {
   const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
+  const maskApplyDisabledReason = layerMaskApplyDisabledReason(layer);
   const mergeDownMeta = layerMergeDownActionMeta(document, layer);
   const stampVisibleMeta = stampVisibleActionMeta(document);
   const setGroupPassThroughMeta = layerGroupCompositingContextActionMeta('pass-through', layer);
@@ -815,12 +816,8 @@ function contextMenuItems(
     {
       label: 'Apply mask',
       action: 'mask-apply',
-      disabled: !layer.hasMask || layer.type !== 'raster',
-      disabledReason: !layer.hasMask
-        ? 'Add a layer mask first'
-        : layer.type !== 'raster'
-          ? 'Select a raster layer with a mask first'
-          : undefined,
+      disabled: maskApplyDisabledReason !== undefined,
+      disabledReason: maskApplyDisabledReason,
     },
     {
       label: 'Delete mask',

@@ -1,5 +1,5 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
-import { LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
+import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
@@ -1727,6 +1727,17 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.getByRole('menuitem', { name: 'Delete mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
     expect(screen.getAllByText('Add a layer mask first')).toHaveLength(15);
+  });
+
+  it('explains how to enable Apply in the context submenu for a locked layer', async () => {
+    installStandardDocument();
+    renderPanel();
+    await openContextMenu('Hero Glow');
+    await openContextSubmenu('Masks');
+
+    const apply = screen.getByRole('menuitem', { name: 'Apply mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
+    expect(apply.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete mask' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('keeps path-to-selection available while a locked vector layer explains why rasterize is blocked', async () => {

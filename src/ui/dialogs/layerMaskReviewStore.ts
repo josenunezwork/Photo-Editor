@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
+import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget, type LayerResourceBridge } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
@@ -337,7 +338,7 @@ export function requestLayerMaskReview(operation: Operation, layerId: string, or
   const matches = document?.layers.filter((layer) => layer.id === layerId);
   const layer = matches?.length === 1 ? matches[0] : null;
   if (!document || !layer?.hasMask || state.activeLayerId !== layerId || document.activeLayerId !== layerId
-    || state.hubOpen || state.zenMode || (operation === 'apply' && layer.type !== 'raster') || dispatchGuard) return;
+    || state.hubOpen || state.zenMode || (operation === 'apply' && layerMaskApplyDisabledReason(layer)) || dispatchGuard) return;
   closeLayerMaskReview();
   if (useLayerMaskReviewStore.getState().review) return;
   const facts = factsFor(document, layer);
@@ -364,7 +365,7 @@ export function reviewCurrentLayerMask(visit: object): void {
   if (!review || review.visit !== visit || review.phase !== 'retired') return;
   const layer = state.document?.layers.find((entry) => entry.id === review.layerId);
   if (state.document?.id !== review.documentId || state.activeLayerId !== review.layerId || !layer?.hasMask
-    || state.hubOpen || state.zenMode || (review.operation === 'apply' && layer.type !== 'raster')) {
+    || state.hubOpen || state.zenMode || (review.operation === 'apply' && layerMaskApplyDisabledReason(layer))) {
     useLayerMaskReviewStore.setState({ review: { ...review, message: COPY.unavailable } });
     return;
   }

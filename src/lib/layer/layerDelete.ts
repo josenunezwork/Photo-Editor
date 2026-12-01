@@ -2,6 +2,7 @@ import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import { clippedDependentsOfRemoval } from '@/model/LayerClipping';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { layerMaskApplyDisabledReason } from './layerMaskActions';
 
 export interface LayerDeleteSummary {
   body: string;
@@ -149,7 +150,7 @@ export function layerMaskApplySummary(document: Document | null, layerId: string
 
   const layer = findLayerById(document.layers, layerId);
 
-  if (!layer?.hasMask || layer.type !== 'raster') {
+  if (!layer || layerMaskApplyDisabledReason(layer)) {
     return null;
   }
 
