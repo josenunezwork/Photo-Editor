@@ -1,0 +1,1455 @@
+{
+  "verdict": "READY",
+  "preMortem": [
+    "Every possible override was rerun with the production full candidate pool. Retained controls and the fast identity bank preserve main output bytes.",
+    "The final scorer was exercised on full candidate pools, with four calls in fast landing. The retained inputs carry the source RGBA hashes checked by the rehearsal.",
+    "The gate requires a real challenger and supports from two opposing faces. It changes choice only and all observations deliver.",
+    "Touching same-colour material and a protected pixel produce zero unauthorized writes in preview and odd-sized native replay.",
+    "Comparison keeps candidate raster generation fixed. Archived main, ungated flux and gated flux isolate ranking.",
+    "Native planted truth on identical inputs measures gain relative to main.",
+    "The reviewer comparison and its no-decision fallback preserve main routing. The local rank test exercises both branches.",
+    "The replay is deterministic and has no rubric or model calls. Development truth is native RGB mean absolute error.",
+    "The packing guard passes with 1,500 characters of headroom. The ranker adds zero packed characters.",
+    "The receipt records exact source revisions and raw replay hashes.",
+    "The replay used explicitly named development manifests. The scripts rejected non-development paths.",
+    "Fast landing reports its limited scorer coverage. The full-pool reruns count the actual gate invocations.",
+    "The initial full pass timed out on a retained input. A warm retry covered all 14 retained inputs and a separate full-pool rerun covered all 16 possible overrides.",
+    "Chromium used a free strict loopback port. The Vite server and Chromium were closed."
+  ],
+  "implementation": "50b8395c7220f606a7f5536224137896d2f790e5",
+  "mergedMain": "c34bbd5a3955fb1f8ce1965c8c6a4d248659c87e",
+  "archivedMain": "ff38c6b6229a958f3be63faa7f44fb71206a93f1",
+  "priorUngated": "4a366da7963bb0331a8d06ed589f6bcad7cd5e49",
+  "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+  "mergedReplay": {
+    "currentMain": "ea4942690e64a585725c6fc887270316721111f9",
+    "candidate": "34933c0f8224fb69cd40861cd93d395be39bbab8",
+    "groups": {
+      "landing": {
+        "count": 94,
+        "changes": [],
+        "traced": 4,
+        "scored": 3,
+        "nativeKeepSha256": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788",
+        "sha256": {
+          "main": "eb7cb65ad19a3799b94a36152640ee9bc2522afbb329a2b801ad911ee9742fca",
+          "candidate": "0d6b30ef39583cedc87475263b0ce38ee859954803112b546fc34b3b23fc13c3"
+        }
+      },
+      "v1": {
+        "count": 8,
+        "changes": [
+          {
+            "id": "shadow-05",
+            "fields": [
+              "routedRgbaSha256",
+              "nativeKeepSha256",
+              "removalMethod"
+            ]
+          },
+          {
+            "id": "badge-25",
+            "fields": [
+              "routedRgbaSha256",
+              "nativeKeepSha256",
+              "removalMethod"
+            ]
+          }
+        ],
+        "traced": 8,
+        "scored": 8,
+        "exactPriorComparison": true,
+        "sha256": {
+          "main": "e68c471d8f96472c9a9f7971f140077208c074620ce606c4a206a9b2be756c6b",
+          "candidate": "b3381c3aa3166ed3a6e436f2838c78bc5ebd8343082ea44c89cab68c475cd55c"
+        }
+      },
+      "v2": {
+        "count": 8,
+        "changes": [
+          {
+            "id": "v2-diagonal-3-mark-stroke",
+            "fields": [
+              "routedRgbaSha256",
+              "nativeKeepSha256",
+              "removalMethod"
+            ]
+          }
+        ],
+        "traced": 8,
+        "scored": 8,
+        "exactPriorComparison": true,
+        "sha256": {
+          "main": "242b6e8615433b5a5758148ebb276ee5977e1949bce2d9bd7fcc710ffb78136d",
+          "candidate": "20c00ca33c9ddf757c5acb21c8f06dfebea35ec45f7e3009f9080e2b42e89fdc"
+        }
+      },
+      "retained": {
+        "count": 14,
+        "changes": [],
+        "traced": 14,
+        "scored": 11,
+        "exactPriorComparison": true,
+        "sha256": {
+          "main": "f19bcc538bfe0ed76b71e45d3d4b1883433db98e9d7b676b3c601d1866ca158c",
+          "candidate": "6ee561ed05717b971cf1b1a2b5c19fa0e7b84785864bb87ac8cc0c34169cc83c"
+        }
+      }
+    }
+  },
+  "finalReplay": {
+    "currentMain": "08dda592d8d098f0d81e432a4f288f8107c2dcdf",
+    "candidate": "4a5a87d1d98684c3e2598af093e5150e6b594a0d",
+    "groups": {
+      "landing": {
+        "count": 94,
+        "changes": [],
+        "traced": 4,
+        "scored": 3,
+        "nativeKeepSha256": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788",
+        "sha256": {
+          "main": "eb7cb65ad19a3799b94a36152640ee9bc2522afbb329a2b801ad911ee9742fca",
+          "candidate": "0d6b30ef39583cedc87475263b0ce38ee859954803112b546fc34b3b23fc13c3"
+        }
+      },
+      "v1": {
+        "count": 8,
+        "changes": [
+          {
+            "id": "shadow-05",
+            "fields": [
+              "routedRgbaSha256",
+              "nativeKeepSha256",
+              "removalMethod"
+            ]
+          },
+          {
+            "id": "badge-25",
+            "fields": [
+              "routedRgbaSha256",
+              "nativeKeepSha256",
+              "removalMethod"
+            ]
+          }
+        ],
+        "traced": 8,
+        "scored": 8,
+        "exactPriorComparison": true,
+        "sha256": {
+          "main": "e68c471d8f96472c9a9f7971f140077208c074620ce606c4a206a9b2be756c6b",
+          "candidate": "b3381c3aa3166ed3a6e436f2838c78bc5ebd8343082ea44c89cab68c475cd55c"
+        }
+      },
+      "v2": {
+        "count": 8,
+        "changes": [
+          {
+            "id": "v2-diagonal-3-mark-stroke",
+            "fields": [
+              "routedRgbaSha256",
+              "nativeKeepSha256",
+              "removalMethod"
+            ]
+          }
+        ],
+        "traced": 8,
+        "scored": 8,
+        "exactPriorComparison": true,
+        "sha256": {
+          "main": "242b6e8615433b5a5758148ebb276ee5977e1949bce2d9bd7fcc710ffb78136d",
+          "candidate": "20c00ca33c9ddf757c5acb21c8f06dfebea35ec45f7e3009f9080e2b42e89fdc"
+        }
+      },
+      "retained": {
+        "count": 14,
+        "changes": [],
+        "traced": 14,
+        "scored": 11,
+        "exactPriorComparison": true,
+        "sha256": {
+          "main": "f19bcc538bfe0ed76b71e45d3d4b1883433db98e9d7b676b3c601d1866ca158c",
+          "candidate": "6ee561ed05717b971cf1b1a2b5c19fa0e7b84785864bb87ac8cc0c34169cc83c"
+        }
+      }
+    }
+  },
+  "mergeAfterReplay": "Text quick actions and mechanical pins. The engine, worker and replay source are byte-identical to the paired replay.",
+  "deferredAlternativesLanding": {
+    "comparedWith": "ea4942690e64a585725c6fc887270316721111f9",
+    "candidate": "7ae317d43885cffaa17e87a5f4c7d755bb47957f",
+    "cases": 94,
+    "differences": 0,
+    "rankerReached": 4,
+    "receiptSha256": "0d6b30ef39583cedc87475263b0ce38ee859954803112b546fc34b3b23fc13c3",
+    "mergeScope": "The subsequent main merge adds deferred alternative handling after competition. The competition, retained masked patch and rehearsal source files match the paired replay."
+  },
+  "inputs": {
+    "scope": "development",
+    "cases": 94,
+    "rerunFullPool": 30,
+    "preservedArchivedCasePairs": 64,
+    "sourceOfPreservedPairs": "The original augmented score picked main in both saved arms. The gate uses that exact score and can only decline its strongest challenger.",
+    "originalFullReceiptSha256": "095555dcb6df8fd16c17ddff02489ce537aa1e5750d64b62d6d0b922c811c7cc",
+    "rerunSha256": {
+      "v1-switches.json": "07d4f85fda19105e719f56eff41b69e4f9ffbc97c42d691fe600415740fc0feb",
+      "v2-switches.json": "20c00ca33c9ddf757c5acb21c8f06dfebea35ec45f7e3009f9080e2b42e89fdc",
+      "retained-gated.json": "6ee561ed05717b971cf1b1a2b5c19fa0e7b84785864bb87ac8cc0c34169cc83c"
+    }
+  },
+  "fastIdentity": {
+    "base": "733b7ff9432d18528209fb382f7ca334befeee56",
+    "candidate": "50b8395c7220f606a7f5536224137896d2f790e5",
+    "cases": 94,
+    "differences": [],
+    "traced": 4,
+    "scored": 3,
+    "keepSha256": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788",
+    "baselineGuardSha256": "5a78517506695c0c2c47d46c8156cce7e85a5099d106fd9cf5f47e1ff8d39dda",
+    "exactCandidateArmSha256": "0d6b30ef39583cedc87475263b0ce38ee859954803112b546fc34b3b23fc13c3"
+  },
+  "replayDiscrepancy": {
+    "case": "v2-shadow-3-mark-stroke",
+    "selectedProposal": "remove-planted-mark:donor",
+    "coldKeepSha256": "2566afae24894446d58feab61eec64bd397c8bff12ec960d11618fb41c132a80",
+    "matchedKeepSha256": "4bc2f45ef8d044dec50711dd9bb143ed879a15a7a586ea51951d43f388d653c4",
+    "coldTruthError": 15.328456250959993,
+    "matchedTruthError": 15.152271067358061,
+    "controlRevision": "1f5d662125e8ae5e86ca67b6ae556b97c00b3805",
+    "rerunCheckout": "2b702bd4a2f60ab4e68d14e5c93f5463cf2c7ff0",
+    "identicalWorkerRepliesReplayedPerArm": 52,
+    "identicalSourceRequestsAndResponsesOnTheCase": 6,
+    "note": "The matched-reply rerun reproduced the archived main raster and footprint on both arms. The cause of the cold discrepancy remains unconfirmed."
+  },
+  "coverage": {
+    "retained": {
+      "count": 14,
+      "traced": 14,
+      "scoreFloor": 11,
+      "challenged": 0,
+      "switched": 0
+    },
+    "v1": {
+      "count": 52,
+      "traced": 50,
+      "scoreFloor": 45,
+      "challenged": 8,
+      "switched": 2
+    },
+    "v2": {
+      "count": 28,
+      "traced": 26,
+      "scoreFloor": 21,
+      "challenged": 8,
+      "switched": 1
+    }
+  },
+  "families": {
+    "all": {
+      "count": 85,
+      "main": 15.849238289831833,
+      "ungated": 14.775430067611767,
+      "gated": 14.755471311185804
+    },
+    "planted": {
+      "count": 80,
+      "main": 15.424783418676608,
+      "ungated": 14.283862182567784,
+      "gated": 14.2626560038652
+    },
+    "retained": {
+      "count": 5,
+      "main": 22.64051622831543,
+      "ungated": 22.64051622831543,
+      "gated": 22.64051622831543
+    },
+    "v1": {
+      "count": 52,
+      "main": 11.872922247922414,
+      "ungated": 10.510188110491082,
+      "gated": 10.471220714001436
+    },
+    "v1/badge": {
+      "count": 6,
+      "main": 16.793362891307268,
+      "ungated": 15.886618299072952,
+      "gated": 15.886618299072952
+    },
+    "v1/diagonal-multi-surface": {
+      "count": 4,
+      "main": 6.935913638065408,
+      "ungated": 6.779601113055404,
+      "gated": 6.935913638065408
+    },
+    "v1/emboss-bevel": {
+      "count": 6,
+      "main": 8.405200521130647,
+      "ungated": 10.515962517822164,
+      "gated": 8.405200521130647
+    },
+    "v1/native": {
+      "count": 4,
+      "main": 17.40079966623476,
+      "ungated": 17.40079966623476,
+      "gated": 17.40079966623476
+    },
+    "v1/periodic": {
+      "count": 6,
+      "main": 9.218527475480316,
+      "ungated": 9.218527475480316,
+      "gated": 9.218527475480316
+    },
+    "v1/shadow": {
+      "count": 8,
+      "main": 15.853983026808994,
+      "ungated": 6.433788059239463,
+      "gated": 7.422981500498388
+    },
+    "v1/tight-shadow-stack": {
+      "count": 6,
+      "main": 20.20433659928244,
+      "ungated": 18.586073177098612,
+      "gated": 20.20433659928244
+    },
+    "v1/uniform": {
+      "count": 6,
+      "main": 2.1092013888888888,
+      "ungated": 2.1092013888888888,
+      "gated": 2.1092013888888888
+    },
+    "v1/wide": {
+      "count": 6,
+      "main": 8.804911033959266,
+      "ungated": 10.073262834047082,
+      "gated": 8.804911033959266
+    },
+    "v2": {
+      "count": 28,
+      "main": 22.02109702150583,
+      "ungated": 21.29211403071023,
+      "gated": 21.303892970755047
+    },
+    "v2/caption": {
+      "count": 2,
+      "main": 26.242105263157896,
+      "ungated": 11.220810647307925,
+      "gated": 26.242105263157896
+    },
+    "v2/diagonal": {
+      "count": 6,
+      "main": 13.039539535537743,
+      "ungated": 9.301956752019878,
+      "gated": 9.692587298700744
+    },
+    "v2/native": {
+      "count": 4,
+      "main": 22.898228995097014,
+      "ungated": 23.78274829726209,
+      "gated": 22.898228995097014
+    },
+    "v2/opaque": {
+      "count": 10,
+      "main": 20.2320821342908,
+      "ungated": 21.19540264262705,
+      "gated": 20.2320821342908
+    },
+    "v2/shadow": {
+      "count": 6,
+      "main": 31.992588589887514,
+      "ungated": 35.140135239638774,
+      "gated": 31.992588589887514
+    }
+  },
+  "switches": [
+    {
+      "id": "shadow-05",
+      "family": "v1/shadow",
+      "before": "remove-planted-mark:donor",
+      "after": "remove-planted-mark:lama",
+      "mainLoss": 78.02980833155492,
+      "gatedLoss": 10.581796121070058,
+      "mainAlreadyBest": false,
+      "fields": [
+        "routedRgbaSha256",
+        "nativeKeepSha256",
+        "removalMethod"
+      ]
+    },
+    {
+      "id": "badge-25",
+      "family": "v1/badge",
+      "before": "remove-planted-mark:donor",
+      "after": "remove-planted-mark:baseline",
+      "mainLoss": 15.758403869407497,
+      "gatedLoss": 10.317936316001612,
+      "mainAlreadyBest": false,
+      "fields": [
+        "routedRgbaSha256",
+        "nativeKeepSha256",
+        "removalMethod"
+      ]
+    },
+    {
+      "id": "v2-diagonal-3-mark-stroke",
+      "family": "v2/diagonal",
+      "before": "remove-planted-mark:match-ring",
+      "after": "remove-planted-mark:lama",
+      "mainLoss": 36.57633958018081,
+      "gatedLoss": 16.49462615915881,
+      "mainAlreadyBest": false,
+      "fields": [
+        "routedRgbaSha256",
+        "nativeKeepSha256",
+        "removalMethod"
+      ]
+    }
+  ],
+  "familyRegressions": [],
+  "oracleRegressions": [],
+  "wrongSwitches": [],
+  "candidateEvidence": [
+    {
+      "id": "shadow-03",
+      "family": "v1/shadow",
+      "mainPick": "remove-planted-mark:lama",
+      "ungatedPick": "remove-planted-mark:donor",
+      "gatedPick": "remove-planted-mark:lama",
+      "mainLoss": 14.704913053077025,
+      "ungatedLoss": 6.79136552300563,
+      "gatedLoss": 14.704913053077025,
+      "mainAlreadyBest": false,
+      "witnesses": 129,
+      "roi": [
+        225,
+        57
+      ],
+      "meanContrast": 12.094569,
+      "mainCompositeScore": 0.8342,
+      "alternateCompositeScore": 0.8092,
+      "mainMeanFluxError": 12.444839155064747,
+      "alternateMeanFluxError": 9.35832705184139,
+      "faces": [
+        {
+          "traces": 1,
+          "strong": 1,
+          "supports": 0,
+          "meanContrast": 111.587194,
+          "mainErrorToStep": 0.759953,
+          "alternateErrorToStep": 0.773992,
+          "recoveredStep": -0.014039
+        },
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 83,
+          "strong": 5,
+          "supports": 2,
+          "meanContrast": 68.479911,
+          "mainErrorToStep": 0.160959,
+          "alternateErrorToStep": 0.099666,
+          "recoveredStep": 0.061293
+        },
+        {
+          "traces": 45,
+          "strong": 11,
+          "supports": 2,
+          "meanContrast": 54.228908,
+          "mainErrorToStep": 0.432385,
+          "alternateErrorToStep": 0.453534,
+          "recoveredStep": -0.021149
+        }
+      ]
+    },
+    {
+      "id": "shadow-05",
+      "family": "v1/shadow",
+      "mainPick": "remove-planted-mark:donor",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:lama",
+      "mainLoss": 78.02980833155492,
+      "ungatedLoss": 10.581796121070058,
+      "gatedLoss": 10.581796121070058,
+      "mainAlreadyBest": false,
+      "witnesses": 91,
+      "roi": [
+        240,
+        74
+      ],
+      "meanContrast": 60.814112,
+      "mainCompositeScore": 0.793,
+      "alternateCompositeScore": 0.6607,
+      "mainMeanFluxError": 50.27499373083575,
+      "alternateMeanFluxError": 14.85906319784303,
+      "faces": [
+        {
+          "traces": 10,
+          "strong": 8,
+          "supports": 8,
+          "meanContrast": 126.685995,
+          "mainErrorToStep": 0.856585,
+          "alternateErrorToStep": 0.098449,
+          "recoveredStep": 0.758136
+        },
+        {
+          "traces": 19,
+          "strong": 17,
+          "supports": 8,
+          "meanContrast": 123.516238,
+          "mainErrorToStep": 0.815551,
+          "alternateErrorToStep": 0.213298,
+          "recoveredStep": 0.602253
+        },
+        {
+          "traces": 26,
+          "strong": 19,
+          "supports": 3,
+          "meanContrast": 81.891248,
+          "mainErrorToStep": 0.104854,
+          "alternateErrorToStep": 0.101391,
+          "recoveredStep": 0.003463
+        },
+        {
+          "traces": 36,
+          "strong": 25,
+          "supports": 4,
+          "meanContrast": 78.501994,
+          "mainErrorToStep": 0.128859,
+          "alternateErrorToStep": 0.14139,
+          "recoveredStep": -0.012531
+        }
+      ]
+    },
+    {
+      "id": "wide-17",
+      "family": "v1/wide",
+      "mainPick": "remove-planted-mark:baseline",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:baseline",
+      "mainLoss": 1.2522001075657634,
+      "ungatedLoss": 8.862310908092656,
+      "gatedLoss": 1.2522001075657634,
+      "mainAlreadyBest": true,
+      "witnesses": 89,
+      "roi": [
+        813,
+        85
+      ],
+      "meanContrast": 47.682648,
+      "mainCompositeScore": 0.9047,
+      "alternateCompositeScore": 0.9043,
+      "mainMeanFluxError": 25.493290263634318,
+      "alternateMeanFluxError": 18.352173301305015,
+      "faces": [
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 25,
+          "strong": 18,
+          "supports": 5,
+          "meanContrast": 71.321103,
+          "mainErrorToStep": 0.360059,
+          "alternateErrorToStep": 0.207749,
+          "recoveredStep": 0.15231
+        },
+        {
+          "traces": 64,
+          "strong": 41,
+          "supports": 6,
+          "meanContrast": 73.08474,
+          "mainErrorToStep": 0.384855,
+          "alternateErrorToStep": 0.308654,
+          "recoveredStep": 0.076202
+        }
+      ]
+    },
+    {
+      "id": "badge-25",
+      "family": "v1/badge",
+      "mainPick": "remove-planted-mark:donor",
+      "ungatedPick": "remove-planted-mark:baseline",
+      "gatedPick": "remove-planted-mark:baseline",
+      "mainLoss": 15.758403869407497,
+      "ungatedLoss": 10.317936316001612,
+      "gatedLoss": 10.317936316001612,
+      "mainAlreadyBest": false,
+      "witnesses": 53,
+      "roi": [
+        137,
+        96
+      ],
+      "meanContrast": 67.96196,
+      "mainCompositeScore": 0.7405,
+      "alternateCompositeScore": 0.6203,
+      "mainMeanFluxError": 37.58163513853743,
+      "alternateMeanFluxError": 14.332987584485492,
+      "faces": [
+        {
+          "traces": 11,
+          "strong": 5,
+          "supports": 0,
+          "meanContrast": 168.572714,
+          "mainErrorToStep": 0.062617,
+          "alternateErrorToStep": 0.07843,
+          "recoveredStep": -0.015813
+        },
+        {
+          "traces": 9,
+          "strong": 6,
+          "supports": 1,
+          "meanContrast": 124.309926,
+          "mainErrorToStep": 0.099455,
+          "alternateErrorToStep": 0.089144,
+          "recoveredStep": 0.010311
+        },
+        {
+          "traces": 17,
+          "strong": 14,
+          "supports": 12,
+          "meanContrast": 82.162523,
+          "mainErrorToStep": 0.720855,
+          "alternateErrorToStep": 0.154924,
+          "recoveredStep": 0.565931
+        },
+        {
+          "traces": 16,
+          "strong": 14,
+          "supports": 11,
+          "meanContrast": 82.445453,
+          "mainErrorToStep": 0.701653,
+          "alternateErrorToStep": 0.116896,
+          "recoveredStep": 0.584757
+        }
+      ]
+    },
+    {
+      "id": "tight-shadow-stack-38",
+      "family": "v1/tight-shadow-stack",
+      "mainPick": "remove-planted-mark:lama",
+      "ungatedPick": "remove-planted-mark:donor",
+      "gatedPick": "remove-planted-mark:lama",
+      "mainLoss": 14.796081320777782,
+      "ungatedLoss": 5.086500787674829,
+      "gatedLoss": 14.796081320777782,
+      "mainAlreadyBest": false,
+      "witnesses": 39,
+      "roi": [
+        272,
+        132
+      ],
+      "meanContrast": 24.643593,
+      "mainCompositeScore": 0.8801,
+      "alternateCompositeScore": 0.8578,
+      "mainMeanFluxError": 19.576463654903492,
+      "alternateMeanFluxError": 16.82109386100193,
+      "faces": [
+        {
+          "traces": 2,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 16,
+          "strong": 8,
+          "supports": 1,
+          "meanContrast": 40.254022,
+          "mainErrorToStep": 0.522111,
+          "alternateErrorToStep": 0.620595,
+          "recoveredStep": -0.098484
+        },
+        {
+          "traces": 21,
+          "strong": 12,
+          "supports": 5,
+          "meanContrast": 31.595281,
+          "mainErrorToStep": 0.760707,
+          "alternateErrorToStep": 0.602948,
+          "recoveredStep": 0.157759
+        }
+      ]
+    },
+    {
+      "id": "emboss-bevel-40",
+      "family": "v1/emboss-bevel",
+      "mainPick": "remove-planted-mark:match-ring",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:match-ring",
+      "mainLoss": 6.43905460253309,
+      "ungatedLoss": 18.83911559023476,
+      "gatedLoss": 6.43905460253309,
+      "mainAlreadyBest": true,
+      "witnesses": 47,
+      "roi": [
+        104,
+        69
+      ],
+      "meanContrast": 37.853827,
+      "mainCompositeScore": 0.7423,
+      "alternateCompositeScore": 0.7154,
+      "mainMeanFluxError": 33.877734482258035,
+      "alternateMeanFluxError": 24.465766057218413,
+      "faces": [
+        {
+          "traces": 12,
+          "strong": 9,
+          "supports": 6,
+          "meanContrast": 66.734288,
+          "mainErrorToStep": 0.722627,
+          "alternateErrorToStep": 0.266057,
+          "recoveredStep": 0.45657
+        },
+        {
+          "traces": 8,
+          "strong": 2,
+          "supports": 2,
+          "meanContrast": 52.282587,
+          "mainErrorToStep": 0.753913,
+          "alternateErrorToStep": 0.422681,
+          "recoveredStep": 0.331232
+        },
+        {
+          "traces": 23,
+          "strong": 15,
+          "supports": 7,
+          "meanContrast": 49.405365,
+          "mainErrorToStep": 0.7383,
+          "alternateErrorToStep": 0.613244,
+          "recoveredStep": 0.125057
+        },
+        {
+          "traces": 4,
+          "strong": 2,
+          "supports": 1,
+          "meanContrast": 25.075383,
+          "mainErrorToStep": 0.75,
+          "alternateErrorToStep": 0.790252,
+          "recoveredStep": -0.040252
+        }
+      ]
+    },
+    {
+      "id": "emboss-bevel-44",
+      "family": "v1/emboss-bevel",
+      "mainPick": "remove-planted-mark:donor",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:donor",
+      "mainLoss": 22.022403978965215,
+      "ungatedLoss": 22.286914971412635,
+      "gatedLoss": 22.022403978965215,
+      "mainAlreadyBest": false,
+      "witnesses": 96,
+      "roi": [
+        111,
+        79
+      ],
+      "meanContrast": 29.383426,
+      "mainCompositeScore": 0.748,
+      "alternateCompositeScore": 0.7118,
+      "mainMeanFluxError": 34.1164418906199,
+      "alternateMeanFluxError": 25.397669955465656,
+      "faces": [
+        {
+          "traces": 19,
+          "strong": 11,
+          "supports": 6,
+          "meanContrast": 33.413844,
+          "mainErrorToStep": 0.829452,
+          "alternateErrorToStep": 0.455156,
+          "recoveredStep": 0.374297
+        },
+        {
+          "traces": 21,
+          "strong": 6,
+          "supports": 1,
+          "meanContrast": 44.316288,
+          "mainErrorToStep": 0.756574,
+          "alternateErrorToStep": 0.786511,
+          "recoveredStep": -0.029938
+        },
+        {
+          "traces": 19,
+          "strong": 9,
+          "supports": 5,
+          "meanContrast": 33.684203,
+          "mainErrorToStep": 0.918715,
+          "alternateErrorToStep": 0.53338,
+          "recoveredStep": 0.385335
+        },
+        {
+          "traces": 37,
+          "strong": 24,
+          "supports": 12,
+          "meanContrast": 55.642206,
+          "mainErrorToStep": 0.850909,
+          "alternateErrorToStep": 0.554286,
+          "recoveredStep": 0.296623
+        }
+      ]
+    },
+    {
+      "id": "diagonal-multi-surface-48",
+      "family": "v1/diagonal-multi-surface",
+      "mainPick": "remove-planted-mark:donor",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:donor",
+      "mainLoss": 4.514005602240896,
+      "ungatedLoss": 3.88875550220088,
+      "gatedLoss": 4.514005602240896,
+      "mainAlreadyBest": false,
+      "witnesses": 21,
+      "roi": [
+        892,
+        438
+      ],
+      "meanContrast": 37.187776,
+      "mainCompositeScore": 0.9691,
+      "alternateCompositeScore": 0.9267,
+      "mainMeanFluxError": 16.427261774221073,
+      "alternateMeanFluxError": 12.847451945398928,
+      "faces": [
+        {
+          "traces": 2,
+          "strong": 1,
+          "supports": 0,
+          "meanContrast": 37.037672,
+          "mainErrorToStep": 0.596768,
+          "alternateErrorToStep": 0.537591,
+          "recoveredStep": 0.059177
+        },
+        {
+          "traces": 2,
+          "strong": 2,
+          "supports": 2,
+          "meanContrast": 79.604864,
+          "mainErrorToStep": 0.747496,
+          "alternateErrorToStep": 0.067962,
+          "recoveredStep": 0.679534
+        },
+        {
+          "traces": 9,
+          "strong": 7,
+          "supports": 1,
+          "meanContrast": 49.909233,
+          "mainErrorToStep": 0.262376,
+          "alternateErrorToStep": 0.300357,
+          "recoveredStep": -0.037981
+        },
+        {
+          "traces": 8,
+          "strong": 5,
+          "supports": 0,
+          "meanContrast": 65.250755,
+          "mainErrorToStep": 0.056583,
+          "alternateErrorToStep": 0.124197,
+          "recoveredStep": -0.067614
+        }
+      ]
+    },
+    {
+      "id": "v2-shadow-1-find",
+      "family": "v2/shadow",
+      "mainPick": "remove-planted-mark:match-ring",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:match-ring",
+      "mainLoss": 27.592450675461652,
+      "ungatedLoss": 64.90390097622748,
+      "gatedLoss": 27.592450675461652,
+      "mainAlreadyBest": false,
+      "witnesses": 25,
+      "roi": [
+        266,
+        145
+      ],
+      "meanContrast": 17.484232,
+      "mainCompositeScore": 0.7512,
+      "alternateCompositeScore": 0.6565,
+      "mainMeanFluxError": 18.991710179234623,
+      "alternateMeanFluxError": 8.463664638773054,
+      "faces": [
+        {
+          "traces": 9,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 6,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 4,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 6,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        }
+      ]
+    },
+    {
+      "id": "v2-shadow-2-find",
+      "family": "v2/shadow",
+      "mainPick": "remove-planted-mark:lama",
+      "ungatedPick": "remove-planted-mark:donor",
+      "gatedPick": "remove-planted-mark:lama",
+      "mainLoss": 45.70260023250596,
+      "ungatedLoss": 13.46743585229165,
+      "gatedLoss": 45.70260023250596,
+      "mainAlreadyBest": false,
+      "witnesses": 97,
+      "roi": [
+        266,
+        128
+      ],
+      "meanContrast": 13.097184,
+      "mainCompositeScore": 0.738,
+      "alternateCompositeScore": 0.688,
+      "mainMeanFluxError": 23.32323665220359,
+      "alternateMeanFluxError": 13.744531344380016,
+      "faces": [
+        {
+          "traces": 3,
+          "strong": 1,
+          "supports": 0,
+          "meanContrast": 71.633221,
+          "mainErrorToStep": 0.753021,
+          "alternateErrorToStep": 0.833206,
+          "recoveredStep": -0.080185
+        },
+        {
+          "traces": 5,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 65,
+          "strong": 4,
+          "supports": 0,
+          "meanContrast": 100.0531,
+          "mainErrorToStep": 0.731853,
+          "alternateErrorToStep": 0.79849,
+          "recoveredStep": -0.066637
+        },
+        {
+          "traces": 24,
+          "strong": 3,
+          "supports": 0,
+          "meanContrast": 50.614548,
+          "mainErrorToStep": 0.382762,
+          "alternateErrorToStep": 0.598655,
+          "recoveredStep": -0.215894
+        }
+      ]
+    },
+    {
+      "id": "v2-shadow-3-mark-stroke",
+      "family": "v2/shadow",
+      "mainPick": "remove-planted-mark:donor",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:donor",
+      "mainLoss": 15.152271067358061,
+      "ungatedLoss": 28.96126504531412,
+      "gatedLoss": 15.152271067358061,
+      "mainAlreadyBest": true,
+      "witnesses": 51,
+      "roi": [
+        279,
+        148
+      ],
+      "meanContrast": 20.13406,
+      "mainCompositeScore": 0.8556,
+      "alternateCompositeScore": 0.8144,
+      "mainMeanFluxError": 22.435646885410033,
+      "alternateMeanFluxError": 17.09283684483873,
+      "faces": [
+        {
+          "traces": 13,
+          "strong": 1,
+          "supports": 0,
+          "meanContrast": 26.688777,
+          "mainErrorToStep": 0.370944,
+          "alternateErrorToStep": 1.104925,
+          "recoveredStep": -0.733982
+        },
+        {
+          "traces": 8,
+          "strong": 2,
+          "supports": 0,
+          "meanContrast": 64.586265,
+          "mainErrorToStep": 0.529459,
+          "alternateErrorToStep": 0.804386,
+          "recoveredStep": -0.274927
+        },
+        {
+          "traces": 20,
+          "strong": 6,
+          "supports": 5,
+          "meanContrast": 42.233193,
+          "mainErrorToStep": 0.89346,
+          "alternateErrorToStep": 0.305687,
+          "recoveredStep": 0.587772
+        },
+        {
+          "traces": 10,
+          "strong": 1,
+          "supports": 1,
+          "meanContrast": 29.002398,
+          "mainErrorToStep": 1.612742,
+          "alternateErrorToStep": 0.771691,
+          "recoveredStep": 0.841051
+        }
+      ]
+    },
+    {
+      "id": "v2-diagonal-2-mark-stroke",
+      "family": "v2/diagonal",
+      "mainPick": "remove-planted-mark:lama",
+      "ungatedPick": "remove-planted-mark:baseline",
+      "gatedPick": "remove-planted-mark:lama",
+      "mainLoss": 5.417665069222577,
+      "ungatedLoss": 3.07388178913738,
+      "gatedLoss": 5.417665069222577,
+      "mainAlreadyBest": false,
+      "witnesses": 30,
+      "roi": [
+        318,
+        215
+      ],
+      "meanContrast": 50.827692,
+      "mainCompositeScore": 0.699,
+      "alternateCompositeScore": 0.6719,
+      "mainMeanFluxError": 12.638159724629876,
+      "alternateMeanFluxError": 5.272085323321885,
+      "faces": [
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 17,
+          "strong": 13,
+          "supports": 3,
+          "meanContrast": 106.374259,
+          "mainErrorToStep": 0.146114,
+          "alternateErrorToStep": 0.056207,
+          "recoveredStep": 0.089906
+        },
+        {
+          "traces": 13,
+          "strong": 4,
+          "supports": 0,
+          "meanContrast": 41.523613,
+          "mainErrorToStep": 0.057232,
+          "alternateErrorToStep": 0.052891,
+          "recoveredStep": 0.004341
+        }
+      ]
+    },
+    {
+      "id": "v2-diagonal-3-mark-stroke",
+      "family": "v2/diagonal",
+      "mainPick": "remove-planted-mark:match-ring",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:lama",
+      "mainLoss": 36.57633958018081,
+      "ungatedLoss": 16.49462615915881,
+      "gatedLoss": 16.49462615915881,
+      "mainAlreadyBest": false,
+      "witnesses": 12,
+      "roi": [
+        533,
+        301
+      ],
+      "meanContrast": 72.883685,
+      "mainCompositeScore": 0.6985,
+      "alternateCompositeScore": 0.6434,
+      "mainMeanFluxError": 108.58280695042447,
+      "alternateMeanFluxError": 13.110925196144853,
+      "faces": [
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 2,
+          "strong": 1,
+          "supports": 0,
+          "meanContrast": 29.010186,
+          "mainErrorToStep": 3.757742,
+          "alternateErrorToStep": 3.885028,
+          "recoveredStep": -0.127286
+        },
+        {
+          "traces": 5,
+          "strong": 4,
+          "supports": 4,
+          "meanContrast": 101.50212,
+          "mainErrorToStep": 0.980702,
+          "alternateErrorToStep": 0.086784,
+          "recoveredStep": 0.893918
+        },
+        {
+          "traces": 5,
+          "strong": 5,
+          "supports": 5,
+          "meanContrast": 140.012535,
+          "mainErrorToStep": 0.83278,
+          "alternateErrorToStep": 0.035619,
+          "recoveredStep": 0.797161
+        }
+      ]
+    },
+    {
+      "id": "v2-native-3",
+      "family": "v2/native",
+      "mainPick": "remove-planted-mark:baseline",
+      "ungatedPick": "remove-planted-mark:lama",
+      "gatedPick": "remove-planted-mark:baseline",
+      "mainLoss": 7.338574468889869,
+      "ungatedLoss": 10.876651677550168,
+      "gatedLoss": 7.338574468889869,
+      "mainAlreadyBest": true,
+      "witnesses": 56,
+      "roi": [
+        379,
+        93
+      ],
+      "meanContrast": 23.937241,
+      "mainCompositeScore": 0.8441,
+      "alternateCompositeScore": 0.8436,
+      "mainMeanFluxError": 10.575691933884272,
+      "alternateMeanFluxError": 9.355320886709913,
+      "faces": [
+        {
+          "traces": 13,
+          "strong": 4,
+          "supports": 2,
+          "meanContrast": 107.779011,
+          "mainErrorToStep": 0.075214,
+          "alternateErrorToStep": 0.062534,
+          "recoveredStep": 0.01268
+        },
+        {
+          "traces": 9,
+          "strong": 2,
+          "supports": 0,
+          "meanContrast": 110.570092,
+          "mainErrorToStep": 0.016679,
+          "alternateErrorToStep": 0.016796,
+          "recoveredStep": -0.000117
+        },
+        {
+          "traces": 34,
+          "strong": 11,
+          "supports": 2,
+          "meanContrast": 32.518239,
+          "mainErrorToStep": 0.653484,
+          "alternateErrorToStep": 0.584676,
+          "recoveredStep": 0.068808
+        },
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        }
+      ]
+    },
+    {
+      "id": "v2-r04-wood-door-seam-price-tag",
+      "family": "v2/opaque",
+      "mainPick": "remove-planted-mark:match-ring",
+      "ungatedPick": "remove-planted-mark:baseline",
+      "gatedPick": "remove-planted-mark:match-ring",
+      "mainLoss": 41.975515914655475,
+      "ungatedLoss": 51.60872099801796,
+      "gatedLoss": 41.975515914655475,
+      "mainAlreadyBest": false,
+      "witnesses": 7,
+      "roi": [
+        112,
+        89
+      ],
+      "meanContrast": 107.546358,
+      "mainCompositeScore": 0.8442,
+      "alternateCompositeScore": 0.7328,
+      "mainMeanFluxError": 102.83156498677248,
+      "alternateMeanFluxError": 14.797368357134156,
+      "faces": [
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 3,
+          "strong": 2,
+          "supports": 2,
+          "meanContrast": 137.09077,
+          "mainErrorToStep": 0.760687,
+          "alternateErrorToStep": 0.108151,
+          "recoveredStep": 0.652536
+        },
+        {
+          "traces": 4,
+          "strong": 4,
+          "supports": 4,
+          "meanContrast": 133.569377,
+          "mainErrorToStep": 0.793288,
+          "alternateErrorToStep": 0.105806,
+          "recoveredStep": 0.687482
+        }
+      ]
+    },
+    {
+      "id": "v2-r11-see-through-shop-caption",
+      "family": "v2/caption",
+      "mainPick": "remove-planted-mark:lama",
+      "ungatedPick": "remove-planted-mark:donor",
+      "gatedPick": "remove-planted-mark:lama",
+      "mainLoss": 34.890986085904416,
+      "ungatedLoss": 4.848396854204477,
+      "gatedLoss": 34.890986085904416,
+      "mainAlreadyBest": false,
+      "witnesses": 27,
+      "roi": [
+        148,
+        77
+      ],
+      "meanContrast": 84.851208,
+      "mainCompositeScore": 0.7041,
+      "alternateCompositeScore": 0.6359,
+      "mainMeanFluxError": 23.501089164777756,
+      "alternateMeanFluxError": 14.584771265391089,
+      "faces": [
+        {
+          "traces": 0,
+          "strong": 0,
+          "supports": 0,
+          "meanContrast": null,
+          "mainErrorToStep": null,
+          "alternateErrorToStep": null,
+          "recoveredStep": null
+        },
+        {
+          "traces": 1,
+          "strong": 1,
+          "supports": 0,
+          "meanContrast": 42.891143,
+          "mainErrorToStep": 0.422569,
+          "alternateErrorToStep": 0.383146,
+          "recoveredStep": 0.039423
+        },
+        {
+          "traces": 6,
+          "strong": 6,
+          "supports": 0,
+          "meanContrast": 128.420219,
+          "mainErrorToStep": 0.075406,
+          "alternateErrorToStep": 0.074451,
+          "recoveredStep": 0.000956
+        },
+        {
+          "traces": 20,
+          "strong": 15,
+          "supports": 8,
+          "meanContrast": 126.611357,
+          "mainErrorToStep": 0.217232,
+          "alternateErrorToStep": 0.117867,
+          "recoveredStep": 0.099366
+        }
+      ]
+    }
+  ],
+  "visual": {
+    "chromium": [
+      {
+        "id": "shadow-05",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "dimensions": [
+          1000,
+          600
+        ],
+        "compared": [
+          "marked",
+          "reference",
+          "gated"
+        ],
+        "zoom": 1
+      },
+      {
+        "id": "v2-native-3",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "dimensions": [
+          4000,
+          4000
+        ],
+        "compared": [
+          "marked",
+          "reference",
+          "gated"
+        ],
+        "zoom": 1
+      }
+    ],
+    "nativePreserved": true,
+    "note": "The rail reconnects in the accepted locker repair. The 16 MP gate retains main’s engraving and more of the remaining lettering ghost."
+  },
+  "checks": {
+    "appTypecheck": "pass",
+    "scriptsTypecheck": "three diagnostics reproduced in the main sources",
+    "conflictMarkers": "none",
+    "focused": {
+      "affectedAndComparator": 32,
+      "nativeRehearsal": 5,
+      "packingAndWire": 11
+    },
+    "mergedPolicy": {
+      "revision": "34933c0f8224fb69cd40861cd93d395be39bbab8",
+      "scripts/generalImageWorker": {
+        "files": 151,
+        "tests": 1939
+      },
+      "src/automationRuntime/generalImage": {
+        "files": 41,
+        "tests": 614
+      }
+    },
+    "deferredAlternativeIntegrationTests": 329,
+    "groundingIntegrationTests": 37,
+    "runtime": {
+      "files": 41,
+      "tests": 606,
+      "passed": 606
+    },
+    "worker": {
+      "files": 151,
+      "tests": 1939,
+      "passedFirstRun": 1925,
+      "failuresRetried": 14,
+      "serialChecksPassed": 17,
+      "mainComparisonAssertionsPassed": 17,
+      "mainComparisonExit": 1,
+      "mainComparisonRunnerError": "Vitest RPC onTaskUpdate timeout"
+    },
+    "charactersAdded": 0,
+    "verifiedHeadroomCharacters": 1500,
+    "timing": [
+      {
+        "side": 48,
+        "witnesses": 20,
+        "switches": 41,
+        "medianWallMs": 0.8643749999991996,
+        "medianCpuMs": 1.356,
+        "samples": 31
+      },
+      {
+        "side": 512,
+        "witnesses": 84,
+        "switches": 41,
+        "medianWallMs": 168.2064590000009,
+        "medianCpuMs": 13.424,
+        "samples": 31
+      }
+    ],
+    "paidCalls": 0,
+    "freshCaseReads": 0
+  }
+}
