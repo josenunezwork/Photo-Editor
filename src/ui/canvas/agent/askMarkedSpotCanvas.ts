@@ -54,7 +54,10 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
         offset: { x: patch.x, y: patch.y }, parentId: group.id,
       }),
     }));
-    const after = replaceLayers(document!, [...document!.layers, group, ...entries.map(entry => entry.layer)], document!.activeLayerId);
+    const after = {
+      ...replaceLayers(document!, [...document!.layers, group, ...entries.map(entry => entry.layer)], document!.activeLayerId),
+      revision: document!.revision,
+    };
     const dispose = (target = useEditorStore.getState().resourceBridge) => {
       for (const { layer } of entries) target?.disposeLayer(layer.id);
     };
@@ -131,7 +134,7 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
         installed = true;
         const shown = port.preview({
           kind: 'show', ownerToken, sourceDocument: document,
-          previewDocument: { ...next.after, revision: document.revision }, affectedEffectNodeIds: [],
+          previewDocument: next.after, affectedEffectNodeIds: [],
           presentation: copy.presentation,
           onCleared: () => {
             next.dispose(bridge);
@@ -193,6 +196,9 @@ export function openAskMarkedSpotCanvas(port: AskSpotCanvasPort, copy: AskSpotCa
       if (useEditorStore.getState().document === document) step.dispose();
       return null;
     },
-    release: clear,
+    release() {
+      clear();
+      reads.clear();
+    },
   };
 }
