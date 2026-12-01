@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b3dba14c501fdd395a56f99afcafbd74a269c249",
-  "editorRevision": "b3dba14c501fdd395a56f99afcafbd74a269c249",
+  "qualifiedBase": "fe1186ae3682a2f834fafe115da73396a823e561",
+  "editorRevision": "fe1186ae3682a2f834fafe115da73396a823e561",
   "files": [
     {
       "path": "index.html",
@@ -12401,13 +12401,13 @@
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
-      "sha256": "c63c85f9942000d3d115cb57e2660f33183000d154fe344066a90470dcc5bd8b",
-      "bytes": 39277
+      "sha256": "f37379d4136d12abc4951927966a980919f84eca072f7385ae747e5811e6bf2e",
+      "bytes": 39333
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "ee68983c39a50cf18de15416ff82e48f76858591d17d2d61a9c77a1de9544419",
-      "bytes": 547122
+      "sha256": "a949996d287f223cfe8e4ef711bee72c2d6408fc84ed09a1baa796430d6415e6",
+      "bytes": 547148
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13551,8 +13551,8 @@
     },
     {
       "path": "src/ui/canvas/textEditCopy.ts",
-      "sha256": "d8290b2c2fbc0b3253f5ceae3ef7d91b3e51efc53f923b30bdc8440b5eb44071",
-      "bytes": 3101
+      "sha256": "ba36dca602639a6c14c2810d93d5db45acfa9ec5bb09e54e9884a7d9729945ba",
+      "bytes": 3214
     },
     {
       "path": "src/ui/canvas/transientDocumentLifecycle.ts",
@@ -14721,8 +14721,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "87a5d8a5a69afbdf262c9e70f8cf888ddc293701ce5589c1eb1ba8646ab74d56",
-      "bytes": 187783
+      "sha256": "b6c05f208c32f95fee9578577ae1e3d32b878dd22f83934388dab9cf0d55236d",
+      "bytes": 189555
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",

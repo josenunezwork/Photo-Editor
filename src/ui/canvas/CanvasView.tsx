@@ -9722,6 +9722,7 @@ export function CanvasView() {
       reviewRecoveryCheckpoints: recoveryReview.review,
       startCropPreview: cropPreviewEntry.start,
       editActiveTextOnCanvas,
+      hasInlineTextDraft,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
