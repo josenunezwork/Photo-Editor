@@ -6,6 +6,7 @@ import { compositeWithInwardMaskLock } from '@/lib/automation/generalImage/pixel
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
+import * as jpegDecode from './geminiJpegDecode';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
 const model = 'gemini-nano-banana-2.1';
@@ -108,6 +109,69 @@ describe('Gemini focus window edits', () => {
       response_format: { image_size: '1K' },
       generation_config: { max_output_tokens: 2048 },
     });
+  });
+
+  it('decodes a nearby admitted JPEG canvas for crop-only and preserves native permission', async () => {
+    const width = 425, height = 256;
+    const source = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      source.set([50 + Math.round(x / 8), 70 + Math.round(y / 8), 110, x === 210 ? 0 : 255], (y * width + x) * 4);
+    }
+    const mask = new Uint8Array(source.length);
+    const edited = source.slice();
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      if (y >= 116 && y < 140 && x >= 121 && x < 279 && x !== 210) {
+        mask[at + 3] = 255;
+        if (y >= 121 && y < 135 && x >= 125 && x < 275) edited.set([100, 125, 144], at);
+      }
+    }
+    const prompt = 'Recolor the marked band blue.';
+    const plan = selectGeminiFullFramePlan(width, height, mask, prompt, '1K', 'auto', false, source, true)!;
+    expect(plan.canvas).toMatchObject({ width: 1152, height: 928 });
+    const window = plan.focus!;
+    const w = 1200, h = 896;
+    const alternate = createGeminiFrameMapping(window.width, window.height, w, h)!;
+    const carrier = prepareGeminiFullFrame(cropGeminiFocusWindow(edited, window), alternate);
+    let reply = jpeg.encode({ width: w, height: h, data: carrier }, 100).data;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      const payload = await output(reply).json();
+      return Response.json({ ...payload, usage: {
+        total_tokens: 2501, total_input_tokens: 1161, initial_input_tokens: 1161, total_cached_tokens: 0,
+        input_tokens_by_modality: [{ modality: 'text', tokens: 41 }, { modality: 'image', tokens: 1120 }],
+        total_output_tokens: 1340, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+        total_tool_use_tokens: 0, total_thought_tokens: 0,
+      } });
+    });
+    const decode = vi.spyOn(jpegDecode, 'decodeGeminiJpeg');
+    try {
+      const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+      const imageService = await adapter.status(signal());
+      const request = { ...base, source: { ...base.source, ...encodeGeneralImagePixels(width, height, source)! },
+        mask: { id: 'mask', name: 'mask', role: 'mask' as const, ...encodeGeneralImagePixels(width, height, mask)! },
+        prompt, imageService, cropOnly: true as const, quality: 'low' as const, maxCostMicros: 250_000 };
+      const result = await adapter.imageEdit(request, signal());
+      expect(decode).toHaveBeenCalledExactlyOnceWith(expect.any(Uint8Array), w, h, expect.any(AbortSignal), '1K');
+      expect(String(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body)).toContain('Return exactly 1152 by 928 pixels.');
+      expect(result.measurements).toMatchObject({ providerOutputWidth: w, providerOutputHeight: h, carrierWidth: 1152,
+        carrierHeight: 928, carrierRegistrationChecked: 1, outsideFeatherMaxDelta: 0 });
+      const pixels = decodeGeneralImagePixels(result.pixels)!;
+      expect(pixels.some((value, i) => value !== source[i] && i % 4 !== 3 && mask[(i & ~3) + 3] !== 0)).toBe(true);
+      expect(pixels.some((value, i) => value !== source[i] && (i % 4 === 3 || !mask[(i & ~3) + 3]))).toBe(false);
+
+      for (const [width, height] of [[1264, 848], [1199, 896]] as const) {
+        reply = jpeg.encode({ width, height, data: new Uint8Array(width * height * 4).fill(255) }, 90).data;
+        await expect(adapter.imageEdit(request, signal())).rejects.toMatchObject({
+          kind: 'invalid', dispatch: 'sent', diagnostic: { reason: 'image-geometry', observedWidth: width, observedHeight: height },
+          receipt: { costStatus: 'actual', chargedMicros: 41_942 },
+        });
+      }
+      expect(decode).toHaveBeenCalledTimes(1);
+      console.info('Gemini crop JPEG admission', { reached: 3, triggered: 1, adversarialRejected: 2 });
+    } finally {
+      decode.mockRestore();
+    }
   });
 
   it('sends only the magnified window on the same carrier with a crop disclosure, in one call', async () => {
