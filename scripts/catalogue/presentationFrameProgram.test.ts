@@ -69,6 +69,10 @@ it('applies the approved contact line through the compiled frame and reports a c
     expect(result.evidence.transform.scale).toBe(centre.evidence.transform.scale);
     expect(result.raster.data.subarray(((bottom - 12) * width + 120) * 4, ((bottom - 12) * width + 120) * 4 + 4)).toEqual(Uint8Array.of(80, 100, 120, 255));
   }
+  for (let y = 160; y < 185; y++) {
+    const start = (y * width + 172) * 4;
+    expect(clamped.raster.data.subarray(start, start + 48 * 4).every(channel => channel === 255)).toBe(true);
+  }
   const clipped = await run({ ...baseline, clipped: true });
   expect(clipped.baseline).toMatchObject({ status: 'unavailable', reason: 'source-clip', sourceContactY: null });
   expect(clipped.raster.data).toEqual(centre.raster.data);
