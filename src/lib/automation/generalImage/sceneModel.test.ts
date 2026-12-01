@@ -3,6 +3,8 @@ import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunne
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
+import { buildScenePickFixture } from '@/test/scenePickOverflowFixture';
+import { resolveSceneGroundingAnswer } from './layerProgramGrounding';
 import { operationTestPhoto } from './operationTestFixtures';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import * as sceneAnalysis from './sceneModelAnalysis';
@@ -159,6 +161,22 @@ function makeTiltedVerticalsWithPerspectiveHorizontals(width = 200, height = 200
 }
 
 describe('SceneModel (Tier-0 numbering, PartAtlas, PartQuery grounding, cache, and description)', () => {
+  it('expires a numbered decision when the scene evicts its original part', () => {
+    const source = operationTestPhoto(true);
+    const { sceneModel, parts } = buildScenePickFixture(source, source, 'overflow');
+    const part = parts[1]!;
+    const pick = sceneModel.getPickForPart(part.name)!;
+    const candidate = { pick, label: part.label, box: part.bounds.normalized };
+    const question = { queryId: 'tag', noun: 'tag', picks: [{ ...candidate, pick: 2 }] };
+    const choices = new Map([[2, { candidate, part }]]);
+    expect(resolveSceneGroundingAnswer(sceneModel, question, choices, true, '2', undefined)).toEqual({ part: part.name });
+    for (let i = 0; i < 48; i++) sceneModel.registerPart({ ...part, name: `later-${i}` });
+    expect(sceneModel.getPartByPick(pick)).toBeNull();
+    sceneModel.registerPart({ ...part });
+    expect(sceneModel.getPickForPart(part.name)).toBeGreaterThan(pick);
+    expect(resolveSceneGroundingAnswer(sceneModel, question, choices, true, '2', undefined)).toBe('expired');
+  });
+
   it('builds numbered Tier-0 parts, holes, margin marks, relations, and lazy native ROI masks', () => {
     const cornerPixels = operationTestPhoto(true);
     const cornerScene = buildTier0SceneModel({

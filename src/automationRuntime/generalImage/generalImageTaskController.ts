@@ -1,6 +1,8 @@
 import {
-  applyPointDisambiguation,
+  applyGroundingReference,
+  isCurrentSceneGroundingChoice,
   parseGroundingAnswerPick,
+  resolveSceneGroundingAnswer,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
@@ -1369,15 +1371,51 @@ export function createGeneralImageTaskController(
       await begin();
     },
     authorizeWholePhoto: clickScope.authorizeWholePhoto,
-    async answer(answer, references = [], area) {
+    async answer(answer, references = [], area, grounding) {
       if (stopTeardown || taskRetired()) return;
-      if (disposed || lifecycle.running || lifecycle.transition || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) {
+      if (disposed || lifecycle.running || lifecycle.transition || view.phase !== 'needs-input' || input === null
+        || (!grounding?.point && answer.trim().length === 0) || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) {
         return;
       }
       if (now() >= deadline) {
         stopForDeadline(view.taskId!);
         return;
       }
+      const question = view.groundingQuestion;
+      const session = layerProgramSession?.taskId === view.taskId ? layerProgramSession : null;
+      const pending = session?.pendingGrounding;
+      if (grounding && grounding.question !== question) return;
+      if (question && area) return;
+      let groundedProgram = null;
+      if (question && session?.program) {
+        const program = session.program;
+        if (pending && (grounding?.question !== pending.question || input !== pending.input || program !== pending.program
+          || view.intentRevision !== pending.intentRevision || session.steerEpoch !== pending.steerEpoch)) return;
+        if (!program.queries.some(entry => entry.id === question.queryId)) return;
+        if (!pending?.choices) {
+          const pick = parseGroundingAnswerPick(answer, question.picks);
+          if (pick === null || grounding?.point) return;
+          groundedProgram = applyGroundingReference(program, question.queryId, { pick });
+        } else {
+          const ref = resolveSceneGroundingAnswer(session.sceneModel, question, pending.choices, pending.overflow, answer, grounding?.point);
+          if (!ref) return;
+          if (ref === 'expired') {
+            const choices = new Map([...pending.choices].filter(([, choice]) => isCurrentSceneGroundingChoice(session.sceneModel, choice)));
+            const picks = question.picks.filter(pick => choices.has(pick.pick));
+            const point = picks.length < 2;
+            const refreshed = Object.freeze({
+              ...question, picks: Object.freeze(point ? [] : picks), ...(point ? { point: true as const } : {}),
+            });
+            const text = point ? LAYER_PROGRAM_COPY.groundingPointPrompt(question.noun) : LAYER_PROGRAM_COPY.groundingPrompt(question.noun);
+            session.pendingGrounding = { ...pending, question: refreshed, choices };
+            set({ groundingQuestion: refreshed, question: Object.freeze({
+              text, options: Object.freeze(refreshed.picks.map(pick => LAYER_PROGRAM_COPY.groundingPickOption(pick.pick, pick.label))),
+            }) });
+            return;
+          }
+          groundedProgram = applyGroundingReference(program, question.queryId, ref);
+        }
+      } else if (question || grounding) return;
       const attached = references.map(detachAsset);
       let scopedInput: GeneralImageTaskInput | null = null;
       if (area) {
@@ -1454,22 +1492,19 @@ export function createGeneralImageTaskController(
       }
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
-      if (layerProgramSession && layerProgramSession.taskId === view.taskId && layerProgramSession.program && view.groundingQuestion) {
-        const chosenPick = parseGroundingAnswerPick(answer, view.groundingQuestion.picks);
-        if (chosenPick !== null) {
-          layerProgramSession.steerEpoch += 1;
-          const disambiguated = applyPointDisambiguation(layerProgramSession.program, view.groundingQuestion.queryId, chosenPick, null);
-          layerProgramSession.program = Object.freeze({ ...disambiguated, steerEpoch: layerProgramSession.steerEpoch });
-          set({ groundingQuestion: null, question: null, steerEpoch: layerProgramSession.steerEpoch });
-        }
+      if (session && groundedProgram) {
+        session.steerEpoch += 1;
+        session.pendingGrounding = undefined;
+        session.program = Object.freeze({ ...groundedProgram, steerEpoch: session.steerEpoch });
+        set({ groundingQuestion: null, question: null, steerEpoch: session.steerEpoch });
       }
       input = { ...input, assets: Object.freeze(assets) };
-      userDirections = Object.freeze(
+      if (!grounding?.point && !pending?.overflow) userDirections = Object.freeze(
         [...userDirections, `Regarding “${view.question?.text ?? 'the task'}”, the user answered “${answer.trim()}”.`].slice(
           -GENERAL_IMAGE_LIMITS.maxHistory,
         ),
       );
-      journal('plan', `Clarification received: ${answer.trim()}`);
+      journal('plan', grounding?.point ? LAYER_PROGRAM_COPY.groundingPointReceived : `Clarification received: ${answer.trim()}`);
       if (disposed || lifecycle.epoch !== intentEpoch) return;
       await begin();
     },

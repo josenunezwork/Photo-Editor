@@ -199,6 +199,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
         programMemoryForProject: memoryForProject,
         includeLocalVariants: !handoff,
+        allowSharedGroundingQuestion: !handoff,
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
