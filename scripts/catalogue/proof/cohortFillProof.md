@@ -31,3 +31,57 @@ the missing span. It then compares the inferred edge pixels with the draft.
 This covers straight shelf seams, door rails, sign borders and similar gaps
 in manufactured surfaces. A whole plate, a hidden lock or a broad missing
 region needs a different mechanism.
+
+## What happened in the fixed review
+
+The first bilateral fit kept all 28 automatically accepted fixed rows at
+their existing machine verdict. Visual review found zero shop-ready
+exports among the 24 diagonal and 24 stacked photos on either side.
+Structure was the dominant visible defect on 25 of the 48 fixed photos,
+and lettering on 21. Restricting the count to the 28 machine accepts
+put lettering first at 15, followed by structure at 12 and other fill
+artifacts at one. The 25 additional accepted rows reviewed in the first
+snapshot also yielded zero shop-ready exports on either side.
+
+In the first fit, eight diagonal photos gained a visible defect in at
+least one fixed crop. Most were one-pixel gray spurs on otherwise
+continuous cabinet silhouettes. One clipped a bright metal edge beside
+a flap. The continuation now checks the draft for a nearby edge with
+the witnessed colours on both sides. Replaying the eight losses
+preserved the integrated draft bytes in all 48 of their fixed crop
+locations. The existing-edge guard also has a synthetic positive test
+that counts its execution.
+[First native review and case findings](cohortFillInitialReview.json)
+
+## Worker and default-path checks
+
+The periodic donor and donor exclusion merges reached the verified phase
+check on a wide repeating test alongside an excluded sticker. The old
+test expected a fill. Both original rays lacked independent support, so
+the combined solver refused while preserving the full input raster.
+A separate verified donor control reached edge restoration and confirmed
+that it consumed the exclusion plane. The combined donor initially
+left 656 characters of headroom and failed the packing guard's 1,500
+character margin. Packing the same solver through the existing prelude
+format passed the guard. The three saved replays peaked at 20,532 of
+32,768 characters.
+
+The saved 02, 04 and 39 inputs all reached cohort atlas substitution.
+The fit ran on 02 and 39 and changed 15 and 115 pixels, respectively.
+04 had two phase refusals and no passing cohort candidate. All available
+cohort preview and native candidates passed the supplied-mask write audit.
+The replay of 0046 also reproduced its integrated PNG byte for byte.
+Its six requests had six distinct exact identities, so the trial reply
+cache produced zero hits and was removed.
+
+Both normal catalogue paths matched all 30 frozen digests. The diagnostic
+copies extended only the two test deadlines to 600 seconds. The actual
+saved-look and role-program tests took 212.57 and 110.13 seconds,
+respectively, on Node 24.20.0. Typecheck and script typecheck passed.
+
+The full engine folders reported 2,513 passes and four failures across
+192 files. The sampled critic deadline, disconnect test and the
+16 MP generative Keep/Undo case passed in isolation on both the branch
+and main revision `39944ca6e`. The cancellation concurrency test
+reproduced on both revisions with one active source where it expected
+two. The isolated suites each reported four passes and one failure.
