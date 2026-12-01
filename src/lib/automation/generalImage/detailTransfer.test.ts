@@ -370,6 +370,68 @@ describe('exterior grain evidence', () => {
       expect(Buffer.from(output).equals(Buffer.from(before))).toBe(true);
     }
   });
+
+  it('keeps directional autocorrelation within 0.12 across long brushed, low-SNR, diagonal, seam-perturbed and anisotropic-pebbled rings', () => {
+    const buildDirectionalFixture = (kind: 'long-brushed' | 'low-snr-brushed' | 'diag45-brushed' | 'seam-perturbed' | 'aniso-pebbled') => {
+      let state = 73;
+      const random = () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 0x100000000;
+      };
+      const noise = Float64Array.from({ length: width * height }, () => random() + random() + random() + random() - 2);
+      const peaks = Float64Array.from({ length: width * height }, () => random() < 0.028 ? 0.042 : 0);
+      const rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const at = (dx: number, dy: number) => noise[Math.max(0, Math.min(height - 1, y + dy)) * width + Math.max(0, Math.min(width - 1, x + dx))]!;
+        const pk = (dx: number, dy: number) => peaks[Math.max(0, Math.min(height - 1, y + dy)) * width + Math.max(0, Math.min(width - 1, x + dx))]!;
+        let detail = 0;
+        if (kind === 'long-brushed') {
+          detail = 0.014 * (at(0, 0) + 0.85 * (at(1, 0) + at(-1, 0)) + 0.55 * (at(2, 0) + at(-2, 0)) + 0.25 * (at(3, 0) + at(-3, 0)));
+        } else if (kind === 'low-snr-brushed') {
+          detail = 0.005 * (at(0, 0) + 0.7 * (at(1, 0) + at(-1, 0)) + 0.3 * (at(2, 0) + at(-2, 0)));
+        } else if (kind === 'diag45-brushed') {
+          detail = 0.016 * (at(0, 0) + 0.75 * (at(1, 1) + at(-1, -1)) + 0.4 * (at(2, 2) + at(-2, -2)));
+        } else if (kind === 'seam-perturbed') {
+          // A subtle symmetric vertical groove in part of the ring has zero mean slope but higher local variance.
+          const groove = (x === 31 || x === 32) && y >= 50 && y < 126 ? -0.024 : 0;
+          detail = 0.016 * (at(0, 0) + 0.7 * (at(1, 0) + at(-1, 0)) + 0.3 * (at(2, 0) + at(-2, 0))) + groove;
+        } else {
+          detail = 0.003 * at(0, 0) + pk(0, 0) + 0.75 * (pk(-1, 0) + pk(1, 0));
+        }
+        const code = encodeLinear(0.29 + detail);
+        rgba.set([code, code, code, 255], (y * width + x) * 4);
+      }
+      return rgba;
+    };
+
+    const flat = encodeLinear(0.29);
+    for (const [kind, expectedMethod] of [
+      ['long-brushed', 'spectral'],
+      ['low-snr-brushed', 'spectral'],
+      ['diag45-brushed', 'spectral'],
+      ['seam-perturbed', 'spectral'],
+      ['aniso-pebbled', 'quilt'],
+    ] as const) {
+      const source = buildDirectionalFixture(kind);
+      const truth = textureStats(source, bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4);
+      const output = source.slice();
+      for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+        output.set([flat, flat, flat, 255], (y * width + x) * 4);
+      }
+      const result = applyExteriorRingGrain({
+        source: { data: source, width, height }, output, bounds, excludedAt: inside, weightAt: (x, y) => Number(inside(x, y)),
+      });
+      const patch = textureStats(output, bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4);
+      const ratio = patch.sigma / truth.sigma;
+      const directionalError = Math.max(...patch.correlation.map((v, i) => Math.abs(v - truth.correlation[i]!)));
+      expect(result.method).toBe(expectedMethod);
+      expect(ratio).toBeGreaterThanOrEqual(0.88);
+      expect(ratio).toBeLessThanOrEqual(1.12);
+      expect(directionalError).toBeLessThanOrEqual(0.12);
+      if (expectedMethod === 'quilt') expect(patch.kurtosis).toBeGreaterThan(4.5);
+      console.info(`${kind} method=${result.method} ratio=${ratio.toFixed(3)} directionalError=${directionalError.toFixed(4)} kurtosis=${patch.kurtosis.toFixed(2)}`);
+    }
+  });
 });
 
 it('transfers aligned embossed reflectance in linear light with a shared highlight shoulder', () => {

@@ -601,38 +601,96 @@ function fftSquare(real: Float64Array, imag: Float64Array, size: number, inverse
   for (let i = 0; i < size; i++) fftLine(real, imag, i, size, size, inverse);
 }
 
-/** The FFT of tapered autocovariance estimates power without treating absent ring samples as black pixels. */
-function spectralGrain(windows: readonly TextureWindow[], side: number, random: () => number): Float64Array {
+const SPECTRAL_HP_FLOOR = 0.14;
+const SPECTRAL_PROJECTION_ITERATIONS = 8;
+const SPECTRAL_PROJECTION_SIDE = 32;
+
+/**
+ * Estimates a non-negative 2D power spectrum matching the ring's high-pass autocorrelation without
+ * taper attenuation, then inverts the 3x3 measuring filter only where its response stays bounded.
+ */
+function spectralGrain(
+  windows: readonly TextureWindow[], side: number, random: () => number, quantNoiseFraction: number,
+): Float64Array {
   const real = new Float64Array(side * side), imag = new Float64Array(real.length);
-  const windowSide = TEXTURE_PATCH - 2, radius = windowSide >> 1;
-  for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
-    let sum = 0;
-    for (const { highPass } of windows) {
+  const windowSide = TEXTURE_PATCH - 2, radius = windowSide >> 1, span = 2 * radius + 1;
+  const target = new Float64Array(span * span);
+  const lagIndex = (dx: number, dy: number) => (dy + radius) * span + dx + radius;
+  const perWindow = new Float64Array(windows.length);
+  const trim = windows.length >= 8 ? Math.floor(windows.length * 0.15) : 0;
+  const kept = windows.length - 2 * trim;
+  // Remove white 8-bit quantization variance from lag 0 so subtle rings keep their true correlation.
+  target[lagIndex(0, 0)] = Math.max(0.65, 1 - Math.max(0, Math.min(0.35, quantNoiseFraction)));
+  for (let dy = 0; dy <= radius; dy++) for (let dx = dy === 0 ? 1 : -radius; dx <= radius; dx++) {
+    const overlap = (windowSide - Math.abs(dx)) * (windowSide - Math.abs(dy));
+    for (let wi = 0; wi < windows.length; wi++) {
+      const { highPass, energy } = windows[wi]!;
+      let sum = 0;
       for (let y = Math.max(0, -dy); y < Math.min(windowSide, windowSide - dy); y++) {
         for (let x = Math.max(0, -dx); x < Math.min(windowSide, windowSide - dx); x++) {
           sum += highPass[y * windowSide + x]! * highPass[(y + dy) * windowSide + x + dx]!;
         }
       }
+      perWindow[wi] = (sum / overlap) / Math.max(1e-18, energy);
     }
-    const overlap = (windowSide - Math.abs(dx)) * (windowSide - Math.abs(dy));
-    const taper = Math.cos(Math.PI * dx / (2 * (radius + 1))) * Math.cos(Math.PI * dy / (2 * (radius + 1)));
-    real[((dy + side) % side) * side + (dx + side) % side] = (sum / (windows.length * overlap)) * taper;
+    perWindow.sort();
+    let mean = 0;
+    for (let wi = trim; wi < windows.length - trim; wi++) mean += perWindow[wi]!;
+    mean /= kept;
+    target[lagIndex(dx, dy)] = target[lagIndex(-dx, -dy)] = mean;
+  }
+  // Project on a compact 32x32 lag grid (more than 10x the measured lag radius), then lift the
+  // extended positive-definite autocovariance onto the synthesis tile in one FFT pass.
+  const pSide = Math.min(side, SPECTRAL_PROJECTION_SIDE);
+  const pReal = new Float64Array(pSide * pSide), pImag = new Float64Array(pReal.length);
+  const pResponses = new Float64Array(pReal.length);
+  for (let y = 0; y < pSide; y++) {
+    const cy = 1 + 2 * Math.cos(2 * Math.PI * y / pSide);
+    for (let x = 0; x < pSide; x++) {
+      pResponses[y * pSide + x] = 1 - (1 + 2 * Math.cos(2 * Math.PI * x / pSide)) * cy / 9;
+    }
+  }
+  const writeTargetLags = () => {
+    for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+      pReal[((dy + pSide) % pSide) * pSide + (dx + pSide) % pSide] = target[lagIndex(dx, dy)]!;
+    }
+  };
+  writeTargetLags();
+  const invProjArea = 1 / pReal.length;
+  for (let iter = 0; iter < SPECTRAL_PROJECTION_ITERATIONS; iter++) {
+    fftSquare(pReal, pImag, pSide, false);
+    for (let i = 0; i < pReal.length; i++) {
+      pReal[i] = (i === 0 || pResponses[i]! < SPECTRAL_HP_FLOOR) ? 0 : Math.max(0, pReal[i]!);
+      pImag[i] = 0;
+    }
+    fftSquare(pReal, pImag, pSide, true);
+    for (let i = 0; i < pReal.length; i++) {
+      pReal[i] = pReal[i]! * invProjArea;
+      pImag[i] = 0;
+    }
+    if (iter + 1 < SPECTRAL_PROJECTION_ITERATIONS) writeTargetLags();
+  }
+  const half = pSide >> 1;
+  for (let dy = -half + 1; dy < half; dy++) for (let dx = -half + 1; dx < half; dx++) {
+    real[((dy + side) % side) * side + (dx + side) % side] = pReal[((dy + pSide) % pSide) * pSide + (dx + pSide) % pSide]!;
   }
   fftSquare(real, imag, side, false);
   real[0] = 0;
   imag.fill(0);
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
-    const i = y * side + x, pair = ((side - y) % side) * side + (side - x) % side;
-    if (i === 0 || i > pair) continue;
-    // Undo the measuring filter before adding the field. Bound the inverse where a local ring
-    // cannot distinguish near-DC illumination from texture.
-    const response = 1 - (1 + 2 * Math.cos(2 * Math.PI * x / side)) * (1 + 2 * Math.cos(2 * Math.PI * y / side)) / 9;
-    const amplitude = Math.sqrt(Math.max(0, (real[i]! + real[pair]!) / 2)) / Math.max(0.5, response);
-    const phase = random() * 2 * Math.PI;
-    real[i] = real[pair] = amplitude * (i === pair ? (phase < Math.PI ? 1 : -1) : Math.cos(phase));
-    if (i !== pair) {
-      imag[i] = amplitude * Math.sin(phase);
-      imag[pair] = -imag[i]!;
+  for (let y = 0; y < side; y++) {
+    const cy = 1 + 2 * Math.cos(2 * Math.PI * y / side);
+    for (let x = 0; x < side; x++) {
+      const i = y * side + x, pair = ((side - y) % side) * side + (side - x) % side;
+      if (i === 0 || i > pair) continue;
+      const response = 1 - (1 + 2 * Math.cos(2 * Math.PI * x / side)) * cy / 9;
+      const amplitude = response >= SPECTRAL_HP_FLOOR
+        ? Math.sqrt(Math.max(0, (real[i]! + real[pair]!) / 2)) / response : 0;
+      const phase = random() * 2 * Math.PI;
+      real[i] = real[pair] = amplitude * (i === pair ? (phase < Math.PI ? 1 : -1) : Math.cos(phase));
+      if (i !== pair) {
+        imag[i] = amplitude * Math.sin(phase);
+        imag[pair] = -imag[i]!;
+      }
     }
   }
   // The final variance normalization also supplies the inverse FFT scale.
@@ -667,17 +725,38 @@ function quiltGrain(windows: readonly TextureWindow[], side: number, random: () 
   const stride = side + TEXTURE_OVERLAP, patchSize = TEXTURE_PATCH;
   const field = new Float64Array(stride * stride);
   const left = new Float64Array(patchSize * TEXTURE_OVERLAP), top = new Float64Array(left.length);
+  const errors = new Float64Array(windows.length);
+  const candidates = new Int32Array(windows.length);
   for (let y = 0; y < side; y += TEXTURE_STEP) for (let x = 0; x < side; x += TEXTURE_STEP) {
-    let best = Infinity, patch = windows[Math.floor(random() * windows.length)]!.samples;
-    if (x || y) for (let trial = 0; trial < 12; trial++) {
-      const donor = windows[Math.floor(random() * windows.length)]!.samples;
-      let error = 0;
-      for (let v = 0; v < patchSize; v++) for (let u = 0; u < patchSize; u++) {
-        if ((x > 0 && u < TEXTURE_OVERLAP) || (y > 0 && v < TEXTURE_OVERLAP)) {
-          error += (field[(y + v) * stride + x + u]! - donor[v * patchSize + u]!) ** 2;
+    let patch = windows[Math.floor(random() * windows.length)]!.samples;
+    if (x || y) {
+      // Score every clean donor over the overlap strips so directional ridges align across tile cuts.
+      let best = Infinity;
+      const topStart = x > 0 ? TEXTURE_OVERLAP : 0;
+      for (let wi = 0; wi < windows.length; wi++) {
+        const donor = windows[wi]!.samples;
+        let error = 0;
+        if (x > 0) {
+          for (let v = 0; v < patchSize; v++) for (let u = 0; u < TEXTURE_OVERLAP; u++) {
+            const diff = field[(y + v) * stride + x + u]! - donor[v * patchSize + u]!;
+            error += diff * diff;
+          }
         }
+        if (y > 0) {
+          for (let v = 0; v < TEXTURE_OVERLAP; v++) for (let u = topStart; u < patchSize; u++) {
+            const diff = field[(y + v) * stride + x + u]! - donor[v * patchSize + u]!;
+            error += diff * diff;
+          }
+        }
+        errors[wi] = error;
+        if (error < best) best = error;
       }
-      if (error < best) { best = error; patch = donor; }
+      const limit = best * 1.1 + 1e-12;
+      let count = 0;
+      for (let wi = 0; wi < windows.length; wi++) {
+        if (errors[wi]! <= limit) candidates[count++] = wi;
+      }
+      patch = windows[candidates[Math.floor(random() * count)]!]!.samples;
     }
     for (let v = 0; v < patchSize; v++) for (let u = 0; u < TEXTURE_OVERLAP; u++) {
       left[v * TEXTURE_OVERLAP + u] = (field[(y + v) * stride + x + u]! - patch[v * patchSize + u]!) ** 2;
@@ -749,11 +828,16 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
   const ringEnergy = donorEnergy * (input.exposureShift ? material / Math.max(donorLuma, LUMA_EPS) : 1);
   const patchEnergy = residuals.reduce((sum, value) => sum + Math.min(value * value, 16 * ringEnergy), 0) / residuals.length;
   if (patchEnergy >= 0.75 * ringEnergy) return result;
-  const kurtosis = clean.reduce((sum, window) => sum + window.fourthMoment, 0) / (clean.length * donorEnergy * donorEnergy);
+  // Per-window kurtosis stays scale-invariant across ring windows so a subtle seam cannot push
+  // Gaussian brushed grain above the quilt threshold.
+  const kurtosis = clean.reduce(
+    (sum, window) => sum + window.fourthMoment / Math.max(1e-24, window.energy * window.energy), 0,
+  ) / clean.length;
   const random = grainRandom(input.seed ?? 0);
   const quilt = kurtosis > 4.5;
   const side = quilt ? 120 : Math.max(bounds.width, bounds.height) > 128 ? 256 : 128;
-  const tile = quilt ? quiltGrain(clean, side, random) : spectralGrain(clean, side, random);
+  const quantNoiseFraction = (codeStep * codeStep / 12) * (8 / 9) / Math.max(1e-18, donorEnergy);
+  const tile = quilt ? quiltGrain(clean, side, random) : spectralGrain(clean, side, random, quantNoiseFraction);
   let textureSum = 0, textureEnergy = 0, cross = 0;
   const residualLimit = 4 * Math.sqrt(ringEnergy);
   for (let i = 0; i < positions.length; i++) {
