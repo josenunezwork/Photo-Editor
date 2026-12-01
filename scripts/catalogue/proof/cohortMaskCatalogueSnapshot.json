@@ -1,0 +1,2589 @@
+{
+  "workerImage": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
+  "maxPackedCharacters": 30830,
+  "rows": [
+    {
+      "id": "v2-catalogue-mask-0005",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "01c96db8c63a5b6885022725a8a01364b5926c55f40dcdab13489d5392f38a2e",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          380,
+          430,
+          544,
+          546
+        ],
+        [
+          482,
+          387,
+          646,
+          503
+        ],
+        [
+          600,
+          269,
+          764,
+          385
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 177657
+        },
+        "cohort": {
+          "loss": 15.224147192378098,
+          "inputLoss": 40.27590181757327,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 40.71997337667531,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.010052972251443748,
+                "samples": 197
+              },
+              "redChroma": {
+                "before": 45.01019832543221,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 196
+              },
+              "blueChroma": {
+                "before": 17.596737199595992,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.016971003902810367,
+                "samples": 195
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 94.48771593081099,
+                "signedAfter": 4.412996284663677,
+                "rawAfter": -3.8770148034721217,
+                "tileP80": 157.0086572635733,
+                "samples": 187
+              },
+              "redChroma": {
+                "before": 87.54364974250396,
+                "signedAfter": -0.9728973830739672,
+                "rawAfter": -0.9728973830739672,
+                "tileP80": 17.891418719207604,
+                "samples": 187
+              },
+              "blueChroma": {
+                "before": 40.2977583777825,
+                "signedAfter": 0.031434616020746375,
+                "rawAfter": -0.031434616020746375,
+                "tileP80": 11.864259663399265,
+                "samples": 187
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.13774644148145399,
+            "redChroma": 2.4424906541753444e-15,
+            "blueChroma": 0.0
+          },
+          "reason": "visible-native-residual",
+          "accepted": false,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 57.217091208,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "fill:match-ring",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 42.235263541,
+          "substitutions": 1,
+          "candidates": 1,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "fill:match-ring",
+          "previewAudits": 1,
+          "nativeAudits": 1,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "6f561f90de9115ed690dfb28477fbc66b3f4b0dc5b9b98069e4dbf63368e20a3",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "d70a2824dbef5c7d2eae59ca2c5b6935ad0d3b5dd3ed3592c6b1e163e8488479",
+          "changedPixelsFromInput": 259101
+        },
+        "cohort": {
+          "rgbaSha256": "06b310277fe49e4475a6435b254e69e1fce30058441e1c0a62fdcc2d36619d11",
+          "changedPixelsFromInput": 81444
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 177657
+        },
+        "cohort": {
+          "loss": 15.224147192378098,
+          "inputLoss": 40.27590181757327,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 40.71997337667531,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.010052972251443748,
+                "samples": 197
+              },
+              "redChroma": {
+                "before": 45.01019832543221,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 196
+              },
+              "blueChroma": {
+                "before": 17.596737199595992,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.016971003902810367,
+                "samples": 195
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 94.48771593081099,
+                "signedAfter": 4.412996284663677,
+                "rawAfter": -3.8770148034721217,
+                "tileP80": 157.0086572635733,
+                "samples": 187
+              },
+              "redChroma": {
+                "before": 87.54364974250396,
+                "signedAfter": -0.9728973830739672,
+                "rawAfter": -0.9728973830739672,
+                "tileP80": 17.891418719207604,
+                "samples": 187
+              },
+              "blueChroma": {
+                "before": 40.2977583777825,
+                "signedAfter": 0.031434616020746375,
+                "rawAfter": -0.031434616020746375,
+                "tileP80": 11.864259663399265,
+                "samples": 187
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.13774644148145399,
+            "redChroma": 2.4424906541753444e-15,
+            "blueChroma": 0.0
+          },
+          "reason": "visible-native-residual",
+          "accepted": false,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": null,
+      "outputSha256AfterGuard": "01c96db8c63a5b6885022725a8a01364b5926c55f40dcdab13489d5392f38a2e"
+    },
+    {
+      "id": "v2-catalogue-mask-0012",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "042c44192d9467cec09f1a76acd4a07ab0e0e4d3c1a5263ab59aff8895ce1150",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          284,
+          363,
+          448,
+          479
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          311,
+          654,
+          427
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 430
+        },
+        "cohort": {
+          "loss": 0.14324592065848746,
+          "inputLoss": 19.732873688667752,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 10.546986601726957,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.26639317222627595,
+                "samples": 298
+              },
+              "redChroma": {
+                "before": 35.54871322530329,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.16262483596801758,
+                "samples": 310
+              },
+              "blueChroma": {
+                "before": 16.14897155761716,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.19658550475406855,
+                "samples": 309
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 51.83712517895954,
+                "signedAfter": -0.09837433819998864,
+                "rawAfter": 0.09837433819998864,
+                "tileP80": 1.8998980380047215e-06,
+                "samples": 172
+              },
+              "redChroma": {
+                "before": 88.70314578342477,
+                "signedAfter": -7.957648183454236e-08,
+                "rawAfter": -7.957648183454236e-08,
+                "tileP80": 4.76837159444801e-07,
+                "samples": 172
+              },
+              "blueChroma": {
+                "before": 42.5349887907505,
+                "signedAfter": 0.00621071457862854,
+                "rawAfter": -0.00621071457862854,
+                "tileP80": 0.15010911226272583,
+                "samples": 172
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 12.125764657661392,
+                "signedAfter": -0.0534875806549735,
+                "rawAfter": 0.0534875806549735,
+                "tileP80": 0.8902092212349004,
+                "samples": 282
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.2916833399972347,
+            "redChroma": 0.16262531280517703,
+            "blueChroma": 0.12027246128653246
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 35.31155475,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 50.89206299999999,
+          "substitutions": 1,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 3,
+          "nativeAudits": 3,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "4e0424aa033a8242df99459c8024a79d09938ec238b7a1de6caec3f0689252fb",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "fa56013539b47e6b4f9cba9a7e1f78dce20ee7473d2a92fb50ba686ab7d72680",
+          "changedPixelsFromInput": 67798
+        },
+        "cohort": {
+          "rgbaSha256": "06b0e68c9175310df1c9d1b36703d24a4222d018e1cb7db48a76c7160e1d2d70",
+          "changedPixelsFromInput": 69376
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 430
+        },
+        "cohort": {
+          "loss": 0.14324592065848746,
+          "inputLoss": 19.732873688667752,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 10.546986601726957,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.26639317222627595,
+                "samples": 298
+              },
+              "redChroma": {
+                "before": 35.54871322530329,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.16262483596801758,
+                "samples": 310
+              },
+              "blueChroma": {
+                "before": 16.14897155761716,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.19658550475406855,
+                "samples": 309
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 51.83712517895954,
+                "signedAfter": -0.09837433819998864,
+                "rawAfter": 0.09837433819998864,
+                "tileP80": 1.8998980380047215e-06,
+                "samples": 172
+              },
+              "redChroma": {
+                "before": 88.70314578342477,
+                "signedAfter": -7.957648183454236e-08,
+                "rawAfter": -7.957648183454236e-08,
+                "tileP80": 4.76837159444801e-07,
+                "samples": 172
+              },
+              "blueChroma": {
+                "before": 42.5349887907505,
+                "signedAfter": 0.00621071457862854,
+                "rawAfter": -0.00621071457862854,
+                "tileP80": 0.15010911226272583,
+                "samples": 172
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 12.125764657661392,
+                "signedAfter": -0.0534875806549735,
+                "rawAfter": 0.0534875806549735,
+                "tileP80": 0.8902092212349004,
+                "samples": 282
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.2916833399972347,
+            "redChroma": 0.16262531280517703,
+            "blueChroma": 0.12027246128653246
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": "cohort",
+      "outputSha256AfterGuard": "cc5009abc072a8cc4912fc8dc8eb4d2032a7eb51e0373ee97f72b3d0c691fdce"
+    },
+    {
+      "id": "v2-catalogue-mask-0027",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "0d19141f4d41a5272360cc33976240496cf849ed88f445dff3669045aa98a995",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          285,
+          365,
+          449,
+          481
+        ],
+        [
+          338,
+          411,
+          502,
+          527
+        ],
+        [
+          391,
+          309,
+          555,
+          425
+        ],
+        [
+          439,
+          412,
+          603,
+          528
+        ],
+        [
+          492,
+          312,
+          656,
+          428
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 15169
+        },
+        "cohort": {
+          "loss": 1.3137080440880826,
+          "inputLoss": 23.419946433641353,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 10.396335679187402,
+                "signedAfter": 0.0,
+                "rawAfter": -0.11595214789404906,
+                "tileP80": 0.4151790004728356,
+                "samples": 240
+              },
+              "redChroma": {
+                "before": 34.30099867991728,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.061314878104766914,
+                "samples": 247
+              },
+              "blueChroma": {
+                "before": 16.136566162109375,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 2.2737367544323226e-14,
+                "samples": 245
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 78.83913642358107,
+                "signedAfter": -0.031298460694507924,
+                "rawAfter": -1.8998980522155762e-06,
+                "tileP80": 0.028626227174322595,
+                "samples": 144
+              },
+              "redChroma": {
+                "before": 90.31093230188407,
+                "signedAfter": 0.4422867507758088,
+                "rawAfter": 0.4422867507758088,
+                "tileP80": 0.7078034715504566,
+                "samples": 144
+              },
+              "blueChroma": {
+                "before": 43.147309859502094,
+                "signedAfter": 0.037528579051667066,
+                "rawAfter": -0.037528579051667066,
+                "tileP80": 0.46978722787834504,
+                "samples": 144
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 15.035299316639623,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.015179312742986896,
+                "samples": 180
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.5493007580607099,
+            "redChroma": 0.8406187733434809,
+            "blueChroma": 0.3374664783477783
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 44.602332792,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "inpaint:donor",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 39.70248825000001,
+          "substitutions": 1,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 3,
+          "nativeAudits": 3,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "bb7ad5f10f754d8df4f64a83c0149f0653782f00b2329c8de54a88faa0a26cb1",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "4af483f4dc3d31755864171ee99adff2d2b1adb69b787ba9d2da081ee8c3a84e",
+          "changedPixelsFromInput": 81017
+        },
+        "cohort": {
+          "rgbaSha256": "10630e972df4536bf7160db1d0cbfc8ee80107457342aa930c620ac780e4d332",
+          "changedPixelsFromInput": 69175
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 15169
+        },
+        "cohort": {
+          "loss": 1.3137080440880826,
+          "inputLoss": 23.419946433641353,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 10.396335679187402,
+                "signedAfter": 0.0,
+                "rawAfter": -0.11595214789404906,
+                "tileP80": 0.4151790004728356,
+                "samples": 240
+              },
+              "redChroma": {
+                "before": 34.30099867991728,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.061314878104766914,
+                "samples": 247
+              },
+              "blueChroma": {
+                "before": 16.136566162109375,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 2.2737367544323226e-14,
+                "samples": 245
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 78.83913642358107,
+                "signedAfter": -0.031298460694507924,
+                "rawAfter": -1.8998980522155762e-06,
+                "tileP80": 0.028626227174322595,
+                "samples": 144
+              },
+              "redChroma": {
+                "before": 90.31093230188407,
+                "signedAfter": 0.4422867507758088,
+                "rawAfter": 0.4422867507758088,
+                "tileP80": 0.7078034715504566,
+                "samples": 144
+              },
+              "blueChroma": {
+                "before": 43.147309859502094,
+                "signedAfter": 0.037528579051667066,
+                "rawAfter": -0.037528579051667066,
+                "tileP80": 0.46978722787834504,
+                "samples": 144
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 15.035299316639623,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.015179312742986896,
+                "samples": 180
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.5493007580607099,
+            "redChroma": 0.8406187733434809,
+            "blueChroma": 0.3374664783477783
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": "cohort",
+      "outputSha256AfterGuard": "aa4422b400ccb65968adf3e5f68a9d81251004187575792de326afa451e11f32"
+    },
+    {
+      "id": "v2-catalogue-mask-0046",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "14f5c5b0bcb889e613cbdbbafbdb60c728e8b587ef96f5a428e9c820d72a5cf7",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          147,
+          608,
+          311,
+          724
+        ],
+        [
+          286,
+          556,
+          450,
+          672
+        ],
+        [
+          380,
+          430,
+          544,
+          546
+        ],
+        [
+          482,
+          387,
+          646,
+          503
+        ],
+        [
+          600,
+          268,
+          764,
+          384
+        ],
+        [
+          704,
+          243,
+          868,
+          359
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 231966
+        },
+        "cohort": {
+          "loss": 0.7227869237564483,
+          "inputLoss": 40.87626469658567,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 43.046986138464064,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 171
+              },
+              "redChroma": {
+                "before": 45.39172874012794,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 170
+              },
+              "blueChroma": {
+                "before": 18.411974169056975,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 169
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 55.98582481148932,
+                "signedAfter": -0.1958675372793124,
+                "rawAfter": 0.21608455182094843,
+                "tileP80": 0.0,
+                "samples": 164
+              },
+              "redChroma": {
+                "before": 89.95149613916874,
+                "signedAfter": 4.87239856108227e-07,
+                "rawAfter": 4.87239856108227e-07,
+                "tileP80": 0.0,
+                "samples": 165
+              },
+              "blueChroma": {
+                "before": 41.69752502441406,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 165
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.17167253870849208,
+            "redChroma": 0.0,
+            "blueChroma": 0.0
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 98.54975408400001,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "inpaint:donor",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 71.536428792,
+          "substitutions": 1,
+          "candidates": 2,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 2,
+          "nativeAudits": 2,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "43ffe2a020f6aa91e7837e9d6ed7725ab2b9251012ffbbe604c1eb7dd18f17c5",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "738cadd0fb6432f615eb04ef8badc357b6c5040399ca0403d7bde724b7d99a66",
+          "changedPixelsFromInput": 313376
+        },
+        "cohort": {
+          "rgbaSha256": "80095869d5432012d252eb77fa92d1d35a5df28e312814ca55d0e74960d15ab7",
+          "changedPixelsFromInput": 81409
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 231966
+        },
+        "cohort": {
+          "loss": 0.7227869237564483,
+          "inputLoss": 40.87626469658567,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 43.046986138464064,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 171
+              },
+              "redChroma": {
+                "before": 45.39172874012794,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 170
+              },
+              "blueChroma": {
+                "before": 18.411974169056975,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 169
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 55.98582481148932,
+                "signedAfter": -0.1958675372793124,
+                "rawAfter": 0.21608455182094843,
+                "tileP80": 0.0,
+                "samples": 164
+              },
+              "redChroma": {
+                "before": 89.95149613916874,
+                "signedAfter": 4.87239856108227e-07,
+                "rawAfter": 4.87239856108227e-07,
+                "tileP80": 0.0,
+                "samples": 165
+              },
+              "blueChroma": {
+                "before": 41.69752502441406,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 165
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.17167253870849208,
+            "redChroma": 0.0,
+            "blueChroma": 0.0
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": "cohort",
+      "outputSha256AfterGuard": "c2e52bcc9bb249bf0856bd811c3965606c30fa16d4f99121a6b0067fa53daad6"
+    },
+    {
+      "id": "v2-catalogue-mask-0083",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "20813f2ba188e222943d176d46edc491d5417953d22d79fcca443d32837ead0d",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 239109
+        },
+        "cohort": {
+          "loss": 0.7106462984623918,
+          "inputLoss": 38.178112521449044,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 35.66508066220162,
+                "signedAfter": 4.263256414560601e-14,
+                "rawAfter": -4.263256414560601e-14,
+                "tileP80": 0.0,
+                "samples": 160
+              },
+              "redChroma": {
+                "before": 37.620752859899866,
+                "signedAfter": -1.018884976389245e-09,
+                "rawAfter": -2.3852272379443207e-09,
+                "tileP80": 0.0,
+                "samples": 157
+              },
+              "blueChroma": {
+                "before": 17.656649927314746,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 158
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 50.15027837960892,
+                "signedAfter": -0.10115819150694705,
+                "rawAfter": 0.10115819150694705,
+                "tileP80": 11.877304894395287,
+                "samples": 154
+              },
+              "redChroma": {
+                "before": 90.1808481273097,
+                "signedAfter": 0.38176230650247006,
+                "rawAfter": 0.38176230650247006,
+                "tileP80": 5.39503149368751,
+                "samples": 155
+              },
+              "blueChroma": {
+                "before": 41.69752502441406,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 2.0010358101989922,
+                "samples": 155
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.2555446367141201,
+            "redChroma": 0.5119533980007254,
+            "blueChroma": 0.43538720205606296
+          },
+          "reason": "visible-native-residual",
+          "accepted": false,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 50.135673000000004,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "fill:match-ring",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 66.69097470900003,
+          "substitutions": 1,
+          "candidates": 2,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 2,
+          "nativeAudits": 2,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "f197604dc5ce65e79e166896f03f7bb035051736a0c8a781f3c2f12bf4ed2e91",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "ec037eb36faf9b7be83f27ff1677219f5f078a7f072a0b5b953d9e02c65959aa",
+          "changedPixelsFromInput": 322864
+        },
+        "cohort": {
+          "rgbaSha256": "47899a1c146da0a18107576ab2acc6921b3706bd415bd0428fdb88301fc76513",
+          "changedPixelsFromInput": 83717
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 239109
+        },
+        "cohort": {
+          "loss": 0.7106462984623918,
+          "inputLoss": 38.178112521449044,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 35.66508066220162,
+                "signedAfter": 4.263256414560601e-14,
+                "rawAfter": -4.263256414560601e-14,
+                "tileP80": 0.0,
+                "samples": 160
+              },
+              "redChroma": {
+                "before": 37.620752859899866,
+                "signedAfter": -1.018884976389245e-09,
+                "rawAfter": -2.3852272379443207e-09,
+                "tileP80": 0.0,
+                "samples": 157
+              },
+              "blueChroma": {
+                "before": 17.656649927314746,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 158
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 50.15027837960892,
+                "signedAfter": -0.10115819150694705,
+                "rawAfter": 0.10115819150694705,
+                "tileP80": 11.877304894395287,
+                "samples": 154
+              },
+              "redChroma": {
+                "before": 90.1808481273097,
+                "signedAfter": 0.38176230650247006,
+                "rawAfter": 0.38176230650247006,
+                "tileP80": 5.39503149368751,
+                "samples": 155
+              },
+              "blueChroma": {
+                "before": 41.69752502441406,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 2.0010358101989922,
+                "samples": 155
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.2555446367141201,
+            "redChroma": 0.5119533980007254,
+            "blueChroma": 0.43538720205606296
+          },
+          "reason": "visible-native-residual",
+          "accepted": false,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": null,
+      "outputSha256AfterGuard": "20813f2ba188e222943d176d46edc491d5417953d22d79fcca443d32837ead0d"
+    },
+    {
+      "id": "v2-catalogue-mask-0086",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "216e2a9bb5f7667fd7e95d5da7cda1e4eb3acb7f1c1d8de99ea37987b58b81f1",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          284,
+          364,
+          448,
+          480
+        ],
+        [
+          336,
+          410,
+          500,
+          526
+        ],
+        [
+          389,
+          309,
+          553,
+          425
+        ],
+        [
+          437,
+          412,
+          601,
+          528
+        ],
+        [
+          490,
+          312,
+          654,
+          428
+        ],
+        [
+          542,
+          471,
+          706,
+          587
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 37093
+        },
+        "cohort": {
+          "loss": 0.5223290892133607,
+          "inputLoss": 20.17285282074153,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 4.595175170723138,
+                "signedAfter": -0.004384615386925361,
+                "rawAfter": -0.10151456383246682,
+                "tileP80": 0.20665554175664058,
+                "samples": 187
+              },
+              "redChroma": {
+                "before": 35.76083277516378,
+                "signedAfter": -8.765349557293689e-10,
+                "rawAfter": -1.1573824676425204e-09,
+                "tileP80": 0.02516450222067455,
+                "samples": 201
+              },
+              "blueChroma": {
+                "before": 16.420198713030175,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.04934388808597987,
+                "samples": 199
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 82.23472661923836,
+                "signedAfter": 2.377228450293046,
+                "rawAfter": -2.3777757566422366,
+                "tileP80": 0.0,
+                "samples": 77
+              },
+              "redChroma": {
+                "before": 88.61900356733332,
+                "signedAfter": -0.06696320730280636,
+                "rawAfter": -0.06696320730280636,
+                "tileP80": 0.0,
+                "samples": 77
+              },
+              "blueChroma": {
+                "before": 42.528785705566406,
+                "signedAfter": -0.7142857142857224,
+                "rawAfter": 0.7142857142857224,
+                "tileP80": 0.0,
+                "samples": 77
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 15.14772604433513,
+                "signedAfter": 0.028819845801606903,
+                "rawAfter": -0.023785953826575224,
+                "tileP80": 0.701630360769343,
+                "samples": 162
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.8316564211011865,
+            "redChroma": 0.09765780242568939,
+            "blueChroma": 0.6647881725684357
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 37.98491766700009,
+          "substitutions": 0,
+          "candidates": 2,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "inpaint:donor",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 45.80295745799999,
+          "substitutions": 1,
+          "candidates": 1,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "fill:match-ring",
+          "previewAudits": 1,
+          "nativeAudits": 1,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "9d3f6df3b10364fe36a24cc2e14cc221c5a4cf3954e845243f023ce852b16eaa",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "8b2e4d04cf33571f3bf16675c486530ceba030f76e7db83479495f92262c1293",
+          "changedPixelsFromInput": 103389
+        },
+        "cohort": {
+          "rgbaSha256": "45816e34b793a672ca973d4d8ec009f1fc2df108912180ce7243142f4615a5ae",
+          "changedPixelsFromInput": 70626
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 37093
+        },
+        "cohort": {
+          "loss": 0.5223290892133607,
+          "inputLoss": 20.17285282074153,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 4.595175170723138,
+                "signedAfter": -0.004384615386925361,
+                "rawAfter": -0.10151456383246682,
+                "tileP80": 0.20665554175664058,
+                "samples": 187
+              },
+              "redChroma": {
+                "before": 35.76083277516378,
+                "signedAfter": -8.765349557293689e-10,
+                "rawAfter": -1.1573824676425204e-09,
+                "tileP80": 0.02516450222067455,
+                "samples": 201
+              },
+              "blueChroma": {
+                "before": 16.420198713030175,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.04934388808597987,
+                "samples": 199
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 82.23472661923836,
+                "signedAfter": 2.377228450293046,
+                "rawAfter": -2.3777757566422366,
+                "tileP80": 0.0,
+                "samples": 77
+              },
+              "redChroma": {
+                "before": 88.61900356733332,
+                "signedAfter": -0.06696320730280636,
+                "rawAfter": -0.06696320730280636,
+                "tileP80": 0.0,
+                "samples": 77
+              },
+              "blueChroma": {
+                "before": 42.528785705566406,
+                "signedAfter": -0.7142857142857224,
+                "rawAfter": 0.7142857142857224,
+                "tileP80": 0.0,
+                "samples": 77
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 15.14772604433513,
+                "signedAfter": 0.028819845801606903,
+                "rawAfter": -0.023785953826575224,
+                "tileP80": 0.701630360769343,
+                "samples": 162
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.8316564211011865,
+            "redChroma": 0.09765780242568939,
+            "blueChroma": 0.6647881725684357
+          },
+          "reason": "ring-fill-crosses-surface",
+          "ringSurfaceAccepted": false,
+          "accepted": false,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": null,
+      "outputSha256AfterGuard": "216e2a9bb5f7667fd7e95d5da7cda1e4eb3acb7f1c1d8de99ea37987b58b81f1"
+    },
+    {
+      "id": "v2-catalogue-mask-0089",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2230aa93f6eb764ce87363d92515634e7f048eeb46e933e50a0b761e533463de",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          281,
+          364,
+          445,
+          480
+        ],
+        [
+          333,
+          410,
+          497,
+          526
+        ],
+        [
+          386,
+          309,
+          550,
+          425
+        ],
+        [
+          434,
+          412,
+          598,
+          528
+        ],
+        [
+          487,
+          312,
+          651,
+          428
+        ],
+        [
+          539,
+          471,
+          703,
+          587
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 12267
+        },
+        "cohort": {
+          "loss": 0.3601528397591462,
+          "inputLoss": 20.629409276193318,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 8.448013305664062,
+                "signedAfter": 0.0,
+                "rawAfter": 0.014285714392144655,
+                "tileP80": 0.1703533201717932,
+                "samples": 291
+              },
+              "redChroma": {
+                "before": 34.67398418101011,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.03319715558208768,
+                "samples": 306
+              },
+              "blueChroma": {
+                "before": 15.787272738213318,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.022909507445575628,
+                "samples": 304
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 79.37269584079478,
+                "signedAfter": -0.5953029566553028,
+                "rawAfter": 0.5998258807705383,
+                "tileP80": 15.352671546744471,
+                "samples": 155
+              },
+              "redChroma": {
+                "before": 85.55288528938814,
+                "signedAfter": 1.7993882568401176e-06,
+                "rawAfter": 1.7993882568401176e-06,
+                "tileP80": 1.3104723905588145e-06,
+                "samples": 156
+              },
+              "blueChroma": {
+                "before": 39.71634228910143,
+                "signedAfter": 0.057509105947126216,
+                "rawAfter": -0.057509105947126216,
+                "tileP80": 3.623962405185921e-06,
+                "samples": 156
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 14.760412522078681,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.06577737986348214,
+                "samples": 270
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.5317965996676008,
+            "redChroma": 0.04435226456683061,
+            "blueChroma": 0.18000000000000682
+          },
+          "reason": "visible-native-residual",
+          "accepted": false,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 44.352761833,
+          "substitutions": 0,
+          "candidates": 2,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "inpaint:donor",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 32.36517637499998,
+          "substitutions": 1,
+          "candidates": 2,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "inpaint:donor",
+          "previewAudits": 2,
+          "nativeAudits": 2,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "0926f8bd7ee71a2c4d140de73970828c31fae7da6601428df4820f9b12aec4b2",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "d99d6c542a1b6abcc572d31093caca380c762b5f48d39da17460ffd5f3e09051",
+          "changedPixelsFromInput": 74203
+        },
+        "cohort": {
+          "rgbaSha256": "7d4ac9d48253182275a64eb2faaf412b15af9e7bdbad8962851c1e5eccc95b40",
+          "changedPixelsFromInput": 70384
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 12267
+        },
+        "cohort": {
+          "loss": 0.3601528397591462,
+          "inputLoss": 20.629409276193318,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 8.448013305664062,
+                "signedAfter": 0.0,
+                "rawAfter": 0.014285714392144655,
+                "tileP80": 0.1703533201717932,
+                "samples": 291
+              },
+              "redChroma": {
+                "before": 34.67398418101011,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.03319715558208768,
+                "samples": 306
+              },
+              "blueChroma": {
+                "before": 15.787272738213318,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.022909507445575628,
+                "samples": 304
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 79.37269584079478,
+                "signedAfter": -0.5953029566553028,
+                "rawAfter": 0.5998258807705383,
+                "tileP80": 15.352671546744471,
+                "samples": 155
+              },
+              "redChroma": {
+                "before": 85.55288528938814,
+                "signedAfter": 1.7993882568401176e-06,
+                "rawAfter": 1.7993882568401176e-06,
+                "tileP80": 1.3104723905588145e-06,
+                "samples": 156
+              },
+              "blueChroma": {
+                "before": 39.71634228910143,
+                "signedAfter": 0.057509105947126216,
+                "rawAfter": -0.057509105947126216,
+                "tileP80": 3.623962405185921e-06,
+                "samples": 156
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 14.760412522078681,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.06577737986348214,
+                "samples": 270
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.5317965996676008,
+            "redChroma": 0.04435226456683061,
+            "blueChroma": 0.18000000000000682
+          },
+          "reason": "visible-native-residual",
+          "accepted": false,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": null,
+      "outputSha256AfterGuard": "2230aa93f6eb764ce87363d92515634e7f048eeb46e933e50a0b761e533463de"
+    },
+    {
+      "id": "v2-catalogue-mask-0106",
+      "artwork": "custom-colors-available",
+      "sourceSha256": "2528b01ca75bdb37d1e286584fcf75551ca413cd4afd27927fb18302358fe23e",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          286,
+          363,
+          450,
+          479
+        ],
+        [
+          338,
+          412,
+          502,
+          528
+        ],
+        [
+          391,
+          309,
+          555,
+          425
+        ],
+        [
+          439,
+          412,
+          603,
+          528
+        ],
+        [
+          492,
+          311,
+          656,
+          427
+        ],
+        [
+          544,
+          471,
+          708,
+          587
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 21432
+        },
+        "cohort": {
+          "loss": 1.2340398724902857,
+          "inputLoss": 23.07632103294205,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 11.572601809284123,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.19490000009536756,
+                "samples": 196
+              },
+              "redChroma": {
+                "before": 34.121594629411035,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.15125773386975597,
+                "samples": 205
+              },
+              "blueChroma": {
+                "before": 15.84264262991222,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.13951565563099855,
+                "samples": 202
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 81.23800301551819,
+                "signedAfter": -0.009352831126648198,
+                "rawAfter": 0.009352831126648198,
+                "tileP80": 1.8998980522155762e-06,
+                "samples": 115
+              },
+              "redChroma": {
+                "before": 89.58499434431201,
+                "signedAfter": 4.7683715571977305e-07,
+                "rawAfter": 4.7683715571977305e-07,
+                "tileP80": 4.76837158203125e-07,
+                "samples": 115
+              },
+              "blueChroma": {
+                "before": 43.159056631418366,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 115
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 15.530006408691406,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.5928194343350697,
+                "samples": 168
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.18774231248453077,
+            "redChroma": 0.1626243048972359,
+            "blueChroma": 0.2878936167353032
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 54.96200912499998,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "inpaint:donor",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 27.781315833,
+          "substitutions": 1,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 3,
+          "nativeAudits": 3,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "6ffd984b44df71836e1395d7d892aa3d287929af5ae67cd891a42ceb1e04c46d",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "18b0ae969c2be9e4c7627f0a7707fa01f6de34f0e94091ae11d6f2e83e12d3f1",
+          "changedPixelsFromInput": 88825
+        },
+        "cohort": {
+          "rgbaSha256": "949503fd2d104ff406069dc47a981b2068ae6a18a49c495083e1cafaafa19204",
+          "changedPixelsFromInput": 69217
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 21432
+        },
+        "cohort": {
+          "loss": 1.2340398724902857,
+          "inputLoss": 23.07632103294205,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 11.572601809284123,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.19490000009536756,
+                "samples": 196
+              },
+              "redChroma": {
+                "before": 34.121594629411035,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.15125773386975597,
+                "samples": 205
+              },
+              "blueChroma": {
+                "before": 15.84264262991222,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.13951565563099855,
+                "samples": 202
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 81.23800301551819,
+                "signedAfter": -0.009352831126648198,
+                "rawAfter": 0.009352831126648198,
+                "tileP80": 1.8998980522155762e-06,
+                "samples": 115
+              },
+              "redChroma": {
+                "before": 89.58499434431201,
+                "signedAfter": 4.7683715571977305e-07,
+                "rawAfter": 4.7683715571977305e-07,
+                "tileP80": 4.76837158203125e-07,
+                "samples": 115
+              },
+              "blueChroma": {
+                "before": 43.159056631418366,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 115
+              }
+            },
+            "shadowEdge": {
+              "luma": {
+                "before": 15.530006408691406,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.5928194343350697,
+                "samples": 168
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.18774231248453077,
+            "redChroma": 0.1626243048972359,
+            "blueChroma": 0.2878936167353032
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": "cohort",
+      "outputSha256AfterGuard": "fa3348c89c6cb0a21e965964becf6e253934c1bb68fde40363b3eaf96da6e10a"
+    },
+    {
+      "id": "v2-catalogue-mask-0135",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "2d43c2040697fb00999c3655c89233676f246640aa7b28e9d674cdeb159bb3e8",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          600,
+          270,
+          764,
+          386
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 9241
+        },
+        "cohort": {
+          "loss": 0.6251191016504498,
+          "inputLoss": 34.64500509082449,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 29.761252129034887,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 162
+              },
+              "redChroma": {
+                "before": 33.01372112523426,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 159
+              },
+              "blueChroma": {
+                "before": 12.484007399815766,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 160
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 39.84389762192126,
+                "signedAfter": -0.15964675104866188,
+                "rawAfter": 0.3368146092398092,
+                "tileP80": 3.043659776914865,
+                "samples": 173
+              },
+              "redChroma": {
+                "before": 79.61973242418148,
+                "signedAfter": 0.28160753997124205,
+                "rawAfter": 0.28160753997124205,
+                "tileP80": 3.5346919296102435,
+                "samples": 174
+              },
+              "blueChroma": {
+                "before": 36.54037147139667,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.39806995416680735,
+                "samples": 174
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.4640366280520425,
+            "redChroma": 1.107067305818486,
+            "blueChroma": 0.5361018966057145
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 66.385763959,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 36.96010575000005,
+          "substitutions": 1,
+          "candidates": 2,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 2,
+          "nativeAudits": 2,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "e806195cc334d12a29b6d10616a7e7e6c07dde7217d3fd40c5d6b987860a02ae",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "3e6c8bc1d780d1b51ab97792327921ad0f48f0ab3ac7c7e47c37123d5389d0b1",
+          "changedPixelsFromInput": 94536
+        },
+        "cohort": {
+          "rgbaSha256": "1b1ff11cdfc9892ae3c6741fb3189fe036622cf1591006ed36daf74871c88dc6",
+          "changedPixelsFromInput": 85321
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 9241
+        },
+        "cohort": {
+          "loss": 0.6251191016504498,
+          "inputLoss": 34.64500509082449,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 29.761252129034887,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 162
+              },
+              "redChroma": {
+                "before": 33.01372112523426,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 159
+              },
+              "blueChroma": {
+                "before": 12.484007399815766,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 160
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 39.84389762192126,
+                "signedAfter": -0.15964675104866188,
+                "rawAfter": 0.3368146092398092,
+                "tileP80": 3.043659776914865,
+                "samples": 173
+              },
+              "redChroma": {
+                "before": 79.61973242418148,
+                "signedAfter": 0.28160753997124205,
+                "rawAfter": 0.28160753997124205,
+                "tileP80": 3.5346919296102435,
+                "samples": 174
+              },
+              "blueChroma": {
+                "before": 36.54037147139667,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.39806995416680735,
+                "samples": 174
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.4640366280520425,
+            "redChroma": 1.107067305818486,
+            "blueChroma": 0.5361018966057145
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": "cohort",
+      "outputSha256AfterGuard": "9f37e5eca3f3ba0693b2e481197e809ccefca3a99b20523cdb2cd5ebc28b45a4"
+    },
+    {
+      "id": "v2-catalogue-mask-0155",
+      "artwork": "custom-diagonal",
+      "sourceSha256": "345c3afbc4637801dfd3828f530b3e9454758922523cb7e9429a2c1f9c549f13",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "crops": [
+        [
+          146,
+          608,
+          310,
+          724
+        ],
+        [
+          285,
+          556,
+          449,
+          672
+        ],
+        [
+          379,
+          429,
+          543,
+          545
+        ],
+        [
+          481,
+          388,
+          645,
+          504
+        ],
+        [
+          599,
+          269,
+          763,
+          385
+        ],
+        [
+          704,
+          244,
+          868,
+          360
+        ]
+      ],
+      "validation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 244817
+        },
+        "cohort": {
+          "loss": 0.40996171748089427,
+          "inputLoss": 36.67075044415537,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 47.97028642202683,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 168
+              },
+              "redChroma": {
+                "before": 32.74140826075765,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 168
+              },
+              "blueChroma": {
+                "before": 9.729055998618122,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 165
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 67.77137436463678,
+                "signedAfter": -0.17494902668183698,
+                "rawAfter": 0.20646831611082916,
+                "tileP80": 0.4374399821584376,
+                "samples": 162
+              },
+              "redChroma": {
+                "before": 78.55012923217924,
+                "signedAfter": 0.33737681806087494,
+                "rawAfter": 0.33737681806087494,
+                "tileP80": 1.1441207550879842,
+                "samples": 163
+              },
+              "blueChroma": {
+                "before": 22.712514764496248,
+                "signedAfter": 0.006212413311004639,
+                "rawAfter": -0.006212413311004639,
+                "tileP80": 1.0600688216391632,
+                "samples": 163
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.45773152214655966,
+            "redChroma": 0.32938870860662206,
+            "blueChroma": 0.5240337330831295
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "engine": {
+        "main": {
+          "wallSeconds": 61.143114208000014,
+          "substitutions": 0,
+          "candidates": 3,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "fill:match-ring",
+          "previewAudits": 0,
+          "nativeAudits": 0,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        },
+        "cohort": {
+          "wallSeconds": 56.02903362500004,
+          "substitutions": 1,
+          "candidates": 2,
+          "workerCalls": [
+            "remove-mark",
+            "remove-mark",
+            "donor",
+            "donor",
+            "lama",
+            "lama"
+          ],
+          "hardChecks": true,
+          "route": "op:remove-mark",
+          "previewAudits": 2,
+          "nativeAudits": 2,
+          "nativeReplays": 0,
+          "previewOutsideWrites": 0,
+          "nativeOutsideWrites": 0
+        }
+      },
+      "rasters": {
+        "input": {
+          "rgbaSha256": "86e9d17b6eb404a942646b9e510abbfaaee3b9bc5fdf91214f46a117dee43339",
+          "changedPixelsFromInput": 0
+        },
+        "main": {
+          "rgbaSha256": "08175698f0deaacf56ade3e04ee1eb4e816ad74e30ef50dd698e7bd3d84f9f0f",
+          "changedPixelsFromInput": 330214
+        },
+        "cohort": {
+          "rgbaSha256": "44625ed1916cfae3556f9ce5643e19faa511ebb10b70d40cdbb348e2e686101f",
+          "changedPixelsFromInput": 85399
+        }
+      },
+      "guardedValidation": {
+        "main": {
+          "accepted": false,
+          "reason": "native-exterior-changed",
+          "outsideWrites": 244817
+        },
+        "cohort": {
+          "loss": 0.40996171748089427,
+          "inputLoss": 36.67075044415537,
+          "visibility": {
+            "inkEdge": {
+              "luma": {
+                "before": 47.97028642202683,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 168
+              },
+              "redChroma": {
+                "before": 32.74140826075765,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 168
+              },
+              "blueChroma": {
+                "before": 9.729055998618122,
+                "signedAfter": 0.0,
+                "rawAfter": 0.0,
+                "tileP80": 0.0,
+                "samples": 165
+              }
+            },
+            "inkCore": {
+              "luma": {
+                "before": 67.77137436463678,
+                "signedAfter": -0.17494902668183698,
+                "rawAfter": 0.20646831611082916,
+                "tileP80": 0.4374399821584376,
+                "samples": 162
+              },
+              "redChroma": {
+                "before": 78.55012923217924,
+                "signedAfter": 0.33737681806087494,
+                "rawAfter": 0.33737681806087494,
+                "tileP80": 1.1441207550879842,
+                "samples": 163
+              },
+              "blueChroma": {
+                "before": 22.712514764496248,
+                "signedAfter": 0.006212413311004639,
+                "rawAfter": -0.006212413311004639,
+                "tileP80": 1.0600688216391632,
+                "samples": 163
+              }
+            }
+          },
+          "edgeProfile": {
+            "luma": 0.45773152214655966,
+            "redChroma": 0.32938870860662206,
+            "blueChroma": 0.5240337330831295
+          },
+          "reason": null,
+          "accepted": true,
+          "outsideWrites": 0
+        }
+      },
+      "selectedAfterGuard": "cohort",
+      "outputSha256AfterGuard": "9a6a399395bd2c4e13c6be90d4981fead3c6023384534b9d51f9096b46932569"
+    }
+  ],
+  "guardedPublication": {
+    "totals": {
+      "abstained": 4,
+      "cohort": 6
+    },
+    "byteIdenticalCopies": [
+      "v2-catalogue-mask-0005",
+      "v2-catalogue-mask-0083",
+      "v2-catalogue-mask-0086",
+      "v2-catalogue-mask-0089"
+    ],
+    "ringSurfaceChecks": {
+      "main": {
+        "oldAccepted": 0,
+        "guardedAccepted": 0,
+        "checks": {},
+        "reasons": {
+          "native-exterior-changed": 10
+        }
+      },
+      "cohort": {
+        "oldAccepted": 7,
+        "guardedAccepted": 6,
+        "checks": {
+          "v2-catalogue-mask-0086": {
+            "loss": 0.5223290892133607,
+            "inputLoss": 20.17285282074153,
+            "visibility": {
+              "inkEdge": {
+                "luma": {
+                  "before": 4.595175170723138,
+                  "signedAfter": -0.004384615386925361,
+                  "rawAfter": -0.10151456383246682,
+                  "tileP80": 0.20665554175664058,
+                  "samples": 187
+                },
+                "redChroma": {
+                  "before": 35.76083277516378,
+                  "signedAfter": -8.765349557293689e-10,
+                  "rawAfter": -1.1573824676425204e-09,
+                  "tileP80": 0.02516450222067455,
+                  "samples": 201
+                },
+                "blueChroma": {
+                  "before": 16.420198713030175,
+                  "signedAfter": 0.0,
+                  "rawAfter": 0.0,
+                  "tileP80": 0.04934388808597987,
+                  "samples": 199
+                }
+              },
+              "inkCore": {
+                "luma": {
+                  "before": 82.23472661923836,
+                  "signedAfter": 2.377228450293046,
+                  "rawAfter": -2.3777757566422366,
+                  "tileP80": 0.0,
+                  "samples": 77
+                },
+                "redChroma": {
+                  "before": 88.61900356733332,
+                  "signedAfter": -0.06696320730280636,
+                  "rawAfter": -0.06696320730280636,
+                  "tileP80": 0.0,
+                  "samples": 77
+                },
+                "blueChroma": {
+                  "before": 42.528785705566406,
+                  "signedAfter": -0.7142857142857224,
+                  "rawAfter": 0.7142857142857224,
+                  "tileP80": 0.0,
+                  "samples": 77
+                }
+              },
+              "shadowEdge": {
+                "luma": {
+                  "before": 15.14772604433513,
+                  "signedAfter": 0.028819845801606903,
+                  "rawAfter": -0.023785953826575224,
+                  "tileP80": 0.701630360769343,
+                  "samples": 162
+                }
+              }
+            },
+            "edgeProfile": {
+              "luma": 0.8316564211011865,
+              "redChroma": 0.09765780242568939,
+              "blueChroma": 0.6647881725684357
+            },
+            "reason": "ring-fill-crosses-surface",
+            "ringSurfaceAccepted": false,
+            "accepted": false,
+            "outsideWrites": 0
+          }
+        },
+        "reasons": {
+          "visible-native-residual": 3,
+          "ring-fill-crosses-surface": 1
+        }
+      }
+    }
+  }
+}

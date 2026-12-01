@@ -147,19 +147,32 @@ export function selectProjectWaitingReview(
   }
   const refsById = project && new Map(project.documents.map(ref => [ref.id, ref]));
   const settledByLook = new Map<string, Set<string>>();
+  const runs = ordered.flatMap(job => {
+    const items = itemsByJobId.get(job.id);
+    if (!items) return [];
+    const key = reviewLookKey(job);
+    const newerResults = key ? settledByLook.get(key) ?? new Set<string>() : undefined;
+    const run = readWaitingRun(job, items, looks, refsById, newerResults);
+    // Only a settled result on the live head supersedes work from a compatible earlier run.
+    if (key && newerResults) {
+      for (const id of run.settledPhotoIds) newerResults.add(id);
+      settledByLook.set(key, newerResults);
+    }
+    return [{ job, key, ...run }];
+  });
   const openPhotos = new Set<string>();
   const reviewBatches: ProjectWaitingReviewBatch[] = [];
   type WaitingRun = { readonly job: AutomationJobRecord; readonly waiting: ProjectWaiting };
   let firstReady: WaitingRun | null = null;
   let firstNonReady: WaitingRun | null = null;
-  for (const job of ordered) {
-    const items = itemsByJobId.get(job.id);
-    if (!items) continue;
-    const key = reviewLookKey(job);
-    const newerResults = key ? settledByLook.get(key) ?? new Set<string>() : undefined;
-    const { waiting, checkPhotoIds, settledPhotoIds } = readWaitingRun(job, items, looks, refsById, newerResults);
+  for (const { job, key, waiting, checkPhotoIds, stalePhotoIds } of runs) {
     const before = openPhotos.size;
     for (const id of checkPhotoIds) openPhotos.add(id);
+    // A check on an obsolete head is a fallback even if its run is newer than a current result.
+    const currentResults = key ? settledByLook.get(key) : undefined;
+    for (const id of stalePhotoIds) {
+      if (!currentResults?.has(id)) openPhotos.add(id);
+    }
     const count = openPhotos.size - before;
     if (count) {
       reviewBatches.push({ label: COPY.reviewBatch(job.plan.recipeSnapshot?.name ?? looks?.find(look => look.methodId === job.plan.recipeId)?.name,
@@ -168,13 +181,8 @@ export function selectProjectWaitingReview(
     const section = waiting?.destination.kind === 'review' ? waiting.destination.section : undefined;
     if (waiting && section === 'ready') {
       firstReady ??= { job, waiting };
-    } else if (waiting && (section !== 'checks' || !checkPhotoIds.length || count > 0)) {
+    } else if (waiting && (section !== 'checks' || count > 0 || (!checkPhotoIds.length && !stalePhotoIds.length))) {
       firstNonReady ??= { job, waiting };
-    }
-    // Only a settled result on the live head supersedes work from a compatible earlier run.
-    if (key && newerResults) {
-      for (const id of settledPhotoIds) newerResults.add(id);
-      settledByLook.set(key, newerResults);
     }
   }
   const primary = firstReady ?? firstNonReady;
@@ -246,11 +254,12 @@ function readWaitingRun(
         destination: { kind: 'review' as const, jobId: job.id, section: 'progress' as const } },
       checkPhotoIds: [],
       settledPhotoIds: [],
+      stalePhotoIds: [],
     };
   }
   const blockedByStaleLook = job.outcome?.kind === 'failed' && isStaleProjectLookOrRunError(job.outcome.error);
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
-  const checkPhotoIds: string[] = [], settledPhotoIds: string[] = [];
+  const checkPhotoIds: string[] = [], settledPhotoIds: string[] = [], stalePhotoIds: string[] = [];
   let done = 0, ready = 0, unfinished = 0;
   for (const [ordinal, target] of targets.entries()) {
     const item = byOrdinal.get(ordinal);
@@ -271,6 +280,11 @@ function readWaitingRun(
       }));
     if (targetStale) {
       done++;
+      if (ref.source.kind !== 'placeholder' && item && !projectMethodReviewItemMissing(item, target.documentRefId, true)
+        && !projectMethodItemHasStaleLook(item)) {
+        const state = projectMethodReviewItemState(item);
+        if (state === 'changed' || state === 'needs-check') stalePhotoIds.push(target.documentRefId);
+      }
       continue;
     }
     if (!item || projectMethodReviewItemMissing(item, target.documentRefId, !live)) {
@@ -290,7 +304,7 @@ function readWaitingRun(
     else if (state !== 'kept' && state !== 'undone' && !staleLook
       && (settled || job.status === 'succeeded')) checkPhotoIds.push(target.documentRefId);
   }
-  const result = (waiting: ProjectWaiting | null) => ({ waiting, checkPhotoIds, settledPhotoIds });
+  const result = (waiting: ProjectWaiting | null) => ({ waiting, checkPhotoIds, settledPhotoIds, stalePhotoIds });
   const review = (section: ProjectMethodReviewSection, label: string): ProjectWaiting => ({
     label, destination: { kind: 'review', jobId: job.id, section },
   });
@@ -299,7 +313,8 @@ function readWaitingRun(
   const pendingNote = stopped && unfinished > 0 ? { leftToProcess: unfinished } : {};
   if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), ...pendingNote });
   if (stopped) return result({ ...review('stopped', COPY.stopped(done, targets.length)), ...pendingNote });
-  if (checkPhotoIds.length) return result(review('checks', COPY.checks(checkPhotoIds.length)));
+  const checkCount = checkPhotoIds.length + stalePhotoIds.length;
+  if (checkCount) return result(review('checks', COPY.checks(checkCount)));
   if (blockedByStaleLook || items.some(projectMethodItemHasStaleLook)) {
     const saved = looks?.find(look => look.methodId === job.plan.recipeId);
     if (saved) return result(projectStaleLookWaiting([saved]));

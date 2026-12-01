@@ -3380,14 +3380,14 @@ export class Compositor {
   }
 
   /** Only exact local tab pages carry this proof to a new WebGL allocation. */
-  captureLayerHistoryResourceProof(layerId: string, width: number, height: number): (() => boolean) | null {
+  captureLayerHistoryResourceProof(layerId: string, width: number, height: number): ((allowPaged?: boolean) => boolean) | null {
     const witness = this.captureLayerResourceWitness(layerId, width, height);
     const identity = witness && this.resources.captureHistoryResourceIdentity(layerId);
     if (!identity) return null;
     const revision = this.getSourceRevision(layerId);
-    return () => !this.disposed && !this.gl.isContextLost()
+    return (allowPaged = false) => !this.disposed && !this.gl.isContextLost()
       && this.getSourceRevision(layerId) === revision
-      && this.resources.historyResourceIdentityMatches(layerId, identity)
+      && this.resources.historyResourceIdentityMatches(layerId, identity, allowPaged)
       && this.gl.getError() === this.gl.NO_ERROR;
   }
 

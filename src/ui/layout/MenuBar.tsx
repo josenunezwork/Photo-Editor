@@ -659,12 +659,16 @@ export function MenuBar() {
     document: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
     tabId: string;
     link: SmartObjectContentsEdit;
+    sourceChanged?: boolean;
   } | null>(null);
   const openSmartObjectCommitReview = useCallback(() => {
     const { document } = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
     const tab = tabs.tabs.find(candidate => candidate.id === tabs.activeTabId);
-    if (document && tab?.smartObjectEdit) setSmartObjectCommitReview({ document, tabId: tab.id, link: tab.smartObjectEdit });
+    if (!document || !tab?.smartObjectEdit) return;
+    const link = tab.smartObjectEdit;
+    const sourceChanged = tabs.tabs.some(candidate => candidate.id === link.parentTabId) && !link.parentSourceMatches(true);
+    setSmartObjectCommitReview({ document, tabId: tab.id, link, sourceChanged });
   }, []);
   const [newGuideOrientation, setNewGuideOrientation] = useState<GuideOrientation>('vertical');
   const [newGuidePosition, setNewGuidePosition] = useState(0);
@@ -1027,31 +1031,41 @@ export function MenuBar() {
       })
     : undefined;
 
-  // Seeds the size dialogs' drafts. Keyed on the document's identity and size, not on the
-  // document object: `withTransientRevision` replaces that object on every pointermove tick of a
-  // slider drag, so depending on it re-ran these eight setState calls per frame — and reset a
-  // half-typed Canvas Size draft under the operator if a dialog happened to be open. `documentId`
-  // is here so that opening a different document of the same size still re-seeds.
+  // Seed each visit before paint to keep the previous draft out of the reopened dialog.
+  // `withTransientRevision` replaces the document on slider ticks, so key the seeds on
+  // identity and dimensions to preserve the draft across those revisions.
   const documentId = document?.id ?? null;
   const documentWidth = document?.width ?? null;
   const documentHeight = document?.height ?? null;
 
-  useEffect(() => {
-    if (documentWidth === null || documentHeight === null) {
+  useLayoutEffect(() => {
+    if (!canvasDialogOpen || documentWidth === null || documentHeight === null) {
       return;
     }
-
-    const aspectRatio = documentHeight > 0 ? documentWidth / documentHeight : 1;
-
     setCanvasWidth(documentWidth);
     setCanvasHeight(documentHeight);
+    setCanvasAnchor('center');
+  }, [canvasDialogOpen, documentHeight, documentId, documentWidth]);
+
+  useLayoutEffect(() => {
+    if (!scaleDialogOpen || documentWidth === null || documentHeight === null) {
+      return;
+    }
     setScaleWidth(documentWidth);
     setScaleHeight(documentHeight);
-    setScaleAspectRatio(aspectRatio);
+    setScaleAspectLocked(true);
+    setScaleAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
+  }, [scaleDialogOpen, documentHeight, documentId, documentWidth]);
+
+  useLayoutEffect(() => {
+    if (!casDialogOpen || documentWidth === null || documentHeight === null) {
+      return;
+    }
     setCasWidth(documentWidth);
     setCasHeight(documentHeight);
-    setCasAspectRatio(aspectRatio);
-  }, [documentHeight, documentId, documentWidth]);
+    setCasAspectLocked(false);
+    setCasAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
+  }, [casDialogOpen, documentHeight, documentId, documentWidth]);
 
   const openNewDialog = useCallback(() => {
     setMenuDialogsMounted(true);
@@ -4620,19 +4634,38 @@ export function MenuBar() {
           title={pendingFlattenImage.title}
         />
       ) : null}
-      {smartObjectCommitReview && (
+      {smartObjectCommitReview?.sourceChanged ? (
+        <ConfirmDialog
+          key="smart-object-source-conflict"
+          open
+          title={smartObjectPreviewCopy.conflictTitle}
+          body={smartObjectPreviewCopy.conflictBody(smartObjectCommitReview.link.layerName)}
+          cancelLabel={smartObjectPreviewCopy.conflictKeepEditing}
+          confirmLabel={smartObjectPreviewCopy.conflictViewParent}
+          onOpenChange={open => { if (!open) setSmartObjectCommitReview(null); }}
+          onConfirm={async () => {
+            const parentTabId = smartObjectCommitReview.link.parentTabId;
+            await actions?.switchDocumentTab(parentTabId);
+            if (useDocumentTabsStore.getState().activeTabId !== parentTabId) throw new Error(smartObjectPreviewCopy.changed);
+          }}
+        />
+      ) : smartObjectCommitReview && (
         <ConfirmDialog
           open
           title={smartObjectPreviewCopy.commitTitle}
           body={smartObjectPreviewCopy.commitBody}
           confirmLabel={smartObjectPreviewCopy.commitConfirm}
-          onOpenChange={open => { if (!open) setSmartObjectCommitReview(null); }}
-          onConfirm={() => {
+          onOpenChange={open => {
+            if (!open) setSmartObjectCommitReview(current => current === smartObjectCommitReview ? null : current);
+          }}
+          onConfirm={async () => {
             const tabs = useDocumentTabsStore.getState();
             const tab = tabs.tabs.find(candidate => candidate.id === smartObjectCommitReview.tabId);
             if (!actions || tabs.activeTabId !== smartObjectCommitReview.tabId || tab?.smartObjectEdit !== smartObjectCommitReview.link
               || useEditorStore.getState().document !== smartObjectCommitReview.document) throw new Error(smartObjectPreviewCopy.changed);
-            return actions.commitSmartObjectContents();
+            if (await actions.commitSmartObjectContents() === 'parent-source-changed') {
+              setSmartObjectCommitReview(current => current === smartObjectCommitReview ? { ...current, sourceChanged: true } : current);
+            }
           }}
         />
       )}

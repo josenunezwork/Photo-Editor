@@ -438,13 +438,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerOriginalsCopied: (count: number) => `Copied ${countNoun(count, 'file name')}.`,
   largerOriginalsCopyFailed: 'Couldn’t copy to the clipboard. Use Save as .csv instead.',
   largerOriginalsSavedCsv: (fileName: string) => `Saved ${fileName}.`,
-  keepOwnSize: (count: number) => count === 1 ? 'Keep at Its Own Size (1)' : `Keep at Their Own Size (${count})`,
-  keepingOwnSize: (done: number, total: number) => `Preparing at their own size… ${done} of ${total}`,
-  keepOwnSizeSummary: (promoted: number, total: number) => promoted === total
-    ? `Prepared ${countNoun(promoted, 'photo')} at their own size. Nothing changes until you keep them.`
-    : promoted > 0
-      ? `Prepared ${promoted} of ${countNoun(total, 'photo')} at their own size. Nothing changes until you keep them.`
-      : 'None of these photos could be kept at their own size.',
+  keepOwnSize: (count: number) => count === 1 ? 'Prepare a Draft at Its Own Size (1)' : `Prepare Drafts at Their Own Size (${count})`,
+  keepingOwnSize: (done: number, total: number) => `Preparing drafts without enlarging… ${done} of ${total}`,
+  keepOwnSizeSummary: (promoted: number, total: number) => promoted > 0
+    ? `Prepared drafts for ${promoted === total ? countNoun(promoted, 'photo') : `${promoted} of ${countNoun(total, 'photo')}`} without enlarging. Nothing changes until you choose Keep.`
+    : 'Couldn’t prepare any drafts without enlarging.',
   trySmallerResults: (count: number) => count === 1 ? 'Try a Smaller Result (1)' : `Try Smaller Results (${count})`,
   trySmallerResultsHelp: 'Try drafts at smaller sizes with this look’s proportions and enlargement limit.',
   preparingSmallerResults: (done: number, total: number) => `Preparing smaller drafts… ${done} of ${total}`,
@@ -461,6 +459,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     requested > kept + notKept && `${requested - kept - notKept} skipped`,
   ].filter(Boolean).join(' · '),
   showBulkKeepResult: 'Show',
+  singleKeepCheckFailed: (title: string, detail: string | null) =>
+    `“${title}” wasn’t kept. ${PROJECT_METHOD_COPY.fullSizeCheckFailed}${detail && detail !== PROJECT_METHOD_COPY.fullSizeCheckFailed ? ` ${detail}` : ''}`,
+  showSingleKeepResult: 'Show Photo',
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
   cardMaskTouchedProduct: 'Mask touched the product, so nothing was erased.',
@@ -524,7 +525,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   previewUnavailable: 'The result preview couldn’t be loaded.',
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
-  stalePhoto: 'This photo changed. Run the look again.',
+  stalePhoto: 'This photo changed after the look read it.',
   editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
   peerBusy: 'Being changed in another tab…',
   redoneCanKeep: 'This result is redone in the editor but not saved. Keep it here to save it, or undo it in the editor.',
@@ -956,7 +957,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   },
   'source-changed': {
     title: 'Photo changed during the run',
-    fix: 'Try again so the look reads the latest version of the photo.',
+    fix: 'Apply the look again to prepare a draft from the current saved photo.',
   },
   'not-processed': {
     title: 'Not reached before the run stopped',
