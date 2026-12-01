@@ -289,7 +289,7 @@ function input(value: unknown): boolean {
   }
 }
 
-const REFUSALS = 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|clause-budget|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
+const REFUSALS = 'invalid-input|unsupported|mark-removal-not-isolated|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|clause-budget|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
 export const CREATIVE_ASSIGNMENT_REFUSALS_V1: readonly CreativeAssignmentRefusalV1[] = Object.freeze(REFUSALS.split('|') as CreativeAssignmentRefusalV1[]);
 
 function evidence(value: unknown): boolean {

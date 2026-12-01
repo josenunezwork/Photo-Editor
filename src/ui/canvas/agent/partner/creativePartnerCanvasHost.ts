@@ -700,19 +700,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text, { markedArea: hasMarkedAskArea }) : null;
       if (markRemoval) {
         // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
-        if (stepOffset !== undefined) return refused('unsupported');
+        if (stepOffset !== undefined || !markRemoval.supported || request.scope.kind !== 'whole-photo'
+          || request.graph.operations.length !== 0 || request.graph.regions.length !== 0 || request.graph.protection) return refused('unsupported');
         const adapter = native;
         // The marked area says where the mark is, so the repair is built inside it instead of searching the photo
         // for a single detached mark. The patch's own guards still refuse a non-plain backdrop or the product.
         const markedArea = hasMarkedAskArea ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
-        const markRemovalReady = request.scope.kind === 'whole-photo' && (!hasMarkedAskArea || markedArea !== null)
-          && request.graph.operations.length === 0 && request.graph.regions.length === 0 && !request.graph.protection
-          && !!(await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea));
+        if (hasMarkedAskArea && markedArea === null) return refused('unsupported');
+        const preparation = await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea);
         if (signal.aborted) return refused('cancelled');
         if (adapter !== native || !environmentCurrent()) return refused('stale-source');
         if (markedArea && resolveActiveAskArea(liveDoc).featheredMask !== activeAskArea?.featheredMask) return refused('stale-region');
-        if (!markRemovalReady) return refused('unsupported');
-        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady, markRemovalInMarkedArea: markedArea !== null });
+        if (preparation === 'not-isolated') return refused('mark-removal-not-isolated');
+        if (preparation !== 'ready') return refused('unsupported');
+        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady: true, markRemovalInMarkedArea: markedArea !== null });
       }
       const needsAreaInterpretation = () => {
         const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;

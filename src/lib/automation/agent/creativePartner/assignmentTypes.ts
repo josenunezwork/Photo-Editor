@@ -172,7 +172,7 @@ export interface CreativeAssignmentInputContextV1 {
  * splitting a request or withdrawing a part resolves the second and does nothing for the first.
  */
 export type CreativeAssignmentRefusalV1 =
-  | 'invalid-input' | 'unsupported' | 'needs-source' | 'needs-target' | 'needs-clarification'
+  | 'invalid-input' | 'unsupported' | 'mark-removal-not-isolated' | 'needs-source' | 'needs-target' | 'needs-clarification'
   | 'stale-source' | 'stale-attempt' | 'stale-frame' | 'stale-region' | 'stale-context'
   | 'ownership-changed' | 'proof-unavailable' | 'capacity' | 'clause-budget' | 'cancelled' | 'busy'
   | 'permission-required' | 'allowance-exhausted' | 'provider-unavailable'

@@ -15,12 +15,15 @@ describe('retouch text, logo, and object removal requests', () => {
   it('names the direct target and distinguishes a small corner mark from a larger retouch request', () => {
     expect(readRetouchRemoveTarget('Please remove the red promotional text.')).toEqual({ target: 'text', toolsOnly: false });
     expect(readRetouchRemoveTarget('remove the logo in the corner')).toEqual({ target: 'logo', toolsOnly: true });
+    expect(readRetouchRemoveTarget('remove the blue badge in the bottom-right corner')).toEqual({ target: 'badge', toolsOnly: true });
     expect(readRetouchRemoveTarget('remove the colour cast from the logo')).toBeNull();
     expect(readRetouchRemoveTarget('remove the logo in the corner and brighten the photo')).toBeNull();
   });
   it.each([
     'remove the red promotional text',
     'remove the logo in the corner',
+    'remove the badge in the corner',
+    'erase the emblem',
     'erase the watermark',
     'delete the stamp',
     'remove the label',

@@ -1955,7 +1955,7 @@ describe('Ask production workspace host', () => {
       stages: {
         observe: async request => ({ code: 'observed', source: request.attempt.source }),
         interpret: async request => request.text === markRequest
-          ? { code: 'refused', reason: 'unsupported' } : interpretCreativeAssignmentLocallyV1(request),
+          ? { code: 'refused', reason: 'mark-removal-not-isolated' } : interpretCreativeAssignmentLocallyV1(request),
         propose: async request => {
           if (!request.brief.clauses.some(clause => clause.support === 'executable')) return { code: 'refused', reason: 'needs-clarification' };
           const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `b-${++branch}`,
