@@ -27,8 +27,15 @@ export function createGeneralImageDeliveryGateClient(request: (path: string, bod
       const sent = parseGeneralImageDeliveryGatePrepareRequest(input);
       if (!sent) throw new Error('Invalid identity check preparation.');
       signal.throwIfAborted();
-      const result = parseGeneralImageDeliveryGatePrepareResult(await request('delivery-gate/prepare', sent, signal));
+      const { layerProgram, ...originalV1Fields } = sent;
+      const wire = await request('delivery-gate/prepare', sent, signal).catch(error => {
+        signal.throwIfAborted();
+        if (!layerProgram || !(error instanceof GeneralImageWorkerHttpError && error.status === 400 && error.code === 'invalid-request')) throw error;
+        // Strict v1 workers reject an added key before doing any work. Keep the photo and prompts identical on retry.
+        return request('delivery-gate/prepare', originalV1Fields, signal);
+      });
       signal.throwIfAborted();
+      const result = parseGeneralImageDeliveryGatePrepareResult(wire);
       if (!result) throw new Error('The image worker returned an invalid identity check preparation.');
       return result;
     },

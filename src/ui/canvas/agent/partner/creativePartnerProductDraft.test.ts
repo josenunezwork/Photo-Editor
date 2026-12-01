@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { stepContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -157,6 +158,42 @@ it('keeps the contact shadow on its own opacity-adjustable layer outside every s
   expect(t.raster.get(t.layer.id)).toEqual(t.data);
   await state.undo();
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(t.raster).toEqual(new Map([[t.layer.id, t.data]]));
+});
+
+it('keeps a softened floor shadow outside the product in preview and at native size', async () => {
+  const floor = { kind: 'floor-shadow', strengthPermille: 500 } as const;
+  const softened = stepContactShadowV1('Make the shadow softer', floor, false);
+  expect(softened).toMatchObject({ softnessPermille: 1350, strengthPermille: 500 });
+  const t = setup({ ...softened!, scope: { kind: 'whole-photo' }, instanceId: 'shadow' });
+  const draft = (await prepareCreativePartnerProductPreviewV1(t.input))!;
+  draft.install();
+
+  function expectOutsideSubject(layer: (typeof draft.document.layers)[number]) {
+    const pixels = t.raster.get(layer.id)!;
+    const { w, h } = layer.sourceSize;
+    let coverage = 0;
+    let overlap = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!pixels[(y * w + x) * 4 + 3]) continue;
+      coverage++;
+      if (t.alpha[(y + layer.offset.y) * t.before.width + x + layer.offset.x]) overlap++;
+    }
+    expect(coverage).toBeGreaterThan(0);
+    expect(overlap).toBe(0);
+  }
+
+  expectOutsideSubject(draft.document.layers[1]!);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  for (const id of draft.previewLayerIds) t.disposeLayerResource(id);
+
+  expect((await commitCreativePartnerProductDraftV1(t.input)).code).toBe('committed');
+  const state = useEditorStore.getState();
+  expectOutsideSubject(state.document!.layers[1]!);
+  expect(t.raster.get(t.layer.id)).toEqual(t.data);
+  expect(state.history.undoStack).toHaveLength(1);
+  await state.undo();
+  expect(useEditorStore.getState().document).toBe(t.before);
   expect(t.raster).toEqual(new Map([[t.layer.id, t.data]]));
 });
 
