@@ -193,7 +193,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
   it('reads as the person’s words, then Ask’s line; reuse and the interpretation live in More Options', async () => {
     const checked = { ...await creativeAssignmentCheckedViewFixtureV1(), reply: { kind: 'draft' as const, text: 'Warmer, +48 %', parts: [] } };
     render(<AskExperience {...props(checked, { onUseRequestAsDraft: vi.fn(() => ({ code: 'staged' as const })) })} />);
-    for (const gone of [ASK_COPY.checkedDraft, 'Request 1', 'Review This Draft']) {
+    for (const gone of [ASK_COPY.fullSizeDraft, 'Request 1', 'Review This Draft']) {
       const visible = screen.queryAllByText(gone).filter(element => !element.closest('.sr-only') && !element.classList.contains('sr-only'));
       expect(visible, gone).toEqual([]);
     }

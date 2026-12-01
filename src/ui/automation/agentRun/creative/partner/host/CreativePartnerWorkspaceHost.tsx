@@ -48,6 +48,7 @@ import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoC
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { useAskStarterThumbnails } from './useAskStarterThumbnails';
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
@@ -1532,6 +1533,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
       || readPerspectiveStraightenRequest(text) !== null)
       || autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
+      || readSubjectCorrectionV1(text) !== null
       || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(activeArea) })?.supported === true
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'

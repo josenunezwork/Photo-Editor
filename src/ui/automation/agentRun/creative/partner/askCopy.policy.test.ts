@@ -1,7 +1,10 @@
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, askCanvasStatusLine } from './askCopy';
+import {
+  ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS,
+  ASK_STARTERS, ASK_SUBJECT_STARTERS, askCanvasStatusLine, askStageCopy,
+} from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 
@@ -55,6 +58,13 @@ it('offers subject starter wording understood locally, without provider interpre
     expect(readSubjectBackgroundRequest(starter.text, 'local')).not.toBeNull();
     expect(readSubjectBackgroundRequest(starter.text, 'model')).toBeNull();
   }
+});
+
+it('describes draft resolution without claiming the edit was verified', () => {
+  const view = { publication: 'none', sourceStatus: 'current', source: creativeAssignmentAttemptFixtureV1().source,
+    execution: 'idle', presentation: 'exact-draft', successor: null } as Parameters<typeof askStageCopy>[0];
+  expect(askStageCopy(view)).not.toMatch(/check/iu);
+  expect(ASK_ANNOUNCEMENT_COPY['draft-ready']).not.toMatch(/check/iu);
 });
 
 it('asks what a first request means without calling it a revision, and keeps "revise" for a draft on the photo', async () => {
