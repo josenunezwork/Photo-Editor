@@ -1,13 +1,18 @@
 import type { Document } from '@/model/Document';
 import type { DocumentTabsState } from '@/state/documentTabsStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { projectCollectionSavepointMatches } from './projectCollectionSaveState';
 import { getProjectDocumentLink, type ProjectDocumentLink } from './projectDocumentLinkage';
 
 /** Origin links identify a session, never equality with a saved Library head. */
 export interface ProjectOpenSessionTarget {
   readonly projectId: string;
+  readonly projectCreatedAt: number;
   readonly refId: string;
+  readonly photoAddedAt: number;
+  readonly sourceKind: LibraryDocumentRef['source']['kind'];
+  readonly head: ProjectPhotoHead | undefined;
   readonly tabId: string;
   readonly title: string;
   readonly position: number;
@@ -15,7 +20,6 @@ export interface ProjectOpenSessionTarget {
   readonly dirty: boolean;
   readonly savedInProject?: boolean;
   readonly document: WeakRef<Document>;
-  readonly reference: WeakRef<LibraryDocumentRef>;
   readonly link: WeakRef<ProjectDocumentLink>;
 }
 
@@ -34,17 +38,19 @@ export function projectOpenSessionIndex(
     const document = current ? liveDocument : tab.session?.document;
     if (!document) return;
     const link = getProjectDocumentLink(document.id);
-    const reference = link?.projectId === project.id ? refs.get(link.refId) : null;
+    const reference = link?.projectId === project.id && (link.projectCreatedAt === undefined || link.projectCreatedAt === project.createdAt)
+      ? refs.get(link.refId) : null;
     if (!link || !reference) return;
     const rawDirty = current ? liveDirty && tabs.savedDocumentByTabId.get(tab.id) !== document : tab.dirty;
     const savedInProject = projectCollectionSavepointMatches(document, [project]);
     const target: ProjectOpenSessionTarget = {
-      projectId: project.id, refId: reference.id, tabId: tab.id,
+      projectId: project.id, projectCreatedAt: project.createdAt, refId: reference.id,
+      photoAddedAt: reference.addedAt, sourceKind: reference.source.kind, head: projectPhotoHead(reference), tabId: tab.id,
       title: current ? document.name.trim() || tab.title : tab.title,
       position: offset + 1, current,
       dirty: savedInProject ? false : rawDirty,
       savedInProject,
-      document: new WeakRef(document), reference: new WeakRef(reference), link: new WeakRef(link),
+      document: new WeakRef(document), link: new WeakRef(link),
     };
     const matches = index.get(reference.id);
     if (matches) matches.push(target);
@@ -60,10 +66,15 @@ export function projectOpenSessionTargetMatches(
   liveDocument: Document | null,
 ): boolean {
   const matchingProjects = projects.filter(project => project.id === target.projectId);
-  const refs = matchingProjects.length === 1
-    ? matchingProjects[0].documents.filter(ref => ref.id === target.refId) : [];
+  const project = matchingProjects[0];
+  if (matchingProjects.length !== 1 || project.createdAt !== target.projectCreatedAt || project.deletedAt !== undefined) return false;
+  const refs = project.documents.filter(ref => ref.id === target.refId);
+  const ref = refs[0];
+  // Library refreshes clone every ref. Check the photo and its saved head across the switch.
+  if (refs.length !== 1 || ref.addedAt !== target.photoAddedAt || ref.source.kind !== target.sourceKind
+    || (target.head && !matchesProjectPhotoHead(ref, target.head))) return false;
   const matchingTabs = tabs.tabs.filter(tab => tab.id === target.tabId && tab.kind === 'document');
-  if (refs.length !== 1 || refs[0] !== target.reference.deref() || matchingTabs.length !== 1) return false;
+  if (matchingTabs.length !== 1) return false;
   const document = target.tabId === tabs.activeTabId ? liveDocument : matchingTabs[0].session?.document;
   const expected = target.document.deref();
   const link = expected ? getProjectDocumentLink(expected.id) : undefined;
