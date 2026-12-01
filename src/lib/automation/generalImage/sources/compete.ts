@@ -447,8 +447,9 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
   if (input.signal?.aborted) return [];
   const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
   const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
+  const competitionSource = input.runSource.forCompetition?.(input.signal) ?? input.runSource;
   const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
-    input.runSource(source, crop, alpha, band, sourceStage, input.signal);
+    competitionSource(source, crop, alpha, band, sourceStage, input.signal);
   const advertised = input.sandboxConcurrency ?? 1;
   // Donor retains the whole render grid. Avoid overlapping those buffers on native-size grids.
   const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels

@@ -2106,6 +2106,8 @@ describe('runLayerProgramFlow', () => {
 
     const fullPhotoRunSource = vi.fn<RunSourceFn>((src, crop, alpha, ring) =>
       runSourceWithContext(src, crop, alpha, ring, { fullPhoto: source }));
+    const forCompetition = vi.fn(() => fullPhotoRunSource);
+    const signal = new AbortController().signal;
     const variants = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onLocalVariants']>>();
     let renderedAtArrival = 0;
 
@@ -2120,9 +2122,9 @@ describe('runLayerProgramFlow', () => {
       imageServicesAllowed: false,
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
-      signal: new AbortController().signal,
+      signal,
       resolveMatte,
-      runSource: fullPhotoRunSource,
+      runSource: Object.assign(fullPhotoRunSource, { forCompetition }),
       groundQuery: okGroundQuery,
       rankLayerCandidates: rankSpy,
       onDraftArrived: () => { renderedAtArrival = fullPhotoRunSource.mock.calls.length; },
@@ -2141,6 +2143,7 @@ describe('runLayerProgramFlow', () => {
 
     expect(outcome.status).toBe('completed');
     if (outcome.status !== 'completed') return;
+    expect(forCompetition).toHaveBeenCalledExactlyOnceWith(signal);
     // Exactly ONE contact-sheet ranking call (not one per candidate!), plus 1 final review call.
     expect(rankSpy).toHaveBeenCalledTimes(1);
     expect(outcome.reviewCalls).toBe(2);
