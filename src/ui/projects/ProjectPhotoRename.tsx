@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { create } from 'zustand';
 import { Dialog } from '@/ui/primitives';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
@@ -7,12 +8,19 @@ import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title'>;
 const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+
+// A completed rename remains undoable when Project Detail unmounts. Keep receipts in memory for this tab.
+const useRenameReceipts = create<ReadonlyMap<string, PhotoRenameRequest>>(() => new Map());
+
 export function useProjectPhotoRename(project: LibraryProject, reserve: () => { finish: () => void; current: () => boolean } | null) {
   const [targets, setTargets] = useState<readonly PhotoNameTarget[] | null>(null);
-  const [receipt, setReceipt] = useState<PhotoRenameRequest | null>(null);
+  const receipt = useRenameReceipts(receipts => {
+    const latest = receipts.get(project.id);
+    return latest?.createdAt === project.createdAt ? latest : null;
+  });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  useEffect(() => { setTargets(null); setMessage(''); setReceipt(null); }, [project.id]);
+  useEffect(() => { setTargets(null); setMessage(''); }, [project.id, project.createdAt]);
   const apply = async (request: PhotoRenameRequest, undo: boolean) => {
     const reservation = reserve();
     if (!reservation) return;
@@ -24,22 +32,33 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
         try { useLibraryStore.getState().applySyncProjectPostimage(result.project); }
         catch { cacheFailed = true; }
       }
+      // Only the dialog and its message belong to the visit that started the write.
+      if (result.status === 'changed' || undo) {
+        useRenameReceipts.setState(receipts => {
+          if (undo && receipts.get(request.projectId) !== request) return receipts;
+          const next = new Map(receipts);
+          if (undo) next.delete(request.projectId);
+          else next.set(request.projectId, request);
+          return next;
+        }, true);
+      }
       if (!reservation.current()) return;
       if (result.status === 'changed') {
-        setReceipt(undo ? null : request); setTargets(null);
+        setTargets(null);
         setMessage(cacheFailed ? COPY.refresh : undo ? '' : COPY.renamed(request.changes.length));
       } else setMessage(COPY.conflict);
     } catch { if (reservation.current()) setMessage(COPY.failed); }
     finally { reservation.finish(); setBusy(false); }
   };
+  const undo = () => { if (receipt && !busy) void apply(receipt, true); };
   return {
     open: targets !== null, busy, message,
     begin: (refs: readonly LibraryDocumentRef[]) => { if (refs.length) { setTargets(refs.map(ref => ({ id: ref.id, title: ref.title }))); setMessage(''); } },
-    undo: () => { if (receipt?.projectId === project.id && !busy) void apply(receipt, true); },
-    canUndo: receipt?.projectId === project.id,
-    receipt: receipt?.projectId === project.id ? receipt : null,
-    notice: message || receipt?.projectId === project.id ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
-      {message}{receipt?.projectId === project.id ? <button className={BUTTON} disabled={busy} onClick={() => void apply(receipt, true)} type="button">{COPY.undo}</button> : null}
+    undo,
+    canUndo: receipt !== null,
+    receipt,
+    notice: message || receipt ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
+      {message}{receipt ? <button className={BUTTON} disabled={busy} onClick={undo} type="button">{COPY.undo}</button> : null}
     </div> : null,
     dialog: targets ? <PhotoRenameDialog key={targets.map(ref => ref.id).join('|')} targets={targets} busy={busy} message={message}
       onClose={() => { if (!busy) setTargets(null); }}
