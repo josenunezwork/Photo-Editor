@@ -3252,12 +3252,12 @@ export function MenuBar() {
                 // nothing — no HUD, a History entry, and not a word said. The
                 // store now refuses before committing; this reports the refusal,
                 // exactly as Alpha to Selection has always done.
-                onSelect: () => {
-                  const result = selectFromActiveLayerMask();
+                onSelect: async () => {
+                  const result = await selectFromActiveLayerMask();
 
                   if (result === 'empty') {
                     actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
-                  } else if (result !== 'applied') {
+                  } else if (result !== 'applied' && result !== 'superseded') {
                     actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
                   }
                 },
