@@ -1825,10 +1825,11 @@ describe('automatic photo presentation', () => {
       act(() => finish!(outcome !== 'offline'));
       expect(useAgentWorkspaceStore.getState().open).toBe(outcome === 'success');
       expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBeNull();
-      expect(contextualPortal?.hidden).toBe(false);
+      expect(contextualPortal?.hidden).toBe(outcome === 'hub');
       if (outcome === 'hub') {
         act(() => useEditorStore.setState({ hubOpen: false }));
         expect(useAgentWorkspaceStore.getState().open).toBe(false);
+        expect(contextualPortal?.hidden).toBe(false);
       }
       if (outcome === 'success') await screen.findByTestId('mock-agent-workspace-shell');
       else expect(screen.queryByTestId('mock-agent-workspace-shell')).toBeNull();

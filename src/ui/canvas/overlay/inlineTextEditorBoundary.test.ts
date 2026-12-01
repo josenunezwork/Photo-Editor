@@ -33,6 +33,12 @@ describe('InlineTextEditor bundle boundary', () => {
     expect(CANVAS_VIEW).not.toContain('agent-lazy/InlineTextEditor');
   });
 
+  it('mounts the native draft input outside the suspended presentation', () => {
+    const overlay = sourceRegion('data-inline-text-editor="true"', 'ref={inlineTextActionsRef}');
+
+    expect(overlay).toMatch(/<InlineTextInput\b[\s\S]*?<Suspense fallback=\{null\}>\s*<InlineTextEditorPlaneLazy\b/);
+  });
+
   it('hides the committed layer only in the compositor and restores it on every editor exit', () => {
     const renderLoop = sourceRegion(
       // Delimiter only: the frame body's signature is not what this test pins,

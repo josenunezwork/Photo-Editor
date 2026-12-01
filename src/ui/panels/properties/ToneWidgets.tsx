@@ -142,7 +142,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-inset p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
+    <div className="space-y-2 rounded border border-border bg-inset p-2" data-editor-control-shortcuts="true" onKeyDownCapture={event => {
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
       <div className="space-y-2" data-tone-primary="curves">
