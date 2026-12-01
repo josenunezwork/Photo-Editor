@@ -1564,8 +1564,14 @@ class SceneModelImpl implements SceneModel {
     signal.throwIfAborted();
     const backdrop = this.parts.get('backdrop');
     const product = this.parts.get('product');
-    const hypotheses = this.listParts().filter(part => part.provenance === 'tier0-margin-mark');
-    if (!backdrop || backdrop.unreliable || !product || product.unreliable || hypotheses.length !== 1) return null;
+    if (!backdrop || backdrop.unreliable || !product || product.unreliable) return null;
+    const shadow = this.parts.get('cast-shadow');
+    const castShadow = shadow?.kind === 'cast-shadow' && shadow.tier === 0 && !shadow.unreliable
+      ? shadow.mask.resolveWorkingMask() : null;
+    // Margin contrast also sees cast shadows. Any pigment the shadow leaves unexplained still competes.
+    const hypotheses = this.listParts().filter(part => part.provenance === 'tier0-margin-mark'
+      && (!castShadow || !part.markCore || part.markCore.some((alpha, i) => alpha && !castShadow[i])));
+    if (hypotheses.length !== 1) return null;
     const candidate = hypotheses[0]!;
     const permission = this.overlayWritePermission(backdrop.mask.resolveWorkingMask())!;
     const working = measureNeutralOverlay(this.source, candidate.bounds.working, permission);
@@ -1593,7 +1599,7 @@ class SceneModelImpl implements SceneModel {
       metadata: { nativeMarkMeasured: true },
     });
     if (!part) return null;
-    this.partDependencies.set(id, [candidate.name, backdrop.name, product.name]);
+    this.partDependencies.set(id, [candidate.name, backdrop.name, product.name, ...(castShadow ? ['cast-shadow'] : [])]);
     return { status: 'resolved', parts: [this.registerPart(part)], unconfirmed: true };
   }
 

@@ -152,6 +152,27 @@ describe('neutral overlay grounding', () => {
     expect(scene.getPart('overlay')).toBeNull();
   });
 
+  it.each([true, false])('uses a cast-shadow witness only when it accounts for the entire candidate (%s)', async complete => {
+    const { raster, paint, ink } = photo(blue);
+    paint(98, 7, 82, 18, [135, 135, 135, 255]);
+    const { scene } = sceneFor(raster);
+    const proposals = scene.listParts().filter(part => part.provenance === 'tier0-margin-mark');
+    expect(proposals).toHaveLength(2);
+    const shadow = proposals.find(part => part.bounds.working.y < 30)!;
+    const shadowAlpha = shadow.markCore!.slice();
+    if (!complete) shadowAlpha[shadowAlpha.indexOf(255)] = 0;
+    scene.registerPart({ ...shadow, name: 'cast-shadow', kind: 'cast-shadow', provenance: 'tier0-classical',
+      mask: createScenePartMaskHandle({ workingAlpha: shadowAlpha, working: size, native: size }) });
+    const result = await ground(scene);
+    if (complete) {
+      expect(result.resolvedIds).toEqual(['overlay']);
+      expect(scene.getPart('overlay')?.markCore).toEqual(ink);
+    } else {
+      expect(result.missingIds).toEqual(['overlay']);
+      expect(scene.getPart('overlay')).toBeNull();
+    }
+  });
+
   it.each([false, true])('checks exact native ink before grounding and confines preview and Keep (touching ink %s)', async touching => {
     const { raster, ink, caption } = photo(red);
     caption(108, 80, red);
