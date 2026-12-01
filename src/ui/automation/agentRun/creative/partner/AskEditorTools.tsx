@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/operationRegistry';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { useInspectorEffectUndo } from '@/ui/panels/properties/useInspectorEffectUndo';
-import { armAskSpotHeal } from './askSpotHealHandoff';
-import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
+import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 
 export interface AskEditorToolsProps {
   readonly commands: readonly PaletteCommand[];
@@ -25,8 +26,9 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
   const undo = useInspectorEffectUndo({ active: true, documentId, layerId, rootRef });
   const [applied, setApplied] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const [spotArmed, setSpotArmed] = useState(false);
-  const [spotReceipt, setSpotReceipt] = useState<Command | null>(null);
+  const [spotDraft, setSpotDraft] = useState<AskSpotDraftStatus | null>(null);
+  const [spotReceipt, setSpotReceipt] = useState<{ command: Command; count: number } | null>(null);
+  const spotHandoff = useRef<ReturnType<typeof armAskSpotHeal>>(null);
   const newestCommand = useEditorStore(state => state.history.undoStack.at(-1));
   const handledSpotRef = useRef<string | null>(null);
   const getCommandsRef = useRef(getCommands);
@@ -37,17 +39,18 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
     if (!spotRequestKey || handledSpotRef.current === spotRequestKey) return;
     const command = getCommandsRef.current().find(entry => entry.id === 'tool:heal' || entry.id === 'tool.heal');
     if (!command) return;
-    const release = armAskSpotHeal(command, kept => {
-      setSpotReceipt(kept);
-      setSpotArmed(false);
-      spotCompleteRef.current?.();
-      composerRef.current?.focus({ preventScroll: true });
-    }, () => setSpotArmed(false));
-    if (!release) return;
-    handledSpotRef.current = spotRequestKey;
-    setSpotArmed(true);
-    return release;
-  }, [spotRequestKey, composerRef]);
+    const handoff = armAskSpotHeal(command, setSpotDraft, () => {
+      handledSpotRef.current = spotRequestKey;
+      setSpotDraft(null);
+    });
+    if (!handoff) return;
+    spotHandoff.current = handoff;
+    return () => {
+      handoff.release();
+      spotHandoff.current = null;
+      setSpotDraft(null);
+    };
+  }, [spotRequestKey]);
   const run = (id: string) => {
     const command = getCommands().find(entry => entry.id === id);
     if (!command?.enabled) return;
@@ -68,9 +71,36 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
   };
   const uniqueCommands = commands.filter((command, index) =>
     commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index);
-  if (uniqueCommands.length === 0 && !applied && !failed && !spotArmed && !(spotReceipt && newestCommand === spotReceipt)) return null;
+  if (uniqueCommands.length === 0 && !applied && !failed && !spotDraft && !(spotReceipt && newestCommand === spotReceipt.command)) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
-    {spotArmed ? <p role="status" className="text-[12px] leading-5 text-primary">{ASK_COPY.clickSpot}</p> : uniqueCommands.length > 0 ? <>
+    {spotDraft ? <>
+      <p role="status" className="text-[12px] leading-5 text-primary">
+        {spotDraft.marked === 0 ? ASK_COPY.clickSpot : spotDraft.marked === SPOT_HEAL_MAX_POINTS
+          ? ASK_COPY.spotLimitReached(spotDraft.marked) : ASK_COPY.spotsMarked(spotDraft.marked)}
+      </p>
+      {spotDraft.refused > 0 ? <p role="alert" className="text-[12px] text-primary">{ASK_COPY.spotsRefused(spotDraft.refused)}</p> : null}
+      {spotDraft.marked > 0 && !spotDraft.pending && !spotDraft.keepable && spotDraft.refused === 0
+        ? <p className="text-[12px] text-secondary">{spotDraft.changed ? ASK_COPY.spotPreviewUnavailable : ASK_COPY.spotsUnchanged}</p> : null}
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {spotDraft.marked > 0 ? <>
+          <button type="button" className={ASK_PRIMARY_CLASS} disabled={!spotDraft.keepable} onClick={() => {
+            const kept = spotHandoff.current?.keep();
+            setFailed(!kept);
+            if (!kept) return;
+            handledSpotRef.current = spotRequestKey ?? null;
+            setSpotReceipt({ command: kept.command, count: kept.components.filter(component => component.status === 'changed').length });
+            setSpotDraft(null);
+            spotCompleteRef.current?.();
+            composerRef.current?.focus({ preventScroll: true });
+          }}>{ASK_COPY.keep}</button>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => spotHandoff.current?.removeLast()}>{ASK_COPY.removeLastSpot}</button>
+        </> : null}
+        <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          spotHandoff.current?.dismiss();
+          composerRef.current?.focus({ preventScroll: true });
+        }}>{ASK_COPY.discard}</button>
+      </div>
+    </> : uniqueCommands.length > 0 ? <>
       {!introduced ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
@@ -82,10 +112,10 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
         </div>)}
       </div>
     </> : null}
-    {spotReceipt && newestCommand === spotReceipt ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
-      {ASK_COPY.spotRepaired}
+    {spotReceipt && newestCommand === spotReceipt.command ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
+      {ASK_COPY.spotsRepaired(spotReceipt.count)}
       <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
-        if (useEditorStore.getState().history.undoStack.at(-1) === spotReceipt) {
+        if (useEditorStore.getState().history.undoStack.at(-1) === spotReceipt.command) {
           useEditorStore.getState().undo();
           spotCompleteRef.current?.();
         }
