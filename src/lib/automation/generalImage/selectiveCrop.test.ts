@@ -40,7 +40,7 @@ describe('selective crop geometry and retained replay', () => {
   it('moves a square crop past a clipped caption without growing it', () => {
     const source = { width: 100, height: 100 };
     const box = { left: 3000, top: 3500, right: 7000, bottom: 6500 };
-    const caption = { left: 4900, top: 6600, right: 5800, bottom: 7200 };
+    const caption = { left: 4900, top: 6600, right: 5800, bottom: 7700 };
     const spec = { ...base, box, width: 1, height: 1, native: true };
     expect(planSelectiveCrop(source, spec)).toMatchObject({ transform: { centerY: 50 } });
     expect(planSelectiveCrop(source, spec, [caption])).toMatchObject({
@@ -52,11 +52,11 @@ describe('selective crop geometry and retained replay', () => {
   it('leaves a resampling margin outside a grounded mark even when its raw box starts at the crop edge', () => {
     const width = 100, height = 100;
     const source = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
-    for (let y = 66; y < 72; y++) {
+    for (let y = 66; y < 77; y++) {
       for (let x = 49; x < 58; x++) source.data.set([20, 30, 50, 255], (y * width + x) * 4);
     }
     const box = { left: 3000, top: 3500, right: 7000, bottom: 6500 };
-    const mark = { left: 4900, top: 6600, right: 5800, bottom: 7200 };
+    const mark = { left: 4900, top: 6600, right: 5800, bottom: 7700 };
     const spec = { ...base, box, width: 80, height: 80 };
     const marks = groundedCropMarks([{ id: 'logo', kind: 'logo', label: 'Logo', box: mark, reliable: true,
       coverage: 1, dominantRgb: [20, 30, 50] }], source);
