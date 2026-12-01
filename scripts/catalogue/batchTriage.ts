@@ -13,6 +13,7 @@ interface TriageDetail {
   size: Size;
   before: string;
   beforeSha256: string;
+  beforeIsCrop?: true;
   afterSha256: string;
 }
 
@@ -144,19 +145,21 @@ async function card(root: string, photo: TriagePhoto): Promise<string> {
   const before = photo.before && (await previews(root, photo.before, true)).overview;
   const after = photo.after && await previews(root, photo.after, true, detail && { ...detail, sha256: detail.afterSha256 });
   let detailPair = '';
-  function figure(label: string, path: string | undefined, thumbnail: string | null) {
+  function figure(label: string, path: string | undefined, thumbnail: string | null, linkLabel = 'full size') {
     const body = thumbnail ? `<img loading="lazy" width="${WIDTH}" height="${HEIGHT}" src="${thumbnail}" alt="">`
       : '<span class="empty">' + (path ? 'Preview unavailable' : 'No candidate') + '</span>';
     return path
-      ? `<a class="preview" href="${escape(localLink(root, path))}" aria-label="${label}, full size, ${escape(photo.photo)}">${body}<span>${label} · full size</span></a>`
+      ? `<a class="preview" href="${escape(localLink(root, path))}" aria-label="${label}, ${linkLabel}, ${escape(photo.photo)}">${body}<span>${label} · ${linkLabel}</span></a>`
       : `<div class="preview">${body}<span>${label}</span></div>`;
   }
   if (detail && after && after.detail) {
     const detailInput = await batchInput(detail.before).catch(() => null);
     if (detailInput && inside(root, detailInput)) {
-      const framed = await previews(root, detailInput, false, { ...detail, sha256: detail.beforeSha256 });
+      const { width, height } = detail.box;
+      const region = detail.beforeIsCrop ? { box: { x: 0, y: 0, width, height }, size: { width, height } } : detail;
+      const framed = await previews(root, detailInput, false, { ...region, sha256: detail.beforeSha256 });
       if (framed.detail) {
-        detailPair = `<div class="pair detail" role="group" aria-label="Branding detail">${figure('Before branding', detailInput, framed.detail)}${figure('After export', photo.after, after.detail)}</div>`;
+        detailPair = `<div class="pair detail" role="group" aria-label="Branding detail">${figure('Before branding', detailInput, framed.detail, detail.beforeIsCrop ? 'detail' : 'full size')}${figure('After export', photo.after, after.detail)}</div>`;
       }
     }
   }

@@ -9937,7 +9937,6 @@ export function CanvasView() {
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
-    onWheel,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
@@ -10389,7 +10388,6 @@ export function CanvasView() {
         else clearHealEdgeReadout();
       }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
-      onWheel={(event) => { if (isCanvasToolTarget(event)) onWheel(event); }}
       ref={containerRef}
     >
       {CreativePartnerRegionOverlay && creativePartnerRegionReview ? <div className="pointer-events-none absolute inset-0 z-[14]" data-creative-partner-region-overlay="true"><CreativePartnerRegionOverlay

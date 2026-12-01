@@ -1,11 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { qualifyEncodedProductImage } from '@/lib/marketplace/qualification';
+import { resampleComposite } from '@/lib/marketplace/resample';
 import { decodeSource } from '../graphicsPack/decode';
+import { planFit } from '../graphicsPack/render';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { markPhoto } from '../studioAssets/pixels/mark';
+import { hash } from './identity';
 import { presentationMarkReference, renderPresentationMark } from './presentationMarkProgram';
-import { runPresentationFrame } from './presentationFrameProgram';
+import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance,
+  presentationMarkOverlapsSubject, runPresentationFrame } from './presentationFrameProgram';
 
 it('renders a native mark with the existing linear-light placement for every corner and opacity', async () => {
   const photo = await decodeSource(await readFile('scripts/catalogue/fixtures/inputs/SKU-005__01.png'));
@@ -111,4 +115,108 @@ it('verifies a hollow JPEG mark, its ringing and the adjacent product using prod
       expect(result.checks.find(entry => entry.check === 'mark')).toMatchObject({ passed: false, value: expect.any(Number) });
     }
   }
+});
+
+it('shares one corner box across clearance and the native render for three artwork geometries', async () => {
+  const fixtureBytes = await readFile('scripts/catalogue/fixtures/shop-mark.png');
+  const fixture = await decodeSource(fixtureBytes);
+  const art = (width: number, height: number) => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const p = (y * width + x) * 4;
+      const ink = y >= 2 && y < height - 2 && x > 1 && x < width - 2 && x % 9 < 6;
+      data.set(ink ? [12, 45, 90, 220] : [255, 0, 255, 0], p);
+    }
+    return { width, height, data };
+  };
+  const sizes = [{ name: 'thumb', width: 257, height: 259 }, { name: 'shop', width: 1001, height: 997 },
+    { name: 'hero', width: 1999, height: 1501 }];
+  const policy = { file: 'logo.png', anchor: 'bottom-right', opacity: 75,
+    mode: 'relative', widthFraction: 0.2, insetFraction: 0.04, minHeightPx: 2 } as const;
+  const source = { width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) };
+  const cases = [[fixture, hash(fixtureBytes)], [art(113, 11), '2'.repeat(64)], [art(19, 37), '3'.repeat(64)]] as const;
+  let rendered = 0;
+  for (const [mark, digest] of cases) {
+    const binding = bindPresentationMark(policy, digest, mark, sizes);
+    if (!binding.relative) throw new Error('Expected relative mark policy.');
+    for (const size of sizes) {
+      const edge = Math.min(size.width, size.height);
+      const width = Math.round(0.2 * edge), height = Math.round(width * mark.height / mark.width), inset = Math.round(0.04 * edge);
+      const placement = { x: size.width - width - inset, y: size.height - height - inset, width, height };
+      expect(binding.outputs.find(output => output.name === size.name)).toMatchObject({ placement, insetPx: inset, minimumApplied: false });
+      expect(Math.abs(width / edge - policy.widthFraction)).toBeLessThanOrEqual(0.5 / edge);
+      expect(Math.abs(height - width * mark.height / mark.width)).toBeLessThanOrEqual(0.5);
+      const clearance = presentationMarkClearance(size, binding, mark)!;
+      expect(clearance).toEqual({ x: placement.x - 4, y: placement.y - 4, width: width + 8, height: height + 8 });
+      const image = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(255) };
+      const product = new Float32Array(size.width * size.height);
+      // Same-color product ink touches the tested mark rectangle at its left edge.
+      for (let y = placement.y; y < placement.y + placement.height; y++) {
+        const index = y * size.width + placement.x - 1;
+        product[index] = 1;
+        image.data.set([12, 45, 90, 255], index * 4);
+      }
+      expect(presentationMarkOverlapsSubject(product, size, placement)).toBe(false);
+      product[placement.y * size.width + placement.x] = 1 / 255;
+      expect(presentationMarkOverlapsSubject(product, size, placement)).toBe(true);
+      product[placement.y * size.width + placement.x] = 0;
+      const framed = await runPresentationFrame({ source, sourceSha256: '1'.repeat(64), subject: Uint8Array.of(255), ...size,
+        margin: 0, background: [255, 255, 255], shadow: 'remove', toneSync: 'preserve', mark: binding,
+        render: () => ({ raster: image, evidence: true }),
+      });
+      const options = { anchor: policy.anchor, opacity: policy.opacity, inset };
+      const result = await renderPresentationMark(image, mark, options, digest, framed.continuation, size.name);
+      expect(result.placement).toEqual(placement);
+      expect(result.visibleChangedPixels).toBeGreaterThan(0);
+      let exteriorWrites = 0, productWrites = 0;
+      for (let index = 0; index < product.length; index++) {
+        const p = index * 4, x = index % size.width, y = Math.floor(index / size.width);
+        if (image.data[p] === result.image.data[p] && image.data[p + 1] === result.image.data[p + 1]
+          && image.data[p + 2] === result.image.data[p + 2] && image.data[p + 3] === result.image.data[p + 3]) continue;
+        if (product[index]) productWrites++;
+        if (x < placement.x || x >= placement.x + width || y < placement.y || y >= placement.y + height) exteriorWrites++;
+      }
+      expect([exteriorWrites, productWrites]).toEqual([0, 0]);
+      await expect(renderPresentationMark(image, mark, { ...options, inset: inset + 1 }, digest, framed.continuation, size.name)).rejects.toThrow('planned binding');
+      await expect(renderPresentationMark(image, art(9, 9), options, digest, framed.continuation, size.name)).rejects.toThrow('planned binding');
+      rendered++;
+    }
+  }
+  expect(rendered).toBe(9);
+});
+
+it('checks packed mark clearance against the native support of the exact graphics transform', () => {
+  const master = { width: 17, height: 17, data: new Uint8Array(17 * 17 * 4).fill(255), alpha: new Float32Array(17 * 17) };
+  const target = { id: 'odd', width: 15, height: 9, background: 'white' } as const;
+  const transform = planFit({ width: master.width, height: master.height, format: 'png' }, target).transform;
+  master.alpha[8 * master.width + 13] = 0.1;
+  const reference = resampleComposite({ foreground: master, alpha: master.alpha, transform });
+  let hits = 0, clear = 0;
+  for (let y = 0; y < target.height; y++) for (let x = 0; x < target.width; x++) {
+    const marked = packedMarkOverlapsSubject(master, transform, { x, y, width: 1, height: 1 });
+    if (marked) hits++; else clear++;
+    expect(marked).toBe(reference.alpha[y * target.width + x]! > 0);
+  }
+  expect(hits).toBeGreaterThan(0);
+  expect(clear).toBeGreaterThan(0);
+  expect(hits + clear).toBe(135);
+});
+
+it('holds a thin wordmark whose visible ink disappears at a geometrically valid size', async () => {
+  const mark = { width: 113, height: 11, data: new Uint8Array(113 * 11 * 4) };
+  for (let x = 0; x < mark.width; x++) mark.data[x * 4 + 3] = 255;
+  const output = { name: 'mini', width: 101, height: 103 };
+  const image = { ...output, data: new Uint8Array(output.width * output.height * 4).fill(255) };
+  const markSha = '2'.repeat(64);
+  const options = { anchor: 'top-left', opacity: 100, inset: 4 } as const;
+  const binding = bindPresentationMark({ file: 'wordmark.png', anchor: options.anchor, opacity: options.opacity,
+    mode: 'relative', widthFraction: 0.03, insetFraction: 0.04, minHeightPx: 1 }, markSha, mark, [output]);
+  expect(binding.outputs[0]).toMatchObject({ placement: { x: 4, y: 4, width: 3, height: 1 }, minimumApplied: false });
+  const framed = await runPresentationFrame({
+    source: image, sourceSha256: '1'.repeat(64), subject: new Uint8Array(image.width * image.height).fill(255),
+    ...output, margin: 0, background: [255, 255, 255], shadow: 'remove', toneSync: 'preserve', mark: binding,
+    render: () => ({ raster: image, evidence: true }),
+  });
+  await expect(renderPresentationMark(image, mark, options, markSha, framed.continuation, output.name))
+    .rejects.toMatchObject({ code: 'empty-mark' });
 });

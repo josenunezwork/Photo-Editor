@@ -6,6 +6,13 @@ import type { Anchor } from '../studioAssets/contract';
 
 export class CatalogueUsageError extends Error {}
 
+export interface RelativeMarkPolicy {
+  readonly mode: 'relative';
+  readonly widthFraction: number;
+  readonly insetFraction: number;
+  readonly minHeightPx: number;
+}
+
 export interface PresentationSpec {
   version: 1;
   background: string;
@@ -14,7 +21,10 @@ export interface PresentationSpec {
   format: 'png' | 'jpeg';
   quality: number;
   framing: { rule: 'centre'; margin: number; baseline?: { fraction: number; role: string; view: string }; approvedCropAnchors?: Readonly<Record<string, ApprovedCropAnchor>> };
-  mark: null | { file: string; anchor: Anchor; inset: number; opacity: number };
+  mark: null | ({ file: string; anchor: Anchor; opacity: number } & (
+    | { mode?: never; inset: number }
+    | RelativeMarkPolicy
+  ));
   filename: string;
   blockingQc: string[];
   stages: { separation: string; tone: string };
@@ -126,9 +136,17 @@ export function parseSpec(value: unknown): PresentationSpec {
   }
   let mark: PresentationSpec['mark'] = null;
   if (s.mark !== null) {
-    const m = object(s.mark, 'spec.mark', ['file', 'anchor', 'inset', 'opacity']);
+    const relative = isRecord(s.mark) && s.mark.mode === 'relative';
+    const m = object(s.mark, 'spec.mark', ['file', 'anchor', 'opacity',
+      ...(relative ? ['mode', 'widthFraction', 'insetFraction', 'minHeightPx'] : ['inset'])]);
     if (!['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(String(m.anchor))) throw new CatalogueUsageError('spec.mark.anchor: expected a corner anchor');
-    mark = { file: text(m.file, 'spec.mark.file'), anchor: m.anchor as Anchor, inset: number(m.inset, 'spec.mark.inset', 0, 8192, true), opacity: number(m.opacity, 'spec.mark.opacity', 1, 100) };
+    const common = { file: text(m.file, 'spec.mark.file'), anchor: m.anchor as Anchor, opacity: number(m.opacity, 'spec.mark.opacity', 1, 100) };
+    mark = relative ? {
+      ...common, mode: 'relative',
+      widthFraction: number(m.widthFraction, 'spec.mark.widthFraction', Number.MIN_VALUE, 1),
+      insetFraction: number(m.insetFraction, 'spec.mark.insetFraction', 0, 0.5),
+      minHeightPx: number(m.minHeightPx, 'spec.mark.minHeightPx', 1, 4000, true),
+    } : { file: common.file, anchor: common.anchor, inset: number(m.inset, 'spec.mark.inset', 0, 8192, true), opacity: common.opacity };
   }
   const filename = text(s.filename, 'spec.filename');
   if (/[\\/]/u.test(filename) || /\{([^{}]+)\}/gu.test(filename.replace(/\{(sku|listingId|imageId|n|slug|size|ext)\}/gu, '')) || /[{}]/u.test(filename.replace(/\{(sku|listingId|imageId|n|slug|size|ext)\}/gu, ''))) {
