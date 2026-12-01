@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "088708b7a5c13bd26aa26542da318529921176fc",
-  "editorRevision": "088708b7a5c13bd26aa26542da318529921176fc",
+  "qualifiedBase": "50552d03aff0991eea6ffd6fe0f7a7a181725f6e",
+  "editorRevision": "50552d03aff0991eea6ffd6fe0f7a7a181725f6e",
   "files": [
     {
       "path": "index.html",
@@ -9726,8 +9726,8 @@
     },
     {
       "path": "src/lib/shell/menuEffectPreview.ts",
-      "sha256": "fbd5561aee0e4eb7cae6e20cd776adbdd8f91bc928c04d1e78ce0f8328e76385",
-      "bytes": 7501
+      "sha256": "fa305a94ec99264ae55cc84e3365f9939cf76c6fc337c11ad6fb64060828bc34",
+      "bytes": 8204
     },
     {
       "path": "src/lib/shell/menuEffectPreviewCopy.ts",
