@@ -15,7 +15,7 @@ import { parseBatchArgs } from '../marketplaceBatch/args';
 import { decodeSourceSrgb, startBrowserColorDecoder } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { runMarketplaceBatch } from '../marketplaceBatch/pipeline';
-import { BOUNDS as ASSET_BOUNDS } from '../studioAssets/contract';
+import { BOUNDS as ASSET_BOUNDS, NATIVE_LOGO_PIXEL_LIMIT } from '../studioAssets/contract';
 import { alphaEvidence, cropBox } from '../studioAssets/images';
 import { fileIdentity, readFile as readBoundAsset } from '../studioAssets/io';
 import { runAssets } from '../studioAssets/main';
@@ -316,13 +316,16 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
     assumeSrgb: true,
     allowHeld: true,
     job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset, opacity: context.spec.mark.opacity },
-  }, async (source, mark, options, assetSha256) => {
-    try {
-      return await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size);
-    } catch (error) {
-      if (error instanceof AssetHold) hold = error;
-      throw error;
-    }
+  }, {
+    logoFit: relative ? 'resample' : 'native',
+    async render(source, mark, options, assetSha256) {
+      try {
+        return await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size);
+      } catch (error) {
+        if (error instanceof AssetHold) hold = error;
+        throw error;
+      }
+    },
   }).catch(error => {
     // Studio Assets saves its per-file reason before refusing a zero-delivery run.
     if (relative && hold && error instanceof Error && error.message.startsWith('delivery-refused:')) {
@@ -350,7 +353,7 @@ export async function markFramedOutput(
     || hash(await readBoundAsset(markFile, ASSET_BOUNDS.sourceBytes, identity)) !== approved.sha256) {
     throw new StageFailure('mark', 'Presentation mark does not match its planned binding.', { size: size.name });
   }
-  if (approved.raster.width * approved.raster.height > 1_000_000) {
+  if (!relative && approved.raster.width * approved.raster.height > NATIVE_LOGO_PIXEL_LIMIT) {
     throw new StageFailure('mark', 'logo-pixel-limit', { size: size.name });
   }
   const image = { width: size.width, height: size.height, data: size.rgba };

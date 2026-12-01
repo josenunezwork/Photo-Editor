@@ -3,7 +3,7 @@ import { reason, sha256 } from '../graphicsPack/contract';
 import { decodeSource, inspectSource, type SourceInfo } from '../graphicsPack/decode';
 import { assertOutsideOutput } from '../graphicsPack/files';
 import { fold, snapshot, unchanged, type Snapshot } from '../graphicsIntake/paths';
-import { BOUNDS, deadline, METHOD, parseOptions, type Options } from './contract';
+import { BOUNDS, deadline, METHOD, NATIVE_LOGO_PIXEL_LIMIT, parseOptions, type Options } from './contract';
 import { fileIdentity, readFile } from './io';
 import { validateArtwork } from './pixels/visibility';
 
@@ -32,22 +32,23 @@ function admission(bytes: Buffer, extension: string, options: Options): SourceIn
   return info;
 }
 
-export async function buildPlan(raw: Options, started: number): Promise<Plan> {
+export async function buildPlan(raw: Options, started: number, logoFit: 'native' | 'resample' = 'native'): Promise<Plan> {
   const options = parseOptions(raw), before = await snapshot(options.input);
   if (before.entries.length > BOUNDS.entries) throw new Error('entry-count-limit');
   assertOutsideOutput(options.out, options.input);
+  const visibility = options.job.mode === 'mark' ? options.job.visibility : undefined;
   const loadLogo = async (path: string): Promise<Logo> => {
     assertOutsideOutput(options.out, path);
     if (extname(path).toLowerCase() !== '.png') throw new Error('logo-must-be-png');
     const identity = await fileIdentity(path);
     const bytes = await readFile(path, BOUNDS.sourceBytes, identity);
     const info = admission(bytes, '.png', options);
-    if (info.width * info.height > 1_000_000) throw new Error('logo-pixel-limit');
+    // The decoder bounds a resampled master. Native visibility and stamping still work at artwork size.
+    if ((logoFit === 'native' || visibility) && info.width * info.height > NATIVE_LOGO_PIXEL_LIMIT) throw new Error('logo-pixel-limit');
     return { path, identity, sha256: sha256(bytes), info, size: bytes.length,
       colourBasis: explicitSrgb(bytes) ? 'declared-srgb' : 'operator-assumed-srgb' };
   };
   const logo = options.job.mode === 'mark' ? await loadLogo(options.job.logo) : null;
-  const visibility = options.job.mode === 'mark' ? options.job.visibility : undefined;
   const lightLogo = visibility ? await loadLogo(visibility.lightLogo) : undefined;
   if (lightLogo && logo && lightLogo.identity === logo.identity) throw new Error('duplicate-supplied-logo');
   const sources: Source[] = [], stems = new Set<string>();
