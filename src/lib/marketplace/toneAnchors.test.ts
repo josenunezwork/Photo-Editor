@@ -31,6 +31,29 @@ function sample(id: string, image: ReturnType<typeof photo>, productGroup: strin
 }
 
 describe('hardware tone', () => {
+  it('counts captures once for anchor and colourway targets and corrects every copy', () => {
+    const anchors = [0.35, 0.4, 0.48].map((luminance, index): AnchorToneSample => ({
+      id: `view-${index}`, captureIdentity: `capture-${index}`, productGroup: 'one-paint', frameKind: 'product',
+      bodyRgb: [luminance * 0.5, luminance * 0.5, luminance * 0.5],
+      anchors: [{ kind: 'backdrop', luminance, neutralRgb: [1 + (index - 1) * 0.05, 1, 1 - (index - 1) * 0.05],
+        pixels: 500, canExp: true, canWb: true }],
+    }));
+    const main = planAnchorToneMatch(anchors);
+    expect(main.adjustments.get('view-0')?.expSources).toEqual(['backdrop', 'colourway-peer']);
+    const one = planAnchorToneMatch([anchors[0]!, { ...anchors[0]!, id: 'copy' }]);
+    expect(one.adjustments.get('copy')).toMatchObject({ abstained: true, identity: true });
+    for (const count of [1, 4, 16]) {
+      const copies = Array.from({ length: count }, (_, i) => ({ ...anchors[2]!, id: `alias-${i}` }));
+      const result = planAnchorToneMatch([...anchors, ...copies].reverse());
+      expect(result.toneReferences).toEqual({ rowCount: 3 + count, captureCount: 3, comparablePeerCount: 3 });
+      expect(result.receipt.setConsistencySummary).toEqual(main.receipt.setConsistencySummary);
+      for (const row of [...anchors, ...copies]) {
+        const original = anchors.find(anchor => anchor.captureIdentity === row.captureIdentity)!;
+        expect(result.adjustments.get(row.id)).toEqual({ ...main.adjustments.get(original.id), id: row.id });
+      }
+    }
+  });
+
   it('solves lighting across different painted bodies on clipped cutouts and leaves the exterior and alpha byte-identical', () => {
     const colours = [[41, 60, 84], [185, 149, 110], [157, 97, 64]] as const;
     const evs = [-0.45, 0, 0.42], warm = [0.91, 1, 1.09];

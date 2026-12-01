@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import { describe, it, expect } from 'vitest';
+import { PNG } from 'pngjs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { decodeSource } from '../marketplaceBatch/decode';
@@ -11,6 +12,39 @@ import { startRenderer } from './browser';
 import { runCatalogueTone } from './run';
 
 const policy = parseTonePolicy({ allowed: { exposure: true, contrast: false, whiteBalance: false, shadowsHighlights: false, vibrance: false }, caps: { exposure: 300, contrast: 0, whiteBalance: 0, shadowsHighlights: 0, vibrance: 0 }, target: { exposure: 0.2, whiteBalance: 'keep-cast' }, holdIfUncertain: true })!;
+
+it('coheres by decoded capture and retains a separate editable result for each requested row', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-captures-')), input = join(root, 'input');
+  await mkdir(input);
+  const renderer = await startRenderer();
+  try {
+    for (const [name, gray] of [['dim', 105], ['middle', 125], ['bright', 145]] as const) {
+      const rgba = new Uint8Array(32 * 32 * 4);
+      for (let i = 0; i < rgba.length; i += 4) rgba.set([gray, gray, gray, 255], i);
+      await writeFile(join(input, `${name}.png`), encodeRgba8Png({ width: 32, height: 32, data: rgba }));
+    }
+    const before = join(root, 'before'), after = join(root, 'after'), options = { input, policy, cohere: true, assumeSrgb: true };
+    const baseline = await runCatalogueTone({ ...options, out: before }, renderer);
+    const bright = await readFile(join(input, 'bright.png'));
+    const reencoded = PNG.sync.write(PNG.sync.read(bright), { deflateLevel: 0 });
+    expect(reencoded.equals(bright)).toBe(false);
+    for (let i = 0; i < 4; i++) await writeFile(join(input, `alias-${i}.png`), reencoded);
+    const repeated = await runCatalogueTone({ ...options, out: after }, renderer);
+    expect(repeated.policy).toEqual(baseline.policy);
+    expect(repeated.toneReferences).toEqual({ rowCount: 7, captureCount: 3, comparablePeerCount: 3 });
+    expect(repeated.succeeded + repeated.held).toBe(7);
+    for (const source of ['dim.png', 'middle.png', 'bright.png']) {
+      for (const ext of ['png', 'gimpshop']) {
+        const name = `${source}.${ext}`;
+        expect(await readFile(join(after, name))).toEqual(await readFile(join(before, name)));
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      expect(await readFile(join(after, `alias-${i}.png.gimpshop`))).toEqual(await readFile(join(before, 'bright.png.gimpshop')));
+    }
+  } finally { await renderer.close(); await rm(root, { recursive: true, force: true }); }
+}, 120_000);
+
 describe('catalogue tone', () => {
   it('renders native effects, retains editable source, continues after errors, and repeats output bytes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-')); const input = join(root, 'input'); await mkdir(input);

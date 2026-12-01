@@ -6,8 +6,8 @@
  * - `K` keeps the draft or result in view; `Esc` discards it; `H` held shows Before; `]` / `[` step to the next or
  *   previous look, option or set photo.
  * - Sending is the composer's own Enter (and Cmd/Ctrl+Enter), so it is listed here but not mapped.
- * - Nothing fires while a person types: in a text field every key is the field's, except Esc in an EMPTY field, which
- *   only leaves the field (`leave-field`) so the keys above become reachable without the mouse.
+ * - Esc leaves the Ask composer or another empty text field (`leave-field`) so review keys become reachable
+ *   without the mouse. Other keys in a text field belong to that field.
  * - A menu, list box or dialog opened inside the surface owns its keys; one the surface itself sits in does not.
  * - Any Cmd, Ctrl or Alt chord, and any key during input-method composition, is left alone.
  */
@@ -43,6 +43,7 @@ export function askKeyAction(event: AskKeyEvent, surface: Element | null): AskKe
   if (!(target instanceof Element)) return null;
   if (isTextField(target) || (target instanceof HTMLElement && (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null))) {
     if (event.key !== 'Escape' || target instanceof HTMLSelectElement) return null;
+    if (target instanceof HTMLTextAreaElement && target.dataset.askComposer === 'true') return 'leave-field';
     const empty = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target.value.length === 0 : (target.textContent ?? '') === '';
     return empty ? 'leave-field' : null;
   }
@@ -70,7 +71,7 @@ export const ASK_SHORTCUT_HINTS = [
   { action: 'Discard the draft or result', shortcut: 'Esc' },
   { action: 'Hold to see Before', shortcut: 'H' },
   { action: 'Next or previous look, option or set photo', shortcut: '] [' },
-  { action: 'Leave an empty text box', shortcut: 'Esc' },
+  { action: 'Leave the request box', shortcut: 'Esc' },
 ] as const satisfies ReadonlyArray<{ action: string; shortcut: string }>;
 
 /** `aria-keyshortcuts` values for the controls the keys press. */

@@ -3,7 +3,7 @@ import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { decontaminateSubjectForeground, frameSubjectOnBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
+import { explicitGeneralImageFramePixelMargin, generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
 import { generalImageRetainedFrameMatte, measureGeneralImageFramingMargins } from './framingRaster';
 import { measureLocalMethodPlacement, planLocalMethodLayout } from './methodLocalFraming';
 import { deriveClassicalSubject, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
@@ -148,11 +148,12 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const box = wholeProductBounds(matte, sourceSize);
   if (!box) return null;
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;
-  let margin = request.margin ?? (request.marginPixels === null ? 0.075 : request.marginPixels / limitingEdge);
-  if (options?.literalPixelMargins && request.marginPixels !== null) {
+  const pixelMargin = explicitGeneralImageFramePixelMargin(request);
+  let margin = request.margin ?? (pixelMargin === null ? 0.075 : pixelMargin / limitingEdge);
+  if (options?.literalPixelMargins && pixelMargin !== null) {
     const innerScale = Math.min(
-      output.width * (1 - 2 * request.marginPixels / requestedSize.width) / box.width,
-      output.height * (1 - 2 * request.marginPixels / requestedSize.height) / box.height,
+      output.width * (1 - 2 * pixelMargin / requestedSize.width) / box.width,
+      output.height * (1 - 2 * pixelMargin / requestedSize.height) / box.height,
     );
     const fullScale = Math.min(output.width / box.width, output.height / box.height);
     margin = (1 - innerScale / fullScale) / 2;

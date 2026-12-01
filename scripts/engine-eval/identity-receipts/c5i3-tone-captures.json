@@ -1,0 +1,144 @@
+{
+  "item": "Plan Codex 5 item 3",
+  "implementation": "10ae070f599f80275d97e8c0fc5886bc2248603a",
+  "compatibility": "f2ebc33c8d85313760c7b32d1ee08d42e6f24529",
+  "baselineReproduction": {
+    "failingTests": 2,
+    "otherwisePassing": 7,
+    "originalSubjectTarget": 0.4,
+    "targetWithOneExtraVote": 0.44
+  },
+  "captureEvidence": {
+    "copies": [
+      1,
+      4,
+      16
+    ],
+    "reordered": true,
+    "separatePaintCropAndViewControls": true,
+    "legacyToneEditableOutputsVerified": true,
+    "policy": "One eligible vote per exact decoded capture per target. Each requested row keeps its own adjustment and output.",
+    "reports": "Catalogue prepare and consistency write tone-references.json. Catalogue tone writes counts in its explicit cohere summary."
+  },
+  "verification": {
+    "typecheck": true,
+    "changedScriptsTypecheck": true,
+    "conflictMarkers": 0,
+    "originalFocused": {
+      "files": 5,
+      "passed": 30
+    },
+    "mergedTone": {
+      "files": 2,
+      "passed": 19
+    },
+    "folderRunBeforeReportFix": {
+      "files": 51,
+      "passed": 415,
+      "failed": 5,
+      "legacyReportDigestFailures": 1,
+      "timeouts": [
+        "E15 saved look",
+        "E15 role program",
+        "high-resolution template quality",
+        "replacement logo width sweep"
+      ]
+    },
+    "compatibilityRerun": {
+      "files": 4,
+      "passed": 12,
+      "legacyPinnedDigestsMatched": 8
+    },
+    "e15VitestRetry": {
+      "timedOut": 2
+    },
+    "packing": {
+      "passed": 11,
+      "skipped": 10,
+      "minimumHeadroomCharacters": 1500,
+      "laneAddedPackedCharacters": 0
+    },
+    "markRetry": {
+      "cancelledWhileQueued": true,
+      "testExecutions": 0
+    }
+  },
+  "removalLanding": {
+    "base": "c40d7015329bd5d2d669f9bddcb10ab06a456f06",
+    "candidate": "10ae070f599f80275d97e8c0fc5886bc2248603a",
+    "cases": 94,
+    "v1": 52,
+    "retained": 14,
+    "v2": 28,
+    "nativeKeep": "v2-native-3",
+    "tonePlannerExecutions": 0,
+    "unexpected": [],
+    "allowChanged": [],
+    "seconds": 481.13,
+    "rawSha256": "2f6a1086114b70d71e147f2a5635663021393c4630e36569775ae85bcfd0a26f"
+  },
+  "savedCatalogueIdentity": {
+    "base": "6fcfc67bd7f24d420a07fbd62bc62a6a0b5e8165",
+    "candidate": "f2ebc33c8d85313760c7b32d1ee08d42e6f24529",
+    "savedLookMatches": 30,
+    "roleProgramMatches": 30,
+    "matchesRegisteredPinsInEachArm": true,
+    "unexpected": [],
+    "allowChanged": [],
+    "seconds": 537.79,
+    "rawSha256": "2156294f67585dd3731b5afe50e220c6c55dc0362e2b98029fb1ce5dae5ec64b"
+  },
+  "realPhotoCheck": {
+    "developmentFolder": "stores/www.studioneat.com",
+    "sources": [
+      "adapter-d1-1.jpg",
+      "adapter-d1-2.jpg",
+      "adapter-d1-3.jpg"
+    ],
+    "sourceDimensions": [
+      4000,
+      4000
+    ],
+    "outputDimensions": [
+      1000,
+      1000
+    ],
+    "unique": {
+      "rowCount": 3,
+      "captureCount": 3,
+      "comparablePeerCount": 3
+    },
+    "repeated": {
+      "rowCount": 7,
+      "captureCount": 3,
+      "comparablePeerCount": 3
+    },
+    "outputRows": [
+      3,
+      7
+    ],
+    "stableTargets": true,
+    "originalOutputsByteIdentical": [
+      "b6b2ede81ea4d22156224b2e0778d8d37dca64f4ec06b674dbeb52d755a84bd3",
+      "93705728de2f4034f702603b46922b3919685e1c99931b345291b2cb163572c8",
+      "4b6fc84b1f2e1b5f57567d0db7f1c0b0d69f5f831e58ab6aa6af3fdaec83ec5d"
+    ],
+    "viewport": [
+      1440,
+      900
+    ],
+    "openedFullSize": true,
+    "keyboardDisclosedDetails": true,
+    "visible": "Engraved lettering and soft shadow remain visible on the inspected full-size candidate.",
+    "firstPreparationTimedOutBeforeBrowser": true,
+    "resumedFromJournal": true,
+    "rawSha256": "6652c3a5f4b8ecea52ab8db5e4b93600931893a8a1c612fe5083ba8e927291eb",
+    "contactSheetScreenshotSha256": "4878c170a9d698130298fe46421c067525e2cfb31f071ce82267ed69f267004a"
+  },
+  "scope": {
+    "providerCalls": 0,
+    "spend": 0,
+    "heldOutPhotoReads": 0,
+    "lossyOrResizedDuplicateClustering": false
+  }
+}

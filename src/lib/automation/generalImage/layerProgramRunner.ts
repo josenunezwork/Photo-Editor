@@ -1,5 +1,6 @@
 import { paidMarkSourceScope } from './paidMarkFootprint';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { isRecord } from '@/lib/guards';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
@@ -127,7 +128,7 @@ export interface RetainedProgramAdjustmentLayer {
   readonly roi: PixelRect;
   readonly mask: Uint8Array;
   readonly maskSize: Size;
-  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
+  readonly nativeWriteLimit?: (roi: PixelRect, source: Raster) => Uint8Array;
 }
 
 export interface LayerProgramExecutionResult {
@@ -340,12 +341,13 @@ export async function computeMatteDigest(matte: ResolvedMatte, writeLimit?: Uint
 }
 
 /** Stable cache key hash for one layer definition, its resolved matte digest, and target grid. */
-export function computeLayerHash(layer: Layer, matteDigest: string, target: RenderTarget): string {
+export function computeLayerHash(layer: Layer, matteDigest: string, target: RenderTarget, sourceCacheKey?: string): string {
   return canonicalJson({
     v: 1,
     target,
     layer,
     matteDigest,
+    ...(sourceCacheKey === undefined ? {} : { sourceCacheKey }),
   });
 }
 
@@ -1053,6 +1055,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
 
       const generative = isGenerativePatch(layer);
+      const studioShadow = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow';
       const referenceTone = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look';
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
       const protection = generative ? generativeProtection(layer, sectionAtlas, Boolean(grounding)) : undefined;
@@ -1122,7 +1125,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current);
       const writeLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
         : productLimit ?? scopedWriteLimit;
-      const effectiveMatte = (referenceTone || generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
+      const effectiveMatte = (studioShadow || referenceTone || generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
@@ -1172,7 +1175,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       };
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, paidScope?.alpha ?? writeLimit, excludeDetailMask);
-      const hash = computeLayerHash(layer, matteDigest, target);
+      const hash = computeLayerHash(layer, matteDigest, target, layer.kind === 'patch' ? runSource.cacheKey?.(layer.source) : undefined);
       const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
         : 'op' in layer.source && layer.source.op === 'cutout-background';
       const layerHash = input.catalogueRevision && revisionSensitive
@@ -1191,8 +1194,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
+      // The writable backdrop does not identify the product mask or its native refinement.
       // Reference pixels belong to this task, outside the program's source digest.
-      const cached = referenceTone ? null : cache.get(parentDigest, layerHash);
+      const cacheable = !studioShadow && !referenceTone;
+      const cached = cacheable ? cache.get(parentDigest, layerHash) : null;
       if (cached) {
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
@@ -1261,7 +1266,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         if (!reference) throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referencePhotoRequired);
         const { planReferenceLookMatch } = await import('./referenceLookMatch');
         if (isStale()) return false;
-        const tones = effectiveMatte.reliable ? planReferenceLookMatch(current, reference) : [];
+        const params = layer.source.params;
+        const backdropOnly = isRecord(params) && params.backdropOnly === true;
+        const tones = effectiveMatte.reliable ? planReferenceLookMatch(current, reference, backdropOnly) : [];
         if (tones.length === 0) throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referenceToneUnavailable);
         const protect = layer.protect && exactMatteScope(layer.protect, sectionAtlas, true);
         const { roi } = effectiveMatte;
@@ -1272,16 +1279,19 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         for (const [index, tone] of tones.entries()) {
           const alpha = limitWriteAlpha(projectWriteScope(tone.mask, tone.size, size, roi), allowed);
+          tone.restrictMask?.(alpha, roi, next);
           if (!alpha.some(Boolean)) continue;
-          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, input.catalogueRevision, 'editor');
+          const curveSampling = tone.node.type === 'curves' ? 'editor' : undefined;
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, input.catalogueRevision, curveSampling);
           const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
           retainedAdjustments.push(Object.freeze({
             section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
-            curveSampling: 'editor',
-            nativeWriteLimit: (nativeRoi: PixelRect, output: Size) => {
+            ...(curveSampling ? { curveSampling } : {}),
+            nativeWriteLimit: (nativeRoi: PixelRect, output: Raster) => {
               let limit = projectWriteScope(mask, size, output, nativeRoi);
               if (nativeWriteLimit) limit = limitWriteAlpha(limit, nativeWriteLimit(nativeRoi, output));
               if (protect) limit = limitWriteAlpha(limit, protect('native-roi', nativeRoi, output));
+              tone.restrictMask?.(limit, nativeRoi, output);
               return limit;
             },
           }));
@@ -1337,7 +1347,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      if (!referenceTone) {
+      if (cacheable) {
         cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
       }
       const outputDigest = await computeRasterDigest(next);

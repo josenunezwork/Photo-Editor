@@ -1,4 +1,5 @@
 import { estimateDocumentRetainedBytes } from './documentTabs';
+import { mapLayerMaskOffset, reorientLayerMask, reorientPoint } from './documentReorientation';
 import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
@@ -179,6 +180,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
 
   let output: Size;
   let map: DocumentPointMap;
+  let placeMask = (_before: Layer, after: Layer) => after;
   let selectionOperation: SelectionGeometryOperation;
   let guides = before.guides;
   let layoutFrames = before.layoutFrames;
@@ -211,6 +213,12 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       const rotated = rotatePointAround(point, { x: before.width / 2, y: before.height / 2 }, operation.angle ?? 0);
       return { x: (rotated.x - operation.x) * cropScale, y: (rotated.y - operation.y) * cropScale };
     };
+    if (operation.angle || cropScale !== 1) {
+      placeMask = (_, layer) => mapLayerMaskOffset(layer, (offset) => {
+        const rotated = rotatePointAround(offset, { x: 0, y: 0 }, operation.angle ?? 0);
+        return { x: rotated.x * cropScale, y: rotated.y * cropScale };
+      });
+    }
     const crop = { x: operation.x, y: operation.y, ...frame };
     guides = cropGuides(before.guides, crop);
     layoutFrames = cropLayoutFrames(before.layoutFrames, crop);
@@ -230,6 +238,11 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     const sx = output.w / before.width;
     const sy = output.h / before.height;
     map = (point) => ({ x: point.x * sx, y: point.y * sy });
+    placeMask = (layer, next) => {
+      const positioned = layer.type !== 'raster' && layer.hasMask && (layer.offset.x !== 0 || layer.offset.y !== 0)
+        ? { ...next, offset: map(layer.offset) } : next;
+      return mapLayerMaskOffset(positioned, map);
+    };
     guides = scaleGuides(before.guides, { width: before.width, height: before.height }, { width: output.w, height: output.h });
     layoutFrames = scaleGeometryLayoutFrames(before.layoutFrames, { w: before.width, h: before.height }, output);
     selectionOperation = { kind: 'scale', width: output.w, height: output.h, sampling: operation.sampling };
@@ -238,11 +251,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     output = (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') ? { w: before.height, h: before.width } : { w: before.width, h: before.height };
     const horizontal = operation.kind === 'flip-horizontal';
     const clockwise = operation.kind === 'rotate-90-cw';
-    map = operation.kind === 'rotate-180' ? (point) => ({ x: before.width - point.x, y: before.height - point.y })
-      : operation.kind === 'flip-horizontal' ? (point) => ({ x: before.width - point.x, y: point.y })
-      : operation.kind === 'flip-vertical' ? (point) => ({ x: point.x, y: before.height - point.y })
-        : clockwise ? (point) => ({ x: before.height - point.y, y: point.x })
-          : (point) => ({ x: point.y, y: before.width - point.x });
+    map = (point) => reorientPoint(point, operation.kind, before.width, before.height);
+    placeMask = (layer, next) => reorientLayerMask(layer, next, operation.kind);
     guides = operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical'
       ? flipGuides(before.guides, horizontal ? 'horizontal' : 'vertical', { width: before.width, height: before.height })
       : rotateGuides90(before.guides, clockwise, { width: before.width, height: before.height });
@@ -265,7 +275,9 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
-      layers.push(layer.type === 'group' ? { ...layer, sourceSize: size, size } : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 } });
+      const next = layer.type === 'group' ? { ...layer, sourceSize: size, size }
+        : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 } };
+      layers.push(placeMask(layer, next));
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.
       resourceEntries.push(resourceEntry(layer, operation, layer.hasMask && !sameSize({ w: before.width, h: before.height }, output)
@@ -346,7 +358,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'crop' ? operation.angle ?? 0 : 0)) };
     }
     if (!validComputedLayerGeometry(next)) return { kind: 'refused', reason: 'invalid-document' };
-    layers.push(next);
+    layers.push(placeMask(layer, next));
     resourceEntries.push(resourceEntry(layer, operation,
       physical ? { from: layer.sourceSize, to: nextSource } : null,
       layer.hasMask && physical

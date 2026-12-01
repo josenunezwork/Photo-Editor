@@ -16,8 +16,27 @@ export function productToneGroup(path: string): string | null {
   return slash > 0 ? 'folder:' + path.slice(0, slash) : null;
 }
 
-export interface ProductToneSample {
+export interface ToneCapture {
   readonly id: string;
+  readonly captureIdentity?: string;
+}
+
+/** Choose from eligible rows so a missing measurement cannot hide another row's vote. */
+export function distinctToneCaptures<T extends ToneCapture>(eligible: readonly T[]): T[] {
+  const representatives = new Map<string, number>();
+  eligible.forEach((row, index) => {
+    if (!row.captureIdentity) return;
+    const previous = representatives.get(row.captureIdentity);
+    if (previous === undefined || row.id < eligible[previous]!.id) representatives.set(row.captureIdentity, index);
+  });
+  return eligible.filter((row, index) => !row.captureIdentity || representatives.get(row.captureIdentity) === index);
+}
+
+export function toneReferenceCounts(rows: readonly ToneCapture[], comparable: readonly ToneCapture[]) {
+  return { rowCount: rows.length, captureCount: distinctToneCaptures(rows).length, comparablePeerCount: distinctToneCaptures(comparable).length };
+}
+
+export interface ProductToneSample extends ToneCapture {
   readonly productGroup?: string | null;
   /** Median linear-light Rec.709 luminance of confident opaque foreground pixels, or `null` when unavailable. */
   readonly subjectLuminance: number | null;
@@ -59,6 +78,7 @@ export interface SetTonePlan extends ToneTarget {
   readonly groups: ReadonlyMap<string, ToneTarget>;
   readonly backdropTarget: ToneTarget | null;
   readonly adjustments: ReadonlyMap<string, ImageToneAdjustment>;
+  readonly toneReferences: ReturnType<typeof toneReferenceCounts>;
 }
 
 type ToneBounds = {
@@ -231,14 +251,15 @@ function planWholeSetToneMatch(
 
   const valid = samples.filter(sample => sample.subjectLuminance !== null && sample.sampledPixels >= 32);
   const clean = valid.filter(sample => sample.includeInSetMedian !== false);
-  const reference = clean.length > 0 ? clean : valid;
+  const reference = distinctToneCaptures(clean.length > 0 ? clean : valid);
+  const toneReferences = toneReferenceCounts(samples, reference);
 
   if (reference.length === 0) {
     const adjustments = new Map<string, ImageToneAdjustment>();
     for (const sample of samples) {
       adjustments.set(sample.id, { id: sample.id, exposureEv: 0, wbGains: [1, 1, 1], identity: true });
     }
-    return { targetLuminance: null, targetNeutralPoint: [1, 1, 1], referenceCount: 0, adjustments, groups: new Map(), backdropTarget: null };
+    return { targetLuminance: null, targetNeutralPoint: [1, 1, 1], referenceCount: 0, adjustments, groups: new Map(), backdropTarget: null, toneReferences };
   }
 
   const targetLuminance = clamp(
@@ -282,7 +303,7 @@ function planWholeSetToneMatch(
     adjustments.set(sample.id, { id: sample.id, exposureEv, wbGains, identity });
   }
 
-  return { targetLuminance, targetNeutralPoint, referenceCount: reference.length, adjustments, groups: new Map(), backdropTarget: null };
+  return { targetLuminance, targetNeutralPoint, referenceCount: reference.length, adjustments, groups: new Map(), backdropTarget: null, toneReferences };
 }
 
 function planCorrection(
@@ -327,7 +348,7 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
   const lightable = (sample: ProductToneSample) => sample.subjectMeasured !== false
     && sample.subjectLuminance !== null && sample.sampledPixels >= 32;
   const eligible = samples.filter(sample => !sample.excludeFromTargets);
-  const backdropRefs = eligible.flatMap(sample => sample.neutralSource === 'backdrop' && sample.backdropRgb ? [sample.backdropRgb] : []);
+  const backdropRefs = distinctToneCaptures(eligible.filter(sample => sample.neutralSource === 'backdrop' && sample.backdropRgb));
   const subjectRefs = new Map<string, ProductToneSample[]>();
   for (const sample of eligible) {
     if (!sample.productGroup || sample.includeInSetMedian === false || !lightable(sample)) continue;
@@ -338,9 +359,10 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
 
   const groups = new Map<string, ToneTarget>();
   const groupNeutrals = new Map<string, Rgb>();
-  for (const [id, group] of subjectRefs) {
+  for (const [id, rows] of subjectRefs) {
+    const group = distinctToneCaptures(rows);
     if (group.length < 2) continue;
-    const neutrals = group.flatMap(sample => sample.subjectNeutralPoint ? [sample.subjectNeutralPoint] : []);
+    const neutrals = distinctToneCaptures(rows.filter(sample => sample.subjectNeutralPoint)).map(sample => sample.subjectNeutralPoint!);
     const neutral = bounds.matchWhiteBalance !== false && neutrals.length >= 2 ? normalizeMeanOne(medianRgb(neutrals)) : null;
     if (neutral) groupNeutrals.set(id, neutral);
     groups.set(id, {
@@ -350,7 +372,7 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
     });
   }
 
-  const backdropTarget = backdropToneTarget(backdropRefs);
+  const backdropTarget = backdropToneTarget(backdropRefs.map(sample => sample.backdropRgb!));
   const adjustments = new Map<string, ImageToneAdjustment>();
   for (const sample of samples) {
     const group = sample.productGroup ? groups.get(sample.productGroup) : null;
@@ -366,7 +388,10 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
     if (sample.clippedBackdrop) notes.push(CLIPPED_BACKDROP);
     adjustments.set(sample.id, { id: sample.id, ...subject, regional: true, ...(backdrop ? { backdrop } : {}), notes });
   }
-  return { targetLuminance: null, targetNeutralPoint: identityGains(), referenceCount: 0, groups, backdropTarget, adjustments };
+  const comparable = eligible.filter(sample => sample.neutralSource === 'backdrop' && sample.backdropRgb
+    || sample.productGroup && sample.includeInSetMedian !== false && lightable(sample));
+  return { targetLuminance: null, targetNeutralPoint: identityGains(), referenceCount: 0, groups, backdropTarget, adjustments,
+    toneReferences: toneReferenceCounts(samples, comparable) };
 }
 
 /**

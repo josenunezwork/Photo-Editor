@@ -3,6 +3,8 @@ import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automat
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { SourceUnavailableError } from './types';
 import { backgroundLayerParameters } from './opSource';
 
@@ -62,6 +64,19 @@ export async function renderLayerSource(
   detail: DetailTransferMode,
   excludeDetailMask?: Uint8Array,
 ): Promise<CompositedLayerSource> {
+  if ('op' in source && source.op === 'studio-shadow') {
+    if (!stage || stage.frame || !matte.reliable) {
+      throw new SourceUnavailableError('op:studio-shadow', COPY.studioShadowBaseUnavailable);
+    }
+    const shadow = renderStudioShadowPatch(source, crop, matte.alpha, stage.raster, stage.atlas, stage.grid);
+    const { raster, changedPixels } = compositeDetailTransferPatch({
+      destination, roi: matte.roi, alpha: shadow.alpha, patch: shadow.patch, detail: 'none',
+    });
+    // Keep needs the permitted region to reconstruct the soft footprint on the native grid.
+    return { raster, changedPixels, patch: shadow.patch, alpha: matte.alpha,
+      nativeReplay: { kind: 'studio-shadow', atlas: stage.atlas, source,
+        targetsBackdrop: !!stage.where && 'part' in stage.where && stage.where.part === 'backdrop' } };
+  }
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const ref = stage?.where;
   // A full-resolution footprint already resolves the stroke boundary. Fitting its

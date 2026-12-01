@@ -32,7 +32,10 @@ import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResul
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import type { RoleProgram } from './roleProgramTypes';
 import type { LayerProgram, PartAtlas, Raster as ProgramRaster, RgbCrop } from './layerProgramTypes';
-import { buildLocalMethodMarkEvidence, type BrandMarkSet } from './methodBrandMarks';
+import {
+  buildLocalMethodMarkEvidence, LOCAL_METHOD_LOGO_CONTRAST_FLOOR, measureReplacementLogoVisibility,
+  type BrandMarkSet, type ReplacementLogoVisibilityAdvisory,
+} from './methodBrandMarks';
 import {
   admittedMatteConfidence,
   analyzeLocalMethodPhotoMarks,
@@ -284,6 +287,7 @@ export interface LocalMethodReceipt {
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
   readonly logoDigest?: string;
+  readonly replacementLogoVisibility?: ReplacementLogoVisibilityAdvisory;
   readonly planDigest?: string;
   readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
   readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
@@ -521,7 +525,7 @@ function logoVisibleOnBackground(logo: LocalMethodLogoLayer, background: readonl
       const comp = Math.round(linearToSrgbChannel(srgbToLinearChannel(logo.rgba[i + c]! / 255) * a + bgLin[c]! * (1 - a)) * 255);
       maxDiff = Math.max(maxDiff, Math.abs(comp - background[c]!));
     }
-    if (maxDiff >= 12) contrasting++;
+    if (maxDiff >= LOCAL_METHOD_LOGO_CONTRAST_FLOOR) contrasting++;
   }
   return active >= 4 && contrasting >= Math.max(4, Math.ceil(active * 0.10));
 }
@@ -800,7 +804,8 @@ export function localMethodReviewSize({ width, height }: Size): Size {
 
 function renderLocalMethodReview(candidate: LocalMethodRasterCandidate, cleanSource: LocalMethodSource,
   working: ReturnType<typeof localMethodWorkingSource>, sweep: ReturnType<typeof estimateStudioSweepField>,
-  toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean): Raster {
+  toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean, newReplacement: boolean):
+  Raster & { readonly replacementLogoVisibility?: ReplacementLogoVisibilityAdvisory } {
   const canvas = localMethodReviewSize(candidate);
   const scale = LOCAL_METHOD_REVIEW_EDGE / Math.max(candidate.width, candidate.height);
   const { transform, logo } = candidate;
@@ -822,7 +827,10 @@ function renderLocalMethodReview(candidate: LocalMethodRasterCandidate, cleanSou
   const height = Math.max(1, Math.min(canvas.height - y, Math.round(logo.height * scale)));
   const scaledLogo = { width, height, box: { x, y, width, height },
     rgba: resampleStraightRgbaLinear(logo.rgba, logo.width, logo.height, width, height) };
-  return { ...rendered, rgba: compositeLogoOverPreview(rendered.rgba, rendered.width, scaledLogo) };
+  const rgba = compositeLogoOverPreview(rendered.rgba, rendered.width, scaledLogo);
+  const replacementLogoVisibility = newReplacement
+    ? measureReplacementLogoVisibility(scaledLogo, rendered.rgba, rgba, rendered.width, candidate.background) : undefined;
+  return { ...rendered, rgba, ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
 }
 
 function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRaster, candidate: LocalMethodRasterCandidate) {
@@ -893,7 +901,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const toneLuts = localMethodToneLuts(receipt.derived.operations);
   const rendered = renderLocalMethodFrame(full, cleanSource, sweep, toneLuts, refractiveTrimap);
   const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full);
-  const { outputPixelDigest: _reviewDigest, ...baseReceipt } = receipt;
+  const { outputPixelDigest: _reviewDigest, replacementLogoVisibility: _reviewVisibility, ...baseReceipt } = receipt;
   if (inspection.failure) {
     return { status: 'needs-check', receipt: { ...baseReceipt, failures: [inspection.failure],
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
@@ -907,9 +915,12 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   if (failures.length) return { status: 'needs-check', receipt: finishedReceipt };
   compositeLocalContactShadow(rendered, background);
   const rgba = full.logo ? compositeLogoOverPreview(rendered.rgba, rendered.width, full.logo) : rendered.rgba;
+  const replacementLogoVisibility = full.logo && receipt.derived.markAction === 'replaced'
+    ? measureReplacementLogoVisibility(full.logo, rendered.rgba, rgba, rendered.width, background) : undefined;
   const shadowAlpha = full.shadow === 'keep'
     ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, full.mask, { hasFace: false }) : rendered.addedShadowAlpha ?? null;
-  return { status: 'checks-passed', receipt: { ...finishedReceipt, outputPixelDigest: await sha256Bytes(rgba) }, candidate: {
+  return { status: 'checks-passed', receipt: { ...finishedReceipt, outputPixelDigest: await sha256Bytes(rgba),
+    ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) }, candidate: {
     ...full, shadowAlpha, preview: { width: rendered.width, height: rendered.height, rgba },
   } };
 }
@@ -1521,7 +1532,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : keptMark && keptMarkBox
         ? extractKeptLogoLayer(source, keptMark, keptMarkBox, background)
         : null;
-    if (logo && !logoVisibleOnBackground(logo, background)) return refuse('mark-not-visible');
+    const alreadyHadReplacementLogo = logosPolicy === 'replace' && verifiedPlainMark !== null && (
+      verifiedPlainMark.template === 'replacement-logo'
+      || (decodedReplacementMark !== null
+        && verifiedPlainMark.corner === decodedReplacementMark.corner
+        && matchReplacementMarkOnSource(source, decodedReplacementMark)?.status === 'matched')
+    );
+    const newReplacement = logosPolicy === 'replace' && !alreadyHadReplacementLogo;
+    if (logo && !newReplacement && !logoVisibleOnBackground(logo, background)) return refuse('mark-not-visible');
 
     const toneLuts = localMethodToneLuts(operations);
     const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
@@ -1541,9 +1559,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           margin, backgroundHex: target.background, pixelDigest })
       : null;
     if (programResult) options?.onProgramRendered?.(programResult.program);
-    const rendered = programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
-      ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap)
-      : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
+    const rendered: (Raster & { readonly replacementLogoVisibility?: ReplacementLogoVisibilityAdvisory }) | null =
+      programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
+        ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap, newReplacement)
+        : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
@@ -1572,17 +1591,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const checks = artifact.checks.map(check => readLocalMethodCheck(check, values, numeric, refractiveTrimap, !!deferred));
     if (!deferred && !programResult) compositeLocalContactShadow(raster, background);
     const previewRgba = programResult?.preview ?? (deferred ? raster.rgba : logo ? compositeLogoOverPreview(raster.rgba, raster.width, logo) : raster.rgba);
+    const replacementLogoVisibility = deferred ? rendered?.replacementLogoVisibility : newReplacement && logo
+      ? measureReplacementLogoVisibility(logo, raster.rgba, previewRgba, raster.width, background) : undefined;
     const enlargement = transform.scale > 1.000001 ? Math.round(transform.scale * 1000) / 1000 : 1;
     const marginAdjusted = framingOptions ? isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions) : false;
     const fillX = (transform.placedBox.right - transform.placedBox.left) / target.width;
     const fillY = (transform.placedBox.bottom - transform.placedBox.top) / target.height;
     const effectiveMargin = Math.round(Math.max(0, (1 - Math.max(fillX, fillY)) / 2) * 10000) / 10000;
-    const alreadyHadReplacementLogo = logosPolicy === 'replace' && verifiedPlainMark !== null && (
-      verifiedPlainMark.template === 'replacement-logo'
-      || (decodedReplacementMark !== null
-        && verifiedPlainMark.corner === decodedReplacementMark.corner
-        && matchReplacementMarkOnSource(source, decodedReplacementMark)?.status === 'matched')
-    );
     const markAction: LocalMethodDerivedSummary['markAction'] = logosPolicy === 'replace'
       ? (alreadyHadReplacementLogo ? 'kept' : 'replaced')
       : verifiedPlainMark
@@ -1603,7 +1618,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         : {}),
     };
     const logoDigest = logo ? await sha256Bytes(logo.rgba) : undefined;
-    receipt = { ...receipt, checks, derived, outputPixelDigest: await sha256Bytes(previewRgba), ...(logoDigest ? { logoDigest } : {}) };
+    receipt = { ...receipt, checks, derived, outputPixelDigest: await sha256Bytes(previewRgba), ...(logoDigest ? { logoDigest } : {}),
+      ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
     const candidate: LocalMethodCandidate = {
       ...preflight,
       shadowAlpha: deferred ? null : preserveShadow

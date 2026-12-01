@@ -946,7 +946,7 @@ export function AskExperience(props: AskExperienceProps) {
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
     if (action === 'leave-field') {
       if (draftOnPhoto && draftBarRef.current) { event.preventDefault(); draftBarRef.current.focus({ preventScroll: true }); return; }
-      // With nothing on the photo to review, Esc in the empty box returns the keyboard to the canvas it came from.
+      // With nothing on the photo to review, return the keyboard to the canvas so editor shortcuts work again.
       const canvas = activeAskArea.toolMode === 'idle' ? document.getElementById('canvas-workspace') : null;
       if (!canvas) return;
       event.preventDefault(); canvas.focus({ preventScroll: true });
@@ -956,7 +956,8 @@ export function AskExperience(props: AskExperienceProps) {
       // An area being marked on the photo owns Esc: it cancels the marking, not the draft.
       if (!draftOnPhoto || activeAskArea.toolMode !== 'idle') return;
       event.preventDefault();
-      if (!discardDisabled) discardDraft();
+      // The composer hands focus to the draft bar on Escape. Holding the key must end at that handoff.
+      if (!event.repeat && !discardDisabled) discardDraft();
     } else if (action === 'keep') {
       if (!draftOnPhoto) return;
       event.preventDefault();

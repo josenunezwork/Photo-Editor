@@ -5240,6 +5240,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   };
 
+  const startRectPointer = (
+    event: PointerEvent<HTMLElement>,
+    next: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>,
+  ): boolean => {
+    event.preventDefault();
+    if (next.type === 'crop') {
+      // Pointer-down suppresses native focus, so give the canvas focus before
+      // the tool rail can consume Crop's next Enter or Escape.
+      event.currentTarget.focus({ preventScroll: true });
+      if (useEditorStore.getState().document !== document) return false;
+    }
+    setInteraction(next);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    return true;
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     const hadPendingAsyncCommit = pendingAsyncCommitRef.current !== null;
     pendingAsyncCommitRef.current?.settleSync();
@@ -5410,16 +5426,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
       if (interaction.drawHorizon) {
-        setInteraction({ ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId } });
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
+        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId } });
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
       const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
 
       if (target && target !== 'draw') {
-        setInteraction({
+        const started = startRectPointer(event, {
           ...interaction,
           current: docPoint,
           rect: cropRect,
@@ -5431,9 +5445,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             baseRect: cropRect,
           },
         });
-        setCropHoverTarget(target);
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
+        if (started) setCropHoverTarget(target);
         return;
       }
     }
@@ -5843,7 +5855,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         fromCenter = marqueeStart.fromCenter;
       }
       const rect = normalizedRect(docPoint, docPoint, constrainAspect, fromCenter, aspectRatio);
-      setInteraction({
+      startRectPointer(event, {
         type: activeTool,
         ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain } : {}),
         start: docPoint,
@@ -5856,8 +5868,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           baseRect: interaction?.type === 'crop' ? interaction.rect : rect,
         },
       });
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
       return;
     }
 
