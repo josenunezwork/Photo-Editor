@@ -12,10 +12,11 @@
  * a cheaper guard would be wrong — blanking the readout mid-drag, and suppressing the first read
  * for a layer that has none (a panel selected while some other surface is previewing).
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   persistInspectorDisclosurePrefs,
@@ -24,6 +25,7 @@ import type { HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { PanelDock } from '@/ui/layout/PanelDock';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ADJUSTMENT_DISCLOSURE_COPY } from './properties/AdjustmentDisclosure';
@@ -179,6 +181,34 @@ function opacitySliderRoot() {
 }
 
 describe('PropertiesPanel histogram readback', () => {
+  it('opens and focuses the existing disclosure only for a request targeting the active layer', async () => {
+    const { layerId } = seedEffectDocument();
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'properties', panelDockFocusRequest: null });
+    const view = render(<CanvasActionsProvider><TooltipProvider><PanelDock /></TooltipProvider></CanvasActionsProvider>);
+
+    try {
+      flushFrames();
+      const readout = screen.getByRole('button', { name: new RegExp('^' + HISTOGRAM_COPY.title) });
+      expect(readout.getAttribute('aria-expanded')).toBe('false');
+
+      const target = { kind: 'disclosure', id: 'histogram', documentId: previous.document!.id, layerId } as const;
+      act(() => useEditorStore.getState().requestPanelDockFocus('properties', { ...target, documentId: 'previous-photo' }));
+      expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+      expect(readout.getAttribute('aria-expanded')).toBe('false');
+
+      act(() => useEditorStore.getState().requestPanelDockFocus('properties', target));
+      await waitFor(() => expect(document.activeElement).toBe(readout));
+      expect(readout.getAttribute('aria-expanded')).toBe('true');
+      expect(readout.textContent).toContain(samplesLabel(1));
+      expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+      expect(captureHistogram).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      useEditorStore.setState(previous);
+    }
+  });
+
   it('buys no GPU readback per preview tick and exactly one when the drag commits', () => {
     seedEffectDocument();
     renderPanel();

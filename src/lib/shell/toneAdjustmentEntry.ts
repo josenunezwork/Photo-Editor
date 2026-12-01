@@ -49,5 +49,5 @@ function revealSelectedEffect(document: Document | null, selectedEffectId: strin
   } else if (state.collapsedPanels.properties) {
     state.togglePanel('properties');
   }
-  state.requestPanelDockFocus('properties', { documentId: document.id, layerId: layer.id, nodeId: selectedEffectId });
+  state.requestPanelDockFocus('properties', { kind: 'effect', documentId: document.id, layerId: layer.id, nodeId: selectedEffectId });
 }

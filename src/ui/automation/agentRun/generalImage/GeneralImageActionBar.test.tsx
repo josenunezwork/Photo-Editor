@@ -87,6 +87,14 @@ describe('GeneralImageActionBar', () => {
     expect(onKeep).toHaveBeenCalledWith('human');
   });
 
+  it('offers Keep for a measured native resize with unchanged working pixels', () => {
+    const onKeep = vi.fn();
+    const selected: GeneralImageCandidate = { ...candidate, resize: true, measurement: { ...candidate.measurement, changedPixels: 0 } };
+    render(<GeneralImageActionBar {...props({ selected, onKeep, view: view('ready') })} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(onKeep).toHaveBeenCalledExactlyOnceWith('human');
+  });
+
   it.each([
     { name: 'ordinary unchanged raster', overrides: {} },
     { name: 'unstaged cutout', overrides: { composition: { kind: 'source-cutout', regionId: 'region-1', name: 'Cutout' } } },

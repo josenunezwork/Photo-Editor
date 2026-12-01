@@ -4,7 +4,7 @@ import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
 import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
 import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
-import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type PanelDockPanelId } from '@/lib/shell/panelDock';
+import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type InspectorDisclosureId, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { startingTextFontSize } from '@/model/Layer';
@@ -13,6 +13,7 @@ import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { CloneSource } from '@/lib/shell/cloneSource';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from '@/state/editorStateHelpers';
 
 type SetState<State> = (partial: Partial<WorkspaceSliceState> | ((state: State) => Partial<WorkspaceSliceState>)) => void;
 
@@ -68,8 +69,8 @@ export interface WorkspaceSliceActions {
   setAppearanceAccent(accent: string): void;
   setExperienceMode(mode: ExperienceMode): void;
   toggleExperienceMode(): void;
-  setForegroundColor(color: string, publishRecent?: boolean): void;
-  setBackgroundColor(color: string, publishRecent?: boolean): void;
+  setForegroundColor(color: string, publishRecent?: boolean, scope?: 'preference'): void;
+  setBackgroundColor(color: string, publishRecent?: boolean, scope?: 'preference'): void;
   publishRecentColor(color: string): void;
   clearRecentColors(): void;
   addSavedColor(color: string): SavedPaletteMutationReceipt;
@@ -79,13 +80,13 @@ export interface WorkspaceSliceActions {
   sortSavedColorsByHue(): SavedPaletteMutationReceipt;
   undoSavedPaletteChange(): boolean;
   swapColors(): void;
-  resetColors(): void;
+  resetColors(scope?: 'preference'): void;
   updateToolOptions(options: Partial<ToolOptionsState>): void;
   setCloneSource(source: CloneSource | null): void;
   setActiveEssentialPanel(panel: EssentialPanelDockPanelId): void;
   setAllPanelsCollapsed(collapsed: boolean): void;
   focusPanel(panel: PanelDockPanelId): void;
-  requestPanelDockFocus(panel: PanelDockPanelId, effect?: PanelDockFocusRequest['effect']): void;
+  requestPanelDockFocus(panel: PanelDockPanelId, target?: PanelDockFocusTarget): void;
   acknowledgePanelDockFocus(generation: number): void;
   setPanelWidth(width: number): void;
   togglePanel(panel: PanelDockPanelId): void;
@@ -108,10 +109,15 @@ export interface WorkspaceSliceActions {
   resetWorkspace(): void;
 }
 
+export type PanelDockFocusTarget = { documentId: string; layerId: string } & (
+  | { kind: 'effect'; nodeId: string }
+  | { kind: 'disclosure'; id: InspectorDisclosureId }
+);
+
 export interface PanelDockFocusRequest {
   generation: number;
   panel: PanelDockPanelId;
-  effect?: { documentId: string; layerId: string; nodeId: string };
+  target?: PanelDockFocusTarget;
 }
 
 export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId'> & WorkspaceSliceActions;
@@ -136,10 +142,52 @@ export function paintBackgroundColor(state: Pick<WorkspaceSliceState, 'document'
   return maskPaintActive(state) ? state.maskForegroundWhite ? '#000000' : '#ffffff' : state.backgroundColor;
 }
 
-const DEFAULT_FOREGROUND_COLOR = '#f2f2f4';
-const DEFAULT_BACKGROUND_COLOR = '#17171a';
+type WorkspaceColors = Pick<WorkspaceSliceState, 'foregroundColor' | 'backgroundColor'>;
+
+const DEFAULT_COLORS: WorkspaceColors = {
+  foregroundColor: DEFAULT_FOREGROUND_COLOR,
+  backgroundColor: DEFAULT_BACKGROUND_COLOR,
+};
+const COLOR_PREFERENCES_KEY = 'gimpshop:colorPreferences:v1';
 const DEFAULT_COLLAPSED_PANELS: Record<PanelDockPanelId, boolean> = { ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels };
 const CANVAS_VIEW_PREFERENCES_KEY = 'gimpshop:canvasViewPreferences:v1';
+
+function parseColorPreferences(raw: string | null): WorkspaceColors {
+  if (!raw) return DEFAULT_COLORS;
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return DEFAULT_COLORS;
+    const { foregroundColor, backgroundColor } = parsed as Partial<Record<keyof WorkspaceColors, unknown>>;
+    return {
+      foregroundColor: (typeof foregroundColor === 'string' && normalizeHexColor(foregroundColor)) || DEFAULT_FOREGROUND_COLOR,
+      backgroundColor: (typeof backgroundColor === 'string' && normalizeHexColor(backgroundColor)) || DEFAULT_BACKGROUND_COLOR,
+    };
+  } catch {
+    return DEFAULT_COLORS;
+  }
+}
+
+function loadColorPreferences(): WorkspaceColors {
+  if (typeof window === 'undefined') return DEFAULT_COLORS;
+  try {
+    return parseColorPreferences(window.localStorage.getItem(COLOR_PREFERENCES_KEY));
+  } catch {
+    return DEFAULT_COLORS;
+  }
+}
+
+function persistColorPreferences(changes: Partial<WorkspaceColors>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const storage = window.localStorage;
+    // Preserve the saved counterpart when the working pair includes a sampled color or a preview.
+    const preferences = parseColorPreferences(storage.getItem(COLOR_PREFERENCES_KEY));
+    storage.setItem(COLOR_PREFERENCES_KEY, JSON.stringify({ ...preferences, ...changes }));
+  } catch {
+    // Color changes still take effect for the current session.
+  }
+}
 
 interface CanvasViewPreferences {
   showPixelGrid: boolean;
@@ -206,10 +254,26 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   const canvasViewPreferences = loadCanvasViewPreferences();
   const panelsCollapsedState = (current: Record<PanelDockPanelId, boolean>, mode: ExperienceMode, collapsed: boolean) => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed])) as Record<PanelDockPanelId, boolean> & typeof current;
 
+  function setColor(target: keyof WorkspaceColors, color: string, publishRecent: boolean, scope?: 'preference'): void {
+    assertWorkspaceMutationAllowed();
+    set((state) => {
+      const normalized = normalizeHexColor(color);
+      if (!normalized) return {};
+      if (scope !== 'preference' && maskPaintActive(state)) {
+        const light = lumaSrgb(hexToRgba(normalized)) >= 0.5;
+        return { maskForegroundWhite: target === 'foregroundColor' ? light : !light };
+      }
+      const changes = { [target]: normalized };
+      if (scope === 'preference') persistColorPreferences(changes);
+      return publishRecent ? { ...changes, recentColors: recentColorsWith(state.recentColors, normalized) } : changes;
+    });
+  }
+
   return {
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR, recentColors: [], savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    ...loadColorPreferences(),
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, recentColors: [], savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
       ...(activeTool === 'text' && state.textFontSizeAutomatic && state.document
         ? { toolOptions: { ...state.toolOptions, textFontSize: startingTextFontSize(state.document.width, state.document.height) } } : {}),
@@ -219,8 +283,8 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setAppearanceAccent: (accent) => set((state) => { const normalized = normalizeHexColor(accent); if (!normalized || normalized === state.appearance.accent) return {}; const appearance = { ...state.appearance, accent: normalized }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     setExperienceMode: (experienceMode) => set((state) => { if (state.experienceMode === experienceMode) return {}; saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
     toggleExperienceMode: () => set((state) => { const experienceMode = nextExperienceMode(state.experienceMode); saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
-    setForegroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const foregroundColor = normalizeHexColor(color); return foregroundColor ? maskPaintActive(state) ? { maskForegroundWhite: lumaSrgb(hexToRgba(foregroundColor)) >= 0.5 } : { foregroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, foregroundColor) } : {}) } : {}; }); },
-    setBackgroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const backgroundColor = normalizeHexColor(color); return backgroundColor ? maskPaintActive(state) ? { maskForegroundWhite: lumaSrgb(hexToRgba(backgroundColor)) < 0.5 } : { backgroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, backgroundColor) } : {}) } : {}; }); },
+    setForegroundColor: (color, publishRecent = true, scope) => setColor('foregroundColor', color, publishRecent, scope),
+    setBackgroundColor: (color, publishRecent = true, scope) => setColor('backgroundColor', color, publishRecent, scope),
     publishRecentColor: (color) => { assertWorkspaceMutationAllowed(); set((state) => { const normalized = normalizeHexColor(color); return normalized ? { recentColors: recentColorsWith(state.recentColors, normalized) } : {}; }); },
     clearRecentColors: () => { assertWorkspaceMutationAllowed(); set((state) => state.recentColors.length ? { recentColors: [] } : {}); },
     addSavedColor: (color) => { const before = ports.get().savedColors; const next = savedColorsWith(before, color); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
@@ -240,18 +304,25 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
       return true;
     },
     swapColors: () => { assertWorkspaceMutationAllowed(); set((state) => maskPaintActive(state) ? { maskForegroundWhite: !state.maskForegroundWhite } : { foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor }); },
-    resetColors: () => { assertWorkspaceMutationAllowed(); set((state) => maskPaintActive(state) ? { maskForegroundWhite: false } : { foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR }); },
+    resetColors: (scope) => {
+      assertWorkspaceMutationAllowed();
+      set((state) => {
+        if (scope === 'preference') persistColorPreferences(DEFAULT_COLORS);
+        else if (maskPaintActive(state)) return { maskForegroundWhite: false };
+        return DEFAULT_COLORS;
+      });
+    },
     updateToolOptions: (options) => set((state) => ({ toolOptions: { ...state.toolOptions, ...options },
       ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false } : {}) })),
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel }; }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
-    requestPanelDockFocus: (panel, effect) => set((state) => {
+    requestPanelDockFocus: (panel, target) => set((state) => {
       if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {};
       const generation = state.panelDockFocusGeneration + 1;
       return {
         panelDockFocusGeneration: generation,
-        panelDockFocusRequest: { generation, panel, ...(effect ? { effect } : {}) },
+        panelDockFocusRequest: { generation, panel, ...(target ? { target } : {}) },
       };
     }),
     acknowledgePanelDockFocus: (generation) => set((state) => (
