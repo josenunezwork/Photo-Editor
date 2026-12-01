@@ -1095,7 +1095,7 @@ function applyScopedRasterFrame(
  * because the scoped one is rect-packed. Heal never takes the scoped path: its
  * membrane solve indexes the result with the full `stroke.width` stride.
  */
-function applyCloneFrame(
+export function applyCloneFrame(
   ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
   session: CloneSession,
   target: DrawableTarget,
@@ -1103,6 +1103,12 @@ function applyCloneFrame(
   const opacity = ports.toolOptions.brushOpacity / 100;
   if (tryGpuCloneFrame(session, target, opacity)) return;
   const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
+  // A Clone stroke with no coverage yet (every dab so far clipped away by the selection) has
+  // nothing to paint, and coverage only grows, so no earlier frame painted either: the drawable
+  // still equals the backup. The whole-drawable fallback below would read the entire source
+  // back from the GPU and re-upload a transparent image every pointer sample to prove it.
+  // `planFinish` discards a stroke whose output never gained visible alpha.
+  if (session.mode === 'clone' && !rect) return;
 
   if (rect) {
     const scoped = cloneFramePixels(session, rect);
