@@ -49,13 +49,14 @@ describe('cohort edge continuation', () => {
 
   it.each(['misaligned', 'transparent', 'wide', 'protected'] as const)(
     'reaches the span checks and keeps the existing draft when the flank is %s', flaw => {
-      const width = 65, height = 49, y = Math.floor(height / 2);
+      const width = 97, height = 49, y = Math.floor(height / 2);
+      const edge = Math.floor(width / 2) + 4;
       const mask = crossingMask(width, height);
-      if (flaw === 'wide') mask.fill(255, (y - 1) * width + 20, (y - 1) * width + 46);
+      if (flaw === 'wide') mask.fill(255, (y - 1) * width + 12, (y - 1) * width + 84);
       const { source, draft } = fixture({ width, height }, mask);
       const protectedPixels = new Uint8Array(mask.length);
-      for (let row = y - 3; row <= y + 2; row++) {
-        for (let x = 36; x < width; x++) {
+      for (let row = y - 5; row <= y + 4; row++) {
+        for (let x = edge; x < width; x++) {
           const pixel = row * width + x;
           if (flaw === 'misaligned' && row === y - 1) source.data.set(panel, 4 * pixel);
           if (flaw === 'transparent') source.data[4 * pixel + 3] = 0;

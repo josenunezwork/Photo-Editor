@@ -25,8 +25,9 @@ The previous ordinary comparison provides historical context. The before and
 after arms in this comparison both use the cohort mask and the integrated
 worker.
 
-The continuation tests for matching cross-section colour and a signed edge at
-the same position on two opaque flanks. It compares these measurements to the
-draft inside the mask. It covers straight shelf seams, door rails, sign borders
-and similar short gaps in manufactured surfaces. A whole plate, a hidden lock
-or a broad missing region needs a different mechanism.
+The continuation fits the visible edge on each opaque flank independently.
+It requires the fits and the colours on both sides of the edge to agree across
+the missing span. It then compares the inferred edge pixels with the draft.
+This covers straight shelf seams, door rails, sign borders and similar gaps
+in manufactured surfaces. A whole plate, a hidden lock or a broad missing
+region needs a different mechanism.

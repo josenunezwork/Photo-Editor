@@ -1,6 +1,8 @@
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 
 type Rgb = readonly [number, number, number];
+type EdgeSample = { along: number; across: number; low: Rgb; high: Rgb };
+type EdgeLine = { at: (along: number) => number; low: Rgb; high: Rgb };
 
 export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint8Array, protectedPixels?: Uint8Array) {
   const { width, height } = source;
@@ -9,51 +11,44 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
     throw new Error('Edge continuation requires matching raster and mask grids.');
   }
   const scale = Math.max(1, Math.min(4, Math.round(Math.max(width, height) / 1024)));
-  const flank = 4 * scale;
-  const radius = 2 * scale;
+  const radius = 4 * scale;
   const estimates = new Map<number, Rgb | null>();
   let spans = 0;
   let confirmed = 0;
   let conflicts = 0;
 
-  function profile(edge: number, step: number, across: number) {
-    const samples: Rgb[] = [];
-    for (let offset = -radius; offset <= radius; offset++) {
-      const low = [255, 255, 255];
-      const high = [0, 0, 0];
-      const sum = [0, 0, 0];
-      for (let distance = 0; distance < flank; distance++) {
-        const pixel = edge + offset * across + distance * step;
-        if (mask[pixel] || protectedPixels?.[pixel] || source.data[4 * pixel + 3] !== 255) return null;
-        for (let channel = 0; channel < 3; channel++) {
-          const value = source.data[4 * pixel + channel]!;
-          low[channel] = Math.min(low[channel]!, value);
-          high[channel] = Math.max(high[channel]!, value);
-          sum[channel] = sum[channel]! + value;
-        }
+  function visible(pixel: number) {
+    return !mask[pixel] && !protectedPixels?.[pixel] && source.data[4 * pixel + 3] === 255;
+  }
+
+  function observeFlank(base: number, edge: number, direction: number, length: number, step: number, cross: number, gap: number) {
+    const depth = Math.max(8 * scale, Math.ceil(gap / 3));
+    const samples: EdgeSample[] = [];
+    for (let i = 0; i < depth; i++) {
+      const along = edge + i * direction;
+      if (along < 0 || along >= length) break;
+      const center = base + along * step;
+      let strongest: number | undefined;
+      let strength = 23;
+      for (let offset = -radius; offset < radius; offset++) {
+        const a = center + offset * cross, b = a + cross;
+        if (!visible(a) || !visible(b)) continue;
+        const contrast = pixelDistance(source.data, a, source.data, b);
+        if (contrast <= strength) continue;
+        strongest = offset;
+        strength = contrast;
       }
-      if (high.some((value, channel) => value - low[channel]! > 12)) return null;
-      samples.push([sum[0]! / flank, sum[1]! / flank, sum[2]! / flank]);
+      if (strongest !== undefined) {
+        const a = center + strongest * cross;
+        samples.push({ along, across: strongest + 0.5, low: colourAt(source, a), high: colourAt(source, a + cross) });
+      }
     }
-    return samples;
+    return fitEdgeLine(samples, gap);
   }
 
-  function anchoredProfile(base: number, edge: number, direction: number, length: number, step: number, across: number) {
-    for (let distance = 0; distance <= flank; distance++) {
-      const start = edge + distance * direction;
-      const end = start + (flank - 1) * direction;
-      if (end < 0 || end >= length) return null;
-      const pixel = base + start * step;
-      if (mask[pixel] || protectedPixels?.[pixel] || source.data[4 * pixel + 3] !== 255) return null;
-      const samples = profile(base + start * step, direction * step, across);
-      if (samples) return samples;
-    }
-    return null;
-  }
-
-  function scan(length: number, lineCount: number, step: number, across: number) {
+  function scan(length: number, lineCount: number, step: number, cross: number) {
     for (let line = radius; line < lineCount - radius; line++) {
-      const base = line * across;
+      const base = line * cross;
       for (let end = 0; end < length;) {
         if (!mask[base + end * step]) {
           end++;
@@ -63,34 +58,35 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
         while (end < length && mask[base + end * step]) end++;
         spans++;
         const gap = end - start;
-        if (gap > 4 * flank || start < flank || end + flank > length) continue;
-        let safe = true;
+        if (gap > 64 * scale || start < 4 || end + 4 > length) continue;
+        let opaqueSpan = true;
         for (let p = start; p < end; p++) {
           const pixel = base + p * step;
           if (protectedPixels?.[pixel] || source.data[4 * pixel + 3] !== 255 || draft.data[4 * pixel + 3] !== 255) {
-            safe = false;
+            opaqueSpan = false;
             break;
           }
         }
-        if (!safe) continue;
-        const near = anchoredProfile(base, start - 1, -1, length, step, across);
-        const far = anchoredProfile(base, end, 1, length, step, across);
-        if (!near || !far || near.some((rgb, i) => distance(rgb, far[i]!) > 16)) continue;
-        // The same signed transition must approach the gap on both sides at its measured offset.
-        const sharedEdge = [radius - 1, radius].some(i => near[i]!.some((value, channel) => {
-          const a = near[i + 1]![channel]! - value;
-          const b = far[i + 1]![channel]! - far[i]![channel]!;
-          return (a >= 24 && b >= 24) || (a <= -24 && b <= -24);
-        }));
-        if (!sharedEdge) continue;
+        if (!opaqueSpan) continue;
+        const near = observeFlank(base, start - 1, -1, length, step, cross, gap);
+        if (!near) continue;
+        const far = observeFlank(base, end, 1, length, step, cross, gap);
+        if (!far || distance(near.low, far.low) > 18 || distance(near.high, far.high) > 18) continue;
+        // Separate fits must predict the same straight edge across the gap, including its direction.
+        const left = near.at(start);
+        const right = far.at(end - 1);
+        if (Math.abs(left - far.at(start)) > 0.75 || Math.abs(right - near.at(end - 1)) > 0.75) continue;
+        if (Math.min(left, right) > 1.5 * scale || Math.max(left, right) < -1.5 * scale) continue;
         confirmed++;
-        const a = near[radius]!, b = far[radius]!;
         for (let position = start; position < end; position++) {
           const pixel = base + position * step;
-          const offset = 4 * pixel;
-          if (source.data[offset] === draft.data[offset] && source.data[offset + 1] === draft.data[offset + 1]
-            && source.data[offset + 2] === draft.data[offset + 2]) continue;
+          if (pixelDistance(source.data, pixel, draft.data, pixel) === 0) continue;
           const t = (position - start + 1) / (gap + 1);
+          const nearAt = near.at(position);
+          const crossing = nearAt + t * (far.at(position) - nearAt);
+          if (Math.abs(crossing) > 1.5 * scale) continue;
+          const a = crossing > 0 ? near.low : near.high;
+          const b = crossing > 0 ? far.low : far.high;
           const prediction: Rgb = [
             Math.round(a[0] + t * (b[0] - a[0])),
             Math.round(a[1] + t * (b[1] - a[1])),
@@ -113,14 +109,42 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
   let data: Uint8Array | undefined;
   let changed = 0;
   for (const [pixel, colour] of estimates) {
-    if (!colour) continue;
-    const offset = 4 * pixel;
-    if (distance(colour, [draft.data[offset]!, draft.data[offset + 1]!, draft.data[offset + 2]!]) <= 12) continue;
+    if (!colour || distance(colour, colourAt(draft, pixel)) <= 12) continue;
     data ??= draft.data.slice();
-    data.set(colour, offset);
+    data.set(colour, 4 * pixel);
     changed++;
   }
   return { raster: data ? { width, height, data } : draft, spans, confirmed, conflicts, changed };
+}
+
+function fitEdgeLine(samples: readonly EdgeSample[], gap: number): EdgeLine | null {
+  if (samples.length < 4 || Math.abs(samples[0]!.along - samples.at(-1)!.along) < Math.ceil(gap / 4)) return null;
+  const meanAlong = samples.reduce((sum, p) => sum + p.along, 0) / samples.length;
+  const meanAcross = samples.reduce((sum, p) => sum + p.across, 0) / samples.length;
+  const covariance = samples.reduce((sum, p) => sum + (p.along - meanAlong) * (p.across - meanAcross), 0);
+  const variance = samples.reduce((sum, p) => sum + (p.along - meanAlong) ** 2, 0);
+  const slope = covariance / variance;
+  const at = (along: number) => meanAcross + (along - meanAlong) * slope;
+  if (Math.abs(slope) > 0.2 || samples.some(sample => Math.abs(sample.across - at(sample.along)) > 0.75)) return null;
+  function meanColour(side: 'low' | 'high'): Rgb {
+    const sum = [0, 0, 0];
+    for (const sample of samples) {
+      for (let i = 0; i < 3; i++) sum[i] = sum[i]! + sample[side][i]!;
+    }
+    return [sum[0]! / samples.length, sum[1]! / samples.length, sum[2]! / samples.length];
+  }
+  const low = meanColour('low'), high = meanColour('high');
+  if (samples.some(sample => distance(low, sample.low) > 18 || distance(high, sample.high) > 18)) return null;
+  return { at, low, high };
+}
+
+function colourAt(raster: Raster, pixel: number): Rgb {
+  return [raster.data[4 * pixel]!, raster.data[4 * pixel + 1]!, raster.data[4 * pixel + 2]!];
+}
+
+function pixelDistance(a: Uint8Array, first: number, b: Uint8Array, second: number) {
+  const i = 4 * first, j = 4 * second;
+  return Math.max(Math.abs(a[i]! - b[j]!), Math.abs(a[i + 1]! - b[j + 1]!), Math.abs(a[i + 2]! - b[j + 2]!));
 }
 
 function distance(a: Rgb, b: Rgb) {
