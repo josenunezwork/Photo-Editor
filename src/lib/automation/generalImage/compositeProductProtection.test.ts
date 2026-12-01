@@ -3,7 +3,7 @@ import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/lay
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
 import { assertCompositeProductBytes, bindCompositeProductPreview, compositeProductPreviewCrop, hasCompositeProductPreview } from './compositeProductProtection';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication, renderNativeLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram, type LayerProgramPartialListener } from './layerProgramRunner';
 import type { Layer, LayerProgram, PartAtlas, PixelRect, Raster, RunSourceFn } from './layerProgramTypes';
 import { projectWriteScope } from './matteExpr';
@@ -437,10 +437,11 @@ describe('native composite product protection', () => {
     const operation = buildLayerProgramOperationRaster(execution);
     const corrupted = operation.programSteps!.map(step => step.kind === 'masked-patch'
       ? { ...step, patch: { ...step.patch, nativeWriteLimit: undefined } } : step);
-    const unprotected = renderLayerProgramPublication(native, corrupted).after;
+    const signal = new AbortController().signal;
+    const unprotected = (await renderNativeLayerProgramPublication(native, corrupted, signal)).after;
     expect(() => assertCompositeProductBytes(native.data, unprotected.data, product))
       .toThrow('Composite changed protected product pixels.');
-    const published = renderLayerProgramPublication(native, corrupted, undefined, operation.productInterior);
+    const published = await renderNativeLayerProgramPublication(native, corrupted, signal, undefined, operation.productInterior);
     const batch = renderRetainedOperationRaster(native, { ...operation, programSteps: corrupted });
     assertCompositeProductBytes(native.data, published.after.data, product);
     assertCompositeProductBytes(native.data, batch.data, product);
