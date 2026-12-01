@@ -34,8 +34,8 @@
   "tests": {
     "typecheck": "passed",
     "python": {
-      "suite": "Queued",
-      "touchingNeighbourAndFastener": "Passed in isolation"
+      "summary": "Ran 9 tests, OK",
+      "sha256": "82c9cb8907ed8f2c053d66538f6883b447d2788a5dfeea036e2576b12abe8875"
     },
     "focusedWorker": {
       "filesPassed": 1,
@@ -72,7 +72,8 @@
       "baselineResult": "The packed measured-removal programs are byte-identical to pinned main, with minimum headroom 1479.",
       "baselineProbeSha256": "16f44b43e300909865c197b1bf327583d64d19aaa5febe2abe7c7e14c24b27b0",
       "baselineIsolatedTest": {
-        "result": "Queued"
+        "result": "Same assertion failed",
+        "sha256": "66ba90b48ccdd5cb6e55c0af6c1e985c9b6c958522c0988aa3490ceb23866f7b"
       }
     }
   },
