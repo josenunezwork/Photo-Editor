@@ -1,0 +1,554 @@
+{
+  "implementation": "244a138a189399f646669ad6ad289dc6ca5fe9ec",
+  "node": "v26.12.1",
+  "paidCalls": 0,
+  "regressionOnOriginalSource": {
+    "base": "543d30dda",
+    "testsFailed": 8,
+    "testsPassed": 20
+  },
+  "verification": [
+    {
+      "command": "focused-final",
+      "status": "passed",
+      "summary": [
+        "Test Files  2 passed (2)",
+        "Tests  31 passed (31)",
+        "Duration  6.59s (transform 235ms, setup 43ms, collect 349ms, tests 6.71s, environment 0ms, prepare 72ms)"
+      ],
+      "sha256": "e7f4a10ce394864108a630a6d9c5308eb215ee7bcd82636c916a0d205813684d"
+    },
+    {
+      "command": "folders-final",
+      "status": "failed",
+      "summary": [
+        "Test Files  2 failed | 49 passed (51)",
+        "Tests  2 failed | 423 passed (425)",
+        "Duration  532.58s (transform 3.29s, setup 512ms, collect 12.74s, tests 1040.92s, environment 40ms, prepare 1.90s)"
+      ],
+      "sha256": "e3884ac0210504095debdeddbfc30a4346896ccbeba4e3bdd6f5336834893b3b"
+    },
+    {
+      "command": "packing-final",
+      "status": "passed",
+      "summary": [
+        "Test Files  2 passed (2)",
+        "Tests  11 passed | 10 skipped (21)",
+        "Duration  3.65s (transform 2.41s, setup 56ms, collect 4.68s, tests 193ms, environment 0ms, prepare 74ms)"
+      ],
+      "sha256": "7fd7b6ac050f0f6ab08f16c12911f3248179711d057d1bcb28e8bf7a51df7138"
+    },
+    {
+      "command": "role-isolated",
+      "status": "failed",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 3 skipped (4)",
+        "Duration  94.48s (transform 2.61s, setup 27ms, collect 4.02s, tests 90.01s, environment 0ms, prepare 33ms)"
+      ],
+      "sha256": "eefd9b47ee7d0f33830fc57e8b6b8680b3a3c4ef35fa9eb12ed4aff6f8468e19"
+    },
+    {
+      "command": "role-main-isolated",
+      "status": "passed",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 3 skipped (4)",
+        "Duration  64.25s (transform 1.94s, setup 25ms, collect 2.90s, tests 61.09s, environment 0ms, prepare 36ms)"
+      ],
+      "sha256": "1be877bda7fa7c5ee0990480af6fbdf7bf9a3c12213a03ba8337a40387bdbaf2"
+    },
+    {
+      "command": "role-candidate-extended",
+      "status": "passed",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 3 skipped (4)",
+        "Duration  93.90s (transform 1.94s, setup 16ms, collect 2.92s, tests 90.76s, environment 0ms, prepare 35ms)"
+      ],
+      "sha256": "e88b6ff29a61bd88024ad081ad069c02d00d6536f4ffcdf1e70a4d0060b56f52"
+    },
+    {
+      "command": "role-original-deadline",
+      "status": "failed",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 3 skipped (4)",
+        "Duration  95.05s (transform 2.90s, setup 59ms, collect 4.71s, tests 90.01s, environment 0ms, prepare 40ms)"
+      ],
+      "sha256": "a00451c3ceba4b7ad0a8bc42509609ad3acf8180984c87375d54dd196a286c29"
+    },
+    {
+      "command": "brand-isolated",
+      "status": "passed",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 35 skipped (36)",
+        "Duration  53.89s (transform 237ms, setup 22ms, collect 287ms, tests 53.12s, environment 0ms, prepare 39ms)"
+      ],
+      "sha256": "094d26b06cae36d1cb2318a06d4395a4110f4b87d3cf3ba97ce51aeb8f3b7a2d"
+    }
+  ],
+  "typecheckAndConflictScan": {
+    "revision": "1b252cbc8d49db90beec0e49d6aedf3cc8033003",
+    "status": "passed"
+  },
+  "catalogueParity": {
+    "savedLookPassed": true,
+    "roleProgramPassed": true,
+    "extendedCandidateTestTimeoutMs": 300000,
+    "folderRoleProgramTimeout": true,
+    "savedLook": "runs the default saved-look entrypoint across the 30 E15 trials",
+    "roleProgram": "achieves 30/30 deterministic parity across 3 repeats of the 10 real E15 catalogue photos at 0 tokens per photo"
+  },
+  "landingIdentity": {
+    "base": "1da19a81649186664383e81f52111367eafa9216",
+    "candidate": "1b252cbc8d49db90beec0e49d6aedf3cc8033003",
+    "mode": "landing",
+    "banks": [
+      "retained",
+      "v1",
+      "physics-v2"
+    ],
+    "caseCount": 94,
+    "validatesAdaptiveRevision": true,
+    "unexpected": [],
+    "allowChanged": [],
+    "wallSeconds": 317.479,
+    "nativeCase": "v2-native-3",
+    "nativeKeepSha256": "d4d899d08851d2b18ec66bfe76d5f2260a201b0dcce3e765096a5a8b54718788",
+    "nativeWriteAlphaSha256": "d32c40491eb2aebef2c8f68c369286af6ecb2393a8832d3d98674bf3a19fd55a",
+    "receiptSha256": "9ff52907cb7b86cf7cf28544440e5a8ee6478fb5a97cb18a70a6f7e42831f97f"
+  },
+  "browser": {
+    "base": "c40d7015329bd5d2d669f9bddcb10ab06a456f06",
+    "candidate": "24f4eda9deda22f0e5f0a5857ac1b28559e4efe4",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "photoSha256": [
+      "a29d8f0f4578f1486e3b64f45d6632f13327ac89b183e009157db9d8cbfd139f",
+      "df46d85e4022a3bea7ea9649ceb5a84bdf655158befcd02aa7d87e8784deec96"
+    ],
+    "peerSamples": [
+      {
+        "width": 256,
+        "height": 256,
+        "subjectPass": "legacy",
+        "same": true,
+        "before": 0.9221734488911771,
+        "after": 0.9221734488911771
+      },
+      {
+        "width": 256,
+        "height": 256,
+        "subjectPass": "legacy",
+        "same": true,
+        "before": 0.9221734488911771,
+        "after": 0.9221734488911771
+      }
+    ],
+    "nativeSample": {
+      "id": "adapter-d1-native",
+      "width": 4000,
+      "height": 4000,
+      "subjectPass": "legacy",
+      "same": true,
+      "before": 0.9221734488911771,
+      "after": 0.9221734488911771
+    },
+    "historyDepth": [
+      0,
+      0,
+      1,
+      0
+    ],
+    "keptEffects": [
+      {
+        "type": "exposure",
+        "params": {
+          "exposure": -0.439,
+          "blackLevel": 0
+        }
+      }
+    ],
+    "editableLayerStateRestored": true,
+    "offOrigin": []
+  },
+  "photoProbe": {
+    "candidate": "1b252cbc8",
+    "sampler": "measureProductToneSample with deriveClassicalSubject and the estimated sweep",
+    "histogramReached": 5,
+    "fullReached": 0,
+    "changedSamples": 2,
+    "medianAddedMs": 20.018,
+    "photos": [
+      {
+        "file": "smb/lockers-1000/01-61362GY-A_f1.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "2013b099b75ee11ef20f8d00af2fc01de676bbf1c935b04fa1f34c8b52faa490",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "1ef701b8b1f749dc9e6594f29beff0c1b7ceb48e956094fe82b46ab460375c16",
+        "candidate": "1ef701b8b1f749dc9e6594f29beff0c1b7ceb48e956094fe82b46ab460375c16",
+        "mainMs": 35.112,
+        "candidateMs": 53.371,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/02-62362TN-A_f.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "2988c819b5956a27474f6f28487e3992ec88509431e0a2713a0f9996fe04f1bf",
+        "passes": [
+          "subject:stratified",
+          "backdrop:legacy"
+        ],
+        "reached": [
+          "histogram"
+        ],
+        "main": "20cdeba4a962e90428a841f3eb09329698533ad07a72062e117b2edfdb58602e",
+        "candidate": "f047b4542cc3dabf0b371570e0a1760c334f383b06da6c0c17b7f1fe495137d3",
+        "mainMs": 12.187,
+        "candidateMs": 66.984,
+        "changedFields": [
+          "neutralPoint",
+          "subjectNeutralPoint",
+          "p99ChannelLinear",
+          "sampledPixels"
+        ]
+      },
+      {
+        "file": "smb/lockers-1000/03-63362BL-A_f1.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "401bfd9ff60e4d8b9d786ab84dfb7e73c4219e67536cc145195445f4aea2dc41",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "f7ab3697dba2604d763f7254348ac2efb44a5d8683d4226bd58528dd43eddd80",
+        "candidate": "f7ab3697dba2604d763f7254348ac2efb44a5d8683d4226bd58528dd43eddd80",
+        "mainMs": 18.355,
+        "candidateMs": 29.264,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/05-66362GY-A_f.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "cea2802672ffccb692f450812a54c0d3a98766b325e853c1b39855e7f7b0b247",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "252b06865f58bc9e14438b3de759a36e7b731258f0e383965b5081aee14799f4",
+        "candidate": "252b06865f58bc9e14438b3de759a36e7b731258f0e383965b5081aee14799f4",
+        "mainMs": 46.409,
+        "candidateMs": 50.857,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/06-66016TN-A_f.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "482bf43c76363942d5f3987894a1889ba08a2fe7fd40721d6a0dfeb0e894cb9b",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "e41594281c2abf128c7ba60918cb8f147bb7ae14ccf91f8efb9c51308fa6a02e",
+        "candidate": "e41594281c2abf128c7ba60918cb8f147bb7ae14ccf91f8efb9c51308fa6a02e",
+        "mainMs": 26.889,
+        "candidateMs": 19.572,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/07-51365GY-A_f.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "fe23f82dbe59b9df8d3c4012fae3cf790b57614e533b509356cb2fe54df8226f",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "7ebc1a5a4e78da32089179c56dd9b411b7699b2b8297c5edaf848b5fc13a458f",
+        "candidate": "7ebc1a5a4e78da32089179c56dd9b411b7699b2b8297c5edaf848b5fc13a458f",
+        "mainMs": 31.141,
+        "candidateMs": 49.901,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/08-52365TN-A_f1.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "b1474e99cd282d99a2c31b183c841828e2f74fbd3776e6ad3a5697f39c578c8c",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "26fdc83f9693948a387c1fd0a9984bdd37967c8850329ef2deb999fd47160657",
+        "candidate": "26fdc83f9693948a387c1fd0a9984bdd37967c8850329ef2deb999fd47160657",
+        "mainMs": 26.732,
+        "candidateMs": 26.12,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/09-53365BL-A_f1.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "40559d6e923ecbab7a3502fa8986c1aa0516bfdbca18a818d2e6019b119777ba",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "b1f02d36dfa359ae950e896cd006189525153783b5f39c672dede07057aa49bc",
+        "candidate": "b1f02d36dfa359ae950e896cd006189525153783b5f39c672dede07057aa49bc",
+        "mainMs": 19.502,
+        "candidateMs": 55.621,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/10-54368TN-A_f.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "eaefb9455eb53b03a6568f5e0a80941780c2a8780c5aefb140912fc25f537141",
+        "passes": [
+          "subject:stratified",
+          "backdrop:legacy"
+        ],
+        "reached": [
+          "histogram"
+        ],
+        "main": "d61eeb90c18ab326fe6fa47fc66cfaab2c543adc6d2094fcf834e7c3f0cc2c63",
+        "candidate": "a0138c7288c8fa2dfe616f59bd18598bfe4eeb8455634c54507b08c71dd07fb1",
+        "mainMs": 14.301,
+        "candidateMs": 64.625,
+        "changedFields": [
+          "neutralPoint",
+          "subjectNeutralPoint",
+          "p99ChannelLinear",
+          "sampledPixels"
+        ]
+      },
+      {
+        "file": "smb/lockers-1000/20-S-61362GY-A_f3.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "e21900b17ed04ecca38f5d2e89ac33086b8c0c03812a6ea090107fee3a402a54",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [
+          "histogram"
+        ],
+        "main": "e7ee0e7017795facc3b85dc89c6230bd94595958c7d9f4388ed7fc79948ab1c4",
+        "candidate": "e7ee0e7017795facc3b85dc89c6230bd94595958c7d9f4388ed7fc79948ab1c4",
+        "mainMs": 39.669,
+        "candidateMs": 76.687,
+        "changedFields": []
+      },
+      {
+        "file": "smb/lockers-1000/31-47361ST-BE_ff.jpg",
+        "width": 320,
+        "height": 320,
+        "alpha": true,
+        "inputRgbaSha256": "c4b9a18befad5ef9c8bc70c90ad278acc60c085ccd5be1a9fb1228e6cf7e5ea2",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "f9aa47a76d56e682bf3edda51b253cf055b383f84d93eb37454feed88dbe1d16",
+        "candidate": "f9aa47a76d56e682bf3edda51b253cf055b383f84d93eb37454feed88dbe1d16",
+        "mainMs": 60.615,
+        "candidateMs": 84.495,
+        "changedFields": []
+      },
+      {
+        "file": "smb/mailboxes/01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": false,
+        "inputRgbaSha256": "89c4da2363711af3d7c414988d424383d7c68d5501936bab1d7a5207a068cfd5",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [
+          "histogram"
+        ],
+        "main": "8052031b83d70a7a6b4419782e2d19954fda2e62979c0829a8ff1cbb4e3ebb94",
+        "candidate": "8052031b83d70a7a6b4419782e2d19954fda2e62979c0829a8ff1cbb4e3ebb94",
+        "mainMs": 14.208,
+        "candidateMs": 62.316,
+        "changedFields": []
+      },
+      {
+        "file": "smb/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+        "width": 1000,
+        "height": 1000,
+        "alpha": true,
+        "inputRgbaSha256": "4a1634af95e4d498d0505bdcea852c0a2b8edc724b89b8e9385d59b5f97fd150",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "676f74dd127e5968d1f3783e746b2b6df11295a54024a4a685b155aaa7eeafb5",
+        "candidate": "676f74dd127e5968d1f3783e746b2b6df11295a54024a4a685b155aaa7eeafb5",
+        "mainMs": 38.656,
+        "candidateMs": 51.168,
+        "changedFields": []
+      },
+      {
+        "file": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+        "width": 4000,
+        "height": 4000,
+        "alpha": true,
+        "inputRgbaSha256": "93cf55330b5718518ee31d906f4ce0ddf90b592c7755490481fdde8d912ebc9a",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "5982b1b8c231a267d8b8ba1d184424ec41458024d78975195da6c8f6ff4ae663",
+        "candidate": "5982b1b8c231a267d8b8ba1d184424ec41458024d78975195da6c8f6ff4ae663",
+        "mainMs": 19.501,
+        "candidateMs": 40.778,
+        "changedFields": []
+      },
+      {
+        "file": "stores/www.studioneat.com/adapter-d1-1.jpg",
+        "width": 4000,
+        "height": 4000,
+        "alpha": false,
+        "inputRgbaSha256": "3ffe01c7e5ec9bdaf20cb3c13024f7ce341712d118df75b824c2942b7d850bd3",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [],
+        "main": "7eeb141cee4beee98b6b0a23112b82a384930de11dec46df6e095fe946bae95c",
+        "candidate": "7eeb141cee4beee98b6b0a23112b82a384930de11dec46df6e095fe946bae95c",
+        "mainMs": 21.91,
+        "candidateMs": 40.168,
+        "changedFields": []
+      },
+      {
+        "file": "stores/www.studioneat.com/adapter-d1-2.jpg",
+        "width": 4000,
+        "height": 4000,
+        "alpha": false,
+        "inputRgbaSha256": "1a60f80fa7815e8f78d74e84c14c9ca7e9aad13b74ce88cc1c3af04ef55afb83",
+        "passes": [
+          "subject:legacy",
+          "backdrop:legacy"
+        ],
+        "reached": [
+          "histogram"
+        ],
+        "main": "1573d32ed9e7da8dd44214083e37bb775b075f1733de2c005866bd742d8d77f2",
+        "candidate": "1573d32ed9e7da8dd44214083e37bb775b075f1733de2c005866bd742d8d77f2",
+        "mainMs": 28.968,
+        "candidateMs": 86.378,
+        "changedFields": []
+      }
+    ],
+    "fullPixelComparison": [
+      {
+        "id": "02-62362TN-A_f.jpg",
+        "main": {
+          "luma": 0.46356973145555336,
+          "p99": 0.938685728457888,
+          "neutral": [
+            1,
+            1,
+            1
+          ]
+        },
+        "candidate": {
+          "luma": 0.46356973145555336,
+          "p99": 0.9046611743911496,
+          "neutral": [
+            1.0000450642579417,
+            0.9999556221035217,
+            0.9999993136385366
+          ]
+        },
+        "truth": {
+          "luma": 0.4629526687946956,
+          "p99": 0.9046611743911496,
+          "neutral": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      {
+        "id": "10-54368TN-A_f.jpg",
+        "main": {
+          "luma": 0.44148559756183536,
+          "p99": 0.83879901174074,
+          "neutral": [
+            1.0018064578274481,
+            0.9963870843451038,
+            1.0018064578274481
+          ]
+        },
+        "candidate": {
+          "luma": 0.44148559756183536,
+          "p99": 0.9215818562772946,
+          "neutral": [
+            1.0023676645242265,
+            0.9953566534037187,
+            1.0022756820720549
+          ]
+        },
+        "truth": {
+          "luma": 0.44148559756183536,
+          "p99": 0.9130986517934192,
+          "neutral": [
+            1.0059446042457276,
+            0.9918592141629239,
+            1.0021961815913485
+          ]
+        }
+      }
+    ]
+  },
+  "periodicTiming": {
+    "width": 2048,
+    "height": 2048,
+    "passes": [
+      "subject:full"
+    ],
+    "mainLuminance": 0.10702310297826761,
+    "candidateLuminance": 0.23913039172620837,
+    "mainMs": 11.385,
+    "candidateMs": 798.547
+  }
+}

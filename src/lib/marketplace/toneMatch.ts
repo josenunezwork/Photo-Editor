@@ -1,5 +1,6 @@
-import { encodeLinear, linearLuma709, median, percentileSorted, SRGB8_TO_LINEAR } from './color';
+import { encodeLinear, linearLuma709, median, SRGB8_TO_LINEAR } from './color';
 import { sampleStudioSweepAt, type StudioSweepField } from './plainBackgroundCutout';
+import { measureToneQuantiles, toneLuminanceDiffers, type ToneSamplingPass } from './toneSampling';
 
 type Rgb = readonly [number, number, number];
 export type ToneScope = 'product-groups' | 'whole-set';
@@ -121,6 +122,18 @@ function medianRgb(rgb: readonly Rgb[]): Rgb {
 }
 
 const identityGains = (): Rgb => [1, 1, 1];
+const neutralDiffers = (a: number, b: number) => Math.abs(a - b) > 0.015;
+const backdropAdmission = [155, 250, 252];
+const backdropDiffers = (a: number, b: number) => Math.abs(a - b) > 3
+  || (Math.abs(a - b) > 0.5 && backdropAdmission.some(limit => (a <= limit) !== (b <= limit)));
+const subjectNeutralQuantile = { minimum: 48, max: 3, differs: neutralDiffers };
+const subjectQuantiles = [
+  { minimum: 32, max: 1, differs: toneLuminanceDiffers },
+  { minimum: 1, max: 1, percentile: 0.99, differs: toneLuminanceDiffers, checkCoverage: true },
+  subjectNeutralQuantile, subjectNeutralQuantile, subjectNeutralQuantile,
+];
+const backdropQuantile = { minimum: 32, max: 255, differs: backdropDiffers, checkCoverage: true };
+const backdropQuantiles = [backdropQuantile, backdropQuantile, backdropQuantile];
 
 /**
  * Measures foreground (or whole-frame when `subjectAlpha` is absent) median linear luminance and
@@ -134,19 +147,17 @@ export function measureProductToneSample(input: {
   readonly subjectAlpha?: Uint8Array | null;
   readonly sweep?: StudioSweepField | null;
   readonly includeInSetMedian?: boolean;
+  readonly onSampling?: (surface: 'subject' | 'backdrop', pass: ToneSamplingPass) => void;
 }): ProductToneSample {
   const { id, width, height, rgba, subjectAlpha = null, sweep = null, includeInSetMedian = true } = input;
   const n = width * height;
   const stride = Math.max(1, Math.floor(n / 65_536));
-  const luminances: number[] = [];
-  const channelMaxes: number[] = [];
-  const neutralRs: number[] = [], neutralGs: number[] = [], neutralBs: number[] = [];
   const bPix = new Float64Array(3);
 
-  for (let i = 0; i < n; i += stride) {
+  const subject = measureToneQuantiles(width, height, stride, subjectQuantiles, (i, values) => {
     const p = i * 4;
     const coverage = subjectAlpha ? subjectAlpha[i]! : rgba[p + 3]!;
-    if (coverage < 220) continue;
+    if (coverage < 220) return false;
     if (sweep) {
       const y = Math.floor(i / width), x = i - y * width;
       const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
@@ -161,7 +172,7 @@ export function measureProductToneSample(input: {
         const rRatio = rgba[p]! / Math.max(1, bPix[0]!);
         const gRatio = rgba[p + 1]! / Math.max(1, bPix[1]!);
         const bRatio = rgba[p + 2]! / Math.max(1, bPix[2]!);
-        if (Math.max(rRatio, gRatio, bRatio) - Math.min(rRatio, gRatio, bRatio) <= 0.055) continue;
+        if (Math.max(rRatio, gRatio, bRatio) - Math.min(rRatio, gRatio, bRatio) <= 0.055) return false;
       }
     }
     const rL = SRGB8_TO_LINEAR[rgba[p]!]!;
@@ -169,17 +180,16 @@ export function measureProductToneSample(input: {
     const bL = SRGB8_TO_LINEAR[rgba[p + 2]!]!;
     const yL = linearLuma709(rL, gL, bL);
     const maxL = Math.max(rL, gL, bL), minL = Math.min(rL, gL, bL);
-    channelMaxes.push(maxL);
-    if (yL > 0.005 && yL < 0.96) luminances.push(yL);
-    if (yL >= 0.06 && yL <= 0.88 && maxL - minL <= 0.12 * Math.max(0.05, maxL)) {
-      const avg = (rL + gL + bL) / 3;
-      if (avg > 1e-4) {
-        neutralRs.push(rL / avg);
-        neutralGs.push(gL / avg);
-        neutralBs.push(bL / avg);
-      }
-    }
-  }
+    values[0] = yL > 0.005 && yL < 0.96 ? yL : NaN;
+    values[1] = maxL;
+    const avg = (rL + gL + bL) / 3;
+    const admitsNeutral = yL >= 0.06 && yL <= 0.88 && maxL - minL <= 0.12 * Math.max(0.05, maxL) && avg > 1e-4;
+    values[2] = admitsNeutral ? rL / avg : NaN;
+    values[3] = admitsNeutral ? gL / avg : NaN;
+    values[4] = admitsNeutral ? bL / avg : NaN;
+    return true;
+  });
+  input.onSampling?.('subject', subject.pass);
 
   let neutralPoint: [number, number, number] = [1, 1, 1];
   let neutralSource: ProductToneSample['neutralSource'] = 'identity';
@@ -189,15 +199,16 @@ export function measureProductToneSample(input: {
   if (sweep) {
     const swN = sweep.width * sweep.height;
     const swStride = Math.max(1, Math.floor(swN / 16_384));
-    const bgR: number[] = [], bgG: number[] = [], bgB: number[] = [];
-    for (let wi = 0; wi < swN; wi += swStride) {
-      if (!sweep.cleanSweep[wi]) continue;
+    const backdrop = measureToneQuantiles(sweep.width, sweep.height, swStride, backdropQuantiles, (wi, values) => {
+      if (!sweep.cleanSweep[wi]) return false;
       const wy = Math.floor(wi / sweep.width), wx = wi - wy * sweep.width;
       sampleStudioSweepAt(sweep, wx, wy, bPix);
-      bgR.push(bPix[0]!); bgG.push(bPix[1]!); bgB.push(bPix[2]!);
-    }
-    if (bgR.length >= 32) {
-      const mR = median(bgR), mG = median(bgG), mB = median(bgB);
+      values.set(bPix);
+      return true;
+    });
+    input.onSampling?.('backdrop', backdrop.pass);
+    const [mR, mG, mB] = backdrop.values;
+    if (mR != null && mG != null && mB != null) {
       const minCh = Math.min(mR, mG, mB), maxCh = Math.max(mR, mG, mB);
       clippedBackdrop = minCh >= 252;
       // Unclipped pale sweeps carry the studio illuminant directly; pure >=252 digital sweeps clip cast info.
@@ -212,8 +223,8 @@ export function measureProductToneSample(input: {
     }
   }
 
-  const subjectNeutralPoint = neutralRs.length >= 48
-    ? normalizeMeanOne([median(neutralRs), median(neutralGs), median(neutralBs)])
+  const subjectNeutralPoint = subject.values[2] != null
+    ? normalizeMeanOne([subject.values[2], subject.values[3]!, subject.values[4]!])
     : null;
   if (neutralSource === 'identity' && subjectNeutralPoint) {
     // A copy, not the same array: method proofs hash this sample and canonical JSON refuses a shared reference.
@@ -221,18 +232,19 @@ export function measureProductToneSample(input: {
     neutralSource = 'subject-neutral';
   }
 
-  channelMaxes.sort((a, b) => a - b);
+  const sampledPixels = subject.counts[1]!;
+  const covered = sampledPixels * (subject.pass === 'legacy' ? stride : n / subject.visited);
   return {
     id,
-    subjectLuminance: luminances.length >= 32 ? median(luminances) : null,
+    subjectLuminance: subject.values[0] ?? null,
     neutralPoint,
     neutralSource,
     subjectNeutralPoint,
-    subjectMeasured: includeInSetMedian && Boolean(subjectAlpha || sweep || channelMaxes.length * stride < n * 0.98),
+    subjectMeasured: includeInSetMedian && Boolean(subjectAlpha || sweep || covered < n * 0.98),
     backdropRgb,
     clippedBackdrop,
-    p99ChannelLinear: channelMaxes.length > 0 ? percentileSorted(channelMaxes, 0.99) : 0,
-    sampledPixels: channelMaxes.length,
+    p99ChannelLinear: subject.values[1] ?? 0,
+    sampledPixels,
     includeInSetMedian,
   };
 }
