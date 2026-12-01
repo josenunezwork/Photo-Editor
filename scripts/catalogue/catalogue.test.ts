@@ -11,6 +11,15 @@ const listings = (count: number) => parseListings({ listings: Array.from({ lengt
   arbitraryMetadata: { keep: true }, images: [{ path: `inputs/${i}.png` }, { path: `inputs/${i}-b.png` }] })) });
 
 describe('closed shop presentation', () => {
+  it('requires an approved role and view and a valid line on the per-size framing path', () => {
+    const baseline = { fraction: 0.9, role: 'product', view: 'front' };
+    const optIn = { ...exampleSpec, framing: { ...exampleSpec.framing, baseline } };
+    const stages = { separation: 'editor', tone: 'none' };
+    expect(parseSpec({ ...optIn, stages }).framing.baseline).toEqual(baseline);
+    expect(() => parseSpec(optIn)).toThrow('requires editor separation');
+    expect(() => parseSpec({ ...optIn, stages, framing: { ...optIn.framing, baseline: { fraction: 0.9, role: 'product' } } })).toThrow('baseline.view');
+    expect(() => parseSpec({ ...optIn, stages, framing: { ...optIn.framing, baseline: { ...baseline, fraction: 0 } } })).toThrow('baseline.fraction');
+  });
   it('admits explicit supported policy and rejects misspellings with field paths', () => {
     expect(parseSpec(exampleSpec).stages).toEqual({ separation: 'marketplace-cpu', tone: 'none' });
     expect(() => parseSpec({ ...exampleSpec, backgroud: '#ffffff' })).toThrow('spec.backgroud');

@@ -1,16 +1,17 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { hash } from './identity';
 import type { Manifest } from './report';
 
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json')) {
-  return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', fixtures,
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures) {
+  return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout: 55_000, maxBuffer: 2 * 1024 ** 2 });
 }
 
@@ -137,3 +138,37 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
   expect(tonePlan.groups['sku:sku-005']?.referenceCount).toBe(2);
   expect(tonePlan.adjustments[sku6.imageId]?.exposureEv).toBe(0);
 }, 45_000);
+
+it('applies the approved baseline only to matching listing roles and views and reports a clamped size', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-baseline-'));
+  try {
+    const out = join(base, 'out'), spec = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    const width = 240, height = 200, data = new Uint8Array(width * height * 4);
+    for (let y = 70; y < 120; y++) for (let x = 20; x < 220; x++) data.set([80, 100, 120, 255], (y * width + x) * 4);
+    await writeFile(join(base, 'product.png'), encodeRgba8Png({ width, height, data }));
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images: [
+      { id: 'front', path: 'product.png', role: 'product', view: 'front' },
+      { id: 'floating', path: 'product.png', role: 'product', view: 'floating' },
+      { id: 'detail', path: 'product.png', role: 'detail', view: 'front' },
+    ] }] }));
+    await writeFile(spec, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95,
+      sizes: [{ name: 'shop', width: 240, height: 200 }], framing: { rule: 'centre', margin: 0.1,
+        baseline: { fraction: 0.92, role: 'product', view: 'front' } },
+      mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: [], stages: { separation: 'editor', tone: 'none' },
+    }));
+    await cli(out, [], spec, listings, base);
+    const { rows } = await read(out);
+    const front = rows.find(row => row.image.id === 'front')!;
+    const floating = rows.find(row => row.image.id === 'floating')!;
+    const detail = rows.find(row => row.image.id === 'detail')!;
+    expect(front.outputs[0]?.evidence).toMatchObject({ baseline: { status: 'clamped', requested: 0.92, actual: 0.9, sourceContactY: 120 },
+      qualification: { verdict: 'pass' } });
+    expect(front.exceptions).toContainEqual(expect.objectContaining({ stage: 'framing', reason: 'baseline-clamped', blocking: false }));
+    expect(floating.outputs[0]?.evidence).not.toHaveProperty('baseline');
+    expect(detail.outputs[0]?.evidence).not.toHaveProperty('baseline');
+    expect(floating.outputs[0]?.sha256).toBe(detail.outputs[0]?.sha256);
+    expect(front.outputs[0]?.sha256).not.toBe(floating.outputs[0]?.sha256);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000);

@@ -73,6 +73,51 @@ function clippedProduct() {
 }
 
 describe('local frozen method execution', () => {
+  it('aligns a wide product to its approved baseline without changing the scale or source', async () => {
+    const method = await whiteMethod();
+    const source = product(200, 100);
+    const before = source.rgba.slice();
+    const centre = await runLocalMethod(method, source);
+    const aligned = await runLocalMethod(method, source, {}, undefined, { baseline: 0.85 });
+    expect(centre.status).toBe('checks-passed');
+    expect(aligned).toMatchObject({ status: 'checks-passed', candidate: { transform: { mode: 'groundline', placedBox: { bottom: 102 } } },
+      receipt: { baseline: { status: 'aligned', requested: 0.85, actual: 0.85 } } });
+    if (centre.status !== 'checks-passed' || aligned.status !== 'checks-passed') throw new Error(aligned.receipt.failures.join(', '));
+    expect(aligned.candidate.transform.scale).toBe(centre.candidate.transform.scale);
+    expect(aligned.candidate.transform.placedBox.top).toBeGreaterThanOrEqual(12);
+    expect(aligned.candidate.mask).toEqual(centre.candidate.mask);
+    expect(aligned.receipt.checks.find(check => check.metric === 'source-preservation')?.value).toBe(0);
+    expect(source.rgba).toEqual(before);
+  });
+
+  it('replays the approved position at full size and preserves the product interior at both sizes', async () => {
+    const method = await whiteMethod();
+    Object.assign(method.artifact.targetProfile, { width: 720, height: 720, shadow: 'remove' });
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const source = product(1440, 640);
+    const options = { baseline: 0.89 };
+    const review = await runLocalMethod(method, source, {}, undefined, options, 'review');
+    const direct = await runLocalMethod(method, source, {}, undefined, options);
+    if (review.status !== 'review-draft' || direct.status !== 'checks-passed') throw new Error(JSON.stringify([review.receipt.failures, direct.receipt.failures]));
+    expect(review.receipt.baseline).toMatchObject({ status: 'aligned', actual: 0.89, sourceContactY: 512 });
+    const full = await finishLocalMethodReview(review.candidate, review.receipt, method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2], {});
+    if (full.status !== 'checks-passed') throw new Error(full.receipt.failures.join(', '));
+    expect(full.receipt.baseline).toEqual(review.receipt.baseline);
+    expect(full.receipt.outputPixelDigest).toBe(direct.receipt.outputPixelDigest);
+    for (const candidate of [review.candidate, full.candidate]) {
+      const { width, height, rgba } = candidate.preview;
+      const bottom = Math.floor(height * 0.89);
+      for (let y = bottom - 100; y < bottom - 2; y++) {
+        for (let x = 120; x < width - 120; x++) {
+          const offset = (y * width + x) * 4;
+          if (rgba[offset] !== 80 || rgba[offset + 1] !== 100 || rgba[offset + 2] !== 120 || rgba[offset + 3] !== 255) {
+            throw new Error(`Product pixel differs at ${x}, ${y} on ${width} × ${height}.`);
+          }
+        }
+      }
+    }
+  });
+
   it('refuses a source-clipped bag by default and keeps its cut edge flush when opted in', async () => {
     const method = await whiteMethod();
     const source = clippedProduct();
@@ -84,6 +129,9 @@ describe('local frozen method execution', () => {
     const { preview, transform } = result.candidate;
     expect(transform.translateX).toBe(0);
     expect(preview.rgba[(60 * preview.width) * 4]).toBe(80);
+    const optedIn = await runLocalMethod(method, source, {}, undefined, { baseline: 0.85 });
+    expect(optedIn.receipt.baseline).toMatchObject({ status: 'unavailable', reason: 'source-clip' });
+    expect(optedIn.receipt.outputPixelDigest).toBe(result.receipt.outputPixelDigest);
   });
   it('fails anchored position and fill checks even when the preview matches a misplaced, undersized plan', async () => {
     const method = await whiteMethod();

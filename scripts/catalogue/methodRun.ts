@@ -12,6 +12,7 @@ import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/gener
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
+import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
@@ -34,6 +35,8 @@ const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].in
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
+  /** Approved output-height fraction for a run of the same product role and view. */
+  readonly baseline?: number;
   /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
   readonly sources?: readonly string[];
   readonly signal?: AbortSignal;
@@ -449,6 +452,7 @@ async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out
 }
 
 async function resolveMethodInputs(options: MethodRunOptions, input: string) {
+  if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
@@ -494,6 +498,7 @@ export async function planMethodFiles(options: MethodRunOptions) {
   return {
     methodDigest: invocation.methodDigest,
     parameters: invocation.parameters,
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     count: photos.length,
     planned: photos.length - needsCheck,
     written: 0,
@@ -748,6 +753,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(options.sources ? { sources: entries } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
     ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}),
@@ -775,6 +781,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       };
   const makeReceipt = (rows: readonly MethodRunRow[]) => ({
     schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
     written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, rows,
@@ -805,6 +812,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     roleProgram,
     ...(options.captureProgram ? { captureProgram: true } : {}),
     parameters: invocation.parameters,
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
     ...(markSet ? { markSet } : {}),

@@ -3,7 +3,7 @@ import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFram
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
+import { placeLayoutOnGroundline, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { KEEP_SIZE_MIN_FILL } from './methodRecipeTypes';
@@ -83,6 +83,60 @@ export interface LocalMethodFramingOptions {
   readonly sourceBox?: Rect;
   /** Prefer vertically clearing a reserved corner logo (keeping horizontal centring) only when a verified mark was cleared. */
   readonly preferVerticalClearance?: boolean;
+  readonly baseline?: { readonly fraction: number; readonly contactY: number };
+}
+
+export type BaselineEvidence =
+  | { readonly status: 'aligned' | 'clamped'; readonly requested: number; readonly actual: number; readonly sourceContactY: number }
+  | { readonly status: 'unavailable'; readonly requested: number; readonly reason: 'source-clip' | 'contact-uncertain' | 'mark-clearance'; readonly sourceContactY: number | null };
+
+export function validBaselineFraction(value: unknown): value is number {
+  return typeof value === 'number' && value > 0 && value <= 1;
+}
+
+/** Find the lowest level band supported across the admitted product's opaque bottom contour. */
+export function measureProductContactY(matte: Uint8Array, source: Size, box: Rect): number | null {
+  const left = Math.ceil(box.x), right = Math.floor(box.x + box.width);
+  const bottom = Math.floor(box.y + box.height);
+  const depth = Math.max(1, Math.ceil(box.height / 4));
+  const support = new Uint32Array(depth);
+  const firstX = new Int32Array(depth).fill(right), lastX = new Int32Array(depth).fill(left);
+  for (let x = left; x < right; x++) {
+    for (let row = 0; row < depth; row++) {
+      if (matte[(bottom - row - 1) * source.width + x]! < 192) continue;
+      support[row]!++;
+      if (x < firstX[row]!) firstX[row] = x;
+      lastX[row] = x;
+      break;
+    }
+  }
+  // A narrow cable or stand tip can set the full bounds but cannot supply the contact on its own.
+  const width = right - left;
+  const minimumSupport = Math.max(2, Math.ceil(width * 0.15));
+  const minimumFeet = Math.max(4, Math.ceil(width * 0.06));
+  const tolerance = Math.max(1, Math.round(box.height * 0.01));
+  let count = 0, weightedDepth = 0;
+  for (let row = 0; row < depth; row++) {
+    const added = support[row]!;
+    count += added;
+    weightedDepth += row * added;
+    if (row >= tolerance) {
+      const dropped = support[row - tolerance]!;
+      count -= dropped;
+      weightedDepth -= (row - tolerance) * dropped;
+    }
+    if (count >= minimumSupport) return bottom - weightedDepth / count;
+    if (count >= minimumFeet) {
+      let first = right, last = left;
+      for (let i = Math.max(0, row - tolerance + 1); i <= row; i++) {
+        first = Math.min(first, firstX[i]!);
+        last = Math.max(last, lastX[i]!);
+      }
+      // Narrow, separated feet can agree on a plane even when none is wide enough by itself.
+      if (last - first >= width / 2) return bottom - weightedDepth / count;
+    }
+  }
+  return null;
 }
 
 export function markClearanceZone(mark: Rect, canvas: Size) {
@@ -103,6 +157,42 @@ export function overlapsMarkClearance(
   const zone = markClearanceZone(mark, canvas);
   return placedBox.left < zone.right - 1e-6 && placedBox.right > zone.left + 1e-6
     && placedBox.top < zone.bottom - 1e-6 && placedBox.bottom > zone.top + 1e-6;
+}
+
+export function alignApprovedBaseline(
+  original: LayoutTransform, requested: number, contactY: number | null, margin: number, mark?: Rect | null, clipped = false,
+): { readonly transform: LayoutTransform; readonly evidence: BaselineEvidence } {
+  const { canvas, placedBox, scale, translateY } = original;
+  const unavailable = (reason: Extract<BaselineEvidence, { status: 'unavailable' }>['reason']) => ({
+    transform: original, evidence: { status: 'unavailable' as const, requested, reason, sourceContactY: contactY },
+  });
+  const existingMarkOverlap = mark && overlapsMarkClearance(placedBox, mark, canvas);
+  if (clipped || contactY === null) return unavailable(existingMarkOverlap ? 'mark-clearance' : clipped ? 'source-clip' : 'contact-uncertain');
+
+  const contact = scale * contactY + translateY;
+  const desired = requested * canvas.height - contact;
+  const lo = canvas.height * margin - placedBox.top;
+  const hi = canvas.height * (1 - margin) - placedBox.bottom;
+  const clamp = (low: number, high: number) => Math.min(high, Math.max(low, desired));
+  if (lo > hi + 1e-6) return unavailable('contact-uncertain');
+  let offset = clamp(lo, hi);
+  if (mark) {
+    const zone = markClearanceZone(mark, canvas);
+    if (placedBox.left < zone.right - 1e-6 && placedBox.right > zone.left + 1e-6) {
+      const above = Math.min(hi, zone.top - placedBox.bottom);
+      const below = Math.max(lo, zone.bottom - placedBox.top);
+      const before = lo <= above + 1e-6 ? clamp(lo, above) : null;
+      const after = below <= hi + 1e-6 ? clamp(below, hi) : null;
+      if (before === null && after === null) return unavailable('mark-clearance');
+      offset = before !== null && (after === null || Math.abs(before - desired) <= Math.abs(after - desired)) ? before : after!;
+    }
+  }
+  const actualY = contact + (Math.abs(offset) <= 1e-6 ? 0 : offset);
+  return {
+    transform: actualY === contact ? original : placeLayoutOnGroundline(original, contactY, actualY),
+    evidence: { status: Math.abs(actualY - requested * canvas.height) <= 1e-6 ? 'aligned' : 'clamped',
+      requested, actual: actualY / canvas.height, sourceContactY: contactY },
+  };
 }
 
 function fullMarginBand(canvas: Size, margin: number, clipped?: ClippedEdges): Rect {
@@ -235,7 +325,7 @@ function axisPositionError(start: number, end: number, flushStart: boolean, flus
 /** Check the rendered gutters against the method's margins and flush edges without trusting its transform. */
 export function measureLocalMethodPlacement(bounds: Rect, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
   const width = bounds.width / canvas.width, height = bounds.height / canvas.height;
-  if (!options?.reservedMark && options?.whenTooSmall !== 'keep-size') {
+  if (!options?.baseline && !options?.reservedMark && options?.whenTooSmall !== 'keep-size') {
     if (!clipped) return {
       positionError: Math.max(Math.abs((bounds.x + bounds.width / 2) / canvas.width - 0.5), Math.abs((bounds.y + bounds.height / 2) / canvas.height - 0.5)),
       fillError: Math.abs(Math.max(width, height) - (1 - 2 * margin)),
@@ -255,7 +345,10 @@ export function measureLocalMethodPlacement(bounds: Rect, canvas: Size, margin: 
   if (!expected) return { positionError: 1, fillError: 1 };
   const { band, clampedToNative } = expected;
   if (!clipped) {
-    const centerX = (band.x + band.width / 2) / canvas.width, centerY = (band.y + band.height / 2) / canvas.height;
+    const baseline = options?.baseline;
+    const placed = baseline ? alignApprovedBaseline(expected.transform, baseline.fraction, baseline.contactY, margin, options?.reservedMark).transform.placedBox : null;
+    const centerX = (band.x + band.width / 2) / canvas.width;
+    const centerY = (placed ? (placed.top + placed.bottom) / 2 : band.y + band.height / 2) / canvas.height;
     const positionError = Math.max(Math.abs((bounds.x + bounds.width / 2) / canvas.width - centerX), Math.abs((bounds.y + bounds.height / 2) / canvas.height - centerY));
     const fillError = clampedToNative
       ? Math.abs(Math.max(width, height) - Math.max(sourceBox.width / canvas.width, sourceBox.height / canvas.height))

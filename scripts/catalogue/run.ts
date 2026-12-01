@@ -199,9 +199,9 @@ function computeMarkBox(
   markSize: { width: number; height: number } | null,
   canvasWidth: number,
   canvasHeight: number,
+  pad = 4,
 ): Rect | null {
   if (!spec.mark || !markSize) return null;
-  const pad = 4;
   const inset = spec.mark.inset;
   const x = spec.mark.anchor.endsWith('right') ? canvasWidth - inset - markSize.width : inset;
   const y = spec.mark.anchor.startsWith('bottom') ? canvasHeight - inset - markSize.height : inset;
@@ -252,6 +252,8 @@ async function processRow(
     markFile = join(work, 'supplied-mark.png');
     await writeFile(markFile, markBytes, { flag: 'wx' });
   }
+  const approved = row.presentationSpec.framing.baseline;
+  const baseline = approved && item.image.role === approved.role && item.image.view === approved.view ? approved.fraction : undefined;
   const context: StageContext = {
     directory: work,
     source: sourceFile,
@@ -270,6 +272,8 @@ async function processRow(
         }, outputs: row.presentationSpec.sizes }
       : null,
     frameContinuation: null,
+    ...(baseline !== undefined ? { baseline, baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
+      [size.name, computeMarkBox(row.presentationSpec, markSize, size.width, size.height, 0)])) } : {}),
   };
   let stage = 'tone';
   const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
@@ -316,6 +320,12 @@ async function processRow(
 
       for (let index = 0; index < rendered.sizes.length; index += 1) {
         const renderedSize = rendered.sizes[index]!;
+        const baseline = renderedSize.baseline;
+        if (baseline && baseline.status !== 'aligned') {
+          const blocked = baseline.status === 'unavailable' && baseline.reason === 'mark-clearance';
+          exception(row, 'framing', `baseline-${baseline.status}`, { size: renderedSize.name, baseline }, blocked);
+          if (blocked) continue;
+        }
         try {
           let finalBytes: Buffer;
           let finalSha256: string;
@@ -373,6 +383,7 @@ async function processRow(
               expectedSize: { width: renderedSize.width, height: renderedSize.height },
               backgroundRgb,
               targetFill,
+              ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
               canvasAlpha: renderedSize.canvasAlpha,
               shadowFootprint: renderedSize.shadowFootprint,
               markBox: computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height),
@@ -401,6 +412,7 @@ async function processRow(
             encoder: encoderInfo,
             evidence: {
               ...(markEvidence ? { mark: markEvidence } : {}),
+              ...(baseline ? { baseline } : {}),
               qualification,
             },
           });
