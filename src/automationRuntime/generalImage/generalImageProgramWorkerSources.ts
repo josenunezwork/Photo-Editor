@@ -4,7 +4,7 @@ import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import type { ScenePart } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { SourceExecutionContext } from '@/lib/automation/generalImage/sources/types';
-import type { GeneralImageWorkerLayerSourceKind } from '@/lib/automation/generalImage/layerSourceProtocol';
+import type { GeneralImageLayerSourceRequest, GeneralImageLayerSourceResult, GeneralImageWorkerLayerSourceKind } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_GRID } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -28,13 +28,23 @@ interface ProgramWorkerSources {
   ) => ReturnType<NonNullable<SourceExecutionContext['runGenerative']>>;
 }
 
+type MarkRemovalCalls = Map<string, Promise<GeneralImageLayerSourceResult>>;
+
 export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorkerPort, input: ProgramWorkerSources): RunSourceFn {
   const run: RunSourceFn = (src, crop, matte, ring, stage, renderSignal = input.signal) =>
     workerSourcesForStage(worker, input, stage, renderSignal)(src, crop, matte, ring);
   const { sceneModel } = input;
-  if (!sceneModel || !worker.runLayerSource || !input.layerSources.includes('donor')) return run;
+  if (!worker.runLayerSource) return run;
   return Object.assign(run, {
-    cacheKey: (src: Parameters<RunSourceFn>[0]) => 'inpaint' in src && src.inpaint === 'donor' ? donorReadCacheKey(sceneModel) : undefined,
+    ...(input.layerSources.includes('remove-mark') ? {
+      forCompetition(signal = input.signal): RunSourceFn {
+        const calls: MarkRemovalCalls = new Map();
+        return (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage, signal, calls)(src, crop, matte, ring);
+      },
+    } : {}),
+    ...(sceneModel && input.layerSources.includes('donor') ? {
+      cacheKey: (src: Parameters<RunSourceFn>[0]) => 'inpaint' in src && src.inpaint === 'donor' ? donorReadCacheKey(sceneModel) : undefined,
+    } : {}),
   });
 }
 
@@ -112,6 +122,7 @@ function workerSourcesForStage(
   input: ProgramWorkerSources,
   stage: Parameters<RunSourceFn>[4],
   signal: AbortSignal,
+  markRemovalCalls?: MarkRemovalCalls,
 ): RunSourceFn {
   const { source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, upscale, dispatchGenerativeSource } = input;
   const resolveAssetForSource = (assetId: string) => {
@@ -178,7 +189,7 @@ function workerSourcesForStage(
     };
   };
   const decodeWorkerCrop = (
-    result: import('@/lib/automation/generalImage/layerSourceProtocol').GeneralImageLayerSourceResult,
+    result: GeneralImageLayerSourceResult,
     roi: Readonly<{ x: number; y: number; width: number; height: number }>,
     padded?: Readonly<{ width: number; height: number; offX: number; offY: number }>,
   ): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
@@ -231,19 +242,48 @@ function workerSourcesForStage(
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:remove-mark', 'Could not encode mark-removal crop.');
-        const res = await worker.runLayerSource!(
-          {
-            version: GENERAL_IMAGE_PROTOCOL,
-            taskId: taskId,
-            kind: 'remove-mark',
-            crop: encodedCrop,
-            alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
-            inpaintQualified: req.inpaintQualified !== false && activeWorkerLayerSources.has('lama'),
-            ventGuard: req.ventGuard === true,
-          },
-          signal,
-        );
-        return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        const request = {
+          version: GENERAL_IMAGE_PROTOCOL,
+          taskId,
+          kind: 'remove-mark',
+          crop: encodedCrop,
+          alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
+          inpaintQualified: req.inpaintQualified !== false && activeWorkerLayerSources.has('lama'),
+          ventGuard: req.ventGuard === true,
+        } satisfies GeneralImageLayerSourceRequest;
+        const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
+        const decode = (result: GeneralImageLayerSourceResult) => decodeWorkerCrop(result, req.rgbCrop.roi, padded);
+        const dispatch = () => worker.runLayerSource!(request, signal);
+        if (!markRemovalCalls) return decode(await dispatch());
+
+        signal.throwIfAborted();
+        // The packed bytes bind the effective write matte, context and solver options. Detail transfer runs after this call.
+        const key = JSON.stringify(request);
+        const existing = markRemovalCalls.get(key);
+        if (existing) {
+          try {
+            const result = await existing;
+            signal.throwIfAborted();
+            return decode(result);
+          } catch (error) {
+            signal.throwIfAborted();
+            // A worker refusal can represent an execution failure. Give this proposal its own attempt.
+            if (!(error instanceof SourceUnavailableError)) throw error;
+          }
+        }
+        const pending = dispatch().then(result => result.kind === 'pixels'
+          ? { ...result, pixels: { ...result.pixels } }
+          : result);
+        markRemovalCalls.set(key, pending);
+        try {
+          const result = await pending;
+          signal.throwIfAborted();
+          return decode(result);
+        } catch (error) {
+          if (signal.aborted) markRemovalCalls.clear();
+          if (markRemovalCalls.get(key) === pending) markRemovalCalls.delete(key);
+          throw error;
+        }
       }
     : undefined;
   const dispatchWorkerDonorInpaint = worker.runLayerSource && activeWorkerLayerSources.has('donor')
