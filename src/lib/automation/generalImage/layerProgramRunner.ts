@@ -116,6 +116,8 @@ export interface RetainedProgramPatchLayer {
 export interface RetainedProgramAdjustmentLayer {
   readonly section: 'pre' | 'post';
   readonly layerId: string;
+  readonly id?: string;
+  readonly curveSampling?: 'editor';
   readonly name: string;
   readonly node: AdjustmentNodeValue;
   readonly roi: PixelRect;
@@ -162,6 +164,8 @@ export interface LayerProgramRunnerDeps {
   readonly resolveMatte: ResolveMatteFn;
   /** Plug-in pixel producer (`L1` production implementation or test double). */
   readonly runSource: RunSourceFn;
+  /** Reads the single captured reference only when a plan asks to match its lighting. */
+  readonly readToneReference?: () => Raster | null;
   readonly requireGenerativeProtection?: boolean;
   readonly goal?: string;
   readonly recolorGoal?: (layerId: string) => string | undefined;
@@ -963,6 +967,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
 
       const generative = isGenerativePatch(layer);
+      const referenceTone = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look';
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
       const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
@@ -1029,7 +1034,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
-      const effectiveMatte = (generative || measuredCollar || markTarget || recolor || layer.kind === 'adjust') && writeLimit
+      const effectiveMatte = (referenceTone || generative || measuredCollar || markTarget || recolor || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
@@ -1097,7 +1102,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      const cached = cache.get(parentDigest, layerHash);
+      // Reference pixels belong to this task, outside the program's source digest.
+      const cached = referenceTone ? null : cache.get(parentDigest, layerHash);
       if (cached) {
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
@@ -1158,6 +1164,40 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       } else if (layer.kind === 'adjust') {
         next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
+      } else if (referenceTone) {
+        if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
+          throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referenceToneUnavailable);
+        }
+        const reference = input.readToneReference?.();
+        if (!reference) throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referencePhotoRequired);
+        const { planReferenceLookMatch } = await import('./referenceLookMatch');
+        if (isStale()) return false;
+        const tones = effectiveMatte.reliable ? planReferenceLookMatch(current, reference) : [];
+        if (tones.length === 0) throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referenceToneUnavailable);
+        const protect = layer.protect && exactMatteScope(layer.protect, sectionAtlas, true);
+        const { roi } = effectiveMatte;
+        const allowed = protect
+          ? limitWriteAlpha(effectiveMatte.alpha, protect(matteGrid, roi, current))
+          : effectiveMatte.alpha;
+        const size = { width: current.width, height: current.height };
+        next = current;
+        for (const [index, tone] of tones.entries()) {
+          const alpha = limitWriteAlpha(projectWriteScope(tone.mask, tone.size, size, roi), allowed);
+          if (!alpha.some(Boolean)) continue;
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, input.catalogueRevision, 'editor');
+          const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
+          retainedAdjustments.push(Object.freeze({
+            section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
+            curveSampling: 'editor',
+            nativeWriteLimit: (nativeRoi: PixelRect, output: Size) => {
+              let limit = projectWriteScope(mask, size, output, nativeRoi);
+              if (nativeWriteLimit) limit = limitWriteAlpha(limit, nativeWriteLimit(nativeRoi, output));
+              if (protect) limit = limitWriteAlpha(limit, protect('native-roi', nativeRoi, output));
+              return limit;
+            },
+          }));
+        }
+        changedPixels = countChangedPixels(current, next, roi);
       } else {
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
         let composited: CompositedLayerSource;
@@ -1207,7 +1247,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
+      if (!referenceTone) {
+        cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
+      }
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({
         section,

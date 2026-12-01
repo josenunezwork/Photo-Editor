@@ -1324,6 +1324,7 @@ export function createGeneralImageTaskController(
         stopForDeadline(view.taskId!);
         return;
       }
+      const attached = references.map(detachAsset);
       let scopedInput: GeneralImageTaskInput | null = null;
       if (area) {
         const { capture } = area;
@@ -1339,17 +1340,17 @@ export function createGeneralImageTaskController(
           || capture.canonicalRegion.editablePixels >= capture.canonicalRegion.alpha8.length) return;
         scopedInput = {
           ...input, binding: capture.binding, sourceKey: capture.sourceKey,
-          assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...references],
+          assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...attached],
           areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion,
           canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined, originalReferenceSharing: undefined,
         };
         if ('error' in validateGeneralImageTaskInput(scopedInput)) return;
       }
-      const assets = scopedInput?.assets ?? [...input.assets, ...references];
+      const assets = scopedInput?.assets ?? [...input.assets, ...attached];
       const ids = new Set(assets.map(asset => asset.id));
       const source = sourceAsset(assets)!;
       if (
-        references.some(
+        attached.some(
           asset =>
             asset.role !== 'reference'
             || !isValidAsset(asset)
