@@ -33,6 +33,20 @@ The bank has 160 cases from 12 original photographs. Each of the four edit famil
 
 `manifest.json` records schema and grid sizes. Each row identifies the source and split, original-byte SHA-256, source size, crop origin, seed, planted parameters, packet SHA-256 and truth self-score. `layout` maps field names to `[byte offset, byte length]` in the case `.bin`. Rasters are tightly packed row-major RGBA8 on the crop grid. `asset`, when present, uses the artwork grid. Optional fields include `foreground`, `plate`, `cleanForeground`, `shadowedPlate` and `studio`. Masks are one byte per crop pixel. `authorized` bounds permitted edits, `inside` defines the quality region, and `protected` marks a product or boundary witness. `subject` stores fractional coverage quantized to 8 bits. `floor`, `halo`, `shadow` and `grain` identify route scopes or metric regions. The ground-composite diagnostic treats subject coverage of at least 128 as protected. Studio shadow excludes any nonzero subject coverage from the authorized floor.
 
+### Perspective insertion
+
+Generate the 80-case extension from the same photo registry. It has 20 additions and 20 replacements in each development split. Every case places an authored four-edge plane over a native-pixel crop. The generator projects supplied artwork into that plane and uses a Gaussian estimate of local light and fine texture from the photographed substrate. The original photographs provide the substrate. The authored plane supplies the geometry reference.
+
+```sh
+"$PYTHON" scripts/engine-eval/insertionBlendTruthBank.py --perspective --out "$OUT/perspective"
+npx --no-install vite-node --script scripts/engine-eval/rehearseInsertionBlend.ts \
+  "$OUT/perspective" "$OUT/perspective-candidate.json"
+```
+
+Use the same manifest and replay driver on both engine revisions. The engine receives the rasterized panel matte and artwork. The scorer uses the authored corners and RGB reference. Replacement adds a separately planted old graphic, exposes its support as `oldMark` and runs the local `match-ring` fill before inserting the replacement asset. Its score includes both marks and reports error on old-only pixels.
+
+Replay runs a 213 × 171 preview, publishes the retained steps onto the original 320 × 256 native grid, then executes the program cold on that native grid. Corner error uses the actual fitted placement, expressed in native pixels in both renders. The driver confirms that the measured perspective placement reproduces the asset source output before counting it. It also counts raw changes outside the matte, on its protected neighbour and on blank pixels within the matte. Append `--inspect <case-id>` to export the source, truth, preview and both native renders as PNGs beside the receipt. Marketplace JPEG qualification uses the catalogue encoder and mark-product check separately.
+
 ## Metrics
 
 The generator self-scores each truth against its source and target. The rehearsal scores the preview and retained publication separately. Missing or empty measurement regions produce `null` in the receipt.
