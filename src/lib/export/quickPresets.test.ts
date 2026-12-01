@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale, saveLastExportPreset, saveQuickExportPreset } from './quickPresets';
+import { loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale, saveLastExportPreset, saveQuickExportPreset } from './quickPresets';
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); vi.restoreAllMocks(); });
 describe('quick export presets', () => {
@@ -17,6 +17,30 @@ describe('quick export presets', () => {
     expect(loadLastExportPreset()).toBeNull();
     saveLastExportPreset(edited);
     expect(loadLastExportPreset()).toEqual(edited);
+  });
+  it('persists reusable settings and remembers authored values only for the exporting document', () => {
+    const settings = { ...QUICK_EXPORT_PRESETS[2]!, metadataPolicy: 'keep' as const };
+    const owner = { documentId: 'photo-a', replacementEpoch: 7 };
+    const values = { author: 'Current author', copyright: 'Current rights', description: 'Current description' };
+
+    expect(saveLastExportPreset(settings, { ...owner, values })).toBe(true);
+    expect(JSON.parse(localStorage.getItem('gimpshop:export-last-used:v1')!)).toEqual(settings);
+    expect(loadLastExportMetadata(owner)).toEqual(values);
+    expect(loadLastExportMetadata({ ...owner, documentId: 'photo-b' })).toBeUndefined();
+    expect(loadLastExportMetadata({ ...owner, replacementEpoch: 8 })).toBeUndefined();
+
+    expect(saveLastExportPreset(settings)).toBe(true);
+    expect(loadLastExportMetadata(owner)).toBeUndefined();
+  });
+  it('keeps legacy named preset settings without reading or resaving authored values', () => {
+    const settings = { ...QUICK_EXPORT_PRESETS[0]!, quality: .73 };
+    const legacy = { ...settings, metadata: { author: 'Previous author' } };
+    const key = 'gimpshop:export-quick-presets:v1';
+    localStorage.setItem(key, JSON.stringify([legacy]));
+
+    expect(loadQuickExportPresets()[0]).toEqual(settings);
+    expect(saveQuickExportPreset(legacy)).toBe(true);
+    expect(JSON.parse(localStorage.getItem(key)!)[0]).toEqual(settings);
   });
   it('ignores corrupt storage and refuses unbounded dimensions', () => {
     localStorage.setItem('gimpshop:export-quick-presets:v1', '{');

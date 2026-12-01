@@ -388,6 +388,28 @@ describe('ExportDialog', () => {
     background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 1_200 },
   };
 
+  it('loads legacy Last used settings without admitting another photo’s authored metadata', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({
+      ...rememberedJpeg, sourceName: 'Campaign', metadataPolicy: 'keep',
+      metadata: { author: 'Previous author', copyright: 'Previous rights', description: 'Previous description' },
+    }));
+    try {
+      const { onSubmit } = renderExportDialog({ initialFormat: 'jpeg' });
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toHaveProperty('value', 'keep');
+      await user.click(screen.getByRole('button', { name: /^Metadata/u }));
+      expect(screen.getByRole('textbox', { name: 'Author' })).toHaveProperty('value', '');
+      expect(screen.getByRole('textbox', { name: 'Copyright' })).toHaveProperty('value', '');
+      expect(screen.getByRole('textbox', { name: 'Description' })).toHaveProperty('value', '');
+
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([{ format: 'jpeg', metadata: undefined }]);
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
   it.each([
     { dismissal: 'Cancel', button: 'Cancel' },
     { dismissal: 'Close', button: EXPORT_IMAGE_COPY.close },
@@ -1604,6 +1626,21 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
 
 
 describe('ExportDialog exact source and visit ownership', () => {
+  it('drops authored fields when refreshing to a replacement with the same name and ID', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog();
+    await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
+    const author = screen.getByRole('textbox', { name: 'Author' });
+    await user.type(author, 'Previous author');
+    const source = useEditorStore.getState().document!;
+    act(() => useEditorStore.getState().setDocument({ ...source }));
+    await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
+
+    expect(author).toHaveProperty('value', '');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([{ metadata: undefined }]);
+  });
+
   it('retires an away-and-back source until explicit refresh while preserving settings', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn<ExportDialogProps['onSubmit']>(async () => undefined);
