@@ -2457,16 +2457,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       closeInFlightRef.current = true;
       try {
+        let copyVisit: { returnTabId: string; epoch: number } | undefined;
         let closeChoice = await confirmCloseDocumentTab(closingTab, undefined, storagePressure);
         while (closeChoice.action === 'save-copy') {
           const copy = closeChoice;
-          if (activeDocumentTabIdRef.current !== tabId) await switchDocumentTab(tabId);
+          const beforeCopyTabId = activeDocumentTabIdRef.current;
+          if (beforeCopyTabId !== tabId) await switchDocumentTab(tabId);
           const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
           if (!currentTab || activeDocumentTabIdRef.current !== tabId
             || useEditorStore.getState().document !== copy.document) {
             outcome = { disposition: 'refused', code: 'changed', reason: CLOSE_DOCUMENT_DIALOG_COPY.copyChanged };
             showToast(outcome.reason!, 'info');
             return;
+          }
+          if (beforeCopyTabId !== tabId) {
+            copyVisit = { returnTabId: beforeCopyTabId, epoch: useEditorStore.getState().documentReplacementEpoch };
           }
           let feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyFailed as string;
           await saveProject(projectDownloadName(copy.document), undefined,
@@ -2481,6 +2486,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           closeChoice = await confirmCloseDocumentTab(latestTab, feedback, storagePressure);
         }
         if (closeChoice.action === 'cancel') {
+          // Only unwind the visit made for the copy. A later switch back to the
+          // same tab is a different visit and owns its own foreground choice.
+          if (copyVisit && activeDocumentTabIdRef.current === tabId
+            && useEditorStore.getState().documentReplacementEpoch === copyVisit.epoch) {
+            await switchDocumentTab(copyVisit.returnTabId);
+            if (activeDocumentTabIdRef.current !== copyVisit.returnTabId) {
+              outcome = { disposition: 'refused', code: 'failure', reason: IO_COPY.switchTab };
+              return;
+            }
+          }
           outcome = { disposition: 'cancelled', code: 'none' };
           return;
         }
