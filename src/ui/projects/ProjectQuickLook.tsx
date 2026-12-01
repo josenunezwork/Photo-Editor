@@ -119,7 +119,9 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
         event.preventDefault();
         event.stopPropagation();
         onNavigate(event.key);
-      } else if (event.key === ' ' && event.target !== beforeToggle.current) {
+      } else if (event.key === ' ') {
+        // Leave Space activation to the focused button before preventing the default.
+        if (event.target instanceof Element && event.target.closest('button, [role="button"]')) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();

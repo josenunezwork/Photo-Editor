@@ -1217,7 +1217,8 @@ describe('photo manager grid', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(target, { key: ' ' });
     expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: ' ' });
+    expect(screen.getByRole('button', { name: PROJECT_GRID_COPY.cancel })).toBe(document.activeElement);
+    await userEvent.keyboard('[Space]');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
