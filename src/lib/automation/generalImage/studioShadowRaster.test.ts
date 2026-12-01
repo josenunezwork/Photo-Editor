@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest';
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { parseLayerProgram } from './layerProgramContract';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import type { PartAtlas, PixelRect, Raster } from './layerProgramTypes';
+import { runSource } from './sources';
+
+const programFixture = {
+  programId: 'studio-shadow',
+  sourceSha256: 'a'.repeat(64),
+  steerEpoch: 0,
+  pre: [{
+    id: 'shadow', kind: 'patch', where: { part: 'backdrop' }, protect: { part: 'neighbour' },
+    source: { op: 'studio-shadow', params: { light: 'top-front', strength: 0.5 } }, detail: 'none',
+  }],
+  reframe: null,
+  post: [],
+  intent: [],
+  queries: [],
+  attempts: [],
+};
+
+function studio(width: number, height: number, product = true) {
+  const raster: Raster = { width, height, data: new Uint8Array(width * height * 4).fill(250) };
+  const parts: Record<string, Uint8Array> = {
+    product: new Uint8Array(width * height), backdrop: new Uint8Array(width * height).fill(255),
+    neighbour: new Uint8Array(width * height),
+  };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const u = x / width;
+      const v = y / height;
+      const interior = u >= 0.2 && u <= 0.8 && v >= 0.2 && v <= 0.56 + u * 0.15;
+      if (product && interior) {
+        parts.product![i] = 255;
+        // Pale hardware at the base is deliberately the same colour as the backdrop.
+        if (v < 0.53 + u * 0.15) raster.data.fill(90, i * 4, i * 4 + 3);
+      }
+      if (u > 0.32 && u < 0.38 && v > 0.62 && v < 0.71) parts.neighbour![i] = 64;
+      raster.data[i * 4 + 3] = 255;
+    }
+  }
+  return { raster, parts };
+}
+type Studio = ReturnType<typeof studio>;
+
+function atlasFor(working: Studio, native: Studio): PartAtlas {
+  return {
+    workingSize: working.raster, nativeSize: native.raster,
+    isReliable: ref => 'part' in ref && ref.part in working.parts,
+    listParts: () => Object.keys(working.parts), listPicks: () => [],
+    getMask(ref, grid, roi) {
+      if (!('part' in ref)) return null;
+      const shot = grid === 'working' ? working : native;
+      const mask = shot.parts[ref.part];
+      if (!mask || !roi) return mask ?? null;
+      return cropMask(mask, shot.raster.width, roi);
+    },
+  };
+}
+
+function cropMask(mask: Uint8Array, stride: number, roi: PixelRect) {
+  const result = new Uint8Array(roi.width * roi.height);
+  for (let y = 0; y < roi.height; y++) {
+    const start = (roi.y + y) * stride + roi.x;
+    result.set(mask.subarray(start, start + roi.width), y * roi.width);
+  }
+  return result;
+}
+
+async function preview(working: Studio, native: Studio, fixture = programFixture, permission?: Uint8Array) {
+  const program = parseLayerProgram(fixture);
+  expect(program).not.toBeNull();
+  return executeLayerProgram({
+    program: program!, atlas: atlasFor(working, native), workingSource: working.raster, target: 'preview',
+    resolveMatte: adaptResolveMatteForRunner(), runSource, cache: createLayerRenderCache(),
+    ...(permission ? { userPermissionMask: { size: native.raster, alpha: permission } } : {}),
+  });
+}
+
+function checkLocks(shot: Studio, after: Raster, permission?: Uint8Array) {
+  const { raster, parts } = shot;
+  let changed = 0;
+  let protectedChanges = 0;
+  for (let i = 0; i < after.data.length; i += 4) {
+    if (after.data[i] === raster.data[i] && after.data[i + 1] === raster.data[i + 1]
+      && after.data[i + 2] === raster.data[i + 2] && after.data[i + 3] === raster.data[i + 3]) continue;
+    if (parts.product![i / 4] === 255 || parts.neighbour![i / 4] || permission?.[i / 4] === 0
+      || after.data[i + 3] !== raster.data[i + 3]) protectedChanges++;
+    changed++;
+  }
+  expect(protectedChanges).toBe(0);
+  expect(changed).toBeGreaterThan(0);
+}
+
+describe('studio shadow planner program', () => {
+  it('composites through fractional product coverage once on both grids', async () => {
+    const shot = studio(101, 107);
+    const soft = 71 * shot.raster.width + 55;
+    const outside = await preview(shot, shot);
+    const outsideRed = outside.raster.data[soft * 4]!;
+    expect(outsideRed).toBeLessThan(250);
+
+    shot.parts.product![soft] = 96;
+    const expected = encodeLinear((96 * SRGB8_TO_LINEAR[250]! + 159 * SRGB8_TO_LINEAR[outsideRed]!) / 255);
+    for (const backdropAlpha of [255, 159]) {
+      shot.parts.backdrop![soft] = backdropAlpha;
+      const draft = await preview(shot, shot);
+      const steps = buildLayerProgramOperationRaster(draft).programSteps!;
+      const kept = renderLayerProgramPublication(shot.raster, steps).after;
+      expect(draft.raster.data[soft * 4]).toBe(expected);
+      expect(kept.data[soft * 4]).toBe(expected);
+      checkLocks(shot, draft.raster);
+      checkLocks(shot, kept);
+    }
+  });
+
+  it('shadows fractional coverage at the traced contour of a foot', async () => {
+    const shot = studio(101, 107);
+    const edge = 68 * shot.raster.width + 55;
+    expect(shot.parts.product![edge]).toBe(255);
+    shot.parts.product![edge] = 160;
+    shot.parts.backdrop![edge] = 95;
+    const draft = await preview(shot, shot);
+    const kept = renderLayerProgramPublication(shot.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+    expect(draft.raster.data[edge * 4]).toBeLessThan(250);
+    expect(kept.data[edge * 4]).toBe(draft.raster.data[edge * 4]);
+    checkLocks(shot, draft.raster);
+    checkLocks(shot, kept);
+  });
+
+  it('uses the newly exposed native backdrop beneath a fully covered working pixel', async () => {
+    const working = studio(100, 100);
+    const native = studio(251, 253);
+    const edge = 173 * native.raster.width + 150;
+    const protectedEdge = edge + 3;
+    const excludedEdge = edge + 6;
+    for (let x = 59; x < 63; x++) working.parts.backdrop![68 * working.raster.width + x] = 0;
+    for (const i of [edge, protectedEdge, excludedEdge]) {
+      native.parts.backdrop![i] = 80;
+      native.parts.product![i] = 175;
+    }
+    native.parts.neighbour![protectedEdge] = 64;
+    const permission = new Uint8Array(native.raster.width * native.raster.height).fill(255);
+    permission[excludedEdge] = 0;
+    const draft = await preview(working, native, programFixture, permission);
+    const kept = renderLayerProgramPublication(native.raster, buildLayerProgramOperationRaster(draft).programSteps!, permission).after;
+    expect(kept.data[edge * 4]).toBeLessThan(250);
+    expect(kept.data[protectedEdge * 4]).toBe(250);
+    expect(kept.data[excludedEdge * 4]).toBe(250);
+    checkLocks(native, kept, permission);
+  });
+
+  it('follows an angled base and preserves product, neighbour, and permitted scope at preview and native Keep', async () => {
+    const working = studio(101, 107);
+    const native = studio(257, 269);
+    const nativeProductDetail = 182 * native.raster.width + 126;
+    const nativeProtectedDetail = 184 * native.raster.width + 130;
+    native.parts.product![nativeProductDetail] = 255;
+    native.parts.neighbour![nativeProtectedDetail] = 80;
+    const permission = new Uint8Array(native.raster.width * native.raster.height).fill(255);
+    for (let i = 0; i < permission.length; i++) {
+      if (i % native.raster.width > native.raster.width * 0.72) permission[i] = 0;
+    }
+    const result = await preview(working, native, programFixture, permission);
+    const step = buildLayerProgramOperationRaster(result).programSteps!;
+    const kept = renderLayerProgramPublication(native.raster, step, permission).after;
+    const previewPermission = new Uint8Array(working.raster.width * working.raster.height)
+      .map((_, i) => i % working.raster.width > working.raster.width * 0.73 ? 0 : 255);
+    checkLocks(working, result.raster, previewPermission);
+    checkLocks(native, kept, permission);
+    expect(kept).toMatchObject({ width: 257, height: 269 });
+    const firstShadowY = (x: number) => {
+      for (let y = 55; y < result.raster.height; y++) {
+        const p = (y * result.raster.width + x) * 4;
+        if (result.raster.data[p]! < working.raster.data[p]!) return y;
+      }
+      return -1;
+    };
+    expect(firstShadowY(29)).toBeGreaterThan(55);
+    expect(firstShadowY(65) - firstShadowY(29)).toBeGreaterThan(3);
+    native.parts.product![nativeProductDetail] = 0;
+    native.parts.neighbour![nativeProtectedDetail] = 0;
+    const unprotected = renderLayerProgramPublication(native.raster, step, permission).after;
+    expect(unprotected.data[nativeProductDetail * 4]).toBeLessThan(kept.data[nativeProductDetail * 4]!);
+    expect(unprotected.data[nativeProtectedDetail * 4]).toBeLessThan(kept.data[nativeProtectedDetail * 4]!);
+  });
+
+  it('refuses a program when the photo has no product base', async () => {
+    const shot = studio(101, 107, false);
+    await expect(preview(shot, shot)).rejects.toMatchObject({ sourceKind: 'op:studio-shadow' });
+  });
+
+  it('resolves the native product mask even when Keep and preview have the same dimensions', async () => {
+    const working = studio(101, 107);
+    const native = studio(101, 107);
+    const detail = 71 * native.raster.width + 55;
+    native.parts.product![detail] = 64;
+    const clear = 72 * native.raster.width + 55;
+    for (const shot of [working, native]) {
+      shot.raster.data.set([251, 247, 249, 0], clear * 4);
+      shot.parts.backdrop![clear] = 80;
+    }
+    const draft = await preview(working, native);
+    expect(draft.raster.data[detail * 4]).toBeLessThan(native.raster.data[detail * 4]!);
+    const kept = renderLayerProgramPublication(native.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+    checkLocks(native, kept);
+    const unweighted = draft.raster.data[detail * 4]!;
+    const expected = encodeLinear((64 * SRGB8_TO_LINEAR[250]! + 191 * SRGB8_TO_LINEAR[unweighted]!) / 255);
+    expect(kept.data[detail * 4]).toBe(expected);
+    expect(kept.data.subarray(clear * 4, clear * 4 + 4)).toEqual(native.raster.data.subarray(clear * 4, clear * 4 + 4));
+    expect(draft.raster.data.subarray(clear * 4, clear * 4 + 4)).toEqual(working.raster.data.subarray(clear * 4, clear * 4 + 4));
+  });
+
+  it('moves the soft drop shadow away from the light while leaving the contact shadow at the base', async () => {
+    const shot = studio(101, 107);
+    const withLight = (light: string) => ({
+      ...programFixture,
+      pre: [{ ...programFixture.pre[0]!, source: { op: 'studio-shadow', params: { light, strength: 0.5 } } }],
+    });
+    const front = await preview(shot, shot);
+    const left = await preview(shot, shot, withLight('front-left'));
+    const right = await preview(shot, shot, withLight('front-right'));
+    const red = (image: Raster, x: number, y: number) => image.data[(y * image.width + x) * 4]!;
+    expect(red(left.raster, 84, 74)).toBeLessThan(red(right.raster, 84, 74));
+    expect(red(left.raster, 64, 71)).toBeLessThan(235);
+    expect(red(right.raster, 64, 71)).toBeLessThan(235);
+    const falloff = Array.from({ length: 16 }, (_, i) => red(front.raster, 64, 74 + i));
+    expect(falloff).toEqual([...falloff].sort((a, b) => a - b));
+    expect(falloff[0]).toBeLessThan(250);
+    expect(falloff.at(-1)).toBe(250);
+  });
+
+  it('refuses a product that leaves no visible floor at its base', async () => {
+    const shot = studio(101, 107);
+    for (let y = 75; y < shot.raster.height; y++) {
+      shot.parts.product!.fill(255, y * shot.raster.width + 21, y * shot.raster.width + 81);
+    }
+    await expect(preview(shot, shot)).rejects.toMatchObject({ sourceKind: 'op:studio-shadow' });
+  });
+
+  it('casts from a pedestal foot while leaving the floor below the raised cabinet and overlaid lettering unchanged', async () => {
+    const shot = studio(150, 150, false);
+    const addPart = (left: number, top: number, right: number, bottom: number) => {
+      for (let y = top; y < bottom; y++) {
+        const row = y * shot.raster.width;
+        shot.parts.product!.fill(255, row + left, row + right);
+        for (let x = left; x < right; x++) shot.raster.data.fill(90, (row + x) * 4, (row + x) * 4 + 3);
+      }
+    };
+    addPart(35, 20, 115, 85);
+    addPart(62, 85, 88, 113);
+    addPart(20, 46, 35, 56);
+    const result = await preview(shot, shot);
+    const red = (x: number, y: number) => result.raster.data[(y * shot.raster.width + x) * 4];
+    expect(red(26, 57)).toBe(250);
+    expect(red(44, 87)).toBe(250);
+    expect(red(75, 114)).toBeLessThan(235);
+  });
+});

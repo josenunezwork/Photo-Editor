@@ -1,17 +1,19 @@
 import type { MarketplaceReportOutput } from '@/lib/marketplace';
 import { summarizeSet } from '@/lib/marketplace';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
+import { isRecord } from '@/lib/guards';
 import type { PlannedImage } from './identity';
 import { canonical, hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import type { PresentationSpec } from './spec';
 
-export type MethodExceptionNextStep = 'smaller-frame' | 'engine-overlay-text' | 'manual-crop' | 'multi-product' | 'unseparable-scene';
+export type MethodExceptionNextStep = 'smaller-frame' | 'engine-overlay-text' | 'manual-crop' | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast';
 
 export interface MethodRunException extends MethodException {
   readonly reason: string;
   readonly failures: readonly string[];
   readonly recommendedNextStep: MethodExceptionNextStep | null;
+  readonly advisory?: true;
 }
 
 export interface MethodExceptionGroup {
@@ -27,7 +29,10 @@ export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextSt
   'manual-crop': 'Review the framing and crop by hand if needed.',
   'multi-product': 'Choose the intended product or use a photo of it on its own.',
   'unseparable-scene': 'Review the product outline or use a clearer photo.',
+  'review-logo-contrast': 'Part of the replacement logo blends into the background. Review it on the finished image.',
 };
+
+export const METHOD_LOGO_VISIBILITY_REASON = 'replacement-logo-low-contrast';
 
 const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
   ['source-enlargement-required', 'smaller-frame'],
@@ -55,17 +60,33 @@ function methodFailureReasons(failures: readonly string[]): string[] {
   });
 }
 
+function replacementLogoException(row: MethodRunRow): MethodRunException | null {
+  if (!isRecord(row.execution) || !isRecord(row.execution.replacementLogoVisibility)) return null;
+  const { lowContrastFraction } = row.execution.replacementLogoVisibility;
+  if (typeof lowContrastFraction !== 'number' || !Number.isFinite(lowContrastFraction)
+    || lowContrastFraction <= 0 || lowContrastFraction > 1) return null;
+  return { photo: row.source, check: METHOD_LOGO_VISIBILITY_REASON, reason: METHOD_LOGO_VISIBILITY_REASON,
+    value: lowContrastFraction, failures: [], recommendedNextStep: 'review-logo-contrast', advisory: true };
+}
+
 export function methodExceptionReport(methodDigest: string, rows: readonly MethodRunRow[]) {
   const exceptions: MethodRunException[] = [];
   const buckets = new Map<string, { recommendedNextStep: MethodExceptionNextStep | null; photos: string[] }>();
   for (const row of rows) {
-    if (row.status !== 'needs-check') continue;
-    const failed = methodExceptionFromReceipt(row.source, row.execution, row.failures);
-    const reasons = methodFailureReasons(row.failures);
-    const reason = reasons.find(token => token && token !== 'source-enlargement-required') ?? reasons[0] ?? failed.check;
-    const recommendedNextStep = STEPS_BY_REASON.get(reason) ?? null;
-    // Early refusals leave every required check unavailable. Show the refusal as the check in that case.
-    exceptions.push({ ...failed, check: failed.value === null ? reason : failed.check, reason, failures: row.failures, recommendedNextStep });
+    let exception: MethodRunException | null;
+    if (row.status === 'needs-check') {
+      const failed = methodExceptionFromReceipt(row.source, row.execution, row.failures);
+      const reasons = methodFailureReasons(row.failures);
+      const reason = reasons.find(token => token && token !== 'source-enlargement-required') ?? reasons[0] ?? failed.check;
+      // Early refusals leave every required check unavailable. Show the refusal as the check in that case.
+      exception = { ...failed, check: failed.value === null ? reason : failed.check, reason,
+        failures: row.failures, recommendedNextStep: STEPS_BY_REASON.get(reason) ?? null };
+    } else {
+      exception = replacementLogoException(row);
+    }
+    if (!exception) continue;
+    exceptions.push(exception);
+    const { reason, recommendedNextStep } = exception;
     const bucket = buckets.get(reason) ?? { recommendedNextStep, photos: [] };
     bucket.photos.push(row.source);
     buckets.set(reason, bucket);

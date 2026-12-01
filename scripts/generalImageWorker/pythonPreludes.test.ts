@@ -220,7 +220,7 @@ describe('host-shipped Python helper preludes', () => {
     expect(generalImageShippedHelperSource(sample)).toBe('def f():\n\n\n\n    s = """keep\n    # inside value\n    """\n\n    return s\n');
   });
 
-  it('packs measured removal with its overlay helper and leaves the flags as caller code', () => {
+  it('admits the shipped measured removal program with its overlay helper', () => {
     const program = measuredMarkRemovalProgram(false, false);
     expect(prepareGeneralImageProgram(program)).toEqual({ program, lineOffset: 0 });
     const [prelude, inpaint, vent] = program.split('\n');

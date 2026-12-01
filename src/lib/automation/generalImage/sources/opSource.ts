@@ -227,6 +227,8 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
       case 'frame':
       case 'straighten':
         throw new SourceUnavailableError(`op:${source.op}`, `${source.op} is a geometry ReframeSpec executed by the program runner, not a pixel patch Source.`);
+      case 'studio-shadow':
+        throw new SourceUnavailableError('op:studio-shadow', 'A studio shadow needs the product matte from the layer program.');
       case 'match-reference-look':
         throw new SourceUnavailableError('op:match-reference-look', 'Reference matching needs the editable adjustment runner.');
     }

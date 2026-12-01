@@ -174,11 +174,9 @@ export function measuredMarkRemovalProgram(inpaintQualified: boolean, ventGuard:
   ].join('\n');
 }
 
-export function donorInpaintProgram(requireVerified: boolean): string {
-  return jointHelperPrelude([], 'donorInpaint.py') + [
-    'def edit(images, context):',
-    `    return _edit_donor(images, context, require_verified=${requireVerified ? 'True' : 'False'})`,
-  ].join('\n');
+// The donor entrypoint shares the packer without adding a planner-callable helper.
+export function packedDonorInpaintSource(): string {
+  return jointHelperPrelude([], 'donorInpaint.py').trimEnd();
 }
 
 /**
@@ -186,7 +184,7 @@ export function donorInpaintProgram(requireVerified: boolean): string {
  * executes under its own `<helper_name>` filename in registry order. Long preludes use packed
  * words to preserve room for the caller within the worker's character limit.
  */
-function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[], entrypoint?: ShippedPythonFile): string {
+function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[], entrypoint?: typeof ENTRYPOINT_SOURCES[number]): string {
   const files: Array<readonly [ShippedPythonFile, string]> = [];
   const seen = new Set<string>();
   for (const name of used) {
@@ -376,12 +374,8 @@ export function generalImageProgramCharacterBudget(previousProgram?: string | nu
 export function prepareGeneralImageProgram(program: string): GeneralImagePreparedProgram | null {
   const used = generalImageReferencedPythonHelpers(program);
   if (used.length === 0) return { program, lineOffset: 0 };
-  // Keep the host-generated measured solver and its overlay helpers in the same packed stream.
-  // Compiler tracebacks keep the source filename and lines, and caller flags run after the solver loads.
-  const measuredRemoval = packedWorkerPythonSource('measuredMarkRemoval.py');
-  const packMeasuredRemoval = program.startsWith(measuredRemoval) && program[measuredRemoval.length] === '\n';
-  const prelude = jointHelperPrelude(used, packMeasuredRemoval ? 'measuredMarkRemoval.py' : undefined);
-  const combined = prelude + (packMeasuredRemoval ? program.slice(measuredRemoval.length + 1) : program);
+  const prelude = jointHelperPrelude(used);
+  const combined = prelude + program;
   return combined.length <= GENERAL_IMAGE_LIMITS.maxProgramCharacters ? { program: combined, lineOffset: 1 } : null;
 }
 

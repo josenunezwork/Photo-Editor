@@ -4,6 +4,14 @@ import { isRecord } from '@/lib/guards';
 import { CatalogueUsageError, type PresentationSpec } from './spec';
 
 export const hash = (value: Uint8Array | string): string => createHash('sha256').update(value).digest('hex');
+
+export function decodedToneCaptureIdentity(source: { width: number; height: number; rgba: Uint8Array }): string {
+  return `${source.width}x${source.height}:${hash(source.rgba)}`;
+}
+
+export function isDecodedToneCaptureIdentity(value: unknown): value is string {
+  return typeof value === 'string' && /^[1-9]\d*x[1-9]\d*:[a-f0-9]{64}$/u.test(value);
+}
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (isRecord(value)) return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';

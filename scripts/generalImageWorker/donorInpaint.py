@@ -375,11 +375,15 @@ def _find_top_shifts(
     return found
 
 
-def _periodic_origins(invalid, mask_indices, ys, xs, dy, dx):
+def _periodic_origins(invalid, mask_indices, ys, xs, dy, dx, excluded):
     """Follow each mask ray to its first original sample, or -1 if the ray is blocked."""
     h, w = invalid.shape
     next_y, next_x = ys + dy, xs + dx
     inside = (next_y >= 0) & (next_y < h) & (next_x >= 0) & (next_x < w)
+    if excluded is not None:
+        # An excluded pixel can be in the write mask but cannot relay a donor ray.
+        use = np.flatnonzero(inside)
+        inside[use] &= ~excluded[next_y[use], next_x[use]]
     links = np.arange(h * w + 1, dtype=np.int32)
     links[:-1][invalid.ravel()] = -1
     links[-1] = -1
@@ -770,8 +774,8 @@ def donor_inpaint(
         applied = False
         if ring_verified or not require_verified:
             mask_indices = ys_m * w + xs_m
-            forward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, dy_p, dx_p)
-            backward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, -dy_p, -dx_p)
+            forward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, dy_p, dx_p, excluded)
+            backward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, -dy_p, -dx_p, excluded)
             verified = ring_verified and _periodic_phase_agrees(rgb_f, invalid_bool, forward, backward, dy_p, dx_p)
             if verified or (not require_verified and np.all((forward >= 0) | (backward >= 0))):
                 # Keep the nearest original seed, preferring the forward ray on equal distances.
@@ -782,7 +786,10 @@ def donor_inpaint(
         if applied:
             donor_crop = target_crop.copy()
             donor_crop[mask_crop] = rgb_f.reshape(-1, 3)[origins]
-            blended_crop = _harmonic_illumination_transfer(target_crop, donor_crop, mask_crop, ring_crop)
+            blended_crop = _harmonic_illumination_transfer(
+                target_crop, donor_crop, mask_crop, ring_crop,
+                boundary_valid=visible[cy0:cy1, cx0:cx1] if clean_taps else None,
+            )
             patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
             output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
             _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1], excluded_crop)

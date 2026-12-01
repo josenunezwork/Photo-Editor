@@ -463,11 +463,15 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     expect(useEditorStore.getState().document?.layers).toEqual(originalDoc.layers);
   });
 
-  it.each([false, true])('adjustments-only Keep with an empty native mask=%s', async emptyAtNative => {
+  it.each([
+    { wholePhoto: false, emptyAtNative: false },
+    { wholePhoto: true, emptyAtNative: false },
+    { wholePhoto: false, emptyAtNative: true },
+  ])('keeps adjustment layers (whole photo=$wholePhoto, empty native mask=$emptyAtNative)', async ({ wholePhoto, emptyAtNative }) => {
     const docW = 320;
     const docH = 240;
     const nativeRgba = makeLargeRgba(docW, docH);
-    const { port, originalDoc, installedRasters, uploadedMasks } = createLargeDocumentHost(docW, docH, nativeRgba);
+    const { port, compositor, originalDoc, installedRasters, uploadedMasks } = createLargeDocumentHost(docW, docH, nativeRgba);
     const signal = new AbortController().signal;
     const capture = (await port.capture(signal))!;
     const workingSource = { width: docW, height: docH, data: decodeGeneralImagePixels(capture.asset)! };
@@ -480,10 +484,11 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
       listPicks: () => [1],
       listParts: () => ['subject'],
     };
+    const roi = wholePhoto ? { x: 0, y: 0, width: docW, height: docH } : { x: 40, y: 40, width: 120, height: 100 };
     const resolveMatte: ResolveMatteFn = () => ({
-      roi: { x: 40, y: 40, width: 120, height: 100 },
-      alpha: new Uint8Array(120 * 100).fill(255),
-      band: new Uint8Array(120 * 100),
+      roi,
+      alpha: new Uint8Array(roi.width * roi.height).fill(255),
+      band: new Uint8Array(roi.width * roi.height),
       reliable: true,
     });
     const program: LayerProgram = {
@@ -522,7 +527,7 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
       } : exec,
       nativeSize: { width: docW, height: docH },
     })!;
-    const kept = await port.publish({
+    const keep = () => port.publish({
       binding: capture.binding,
       pixels: issued.pixels,
       name: 'Warm subject',
@@ -530,6 +535,13 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
       frameKeep: issued.frameKeep,
       signal,
     });
+    if (wholePhoto) {
+      compositor.layerResourceAbsent.mockReturnValueOnce(false);
+      expect((await keep()).status).toBe('stale');
+      expect(useEditorStore.getState().document).toEqual(originalDoc);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    }
+    const kept = await keep();
     if (emptyAtNative) {
       expect(kept.status).toBe('invalid');
       expect(useEditorStore.getState().document).toBe(originalDoc);
@@ -539,13 +551,13 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     }
     expect(kept.status).toBe('published');
     expect(installedRasters.size).toBe(0);
-    expect(uploadedMasks.size).toBe(1);
+    expect(uploadedMasks.size).toBe(wholePhoto ? 0 : 1);
     const doc = useEditorStore.getState().document!;
     expect(doc.layers).toHaveLength(2);
     expect(doc.layers[0]).toMatchObject({ id: 'base', visible: true });
     expect(doc.layers[1]).toMatchObject({
       type: 'adjustment',
-      hasMask: true,
+      hasMask: !wholePhoto,
       effects: [{ type: 'color-temperature', params: { temperature: 0.35, tint: 0.05 } }],
     });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);

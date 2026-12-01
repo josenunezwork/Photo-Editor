@@ -10,6 +10,7 @@ import * as tone from '@/engine/shaders/ops/tone';
 import { numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { readStudioLightField } from './studioLightField';
 import { maskedBlurInputFragmentShader, maskedBlurResolveFragmentShader } from '@/engine/shaders/ops/maskedGaussianBlur';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
@@ -52,6 +53,9 @@ export const sharedPreviewPrograms: readonly ProgramRecipe[] = [
 
 /** Use the executor's kernel sizing and pyramid plan; preparation never allocates pixels. */
 export function programsForNode(node: AdjustmentNode, width: number, height: number): ProgramRecipe[] {
+  if (node.type === 'exposure' && readStudioLightField(node.params.studioLightField)) {
+    return [recipe('studio-light-field', tone.studioLightFieldFragmentShader)];
+  }
   if (node.type === 'color-fill' && node.params.subjectSafeMask === true) {
     return [recipe('masked-color-fill', maskedColorFillFragmentShader())];
   }
