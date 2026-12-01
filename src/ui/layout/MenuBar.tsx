@@ -4119,7 +4119,7 @@ export function MenuBar() {
         suggestions={contextualSuggestions}
         visible={contextualActionBarVisible}
       />
-      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
+      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app" data-editor-menu-bar="true">
         <button
           aria-current={hubOpen ? 'page' : undefined}
           aria-disabled={hubOpen}
