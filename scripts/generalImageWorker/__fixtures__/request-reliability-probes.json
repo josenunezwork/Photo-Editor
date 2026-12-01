@@ -150,5 +150,51 @@
         "changesToShippedTests": false
       }
     }
+  },
+  "isolatedFailureTriage": {
+    "verdictOnOriginalFiveFailures": "LAND",
+    "main": "a1d5643fc50397b98432238f827271b3ddfe7c5a",
+    "original": "1c11874a0f77e9876f0c54ada8a5377c4c22f512",
+    "merged": "17699dd0b93b90d9ee437c7c7dba792ababc9662",
+    "node": "24.20.0",
+    "python": "3.11.12",
+    "command": "npx vitest run <one file> --testTimeout=240000",
+    "native": {
+      "file": "scripts/generalImageWorker/service.layerProgram.process.test.ts",
+      "main": { "passed": 36, "durationSeconds": 149.51, "cpuSeconds": 77.59 },
+      "original": { "passed": 36, "durationSeconds": 185.07, "cpuSeconds": 76.80 },
+      "merged": { "passed": 36, "durationSeconds": 260.60, "cpuSeconds": 77.62 },
+      "formerlyFailingCaseSeconds": [
+        { "case": "whole-photo adjust then generative patch", "main": 18.581, "original": 25.509, "merged": 43.027 },
+        { "case": "patch then adjust", "main": 8.157, "original": 8.663, "merged": 18.228 },
+        { "case": "reframe and post patch", "main": 15.431, "original": 21.926, "merged": 44.493 },
+        { "case": "user-masked reframe", "main": 18.481, "original": 35.897, "merged": 42.594 }
+      ],
+      "classification": "All three former timeout cases completed, including runs above the old 30-second limit with comparable total CPU time. The null capture did not recur. It occurs before that case starts a worker and its precise cause remains unconfirmed."
+    },
+    "packing": {
+      "file": "scripts/generalImageWorker/workerPacking.test.ts",
+      "main": { "passed": 3, "failed": 1, "durationSeconds": 2.65 },
+      "original": { "passed": 3, "failed": 1, "durationSeconds": 2.69 },
+      "merged": { "passed": 3, "failed": 1, "durationSeconds": 2.03 },
+      "removeMarkRemainingCharactersOnAllThree": 1479,
+      "minimumRemainingCharacters": 1500,
+      "engineGuardsPacking": { "passed": 10, "failed": 1, "skipped": 10, "durationSeconds": 7.29 },
+      "classification": "The same packing shortfall reproduces on main under the same Node version."
+    },
+    "catalogue": {
+      "developmentFolder": "smb/lockers-1000",
+      "photos": 10,
+      "savedLook": { "matchingDigests": 30, "total": 30, "durationSeconds": 223.472 },
+      "roleProgram": { "matchingDigests": 30, "total": 30, "durationSeconds": 128.739 },
+      "testsPassed": 4,
+      "durationSeconds": 384.10,
+      "diagnosticTimeoutMsPerParityCase": 600000,
+      "providerCalls": 0,
+      "heldOutPhotosOpened": 0
+    },
+    "typecheck": { "exitCode": 0, "wallSeconds": 21.41 },
+    "typecheckScripts": { "exitCode": 0, "wallSeconds": 42.10 },
+    "trackedConflictMarkersUnderSrcOrScripts": 0
   }
 }
