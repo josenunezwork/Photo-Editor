@@ -230,7 +230,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
       expect(resIds.every(id => ledger.get(id)?.invalidUsageFlag === true && ledger.get(id)?.estimated === true)).toBe(true);
     }
 
-    // 4. OpenAI native 3-image HTTP 500 -> settles at total quote ($0.664305), not $0.75 hold.
+    // A failed native batch with no usage or image settles each reservation at zero.
     {
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-oai-3-500', 2_000_000);
@@ -250,7 +250,8 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
         dispatch: sig => backend.imageEditMany!(req, 3, sig),
       });
       expect(outcomes.every(o => o.kind === 'failed-settled')).toBe(true);
-      expect(ledger.assignmentSnapshot('asg-oai-3-500').settledMicros).toBe(664_305);
+      expect(ledger.assignmentSnapshot('asg-oai-3-500')).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+      expect(resIds.every(id => ledger.get(id)?.usageStatus === 'no-charge-reported')).toBe(true);
     }
 
     // 5. Gemini HTTP 500 with negative usage -> settles at Gemini quote ($0.795456) and flags invalidUsageFlag.
