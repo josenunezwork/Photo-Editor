@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/properties/textMetricEntryModel';
 import { TEXT_SOURCE_GROWTH_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL } from '@/lib/text/textSourceCopy';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
@@ -170,6 +172,78 @@ describe('native point-text source growth', () => {
     const after = useEditorStore.getState().document!;
     expect(after.layers[0]!.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
     expect(after.layers[0]!.text!.content).toBe('Longer label');
+  });
+
+  it.each([90, -90, 31])('commits longer inline text at %i° without moving the draft anchor', degrees => {
+    const { layer, resources, install } = setup();
+    const state = useEditorStore.getState();
+    state.setTextContent(layer.id, { content: 'AV\nAV' });
+    state.rotateLayerByDegrees(layer.id, degrees);
+    const before = useEditorStore.getState().document!;
+    const original = before.layers[0]!;
+    const oldSource = resources.get(layer.id)!.source;
+    const oldHistoryDepth = useEditorStore.getState().history.undoStack.length;
+    const finalContent = 'AVAILABILITY\nDELIVERIES';
+    expect(state.commitTextSplices(layer.id, {
+      documentId: before.id, expectedDocument: before, baseRevision: before.revision,
+      baseContent: 'AV\nAV', splices: [{ start: 0, end: 5, insert: finalContent }], finalContent,
+    })).toBe('committed');
+
+    const after = useEditorStore.getState().document!;
+    const grown = after.layers[0]!;
+    expect(grown.sourceSize.w).toBeGreaterThan(original.sourceSize.w);
+    expect(grown.rotation).toBe(original.rotation);
+    expect(grown.text!.content).toBe(finalContent);
+    const anchorBefore = sourceToDocumentPoint(original, original.text!);
+    const anchorAfter = sourceToDocumentPoint(grown, grown.text!);
+    expect(anchorAfter.x).toBeCloseTo(anchorBefore.x, 10);
+    expect(anchorAfter.y).toBeCloseTo(anchorBefore.y, 10);
+    expect(install).toHaveBeenLastCalledWith(expect.objectContaining({ rotation: original.rotation }),
+      grown.sourceSize.w, grown.sourceSize.h, expect.any(Uint8Array));
+    const grownSource = resources.get(layer.id)!.source;
+    expect(grownSource.width).toBe(grown.sourceSize.w);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(oldHistoryDepth + 1);
+    state.undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(resources.get(layer.id)!.source).toEqual(oldSource);
+    state.redo();
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(resources.get(layer.id)!.source).toEqual(grownSource);
+  });
+
+  it('refuses oversized rotated growth before changing pixels or History', () => {
+    const { layer, bridge, resources, capture, install } = setup();
+    const state = useEditorStore.getState();
+    state.rotateLayerByDegrees(layer.id, 90);
+    state.setResourceBridge({ ...bridge, maxTextureSize: 20 });
+    const before = useEditorStore.getState();
+    const oldSource = resources.get(layer.id);
+    state.setTextContent(layer.id, { content: 'Longer label' });
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(resources.get(layer.id)).toBe(oldSource);
+    expect(capture).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toBe(TEXT_SOURCE_GROWTH_REFUSAL);
+  });
+
+  it('keeps the existing centered source geometry for rotated text', () => {
+    const { layer, install } = setup();
+    const state = useEditorStore.getState();
+    state.rotateLayerByDegrees(layer.id, 90);
+    const before = useEditorStore.getState().document!.layers[0]!;
+    vi.mocked(renderTextToPixels).mockImplementationOnce((_text, width, height) => {
+      const pixels = new Uint8Array(width * height * 4);
+      for (let y = 0; y < 5; y++) pixels.fill(255, y * width * 4, (y * width + 10) * 4);
+      return pixels;
+    });
+    state.centerTextLayer(layer.id, 'horizontal');
+    const centered = useEditorStore.getState().document!.layers[0]!;
+    expect(centered.text!.x).toBe(before.text!.x + 45);
+    expect(centered.sourceSize).toBe(before.sourceSize);
+    expect(centered.size).toBe(before.size);
+    expect(centered.offset).toBe(before.offset);
+    expect(install).not.toHaveBeenCalled();
   });
 
   it('confirms the exact grown publication from a numeric text metric', () => {
