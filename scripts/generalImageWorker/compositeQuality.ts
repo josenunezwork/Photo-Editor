@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX } from '@/lib/automation/generalI
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageInspectionRect, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { deltaE2000Srgb8, encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { squaredDistanceTransform } from './targetBoxes';
 
 interface CompositeFrame {
@@ -13,9 +14,19 @@ interface CompositeFrame {
 }
 
 export interface CompositeQualityFinding extends GeneralImageCollateralPlace {
-  readonly kind: 'base-seam' | 'panel-blotch' | 'person-halo';
+  readonly kind: 'base-seam' | 'panel-blotch' | 'person-halo' | 'shadow-edge' | 'color-cast';
   readonly strength: number;
 }
+
+export interface CompositeInspectionMetrics {
+  readonly kDarkSharpness: number;
+  readonly shadowColorCastDeltaE00: number;
+  readonly reached: number;
+  readonly triggered: number;
+}
+
+export const COMPOSITE_HARD_SHADOW_SHARPNESS_THRESHOLD = 8.0;
+export const COMPOSITE_COLOR_CAST_DELTA_E00_THRESHOLD = 4.5;
 
 interface CompositeInspectionOptions {
   readonly expectAddedContactShadow?: boolean;
@@ -62,7 +73,7 @@ interface FloorSample {
   readonly x: number;
   readonly y: number;
   readonly attenuation: number;
-  readonly abruptDrop: number;
+  readonly clipped: boolean;
 }
 
 /** Follow the source transition below the mask, allowing a few pixels of mask error at the plinth. */
@@ -82,14 +93,17 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
     }
     const pi = floor * width + x;
     if (luma(source, pi) <= cabinet + 32 || people.some(person => person[pi] || person[pi + 6 * width])) continue;
-    let attenuation = 0, abruptDrop = 0;
-    for (let i = 1; i <= 4; i++) attenuation -= delta(frame, pi + i * width) / 4;
-    for (let i = 2; i <= 19 && floor + i + 1 < height; i++) {
-      const p = pi + i * width;
-      if (people.some(person => person[p] || person[p + width]) || Math.abs(luma(source, p + width) - luma(source, p)) > 13) break;
-      abruptDrop = Math.max(abruptDrop, Math.abs(delta(frame, p + width) - delta(frame, p)));
+    let attenuation = 0;
+    for (let i = 1; i <= 4; i++) {
+      attenuation -= delta(frame, pi + i * width) / 4;
     }
-    samples.push({ x, y: floor, attenuation, abruptDrop });
+    // Probe 4-6 px onto the open floor (past any 1-3 px antialiased plinth fringe) for sweep clipping.
+    let clippedCount = 0;
+    for (let i = 4; i <= 6 && floor + i < height; i++) {
+      const off = (pi + i * width) * 4;
+      if (Math.min(source[off]!, source[off + 1]!, source[off + 2]!) >= 254) clippedCount++;
+    }
+    samples.push({ x, y: floor, attenuation, clipped: clippedCount >= 2 });
   }
   return samples;
 }
@@ -122,7 +136,16 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
   if (samples.length < 12) return null;
   const sorted = samples.map(sample => sample.attenuation).sort((a, b) => a - b);
   const reference = sorted[Math.floor(sorted.length * 0.65)]!;
-  const missingShadow = expectAddedContactShadow && reference < 5;
+  const p85 = sorted[Math.floor(sorted.length * 0.85)]!;
+  const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
+  const clippedFraction = samples.filter(sample => sample.clipped).length / samples.length;
+  const darkCount = samples.filter(sample => sample.attenuation >= 0.25).length;
+  // On blown-out pure-white sweeps (>= 254), real photographed contact creases dip softly below 255
+  // (0.5-4 sRGB). Non-clipped floors carry a broader visible shadow (>= 2.0 sRGB at p85).
+  const hasVisibleShadow = clippedFraction >= 0.6
+    ? p95 >= 0.5 && darkCount >= 3
+    : p85 >= 2.0 || reference >= 1.5;
+  const missingShadow = expectAddedContactShadow && !hasVisibleShadow;
   // Work in short spans so a single grout line or pixel does not set the base verdict.
   let found: CompositeQualityFinding | null = null;
   for (let i = 0; i + 5 < samples.length; i++) {
@@ -130,19 +153,180 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
     const left = group[0]!, right = group[5]!;
     if (right.x - left.x > 14 || Math.abs(right.y - left.y) > 19) continue;
     const near = group.reduce((sum, sample) => sum + sample.attenuation, 0) / group.length;
-    const sharp = group.reduce((sum, sample) => sum + sample.abruptDrop, 0) / group.length;
     const gap = reference >= 14 && near < reference * 0.46 ? reference - near : 0;
     const missing = missingShadow && near < 5 ? 5 - Math.max(0, near) : 0;
-    const uneven = Math.max(gap, sharp >= 9 ? sharp : 0);
-    const strength = Math.max(missing, uneven);
+    const strength = Math.max(missing, gap);
     if (strength <= (found?.strength ?? 0)) continue;
     found = {
       kind: 'base-seam', strength,
-      reason: missing > uneven ? 'no visible added contact shadow on the floor below the subject' : 'uneven shadow along the subject’s base',
+      reason: missing > gap ? 'no visible added contact shadow on the floor below the subject' : 'uneven shadow along the subject’s base',
       box: cropBounds(frame.width, frame.height, left.x - 8, Math.min(left.y, right.y) - 7, right.x + 8, Math.max(left.y, right.y) + 23),
     };
   }
   return found;
+}
+
+const GAUSS_1_KERNEL = [0.00443185, 0.05399097, 0.24197072, 0.39894228, 0.24197072, 0.05399097, 0.00443185] as const;
+
+function gaussianLightnessCrop(
+  bytes: Uint8Array,
+  width: number,
+  height: number,
+  rect: GeneralImageInspectionRect,
+  subjectOverlay?: { readonly mask: Uint8Array; readonly bytes: Uint8Array },
+): Float32Array {
+  const { x: rx, y: ry, width: rw, height: rh } = rect;
+  const tmpR = new Float32Array(rw * rh);
+  const tmpG = new Float32Array(rw * rh);
+  const tmpB = new Float32Array(rw * rh);
+  for (let y = 0; y < rh; y++) {
+    const row = (ry + y) * width;
+    for (let x = 0; x < rw; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let k = -3; k <= 3; k++) {
+        const sx = Math.max(0, Math.min(width - 1, rx + x + k));
+        const gi = row + sx;
+        const src = subjectOverlay && subjectOverlay.mask[gi] ? subjectOverlay.bytes : bytes;
+        const off = gi * 4;
+        const w = GAUSS_1_KERNEL[k + 3]!;
+        r += src[off]! * w;
+        g += src[off + 1]! * w;
+        b += src[off + 2]! * w;
+      }
+      const idx = y * rw + x;
+      tmpR[idx] = r;
+      tmpG[idx] = g;
+      tmpB[idx] = b;
+    }
+  }
+  const lightness = new Float32Array(rw * rh);
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let k = -3; k <= 3; k++) {
+        const sy = Math.max(0, Math.min(rh - 1, y + k));
+        const idx = sy * rw + x;
+        const w = GAUSS_1_KERNEL[k + 3]!;
+        r += tmpR[idx]! * w;
+        g += tmpG[idx]! * w;
+        b += tmpB[idx]! * w;
+      }
+      const linY = 0.2126 * srgbToLinearChannel(r / 255)
+        + 0.7152 * srgbToLinearChannel(g / 255)
+        + 0.0722 * srgbToLinearChannel(b / 255);
+      lightness[y * rw + x] = 116 * Math.cbrt(Math.max(0, linY));
+    }
+  }
+  return lightness;
+}
+
+function verticalSobelAt(grid: Float32Array, rw: number, rh: number, x: number, y: number): number {
+  const xm = Math.max(0, x - 1), xp = Math.min(rw - 1, x + 1);
+  const ym = Math.max(0, y - 1), yp = Math.min(rh - 1, y + 1);
+  const top = grid[ym * rw + xm]! + 2 * grid[ym * rw + x]! + grid[ym * rw + xp]!;
+  const bot = grid[yp * rw + xm]! + 2 * grid[yp * rw + x]! + grid[yp * rw + xp]!;
+  return bot - top;
+}
+
+function nearMask(mask: Uint8Array, width: number, height: number, x: number, y: number, radius: number): boolean {
+  const x0 = Math.max(0, x - radius), x1 = Math.min(width - 1, x + radius);
+  const y0 = Math.max(0, y - radius), y1 = Math.min(height - 1, y + radius);
+  for (let py = y0; py <= y1; py++) {
+    const row = py * width;
+    for (let px = x0; px <= x1; px++) {
+      if (mask[row + px]) return true;
+    }
+  }
+  return false;
+}
+
+/** Measures k_dark_sharpness (mean added vertical Sobel |dL*| where L* fell > 10) on the shadow zone below the subject. */
+export function measureDarkShadowSharpness(
+  frame: CompositeFrame,
+  mask: Uint8Array,
+  box: GeneralImageInspectionRect,
+  people: readonly Uint8Array[],
+): { sharpness: number; box: GeneralImageInspectionRect } {
+  const { width, height, source, candidate } = frame;
+  const padX = 16;
+  const padDown = Math.min(80, Math.max(28, Math.round(box.height * 0.45)));
+  const roi = cropBounds(width, height, box.x - padX, box.y + Math.floor(box.height * 0.45), box.x + box.width - 1 + padX, box.y + box.height - 1 + padDown);
+  if (roi.width < 5 || roi.height < 5) return { sharpness: 0, box: roi };
+  // Share candidate subject pixels across both crops so subject harmonization never leaks
+  // into the floor's Sobel gradient while matching _shd_ring_sharpness on the shadow itself.
+  const ls = gaussianLightnessCrop(source, width, height, roi, { mask, bytes: candidate });
+  const lc = gaussianLightnessCrop(candidate, width, height, roi);
+  let gainSum = 0, darkCount = 0;
+  let minX = roi.width, maxX = -1, minY = roi.height, maxY = -1;
+  for (let y = 0; y < roi.height; y++) {
+    const gy = roi.y + y;
+    for (let x = 0; x < roi.width; x++) {
+      const gx = roi.x + x;
+      const gi = gy * width + gx;
+      if (mask[gi] || people.some(person => person[gi])) continue;
+      // Ignore single-pixel subject-edge fringe where the floor was not darkened on the candidate.
+      const idx = y * roi.width + x;
+      if (ls[idx]! - lc[idx]! <= 10) continue;
+      const gain = Math.abs(verticalSobelAt(lc, roi.width, roi.height, x, y))
+        - Math.abs(verticalSobelAt(ls, roi.width, roi.height, x, y));
+      gainSum += gain;
+      darkCount++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (darkCount <= 30) return { sharpness: 0, box: roi };
+  const hitBox = cropBounds(width, height, roi.x + minX - 4, roi.y + minY - 4, roi.x + maxX + 4, roi.y + maxY + 4);
+  return { sharpness: Math.round((gainSum / darkCount) * 100) / 100, box: hitBox };
+}
+
+/** Measures median CIEDE2000 chromatic cast on shadowed floor pixels relative to luminance-matched source. */
+export function measureShadowColorCastDeltaE00(
+  frame: CompositeFrame,
+  mask: Uint8Array,
+  box: GeneralImageInspectionRect,
+  people: readonly Uint8Array[],
+): { deltaE00: number; box: GeneralImageInspectionRect } {
+  const { width, height, source, candidate } = frame;
+  const padX = 16;
+  const padDown = Math.min(88, Math.max(32, Math.round(box.height * 0.5)));
+  const roi = cropBounds(width, height, box.x - padX, box.y + Math.floor(box.height * 0.45), box.x + box.width - 1 + padX, box.y + box.height - 1 + padDown);
+  const diffs: number[] = [];
+  let minX = roi.width, maxX = -1, minY = roi.height, maxY = -1;
+  for (let y = 0; y < roi.height; y++) {
+    const gy = roi.y + y;
+    for (let x = 0; x < roi.width; x++) {
+      const gx = roi.x + x;
+      const gi = gy * width + gx;
+      if (nearMask(mask, width, height, gx, gy, 3) || people.some(person => person[gi])) continue;
+      const p = gi * 4;
+      if (source[p + 3] === 0 || candidate[p + 3] === 0) continue;
+      const sr8 = source[p]!, sg8 = source[p + 1]!, sb8 = source[p + 2]!;
+      const cr8 = candidate[p]!, cg8 = candidate[p + 1]!, cb8 = candidate[p + 2]!;
+      if (Math.max(Math.abs(cr8 - sr8), Math.abs(cg8 - sg8), Math.abs(cb8 - sb8)) < 2) continue;
+      const sr = SRGB8_TO_LINEAR[sr8]!, sg = SRGB8_TO_LINEAR[sg8]!, sb = SRGB8_TO_LINEAR[sb8]!;
+      const cr = SRGB8_TO_LINEAR[cr8]!, cg = SRGB8_TO_LINEAR[cg8]!, cb = SRGB8_TO_LINEAR[cb8]!;
+      const sy = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
+      const cy = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
+      if (sy <= 0.01) continue;
+      const scale = cy / sy;
+      const nr = encodeLinear(sr * scale), ng = encodeLinear(sg * scale), nb = encodeLinear(sb * scale);
+      diffs.push(deltaE2000Srgb8(nr, ng, nb, cr8, cg8, cb8));
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (diffs.length < 32) return { deltaE00: 0, box: roi };
+  diffs.sort((a, b) => a - b);
+  // Use the 85th percentile so a strong colour cast inside the contact band is not diluted by a faint far tail,
+  // while natural room shadows (p95 <= 2.8 ΔE00 on photographed truth) remain well below 4.5 ΔE00.
+  const castLevel = diffs[Math.floor(diffs.length * 0.85)]!;
+  const hitBox = cropBounds(width, height, roi.x + minX - 4, roi.y + minY - 4, roi.x + maxX + 4, roi.y + maxY + 4);
+  return { deltaE00: Math.round(castLevel * 100) / 100, box: hitBox };
 }
 
 function localTone(frame: CompositeFrame, x: number, y: number): { original: number; contrast: number; change: number } {
@@ -273,23 +457,62 @@ function personHaloFinding(frame: CompositeFrame, mask: Uint8Array): CompositeQu
   return found;
 }
 
-/** Local evidence for the visual critic. The source supplies the material and edge reference for every comparison. */
-export function inspectCompositeQuality(frame: CompositeFrame, subject: Uint8Array | null, personMasks: readonly Uint8Array[], options: CompositeInspectionOptions = {}): CompositeQualityFinding[] {
+/** Local evidence for the visual critic with explicit detector execution counters. */
+export function inspectCompositeQualityWithMetrics(
+  frame: CompositeFrame,
+  subject: Uint8Array | null,
+  personMasks: readonly Uint8Array[],
+  options: CompositeInspectionOptions = {},
+): { findings: CompositeQualityFinding[]; metrics: CompositeInspectionMetrics } {
   const { width, height, source, candidate } = frame;
   const count = width * height;
-  if (source.length !== count * 4 || candidate.length !== source.length) return [];
+  if (source.length !== count * 4 || candidate.length !== source.length) {
+    return { findings: [], metrics: { kDarkSharpness: 0, shadowColorCastDeltaE00: 0, reached: 0, triggered: 0 } };
+  }
   const people = personMasks.filter(mask => mask.length === count);
   const findings: CompositeQualityFinding[] = [];
   const bounds = subject ? maskBounds(subject, width, height) : null;
+  let kDarkSharpness = 0;
+  let shadowColorCastDeltaE00 = 0;
+  let reached = 0;
   if (subject && bounds) {
+    reached++;
     const seam = seamFinding(frame, subject, bounds, people, options.expectAddedContactShadow === true);
     const panel = panelFinding(frame, subject, bounds, people);
+    const edge = measureDarkShadowSharpness(frame, subject, bounds, people);
+    kDarkSharpness = edge.sharpness;
+    const cast = measureShadowColorCastDeltaE00(frame, subject, bounds, people);
+    shadowColorCastDeltaE00 = cast.deltaE00;
     if (seam) findings.push(seam);
+    if (kDarkSharpness >= COMPOSITE_HARD_SHADOW_SHARPNESS_THRESHOLD) {
+      findings.push({
+        kind: 'shadow-edge',
+        strength: kDarkSharpness,
+        reason: 'hard dark shadow edge along the subject’s base',
+        box: edge.box,
+      });
+    }
+    if (shadowColorCastDeltaE00 > COMPOSITE_COLOR_CAST_DELTA_E00_THRESHOLD) {
+      findings.push({
+        kind: 'color-cast',
+        strength: shadowColorCastDeltaE00,
+        reason: 'unnatural colour cast in the shadow below the subject',
+        box: cast.box,
+      });
+    }
     if (panel) findings.push(panel);
   }
   const halo = people.map(mask => personHaloFinding(frame, mask)).filter(finding => finding !== null).sort((a, b) => b.strength - a.strength)[0];
   if (halo) findings.push(halo);
-  return findings;
+  return {
+    findings,
+    metrics: { kDarkSharpness, shadowColorCastDeltaE00, reached, triggered: findings.length },
+  };
+}
+
+/** Local evidence for the visual critic. The source supplies the material and edge reference for every comparison. */
+export function inspectCompositeQuality(frame: CompositeFrame, subject: Uint8Array | null, personMasks: readonly Uint8Array[], options: CompositeInspectionOptions = {}): CompositeQualityFinding[] {
+  return inspectCompositeQualityWithMetrics(frame, subject, personMasks, options).findings;
 }
 
 export function compositeQualitySummary(summary: string, sourcePixels: GeneralImagePixels, candidatePixels: GeneralImagePixels, subject: Uint8Array | null, people: readonly Uint8Array[], options?: CompositeInspectionOptions): string {
