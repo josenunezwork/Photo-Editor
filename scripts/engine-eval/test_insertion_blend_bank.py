@@ -11,8 +11,8 @@ import pytest
 from scipy.ndimage import binary_dilation
 
 from insertionBlendTruthBank import (
-    ART_HEIGHT, ART_WIDTH, FAMILIES, HEIGHT, PHOTOS, PHOTO_ROOT, WIDTH,
-    DevelopmentPaths, build, cases, encode, projective_warp, score,
+    ART_HEIGHT, ART_WIDTH, FAMILIES, HEIGHT, PERSPECTIVE, PHOTOS, PHOTO_ROOT, WIDTH,
+    DevelopmentPaths, build, cases, encode, plane_mask, projective_warp, score,
 )
 
 
@@ -130,6 +130,50 @@ def test_path_firewall_rejects_before_following_link(tmp_path, monkeypatch):
     assert resolved == [str(admitted)]
     assert (paths.reached, paths.admitted, paths.rejected) == (6, 1, 5)
     print(f"path firewall reached={paths.reached} triggered={paths.rejected} adversarialRejected={paths.rejected}")
+
+
+def test_perspective_extension_has_geometry_replacement_and_disjoint_witnesses(tmp_path):
+    manifest = build(PHOTO_ROOT, tmp_path / "perspective", perspective=True)
+    replay = cases(PHOTO_ROOT, DevelopmentPaths(), perspective=True)
+    splits = defaultdict(set)
+    balance = Counter()
+    for row, case in zip(manifest["cases"], replay, strict=True):
+        assert row["family"] == PERSPECTIVE
+        params = row["parameters"]
+        panel = np.array(params["panelCorners"])
+        matte = case.masks["authorized"]
+        assert np.array_equal(matte, plane_mask(panel))
+        assert abs(panel[0, 1] - panel[1, 1]) >= 12.9
+        assert not (case.masks["inside"] & ~matte).any()
+        assert (case.masks["protected"] & binary_dilation(matte)).any()
+        points = np.array([(0, 0, 1), (ART_WIDTH, 0, 1), (ART_WIDTH, ART_HEIGHT, 1), (0, ART_HEIGHT, 1)])
+        mapped = points @ np.array(params["homography"]).T
+        assert np.allclose(mapped[:, :2] / mapped[:, 2:], params["corners"], atol=1e-9)
+        assert case.asset.shape == (ART_HEIGHT, ART_WIDTH, 4)
+        assert (case.asset[..., 3] == 0).any() and (case.asset[..., 3] == 255).any()
+        if params["edit"] == "mark-replace":
+            old = case.masks["oldMark"]
+            old_only = old & (case.masks["subject"] == 0)
+            assert old_only.any() and np.any(case.source[old_only] != case.truth[old_only])
+            assert (case.masks["inside"] & ~old).any()
+        else:
+            assert "oldMark" not in case.masks
+        assert row["selfScore"] == {"insideRgbMae": 0.0, "outsideAuthorizedMaxDelta": 0, "alphaMaxDelta": 0}
+        assert score(case, case.source)["insideRgbMae"] > 0
+        layout, packet = case.packet()
+        assert row["layout"] == layout and row["sha256"] == sha256(packet).hexdigest()
+        assert packet == (tmp_path / "perspective" / row["file"]).read_bytes()
+        witness = case.truth.copy()
+        witness[..., 0][case.masks["protected"]] ^= 1
+        assert score(case, witness)["outsideAuthorizedMaxDelta"] == 1
+        splits[row["split"]].add(row["sourceSha256"])
+        balance[row["split"], row["regime"], params["edit"]] += 1
+    assert len(splits["fit"]) == len(splits["test"]) == 6
+    assert splits["fit"].isdisjoint(splits["test"])
+    assert balance == Counter({(split, regime, edit): 10
+                               for split in ("fit", "test") for regime in ("vendor", "native")
+                               for edit in ("surface-graphic-add", "mark-replace")})
+    print("perspective reference reached=80 protected attacks caught=80 replacement cases=40")
 
 
 def test_case_registration_checks_collection_before_resolving_photo(tmp_path, monkeypatch):

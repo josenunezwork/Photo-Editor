@@ -7,7 +7,7 @@ import type { LayoutTransform } from './layout';
 import { dilate, erode, nearestSiteIndex, squaredDistanceTransform } from './morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt, studioSweepCutout } from './plainBackgroundCutout';
 import { maskSanity } from './subject';
-import type { Rect, Size } from './types';
+import type { Rect, RgbaImage, Size } from './types';
 
 export interface SourceObjectEnvelope {
   readonly coverage: number;
@@ -52,6 +52,35 @@ export interface EncodedMarkReference {
   readonly unmarked: Uint8Array;
   readonly marked: Uint8Array;
   readonly nativeChangedPixels: number;
+  /** Actual authored alpha on the output grid, before opacity, rounding and compression. */
+  readonly nativeInk?: { readonly placement: Rect; readonly raster: RgbaImage };
+}
+
+export const JPEG_MARK_DCT_BLOCK_PX = 8;
+
+export function markInkOverlapsProduct(
+  ink: RgbaImage, placement: Rect, output: Size, productAt: (x: number, y: number) => boolean,
+  pad: number, block = 1,
+): boolean {
+  // Check nonzero alpha before opacity or byte rounding can hide same-colour ink.
+  for (let y = 0; y < ink.height; y++) {
+    const top = Math.max(0, Math.floor((placement.y + y - pad) / block) * block);
+    const bottom = Math.min(output.height, Math.ceil((placement.y + y + 1 + pad) / block) * block);
+    let x = 0;
+    while (x < ink.width) {
+      if (!ink.data[(y * ink.width + x) * 4 + 3]) {
+        x++;
+        continue;
+      }
+      const left = Math.max(0, Math.floor((placement.x + x - pad) / block) * block);
+      do { x++; } while (x < ink.width && ink.data[(y * ink.width + x) * 4 + 3] !== 0);
+      const right = Math.min(output.width, Math.ceil((placement.x + x + pad) / block) * block);
+      for (let py = top; py < bottom; py++) {
+        for (let px = left; px < right; px++) if (productAt(px, py)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 export interface QualifyEncodedProductInput {
@@ -320,18 +349,34 @@ function verifyEncodedMark(
     rgba, checks: [{ check: 'mark', passed: false, value: null, limit, detail }],
   });
   if (!reference) return invalid('could not verify the logo reference with the output codec settings');
-  const { region: { x, y, width, height }, marked, unmarked, nativeChangedPixels } = reference;
+  const { region: { x, y, width, height }, marked, unmarked, nativeChangedPixels, nativeInk } = reference;
   const pixels = width * height;
   const exact = format === 'png';
+  const block = JPEG_MARK_DCT_BLOCK_PX;
   if (![x, y, width, height, nativeChangedPixels].every(Number.isSafeInteger)
     || x < 0 || y < 0 || width <= 0 || height <= 0 || nativeChangedPixels <= 0 || nativeChangedPixels > pixels
     || x + width > decoded.width || y + height > decoded.height
     || (exact && (width !== decoded.width || height !== decoded.height))
-    || (!exact && (x % 8 !== 0 || y % 8 !== 0
-      || (width % 8 !== 0 && x + width !== decoded.width)
-      || (height % 8 !== 0 && y + height !== decoded.height)))
+    || (!exact && (x % block !== 0 || y % block !== 0
+      || (width % block !== 0 && x + width !== decoded.width)
+      || (height % block !== 0 && y + height !== decoded.height)))
     || unmarked.length !== pixels * 4 || marked.length !== pixels * 4) {
     return invalid('invalid mark reference');
+  }
+  let clearanceFailed = false;
+  if (!exact) {
+    if (!nativeInk) return invalid('missing the authored logo coverage for the JPEG clearance check');
+    const { raster, placement } = nativeInk;
+    if (![placement.x, placement.y, placement.width, placement.height].every(Number.isSafeInteger)
+      || placement.x < 0 || placement.y < 0 || placement.width <= 0 || placement.height <= 0
+      || placement.x + placement.width > decoded.width || placement.y + placement.height > decoded.height
+      || raster.width !== placement.width || raster.height !== placement.height
+      || raster.data.length !== raster.width * raster.height * 4
+      || !raster.data.some((value, index) => index % 4 === 3 && value > 0)) return invalid('invalid authored logo coverage');
+    // Adjacent 4:4:4 DCT block origins are eight pixels apart. Even a sub-byte
+    // ink sample in a product block fails the clearance check.
+    clearanceFailed = markInkOverlapsProduct(raster, placement, decoded, (px, py) => canvasAlpha[py * decoded.width + px]! > 0,
+      0, block);
   }
   const base = exact ? unmarked : rgba;
   let inspection = base;
@@ -378,11 +423,12 @@ function verifyEncodedMark(
     detail: `native=${nativeChangedPixels},encoded=${encodedSupport},checked=${pixels},mismatched=${mismatches}`,
   }];
   if (!exact) checks.push({
-    check: 'mark-product', passed: productChangedPixels === 0, value: productChangedPixels,
+    check: 'mark-product', passed: productChangedPixels === 0 && !clearanceFailed, value: productChangedPixels,
     limit: '0 protected pixels differ from the no-logo JPEG',
-    detail: productChangedPixels === 0
-      ? `${productPixels} protected product pixels checked`
-      : `branded JPEG differs from the no-logo encode at ${productChangedPixels} of ${productPixels} protected product pixels (maximum channel delta ${maxProductDelta})`,
+    detail: productChangedPixels > 0
+      ? `branded JPEG differs from the no-logo encode at ${productChangedPixels} of ${productPixels} protected product pixels (maximum channel delta ${maxProductDelta})`
+      : clearanceFailed ? 'logo ink shares an 8 × 8 JPEG block with the product'
+        : `${productPixels} protected product pixels checked`,
   });
   return { rgba: inspection, checks };
 }

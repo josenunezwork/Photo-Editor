@@ -53,6 +53,42 @@ function createSyntheticClearBottleOnSweep() {
 }
 
 describe('post-encoding product qualification', () => {
+  it('fails a shared JPEG block even when the authored ink and product quantize to identical bytes', () => {
+    const width = 64, height = 64;
+    const plain = new Uint8Array(width * height * 4).fill(255);
+    const branded = plain.slice();
+    branded.set([50, 50, 50, 255], 0);
+    const unmarked = encodeAndRedecodeJpeg(plain, width, height);
+    const marked = encodeAndRedecodeJpeg(branded, width, height);
+    const ink = new Uint8Array(33 * 4);
+    ink.set([50, 50, 50, 255], 0);
+    ink.set([255, 255, 255, 1], 32 * 4);
+    const canvasAlpha = new Float32Array(width * height);
+    const reference = {
+      region: { x: 0, y: 0, width: 24, height: 16 },
+      unmarked: new Uint8Array(24 * 16 * 4),
+      marked: new Uint8Array(24 * 16 * 4),
+      nativeChangedPixels: 1,
+      nativeInk: { placement: { x: 0, y: 0, width: 33, height: 1 }, raster: { width: 33, height: 1, data: ink } },
+    };
+    for (let y = 0; y < 16; y++) {
+      const offset = y * width * 4;
+      reference.unmarked.set(unmarked.decoded.rgba.subarray(offset, offset + 24 * 4), y * 24 * 4);
+      reference.marked.set(marked.decoded.rgba.subarray(offset, offset + 24 * 4), y * 24 * 4);
+    }
+    const qualify = () => qualifyEncodedProductImage({
+      encodedBytes: marked.bytes, expectedFormat: 'jpeg', decoded: marked.decoded, expectedSize: { width, height },
+      backgroundRgb: [255, 255, 255], targetFill: 0.6, canvasAlpha, segmentationStatus: 'ok', sourceBorderContact: 0,
+      markReference: reference,
+    }).checks.find(check => check.check === 'mark-product');
+    canvasAlpha[7 * width + 39] = 0.01;
+    expect(qualify()).toMatchObject({ passed: false, value: 0, detail: 'logo ink shares an 8 × 8 JPEG block with the product' });
+    canvasAlpha[7 * width + 39] = 0;
+    canvasAlpha[7 * width + 40] = 0.01;
+    expect(qualify()).toMatchObject({ passed: true, value: 0 });
+    console.log('markInkOverlapsProduct JPEG reached=2 triggered=1 adversarialRejected=1 encodedBlockProductSpillPx=0');
+  });
+
   it.each([
     { location: 'clean', changed: 0, background: true },
     { location: 'transparent hole', changed: 1_500, background: false },

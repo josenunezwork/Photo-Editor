@@ -3,7 +3,7 @@ import type { PartAtlas, PartRef, PixelRect, Raster } from '@/lib/automation/gen
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
-import type { EncodedMarkReference } from '@/lib/marketplace/qualification';
+import { JPEG_MARK_DCT_BLOCK_PX, markInkOverlapsProduct, type EncodedMarkReference } from '@/lib/marketplace/qualification';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { markPlacement, type MarkResult } from '../studioAssets/pixels/mark';
 import { AssetHold, markOptions, raster, VISIBILITY_RULE, type MarkOptions } from '../studioAssets/pixels/contract';
@@ -12,6 +12,7 @@ import { relativeMarkVariant, type MarkProductAt, type PresentationFrameContinua
 
 export interface PresentationMarkResult extends MarkResult {
   readonly unmarked: Uint8Array;
+  readonly ink: Raster;
   readonly nativeSupport: { readonly bounds: PixelRect; readonly pixels: number };
 }
 
@@ -36,26 +37,8 @@ export function checkPresentationMarkInkClearance(
   mark: ApprovedPresentationMark, placement: Rect, output: Size, productAt: MarkProductAt, pad = 0,
 ): CheckedMarkClearance | null {
   const ink = renderMarkInk(mark.raster, placement);
-  // Check runs of nonzero alpha before opacity and byte rounding can hide ink
-  // over a product of the same colour. Test the buffer around each run as well.
-  for (let y = 0; y < ink.height; y++) {
-    const top = Math.max(0, placement.y + y - pad);
-    const bottom = Math.min(output.height, placement.y + y + 1 + pad);
-    let x = 0;
-    while (x < ink.width) {
-      if (ink.data[(y * ink.width + x) * 4 + 3] === 0) {
-        x++;
-        continue;
-      }
-      const left = Math.max(0, placement.x + x - pad);
-      do { x++; } while (x < ink.width && ink.data[(y * ink.width + x) * 4 + 3] !== 0);
-      const right = Math.min(output.width, placement.x + x + pad);
-      for (let py = top; py < bottom; py++) {
-        for (let px = left; px < right; px++) if (productAt(px, py)) return null;
-      }
-    }
-  }
-  return { assetSha256: mark.sha256, placement, ink, productAt };
+  return markInkOverlapsProduct(ink, placement, output, productAt, pad) ? null
+    : { assetSha256: mark.sha256, placement, ink, productAt };
 }
 
 export async function renderFramedPresentationMark(
@@ -120,6 +103,11 @@ export async function renderPresentationMark(
     }
   }
   const ink = checkedClearance?.ink ?? renderMarkInk(mark, placement);
+  const productAt: MarkProductAt | undefined = protectedAlpha
+    ? (x, y) => protectedAlpha[y * image.width + x]! > 0 : checkedClearance?.productAt;
+  if (productAt && markInkOverlapsProduct(ink, placement, image, productAt, 0)) {
+    throw new Error('Presentation mark changes protected product pixels.');
+  }
   let coveredPixels = 0;
   for (let i = 3; i < ink.data.length; i += 4) if (ink.data[i] !== 0) coveredPixels++;
   if (coveredPixels === 0) throw new AssetHold('empty-mark');
@@ -175,7 +163,7 @@ export async function renderPresentationMark(
       if (mx < 0 || mx >= ink.width || my < 0 || my >= ink.height || !ink.data[(my * ink.width + mx) * 4 + 3]) {
         throw new Error('Presentation mark writes outside the supplied artwork.');
       }
-      if (protectedAlpha ? protectedAlpha[pixel]! > 0 : checkedClearance?.productAt(x, y)) {
+      if (productAt?.(x, y)) {
         throw new Error('Presentation mark changes protected product pixels.');
       }
       changedPixels++;
@@ -189,7 +177,7 @@ export async function renderPresentationMark(
     throw new AssetHold('insufficient-visible-change');
   }
   return {
-    image: result.raster, placement, visibleChangedPixels, unmarked: image.data,
+    image: result.raster, placement, visibleChangedPixels, unmarked: image.data, ink,
     nativeSupport: { bounds: { x: left, y: top, width: right - left, height: bottom - top }, pixels: changedPixels },
   };
 }
@@ -209,10 +197,11 @@ export function presentationMarkReference(
   if (name !== 'jpeg-js' || subsampling !== JPEG_SUBSAMPLING || quality === undefined
     || !Number.isInteger(quality) || quality < 1 || quality > 100) return null;
   const bounds = nativeSupport.bounds;
-  const x = Math.max(0, Math.floor(bounds.x / 8) * 8 - 8);
-  const y = Math.max(0, Math.floor(bounds.y / 8) * 8 - 8);
-  const width = Math.min(image.width, Math.ceil((bounds.x + bounds.width) / 8) * 8 + 8) - x;
-  const height = Math.min(image.height, Math.ceil((bounds.y + bounds.height) / 8) * 8 + 8) - y;
+  const block = JPEG_MARK_DCT_BLOCK_PX;
+  const x = Math.max(0, Math.floor(bounds.x / block) * block - block);
+  const y = Math.max(0, Math.floor(bounds.y / block) * block - block);
+  const width = Math.min(image.width, Math.ceil((bounds.x + bounds.width) / block) * block + block) - x;
+  const height = Math.min(image.height, Math.ceil((bounds.y + bounds.height) / block) * block + block) - y;
   const encodeRegion = (data: Uint8Array) => {
     const pixels = new Uint8Array(width * height * 4);
     for (let row = 0; row < height; row++) {
@@ -224,5 +213,6 @@ export function presentationMarkReference(
   return {
     region: { x, y, width, height }, nativeChangedPixels: nativeSupport.pixels,
     unmarked: encodeRegion(unmarked), marked: encodeRegion(image.data),
+    nativeInk: { placement: mark.placement, raster: mark.ink },
   };
 }
