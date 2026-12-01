@@ -10,16 +10,52 @@ import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { hasAspectVariants, type ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import { planAnchoredProductFrame, type AnchoredFramePlan, type CropScaleInterval } from '@/lib/automation/generalImage/framingRaster';
+import { brandMarkAnchorBox } from '@/lib/automation/generalImage/logoPlacement';
 import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
+import { resampleAxisWeights } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { markPlacement } from '../studioAssets/pixels/mark';
 import { AssetHold } from '../studioAssets/pixels/contract';
+import type { PresentationSpec, RelativeMarkPolicy } from './spec';
 
 type Frame = Extract<ReframeSpec, { kind: 'frame' }>;
-export interface PresentationMarkBinding {
+type NamedOutput = PresentationSpec['sizes'][number];
+export interface RelativeMarkVariant extends NamedOutput {
+  readonly requestedWidthPx: number;
+  readonly insetPx: number;
+  readonly minimumApplied: boolean;
+  readonly placement: Rect | null;
+}
+export type PresentationMarkBinding = {
   readonly sha256: string;
-  readonly options: MarkOptions;
-  readonly outputs: readonly { readonly name: string; readonly width: number; readonly height: number }[];
+} & (
+  | { readonly relative?: never; readonly options: MarkOptions; readonly outputs: readonly NamedOutput[] }
+  | { readonly relative: RelativeMarkPolicy; readonly options: Omit<MarkOptions, 'inset'>;
+      readonly artwork: Size; readonly outputs: readonly RelativeMarkVariant[] }
+);
+
+export function bindPresentationMark(
+  mark: NonNullable<PresentationSpec['mark']>, sha256: string, artwork: Size, sizes: readonly NamedOutput[],
+): PresentationMarkBinding {
+  const { anchor, opacity } = mark;
+  if (mark.mode !== 'relative') return { sha256, options: { anchor, inset: mark.inset, opacity }, outputs: sizes };
+  const { mode, widthFraction, insetFraction, minHeightPx } = mark;
+  const outputs = sizes.map(output => {
+    const edge = Math.min(output.width, output.height);
+    const requestedWidthPx = Math.max(1, Math.round(edge * widthFraction));
+    const requestedHeight = Math.max(1, Math.round(requestedWidthPx * artwork.height / artwork.width));
+    const minimumApplied = requestedHeight < minHeightPx;
+    const width = minimumApplied ? Math.ceil(minHeightPx * artwork.width / artwork.height) : requestedWidthPx;
+    const placement = brandMarkAnchorBox(output, artwork, {
+      kind: 'canvas-anchor', corner: anchor, size: width / edge, insetX: insetFraction, insetY: insetFraction,
+    });
+    return { ...output, requestedWidthPx, insetPx: Math.round(edge * insetFraction), minimumApplied, placement };
+  });
+  return { sha256, options: { anchor, opacity }, relative: { mode, widthFraction, insetFraction, minHeightPx }, artwork, outputs };
+}
+
+export function relativeMarkVariant(binding: PresentationMarkBinding | null | undefined, name: string): RelativeMarkVariant | undefined {
+  return binding?.relative ? binding.outputs.find(output => output.name === name) : undefined;
 }
 export interface PresentationFrameContinuation {
   readonly program: LayerProgram;
@@ -32,12 +68,19 @@ export type PresentationCropDecision = { readonly reference: string } & (
   | { readonly mode: 'independent'; readonly reason: Extract<AnchoredFramePlan, { reason: string }>['reason'] | 'subject-unverified' | 'source-resized' }
 );
 
-export function presentationMarkClearance(output: Size, mark: MarkOptions, markSize: Size | null): Rect | null {
+function padMarkBox(output: Size, { x, y, width, height }: Rect): Rect {
+  const left = Math.max(0, x - 4), top = Math.max(0, y - 4);
+  return { x: left, y: top, width: Math.min(output.width, x + width + 4) - left, height: Math.min(output.height, y + height + 4) - top };
+}
+
+export function presentationMarkClearance(output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null): Rect | null {
+  if (mark.relative) {
+    const placement = relativeMarkVariant(mark, output.name)?.placement;
+    return placement ? padMarkBox(output, placement) : null;
+  }
   if (!markSize) return null;
   try {
-    const { x, y, width, height } = markPlacement(output, markSize, mark);
-    const left = Math.max(0, x - 4), top = Math.max(0, y - 4);
-    return { x: left, y: top, width: Math.min(output.width, x + width + 4) - left, height: Math.min(output.height, y + height + 4) - top };
+    return padMarkBox(output, markPlacement(output, markSize, mark.options));
   } catch (error) {
     if (error instanceof AssetHold) return null;
     throw error;
@@ -62,7 +105,7 @@ export function planPresentationCropVariants(input: {
   const linked: { name: string; transform: LayoutTransform }[] = [];
   const sharedScale = { min: 0, max: Number.MAX_VALUE };
   for (const output of sizes) {
-    const markBox = mark ? presentationMarkClearance(output, mark.options, markSize) : null;
+    const markBox = mark ? presentationMarkClearance(output, mark, markSize) : null;
     let plan: AnchoredFramePlan | { reason: 'subject-unverified' | 'source-resized' };
     if (input.sourceResized) plan = { reason: 'source-resized' };
     else if (!subject) plan = { reason: 'subject-unverified' };
@@ -88,6 +131,21 @@ export function presentationMarkOverlapsSubject(alpha: Float32Array, output: Siz
   for (let y = box.y; y < box.y + box.height; y++) {
     for (let x = box.x; x < box.x + box.width; x++) {
       if (alpha[y * output.width + x]! > 0) return true;
+    }
+  }
+  return false;
+}
+
+export function packedMarkOverlapsSubject(
+  master: Size & { readonly alpha: Float32Array }, transform: LayoutTransform, box: Rect,
+): boolean {
+  // Graphics Pack uses this same tent support. At its unit-or-smaller scale the
+  // source intervals for adjacent output pixels have no gaps.
+  const x = resampleAxisWeights(box.width, master.width, transform.scale, transform.translateX - box.x);
+  const y = resampleAxisWeights(box.height, master.height, transform.scale, transform.translateY - box.y);
+  for (let sy = y.lo; sy <= y.hi; sy++) {
+    for (let sx = x.lo; sx <= x.hi; sx++) {
+      if (master.alpha[sy * master.width + sx]! > 0) return true;
     }
   }
   return false;

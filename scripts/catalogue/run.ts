@@ -14,7 +14,7 @@ import { canonical, decodedToneCaptureIdentity, hash, parseListings, planImages,
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
-import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
+import { builtinStages, encodeFinal, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
 import { writeBatchTriage } from './batchTriage';
@@ -22,7 +22,7 @@ import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 import { readComparableViews } from './comparableViews';
-import { presentationMarkClearance, presentationMarkOverlapsSubject } from './presentationFrameProgram';
+import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
 
 const REVISION = 'catalogue-prepare-v1';
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
@@ -203,7 +203,7 @@ function computeMarkBox(
   canvasHeight: number,
   pad = 4,
 ): Rect | null {
-  if (!spec.mark || !markSize) return null;
+  if (!spec.mark || spec.mark.mode === 'relative' || !markSize) return null;
   const inset = spec.mark.inset;
   const x = spec.mark.anchor.endsWith('right') ? canvasWidth - inset - markSize.width : inset;
   const y = spec.mark.anchor.startsWith('bottom') ? canvasHeight - inset - markSize.height : inset;
@@ -215,6 +215,35 @@ function computeMarkBox(
   };
 }
 
+function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string) {
+  const variant = relativeMarkVariant(binding, size);
+  if (!binding?.relative || !variant) throw new Error('Missing relative placement for presentation output.');
+  return { ...binding.relative, anchor: binding.options.anchor, opacity: binding.options.opacity,
+    artworkSha256: binding.sha256, artwork: binding.artwork, ...variant };
+}
+
+async function prepareRelativeMark(
+  row: ImageRow, plan: ReturnType<typeof relativeMarkPlan>,
+  clearance: (box: Rect) => string | null, render: () => Promise<SizedOutput>,
+) {
+  let reviewReason = plan.placement ? clearance(plan.placement) : 'placement-out-of-bounds';
+  let output: SizedOutput | null = null;
+  let visibility: unknown = null;
+  if (!reviewReason) {
+    try {
+      output = await render();
+      if (plan.minimumApplied) reviewReason = 'minimum-height-applied';
+    } catch (error) {
+      if (!(error instanceof RelativeMarkHold)) throw error;
+      reviewReason = error.reason;
+      visibility = error.evidence;
+    }
+  }
+  const evidence = { ...plan, applied: output !== null, reviewReason, ...(visibility ? { visibility } : {}) };
+  if (reviewReason) exception(row, 'mark', reviewReason, { size: plan.name, markPolicy: evidence });
+  return { output, evidence };
+}
+
 async function processRow(
   item: PlannedImage,
   row: ImageRow,
@@ -223,6 +252,7 @@ async function processRow(
   root: string,
   markBytes: Buffer | null,
   markSize: { width: number; height: number } | null,
+  markBinding: PresentationMarkBinding | null,
   editorSession: CatalogueEditorSession | null,
   toneAdjustment: ImageToneAdjustment | null,
 ): Promise<void> {
@@ -267,16 +297,11 @@ async function processRow(
     toneAdjustment,
     skipIntermediateMasterPng: row.presentationSpec.stages.separation === 'editor',
     editorRendered: null,
-    markBinding: markBytes && row.presentationSpec.mark
-      ? { sha256: hash(markBytes), options: {
-          anchor: row.presentationSpec.mark.anchor,
-          inset: row.presentationSpec.mark.inset,
-          opacity: row.presentationSpec.mark.opacity,
-        }, outputs: row.presentationSpec.sizes }
-      : null,
+    markBinding,
     frameContinuation: null,
     ...(baseline !== undefined ? { baseline, baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
-      [size.name, computeMarkBox(row.presentationSpec, markSize, size.width, size.height, 0)])) } : {}),
+      [size.name, markBinding?.relative ? relativeMarkVariant(markBinding, size.name)?.placement ?? null
+        : computeMarkBox(row.presentationSpec, markSize, size.width, size.height, 0)])) } : {}),
   };
   let stage = 'tone';
   const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
@@ -327,15 +352,17 @@ async function processRow(
         const baseline = renderedSize.baseline;
         const cropAnchor = renderedSize.continuation.cropAnchor;
         const baselineMarkBlocked = baseline?.status === 'unavailable' && baseline.reason === 'mark-clearance';
+        const relativePlan = markBinding?.relative ? relativeMarkPlan(markBinding, renderedSize.name) : null;
         if (baseline && baseline.status !== 'aligned') {
           exception(row, 'framing', `baseline-${baseline.status}`, { size: renderedSize.name, baseline }, baselineMarkBlocked);
-          if (baselineMarkBlocked && !cropAnchor) continue;
+          if (baselineMarkBlocked && !cropAnchor && !relativePlan) continue;
         }
         try {
           let finalBytes: Buffer;
           let finalSha256: string;
           let encoderInfo: unknown;
           let markEvidence: unknown = null;
+          let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -346,16 +373,16 @@ async function processRow(
           if (cropAnchor?.mode === 'independent') {
             exception(row, 'qc', 'crop-anchor:' + cropAnchor.reason, { size: renderedSize.name, cropAnchor });
           }
-          const mark = row.presentationSpec.mark;
-          const markBox = cropAnchor && mark ? presentationMarkClearance(renderedSize, mark, markSize)
+          const markBox = relativePlan ? relativePlan.placement
+            : cropAnchor && markBinding ? presentationMarkClearance(renderedSize, markBinding, markSize)
             : computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height);
-          const markBlocked = baselineMarkBlocked || Boolean(cropAnchor && mark && (!markBox
-            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox)));
+          const markBlocked = !relativePlan && (baselineMarkBlocked || Boolean(cropAnchor && markBinding && (!markBox
+            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox))));
           if (markBlocked && !(cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance')) {
             exception(row, 'qc', 'crop-anchor:mark-clearance', { size: renderedSize.name, markBox });
           }
 
-          if (mark && markFile && !markBlocked) {
+          const applyMark = async () => {
             const sizePngPath = join(work, `editor-size-${renderedSize.name}.png`);
             await writeFile(sizePngPath, encodeRgba8Png({
               width: renderedSize.width,
@@ -367,7 +394,19 @@ async function processRow(
               source: sizePngPath,
               evidence: { method: 'editor-direct-frame', width: renderedSize.width, height: renderedSize.height },
             };
-            const marked = await timed('mark', () => markOutput(sizedItem, context));
+            return timed('mark', () => markOutput(sizedItem, context));
+          };
+          let marked: SizedOutput | null = null;
+          if (relativePlan) {
+            const prepared = await prepareRelativeMark(row, relativePlan, box =>
+              baselineMarkBlocked || (cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance')
+                || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
+            marked = prepared.output;
+            markPolicy = prepared.evidence;
+          } else if (row.presentationSpec.mark && markFile && !markBlocked) {
+            marked = await applyMark();
+          }
+          if (marked) {
             markEvidence = marked.evidence;
             const finalEncoded = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
             finalBytes = finalEncoded.bytes;
@@ -409,7 +448,7 @@ async function processRow(
               ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
               canvasAlpha: renderedSize.canvasAlpha,
               shadowFootprint: renderedSize.shadowFootprint,
-              markBox: markBlocked ? null : markBox,
+              markBox: relativePlan ? (marked ? markBox : null) : markBlocked ? null : markBox,
               expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
               segmentationStatus: rendered.segmentationStatus,
               segmentationReason: rendered.segmentationReason,
@@ -436,6 +475,7 @@ async function processRow(
             encoder: encoderInfo,
             evidence: {
               ...(markEvidence ? { mark: markEvidence } : {}),
+              ...(markPolicy ? { markPolicy } : {}),
               ...(baseline ? { baseline } : {}),
               ...(cropAnchor ? { cropAnchor } : {}),
               qualification,
@@ -447,7 +487,9 @@ async function processRow(
             row,
             error instanceof StageFailure ? error.stage : stage,
             error instanceof StageFailure ? error.reason : message(error),
-            error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: renderedSize.name },
+            relativePlan ? { size: renderedSize.name, markPolicy: relativePlan,
+              detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
+              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: renderedSize.name },
           );
         }
       }
@@ -460,23 +502,36 @@ async function processRow(
       const sized = await timed('graphics', () => sizeOutputs(separated.source, context));
       for (let index = 0; index < sized.length; index++) {
         const itemOutput = sized[index]!;
+        const relativePlan = markBinding?.relative ? relativeMarkPlan(markBinding, itemOutput.size) : null;
         if (!itemOutput.source) {
-          exception(row, 'graphics', 'size-withheld:' + itemOutput.size, itemOutput.evidence);
+          exception(row, 'graphics', 'size-withheld:' + itemOutput.size,
+            relativePlan ? { sizing: itemOutput.evidence, markPolicy: relativePlan } : itemOutput.evidence);
           continue;
         }
         try {
-          const marked = await timed('mark', () => markOutput(itemOutput, context));
+          const applyMark = () => timed('mark', () => markOutput(itemOutput, context));
+          const markMaster = context.packedMarkMaster;
+          const fit = itemOutput.fit;
+          const prepared = relativePlan ? await prepareRelativeMark(row, relativePlan, box => {
+            if (!markMaster || !fit) return 'mark-clearance-unverified';
+            return packedMarkOverlapsSubject(markMaster, fit.transform, box) ? 'mark-clearance' : null;
+          }, applyMark) : null;
+          const marked = prepared ? prepared.output ?? itemOutput : await applyMark();
           const final = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
           const path = join(candidateAttempt, item.filenames[index]!);
           await candidate(root, path, final.bytes);
-          row.outputs.push({ size: itemOutput.size, path: relative(root, path), sha256: final.sha256, encoder: final.encoder, evidence: marked.evidence });
+          row.outputs.push({ size: itemOutput.size, path: relative(root, path), sha256: final.sha256, encoder: final.encoder,
+            evidence: prepared ? { sizing: itemOutput.evidence, ...(prepared.output ? { mark: prepared.output.evidence } : {}),
+              markPolicy: prepared.evidence } : marked.evidence });
         } catch (error) {
           if (environmentError(error)) throw error;
           exception(
             row,
             error instanceof StageFailure ? error.stage : stage,
             error instanceof StageFailure ? error.reason : message(error),
-            error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size },
+            relativePlan ? { size: itemOutput.size, markPolicy: relativePlan,
+              detail: error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory } }
+              : error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size },
           );
         }
       }
@@ -543,7 +598,13 @@ export async function runCatalogue(
   const ready = await preflight(spec, specFile, log, builtinStages, options.hardwareTone);
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
   const markBytes = ready.markFile ? await readFile(await batchInput(ready.markFile)) : null;
-  const specSha256 = hash(canonical({ spec, markSha256: markBytes ? hash(markBytes) : null }));
+  const markSha256 = markBytes ? hash(markBytes) : null;
+  if (spec.mark?.mode === 'relative' && markSha256 !== ready.markSha256) {
+    throw new CatalogueUsageError('The supplied artwork changed after preflight. Rerun with the approved file.');
+  }
+  const markBinding = spec.mark && markSha256 && ready.markSize
+    ? bindPresentationMark(spec.mark, markSha256, ready.markSize, spec.sizes) : null;
+  const specSha256 = hash(canonical({ spec, markSha256 }));
   log(`${listings.length} listings; ${planned.length} images; ${selected.length} selected; ${spec.sizes.length} sizes. Provider requests/spend: 0/0.`);
 
   let existing = false;
@@ -766,7 +827,7 @@ export async function runCatalogue(
         row = rowFor(item, fingerprint, sourceSha256, spec);
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
-        await processRow(item, row, source, sourceError, root, markBytes, ready.markSize, editorSession, itemToneAdj);
+        await processRow(item, row, source, sourceError, root, markBytes, ready.markSize, markBinding, editorSession, itemToneAdj);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }

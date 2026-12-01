@@ -11,6 +11,18 @@ const listings = (count: number) => parseListings({ listings: Array.from({ lengt
   arbitraryMetadata: { keep: true }, images: [{ path: `inputs/${i}.png` }, { path: `inputs/${i}-b.png` }] })) });
 
 describe('closed shop presentation', () => {
+  it('accepts an explicit short-edge mark policy and keeps the legacy policy in pixels', () => {
+    const pixels = { file: 'mark.png', anchor: 'bottom-right', inset: 12, opacity: 75 };
+    const relative = { file: 'mark.png', anchor: 'bottom-right', opacity: 75,
+      mode: 'relative', widthFraction: 0.2, insetFraction: 0.04, minHeightPx: 10 };
+    expect(parseSpec({ ...exampleSpec, mark: pixels }).mark).toEqual(pixels);
+    expect(parseSpec({ ...exampleSpec, mark: relative }).mark).toEqual(relative);
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, inset: 12 } })).toThrow('spec.mark.inset');
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, widthFraction: 0 } })).toThrow('spec.mark.widthFraction');
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, insetFraction: 1 } })).toThrow('spec.mark.insetFraction');
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, minHeightPx: 2.5 } })).toThrow('spec.mark.minHeightPx');
+  });
+
   it('requires an approved role and view and a valid line on the per-size framing path', () => {
     const baseline = { fraction: 0.9, role: 'product', view: 'front' };
     const optIn = { ...exampleSpec, framing: { ...exampleSpec.framing, baseline } };

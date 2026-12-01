@@ -144,6 +144,13 @@ a field-specific error. Every field below is required except `stages` and `shado
 - Set `mark` to `null` for no mark. A supplied mark is relative to the spec file, has visible
   transparency and must fit each target at native size. Anchors are `top-left`, `top-right`,
   `bottom-left`, `bottom-right`; inset is integer pixels and opacity is 1–100 percent.
+- For proportional placement, use `"mode": "relative"` with `widthFraction`, `insetFraction` and
+  `minHeightPx` in place of `inset`. Width and inset are fractions of each output’s short edge
+  (for example, `0.2` and `0.04`). The artwork keeps its original aspect ratio to the nearest
+  pixel. Set `minHeightPx` to the smallest acceptable rendered artwork height. When the minimum
+  increases the logo’s size, the variant is retained for review. If the logo cannot fit, would
+  overlap the product, or loses measurable visibility, the variant is retained unmarked for review.
+  Each variant records its actual placement and any review reason in `evidence.markPolicy`.
 - Filename tokens are `{sku}`, `{listingId}`, `{imageId}`, `{n}` (one-based image order), `{slug}`
   (title), `{size}` and `{ext}`. `sku` falls back to the listing ID. Values become safe basenames;
   the selected format determines the extension. Collisions, including case-insensitive collisions
