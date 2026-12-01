@@ -392,3 +392,14 @@ Mailboxes logo and obscured numbered doors. Ordinary also damaged those
 doors, with no copied logo. The remaining worse outcomes against the input
 and their individual causes are in the [48-case review receipt](cohortMaskNativeReview.json).
 The native images and crop contact sheets are under `.tmp/p32measure/review/`.
+
+### Donor export change and replay
+
+The local batch validator now requires review of donor drafts that pass
+the residual test. The comparison reran validation and publication on the
+same 275 source and draft pairs. It withheld the same 26 donor winners that
+the previous policy would have exported and copied each original file
+byte-for-byte. All 768 other catalogue rows and their decisions matched
+exactly. The exported count fell to 170/275 (52/80 aligned diagonal,
+16/50 aligned stacked). The raw drafts remain available for inspection.
+[Before-and-after publication receipt](cohortMaskDonorPublication.json)
