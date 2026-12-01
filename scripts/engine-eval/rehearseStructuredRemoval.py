@@ -62,7 +62,7 @@ def shifted_alpha(ink, offset, opacity, sigma):
     return Image.fromarray(np.rint(ndimage.gaussian_filter(shifted * opacity, sigma)).astype(np.uint8))
 
 
-def plant(photo, group, x, y, index):
+def plant(photo, group, x, y, index, capture=None):
     scale = max(1.0, max(photo.size) / 1024) if group == "native" else 1.0
     ink = Image.new("L", tuple(round(n / scale) for n in photo.size))
     x, y = round(x / scale), round(y / scale)
@@ -86,7 +86,10 @@ def plant(photo, group, x, y, index):
         message = "NEW STOCK  •  SHOP COLLECTION" if group == "wide" else "NEW STOCK"
         font = ImageFont.load_default(size=48 if group == "wide" else (18 if group == "uniform" else 34))
         draw.text((x, y), message, font=font, anchor="mm", fill=opacity)
-    foreground = overlay((39, 39, 39) if group == "emboss-bevel" else (223, 29, 44), ink)
+    colour = (39, 39, 39) if group == "emboss-bevel" else (223, 29, 44)
+    foreground = overlay(colour, ink)
+    shadow = Image.new("L", photo.size)
+    model = None
     if opaque:
         ImageDraw.Draw(foreground).text((x, y), "SALE", font=ImageFont.load_default(size=18),
                                         anchor="mm", fill=(255, 249, 245, 255))
@@ -95,17 +98,24 @@ def plant(photo, group, x, y, index):
         foreground = foreground.resize(photo.size, Image.Resampling.BICUBIC)
     if group in ("shadow", "wide", "tight-shadow-stack"):
         offset = 5 + index % 4
-        shadow_alpha = (shifted_alpha(ink, (6 + index % 5, (-1 if index % 2 else 1) * offset), .75, 2)
-                        if group == "tight-shadow-stack"
-                        else shifted_alpha(ink, (offset, offset), .55 if group == "shadow" else .35, 1.25))
-        shadow = overlay((15, 11, 12), shadow_alpha)
-        foreground = Image.alpha_composite(shadow, foreground)
+        dy, dx, sigma, strength = ((6 + index % 5, (-1 if index % 2 else 1) * offset, 2, .75)
+                                   if group == "tight-shadow-stack"
+                                   else (offset, offset, 1.25, .55 if group == "shadow" else .35))
+        peak = 166 if group == "tight-shadow-stack" else opacity
+        model = (dy, dx, sigma, strength * peak / 255, 1, 15 * .299 + 11 * .587 + 12 * .114)
+        shadow = shifted_alpha(ink, (dy, dx), strength, sigma)
+        foreground = Image.alpha_composite(overlay((15, 11, 12), shadow), foreground)
     if group == "emboss-bevel":
         depth = 2 + index % 3
         light = overlay((255, 255, 255), shifted_alpha(ink, (-depth, depth), 1.0, 1.25))
         dark = overlay((11, 11, 11), shifted_alpha(ink, (depth, -depth), .65, 1.25))
-        foreground = Image.alpha_composite(Image.alpha_composite(dark, light), foreground)
+        companion = Image.alpha_composite(dark, light)
+        shadow = companion.getchannel("A")
+        foreground = Image.alpha_composite(companion, foreground)
     marked = Image.alpha_composite(photo, foreground)
+    if capture is not None:
+        peak = {"tight-shadow-stack": 166, "emboss-bevel": 110}.get(group, opacity)
+        capture(shadow, colour, peak / 255, model, opaque, group != "emboss-bevel")
     return marked, ink, foreground.getchannel("A")
 
 
@@ -133,14 +143,14 @@ def uniform_center(photo, center):
     return min(candidates)[2:]
 
 
-def prepare(root, out):
-    root = dev_path(root)
+def prepare(root, out, *, oracle_capture=None, safe_path=dev_path):
+    root = safe_path(root)
     cases = []
     for group, specs in GROUPS.items():
         for folder, number, x, y in specs:
-            path, = sorted(dev_path(root / "smb" / folder).glob(f"{number:02d}-*"))
-            cases.append((group, dev_path(path), x, y))
-    cases.extend(("native", dev_path(root / "stores" / p), .5, .52) for p in STORES)
+            path, = sorted(safe_path(root / "smb" / folder).glob(f"{number:02d}-*"))
+            cases.append((group, safe_path(path), x, y))
+    cases.extend(("native", safe_path(root / "stores" / p), .5, .52) for p in STORES)
     receipts = []
     for index, (group, path, fx, fy) in enumerate(cases):
         with Image.open(path) as image:
@@ -153,15 +163,18 @@ def prepare(root, out):
         box = ((0, 0, photo.width, photo.height) if group == "native" else
                (max(0, x - 740), max(0, y - 300), min(photo.width, x + 740), min(photo.height, y + 300)))
         tile = photo.crop(box)
-        marked, core, truth = plant(tile, group, x - box[0], y - box[1], index)
+        case_id = f"{group}-{index + 1:02}"
+        case = out / case_id
+        case.mkdir()
+        def capture(*metadata):
+            oracle_capture(case, *metadata)
+        marked, core, truth = plant(tile, group, x - box[0], y - box[1], index,
+                                    capture if oracle_capture else None)
         footprint = truth
         if group in JPEG_GROUPS:
             tile, marked = jpeg_roundtrip(tile), jpeg_roundtrip(marked)
             delta = np.max(np.abs(np.asarray(tile, dtype=np.int16) - np.asarray(marked, dtype=np.int16)), axis=2)
             truth = Image.fromarray(np.maximum(np.asarray(truth), delta.astype(np.uint8)))
-        case_id = f"{group}-{index + 1:02}"
-        case = out / case_id
-        case.mkdir()
         for name, pixels in (("clean", tile), ("marked", marked), ("ink", core), ("truth", truth), ("footprint", footprint)):
             pixels.save(case / f"{name}.png")
         receipts.append({"id": case_id, "group": group, "photo": path.name,

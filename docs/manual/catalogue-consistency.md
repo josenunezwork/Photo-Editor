@@ -142,3 +142,52 @@ alone do not cause a nonzero exit. Exit **2** means an image error, withheld out
 correction; inspect JSON rather than treating exit 0 as photographic approval. Exit **1** means
 usage, invalid/stale report or fatal setup failure. A crash may leave partial files in the fresh
 output directory; retain those receipts and rerun into another directory.
+
+## Repeated translucent text
+
+Run the text mode on an explicitly labelled set of local product photos.
+
+```sh
+npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay \
+  --text-census census.json --text-artwork artwork-label[,another-label]
+```
+
+Supply one census row per input image, with its `sourceName`, `sha256`, native
+`pixelSize` as `[width, height]`, and `marks`. Each selected mark has a normalized
+`box` as `[left, top, right, bottom]`. Include `productHandles` where known so
+alternate views of the same product do not contribute extra fitting votes.
+Use distinct lower-case labels for different glyph sets. Supply a fresh output
+directory and a local `python3` with the project's existing NumPy, SciPy and
+Pillow libraries.
+
+The matcher uses red chroma to align repeated reddish lettering across photographs.
+The fit uses products with varied underlying tones to estimate ink and knockout
+shadow in gamma-encoded sRGB. It writes native PNG candidates
+in `images/`, copies originals byte-for-byte on abstention, and records input
+and output digests, fit evidence and each decision in `shared-overlay.json`.
+The 16-bit coverage PNGs, colour and physical parameters in `estimates/` and
+the receipt define the reusable estimate. Inspect lettering edges, flat panels,
+dark cavities and product print at 1:1 before using candidates. JPEG chroma
+blur can leave readable outlines even when the physical inversion removes the
+ink colour.
+
+### Repeated text as engine grounding
+
+Supply an already installed local removal worker image to the repeated-text command
+to try the engine’s existing removal competition on the cohort’s registered letter
+and shadow shapes.
+
+```sh
+npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay \
+  --text-census census.json --text-artwork artwork-label[,another-label] \
+  --cohort-mask-engine LOCAL_WORKER_IMAGE
+```
+
+The catalogue records registration confidence, fitted luma and chroma spread, and a
+native PNG containing binary ink and shadow support and a soft matte. A trusted mask
+limits both the working draft and the full-size write. Each photo first gets the
+ordinary engine result. The cohort-grounded competition runs if that result fails
+the per-photo review and the cohort matches with enough evidence. The worker runs
+locally with networking disabled. `cohort-removal.json` records the selected output,
+the route and the rejection reasons. Use the files in `images/` for export. A photo
+that fails review is copied there byte-for-byte.

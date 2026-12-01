@@ -48,13 +48,33 @@ async function main() {
       continue;
     }
     const value = argv[++i];
-    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--comparable-views'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
+    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (wholeSet && options.has('--comparable-views')) throw new Error('Comparable views cannot be combined with whole-set tone');
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
+  const textCensus = options.get('--text-census'), textArtwork = options.get('--text-artwork');
+  const cohortMaskEngine = options.get('--cohort-mask-engine');
+  if (cohortMaskEngine) {
+    const input = options.get('--input');
+    if (!removeSharedOverlay || !input || !textCensus || !textArtwork || options.size !== 5 || wholeSet || toneAnchors) {
+      throw new Error('Cohort mask removal requires --remove-shared-overlay, --input, --out, --text-census, --text-artwork and a local worker image.');
+    }
+    const { removeCatalogueCohortMask } = await import('./cohortMaskIO');
+    process.stdout.write(await removeCatalogueCohortMask(input, out, textCensus, textArtwork, cohortMaskEngine));
+    return;
+  }
+  if (textCensus || textArtwork) {
+    const input = options.get('--input');
+    if (!removeSharedOverlay || !input || !textCensus || !textArtwork || options.size !== 4 || wholeSet || toneAnchors) {
+      throw new Error('Shared text removal requires --remove-shared-overlay, --input, --out, --text-census and --text-artwork');
+    }
+    const { removeSharedCatalogueText } = await import('./cohortTextIO');
+    process.stdout.write(await removeSharedCatalogueText(input, out, textCensus, textArtwork));
+    return;
+  }
   if (removeSharedOverlay) {
     const input = options.get('--input');
     if (!input || options.size !== 2 || wholeSet || toneAnchors) throw new Error('Shared overlay removal accepts only --input and --out');
