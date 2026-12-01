@@ -24,7 +24,7 @@ const result: ProjectDocumentBatchResult = {
   })),
 };
 const props = {
-  removal: null, projectName: view.projectName, progress: null, busy: false, retryAvailable: false, triggerRef: createRef<HTMLButtonElement>(),
+  removal: null, projectName: view.projectName, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
 };
 afterEach(cleanup);

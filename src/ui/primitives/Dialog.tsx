@@ -1,5 +1,5 @@
 import { useDialogFocusRestore } from './useDialogFocusRestore';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -32,6 +32,8 @@ interface DialogProps {
   overlayClassName?: string;
   /** Local return target when the opener can no longer receive focus. */
   returnFocusFallback?: () => HTMLElement | null;
+  /** Preferred completion target, resolved after the closing surface leaves the DOM. */
+  returnFocusTarget?: () => HTMLElement | null;
   role?: 'alertdialog' | 'dialog';
   showCloseButton?: boolean;
   /** Extra utilities appended to the surface (rarely needed). */
@@ -93,6 +95,7 @@ export function Dialog({
   open,
   overlayClassName,
   returnFocusFallback,
+  returnFocusTarget,
   role = 'dialog',
   showCloseButton = true,
   surfaceClassName,
@@ -101,7 +104,11 @@ export function Dialog({
   title,
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
-  useDialogFocusRestore(open, returnFocusFallback);
+  const restoreAfterExit = useDialogFocusRestore(open, returnFocusFallback, returnFocusTarget);
+  const closeFocusSurface = useRef<HTMLDivElement | null>(null);
+  const trackCloseFocusSurface = useCallback((surface: HTMLDivElement | null) => {
+    if (surface) closeFocusSurface.current = surface;
+  }, []);
   const closeTooltip = useQuietCloseTooltip(open);
 
   return (
@@ -132,8 +139,13 @@ export function Dialog({
             }
           }}
           onCloseAutoFocus={(event) => {
-            // Radix's dead trigger restore would otherwise race the rAF above.
             event.preventDefault();
+            const surface = closeFocusSurface.current;
+            // Ignore StrictMode cleanup and late callbacks from an earlier surface.
+            if (surface && event.target === surface && !surface.isConnected) {
+              closeFocusSurface.current = null;
+              restoreAfterExit();
+            }
           }}
           onEscapeKeyDown={(event) => {
             preventDialogDismissal(dismissable, event);
@@ -164,6 +176,7 @@ export function Dialog({
               }
             }
           }}
+          ref={returnFocusTarget ? trackCloseFocusSurface : undefined}
           role={role}
           style={surfaceStyle}
         >

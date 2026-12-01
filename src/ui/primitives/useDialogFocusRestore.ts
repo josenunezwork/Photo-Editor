@@ -127,8 +127,9 @@ function openerFor(active: Element | null): HTMLElement | null {
  * Radix's modal content calls `preventDefault()` on its close-auto-focus and refocuses its
  * own `Dialog.Trigger`. No editor dialog has a Radix trigger — every one is opened from
  * store or menu state — so the trigger is null and focus lands on `<body>`. A layout effect
- * captures the opener before Radix's passive auto-focus effect moves focus, and the restore
- * is deferred one frame so it wins the close-time focus race.
+ * captures the opener before Radix moves focus. Most callers restore one frame after close.
+ * With a preferred completion target, Dialog calls the returned restore after Radix removes
+ * the closing scope, so the trap cannot pull focus back from the destination.
  *
  * `ExportDialog` builds its own `DialogPrimitive.Content` for a legitimately different
  * surface, so the shape lives here rather than inside `Dialog`: one implementation, both
@@ -137,48 +138,53 @@ function openerFor(active: Element | null): HTMLElement | null {
  * The caller must also render `onCloseAutoFocus={(event) => event.preventDefault()}` on its
  * content, or Radix's own dead-trigger restore races the frame this schedules.
  */
-export function useDialogFocusRestore(open: boolean, returnFocusFallback?: () => HTMLElement | null): void {
+export function useDialogFocusRestore(
+  open: boolean,
+  returnFocusFallback?: () => HTMLElement | null,
+  returnFocusTarget?: () => HTMLElement | null,
+): () => void {
   const restoreRef = useRef<HTMLElement | null>(null);
   const fallbackRef = useRef(returnFocusFallback);
-  useLayoutEffect(() => { fallbackRef.current = returnFocusFallback; }, [returnFocusFallback]);
+  const targetRef = useRef(returnFocusTarget);
+  useLayoutEffect(() => {
+    fallbackRef.current = returnFocusFallback;
+    targetRef.current = returnFocusTarget;
+  }, [returnFocusFallback, returnFocusTarget]);
+  const waitForExit = returnFocusTarget !== undefined;
   // Starts `false` even when the dialog mounts open: a host that mounts the dialog on
   // demand would otherwise never record an opener at all.
   const openRef = useRef(false);
 
-  const restoreFocus = useCallback((target: HTMLElement | null) => {
-    window.requestAnimationFrame(() => {
-      /*
-       * Only rescue focus that fell on the floor. Some closing flows hand focus somewhere
-       * deliberately — Agent Run's capability browser closes and then focuses the goal
-       * field it just configured — and a blanket restore would steal it back, which is
-       * worse than the `<body>` this exists to prevent.
-       *
-       * But a dialog in its exit animation is NOT a claimant. Radix keeps the closing
-       * content mounted and focused, marked `data-state="closed"`, for the whole
-       * animation — measured at fourteen frames for Preferences — so a frame-count race
-       * cannot tell the two apart and would simply never restore. Focus inside a closed
-       * subtree, on a disconnected node, or on `<body>` / `<html>` all mean the same
-       * thing: nobody has claimed it. Ordinary controls also carry closed
-       * Tooltip or menu state, so only a marked focus layer relinquishes a claim.
-       */
-      const active = globalThis.document.activeElement;
-      const claimed = active instanceof HTMLElement
-        && active.isConnected
-        && active !== globalThis.document.body
-        && active !== globalThis.document.documentElement
-        && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
-      if (claimed) return;
+  const restoreFocus = useCallback((target: HTMLElement | null, preferred: HTMLElement | null = null) => {
+    /*
+     * Only rescue focus that fell on the floor. Some closing flows hand focus somewhere
+     * deliberately — Agent Run's capability browser closes and then focuses the goal
+     * field it just configured — and a blanket restore would steal it back, which is
+     * worse than the `<body>` this exists to prevent.
+     *
+     * But a dialog in its exit animation is NOT a claimant. Radix keeps the closing
+     * content mounted and focused, marked `data-state="closed"`, for the whole
+     * animation — measured at fourteen frames for Preferences — so a frame-count race
+     * cannot tell the two apart and would simply never restore. Focus inside a closed
+     * subtree, on a disconnected node, or on `<body>` / `<html>` all mean the same
+     * thing: nobody has claimed it. Ordinary controls also carry closed
+     * Tooltip or menu state, so only a marked focus layer relinquishes a claim.
+     */
+    const active = globalThis.document.activeElement;
+    const claimed = active instanceof HTMLElement
+      && active.isConnected
+      && active !== globalThis.document.body
+      && active !== globalThis.document.documentElement
+      && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
+    if (claimed) return;
 
-      const fallback = fallbackRef.current?.();
-      for (const candidate of [target, fallback]) {
-        if (!candidate?.isConnected || candidate.matches(':disabled') || candidate.closest('[hidden], [inert]')) continue;
-        candidate.focus({ preventScroll: candidate === target });
-        if (globalThis.document.activeElement === candidate) return;
-      }
-      // The opener unmounted while the dialog was up. The workspace is the one
-      // always-present landing site, and focusing it announces the canvas.
-      globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
-    });
+    const fallback = fallbackRef.current?.();
+    for (const candidate of [preferred, target, fallback]) {
+      if (!candidate?.isConnected || candidate.matches(':disabled') || candidate.closest('[hidden], [inert]')) continue;
+      candidate.focus({ preventScroll: candidate === target });
+      if (globalThis.document.activeElement === candidate) return;
+    }
+    globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
@@ -186,10 +192,10 @@ export function useDialogFocusRestore(open: boolean, returnFocusFallback?: () =>
     openRef.current = open;
 
     if (!open) {
-      if (!wasOpen) return;
+      if (!wasOpen || waitForExit) return;
       const target = restoreRef.current;
       restoreRef.current = null;
-      restoreFocus(target);
+      window.requestAnimationFrame(() => restoreFocus(target));
       return;
     }
 
@@ -210,7 +216,7 @@ export function useDialogFocusRestore(open: boolean, returnFocusFallback?: () =>
     // The remembered opener wins: it was captured while the menu was still open,
     // which is strictly better evidence than whatever holds focus now.
     restoreRef.current = consumePendingDialogOpener() ?? openerFor(globalThis.document.activeElement);
-  }, [open, restoreFocus]);
+  }, [open, restoreFocus, waitForExit]);
 
   /*
    * Several hosts unmount the dialog rather than flipping `open` to false, so closing never
@@ -222,8 +228,18 @@ export function useDialogFocusRestore(open: boolean, returnFocusFallback?: () =>
       // Deliberately leaves `restoreRef` intact: under StrictMode this cleanup is
       // followed by a second setup on the same refs, and clearing it there is exactly
       // what used to lose the opener.
-      if (openRef.current) restoreFocus(restoreRef.current);
+      if (openRef.current && !waitForExit) {
+        const target = restoreRef.current;
+        window.requestAnimationFrame(() => restoreFocus(target));
+      }
     },
-    [restoreFocus],
+    [restoreFocus, waitForExit],
   );
+
+  return useCallback(() => {
+    if (!targetRef.current) return;
+    const target = restoreRef.current;
+    restoreRef.current = null;
+    restoreFocus(target, targetRef.current());
+  }, [restoreFocus]);
 }
