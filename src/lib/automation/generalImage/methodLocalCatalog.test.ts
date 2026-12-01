@@ -65,7 +65,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['src/lib/automation/generalImage/methodLocalSubject.ts', {
     qualified: 'f4979710f4b32b2056d490c7cfc94d91a4985d78d41f17b92421b349991d7465',
-    equivalent: 'c07a629ffa5684933110487960d469c08c343b64520102a90e09e714e7a11eec',
+    equivalent: '873f4725680da6a92ef4bcbdcd9d59f4a174fa14d1f303fc7c3950853ac0855d',
   }],
   ['src/lib/automation/generalImage/methodRecipeProtocol.ts', {
     qualified: '441e195ca77b33dc89501900354c242876fcfb4b0eefe6c0dc3da441de0cc0e0',
@@ -104,7 +104,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 ]);
 
 const additionalPinnedSources = [
-  ['src/lib/automation/generalImage/logoPlacement.ts', '8fe824f0d1c64a8ccb446e3ee7eece9f6ec6601d3b31bb0dd625bd8161f190d1'],
+  ['src/lib/automation/generalImage/logoPlacement.ts', '6bbab2f220ce47a3b474ee195cbc634e6dff0f46588f318abd055967e3ab144f'],
   ['src/lib/automation/generalImage/detailTransfer.ts', 'da7dcafc0f1fa79179ad51f02f91f1f6341a56ff79089d875bef3450ef859611'],
   ['src/lib/homography.ts', 'a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954'],
   ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],
