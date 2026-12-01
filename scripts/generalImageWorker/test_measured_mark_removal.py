@@ -7,11 +7,18 @@ from scipy import ndimage
 
 import measuredMarkRemoval as removal
 import unmixOverlayText as overlay_recovery
-from unmixOverlayText import _removal_has_mark, _uot_fit_overlay_at_boundary, recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
+from unmixOverlayText import (
+    _removal_has_mark,
+    _uot_fit_overlay_at_boundary,
+    recover_refused_overlay,
+    refine_overlay_residue,
+    unmix_overlay_text,
+)
 
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
     def setUp(self):
+        # The worker compiles the overlay helper prelude into the solver's globals.
         self.source = np.full((184, 220, 4), 255, dtype=np.uint8)
         self.mask = np.zeros(self.source.shape[:2], dtype=bool)
         self.mask[64:120, 48:174] = True
@@ -43,6 +50,81 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         result = self.run_edit(marked)
         self.assertEqual(result["measurements"]["removalMethod"], 1)
         np.testing.assert_array_equal(result["pixels"], self.source)
+
+    def test_opaque_surface_beside_cutout_ignores_nonopaque_rgb(self):
+        yy, xx = np.indices(self.mask.shape)
+        self.source[..., :3] = np.stack((60 + xx // 3, 90 + yy // 4, 137 + (xx + yy) // 8), axis=-1)
+        for margin in (27, 39, 46):
+            with self.subTest(margin=margin):
+                truth = self.source.copy()
+                truth[:, :margin, 3] = 0
+                truth[:, margin, 3] = 230
+                patches = []
+                for hidden_rgb in ((255, 0, 253), (0, 253, 0)):
+                    marked = truth.copy()
+                    marked[:, :margin + 1, :3] = hidden_rgb
+                    marked[self.mask, :3] = (244, 37, 13)
+                    result = self.run_edit(marked, vent_guard=True)
+                    self.assertEqual(result["measurements"]["removalMethod"], 1)
+                    self.assertEqual(result["measurements"]["opaqueContextFill"], 1)
+                    restored = result["pixels"][self.mask, :3]
+                    np.testing.assert_allclose(restored, truth[self.mask, :3], atol=1)
+                    patches.append(restored)
+                np.testing.assert_array_equal(*patches)
+
+    def test_flat_support_ignores_opaque_island_across_an_alpha_seam(self):
+        self.source[..., :3] = (128, 151, 162)
+        self.source[:, :39, :3] = (230, 32, 61)
+        self.source[:, 39, 3] = 0
+        marked = self.source.copy()
+        marked[75:106, 60:156, :3] = (230, 32, 61)
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["removalMethod"], 1)
+        self.assertEqual(result["measurements"]["opaqueContextFill"], 1)
+        np.testing.assert_array_equal(result["pixels"], self.source)
+
+    def test_single_opaque_speck_can_have_support_beside_transparency(self):
+        self.source[..., :3] = (213, 209, 200)
+        self.source[:3, :, 3] = 0
+        self.mask[:] = False
+        self.mask[8, 81] = True
+        marked = self.source.copy()
+        marked[self.mask, :3] = (10, 15, 20)
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["opaqueContextFill"], 1)
+        np.testing.assert_array_equal(result["pixels"], self.source)
+
+    def test_alpha_seam_cannot_supply_missing_opposing_context(self):
+        self.source[..., :3] = 192
+        self.source[61:124, 45, 3] = 0
+        self.source[61:124, 176, 3] = 170
+        self.source[61, 45:177, 3] = 0
+        self.source[123, 45:177, 3] = 0
+        self.source[123, 105:115, 3] = 255
+        marked = self.source.copy()
+        marked[self.mask, :3] = (68, 80, 113)
+        result = self.run_edit(marked, lama=lambda *_: self.fail("Unsupported context must not reach LaMa"))
+        self.assertEqual(result["measurements"]["removalMethod"], 0)
+        np.testing.assert_array_equal(result["pixels"], marked)
+
+    def test_partial_alpha_in_target_or_at_its_boundary_refuses_the_edit(self):
+        for x in (47, 48):
+            with self.subTest(x=x):
+                marked = self.source.copy()
+                marked[self.mask, :3] = 20
+                marked[89, x, 3] = 254
+                result = self.run_edit(marked)
+                self.assertEqual(result["measurements"]["removalMethod"], 0)
+                np.testing.assert_array_equal(result["pixels"], marked)
+
+    def test_alpha_context_does_not_fill_across_a_touching_surface(self):
+        self.source[:, :40, 3] = 0
+        self.source[87:93, :48, :3] = (30, 75, 98)
+        marked = self.source.copy()
+        marked[self.mask, :3] = (30, 75, 98)
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["removalMethod"], 0)
+        np.testing.assert_array_equal(result["pixels"], marked)
 
     def test_shaded_surface_without_a_mark_is_left_untouched(self):
         for height, width in ((100, 100), (200, 200), (203, 201)):
