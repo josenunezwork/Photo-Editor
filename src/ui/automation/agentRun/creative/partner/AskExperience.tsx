@@ -1014,6 +1014,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (!holding) beforeKeyHeld.current = false;
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive} onKeyDown={onAskKeyDown}
+    shareDocumentShortcuts={!liveDraftActive && !showProgressive && !setReviewOpen}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
