@@ -1,5 +1,6 @@
 import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
-import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { applyHomography, invertHomography, type Homography } from '@/lib/homography';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageByteLength } from './pixels';
 import { openaiEditAdmissible } from './wholePhotoScale';
@@ -38,6 +39,8 @@ export interface GeneralImageFrameTransform {
   readonly centerY: number;
   readonly scale: number;
   readonly rotation: number;
+  /** Maps unit output coordinates to normalized source coordinates. */
+  readonly perspective?: Homography;
 }
 
 function bounded(value: unknown, low: number, high: number): value is number {
@@ -66,12 +69,21 @@ export function parseGeneralImageFrameOperation(program: string): GeneralImageFr
     ? { kind: 'crop', centerX: crop.centerX, centerY: crop.centerY, zoom: crop.zoom, rotation: crop.rotation } : null;
 }
 
-export function parseGeneralImageFrameTransform(value: unknown, native = false): GeneralImageFrameTransform | null {
-  const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'] });
+export function parseGeneralImageFrameTransform(value: unknown, native = false, allowPerspective = false): GeneralImageFrameTransform | null {
+  const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'],
+    optional: allowPerspective ? ['perspective'] : [] });
   const source = v && frameSize(v.source, native), output = v && frameSize(v.output, native);
+  const matrix = v?.perspective === undefined ? undefined : readDenseDataArray(v.perspective, 9);
+  if (matrix !== undefined && (!matrix || matrix.length !== 9 || !matrix.every(n => bounded(n, -4, 4)))) return null;
+  const perspective = matrix ? Object.freeze([...matrix]) as unknown as Homography : undefined;
+  if (perspective && (!invertHomography(perspective) || ![{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }].every(corner => {
+    const point = applyHomography(perspective, corner);
+    return point && bounded(point.x, 0, 1) && bounded(point.y, 0, 1);
+  }))) return null;
   return v && source && output && bounded(v.centerX, 0, source.width) && bounded(v.centerY, 0, source.height)
     && bounded(v.scale, 0.25 / Math.max(source.width, source.height), 4 * Math.max(output.width, output.height)) && bounded(v.rotation, -45, 45)
-    ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation }) : null;
+    ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation,
+      ...(perspective ? { perspective } : {}) }) : null;
 }
 
 /** Fits the added strips while keeping the captured photo at unit scale whenever there is room. */
@@ -170,6 +182,10 @@ export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding
     width: requested.width - expansion.left - expansion.right,
     height: requested.height - expansion.top - expansion.bottom,
   }, expansion);
+  if (keep.transform.perspective) {
+    const preview = requested && generalImagePerspectivePreviewSize(source, requested);
+    return !!preview && sameFrameSize(pixels, preview) && !keep.subjectMask;
+  }
   return (expansion ? Boolean(expansionPreview && sameGeneralImageFrameTransform(keep.transform, expansionPreview))
       : !requested || sameFrameSize(pixels, generalImageFramePreviewSize(requested) ?? { width: 0, height: 0 })
         || keep.operationRaster !== undefined && sameFrameSize(keep.transform.source, keep.transform.output))
@@ -219,7 +235,7 @@ export function generalImageFrameMarginPixels(
 
 /** True when the framing transform leaves coordinates on the same source pixel grid without scaling, rotation, or shift. */
 export function isIdentityGeneralImageFrameTransform(transform: GeneralImageFrameTransform): boolean {
-  return sameFrameSize(transform.source, transform.output)
+  return !transform.perspective && sameFrameSize(transform.source, transform.output)
     && Math.abs(transform.scale - 1) < 1e-6
     && Math.abs(transform.rotation) < 1e-6
     && Math.abs(transform.centerX - transform.source.width / 2) < 0.5
@@ -236,9 +252,19 @@ export function generalImageFramePreviewSize(size: Size): Size | null {
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
 }
 
+/** A perspective preview uses the same crop as Keep within the captured sampling grid. */
+export function generalImagePerspectivePreviewSize(source: Size, requested: Size): Size | null {
+  const limit = generalImageFramePreviewSize(requested);
+  if (!limit) return null;
+  const scale = Math.min(1, source.width / requested.width, source.height / requested.height,
+    limit.width / requested.width, limit.height / requested.height);
+  return { width: Math.max(1, Math.floor(requested.width * scale)), height: Math.max(1, Math.floor(requested.height * scale)) };
+}
+
 /** Node and the editor may use different implementations of the trigonometric functions. */
 export function sameGeneralImageFrameTransform(a: GeneralImageFrameTransform, b: GeneralImageFrameTransform): boolean {
   return sameFrameSize(a.source, b.source) && sameFrameSize(a.output, b.output) && a.rotation === b.rotation
     && Math.abs(a.centerX - b.centerX) < 1e-7 && Math.abs(a.centerY - b.centerY) < 1e-7
-    && Math.abs(a.scale - b.scale) < 1e-9;
+    && Math.abs(a.scale - b.scale) < 1e-9
+    && (a.perspective ? a.perspective.every((value, i) => value === b.perspective?.[i]) : !b.perspective);
 }
