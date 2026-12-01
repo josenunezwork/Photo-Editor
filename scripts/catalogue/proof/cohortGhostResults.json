@@ -143,7 +143,6 @@
     "receiptSha256": "828aa23b38c454ae89a5c0ebc9709989bbbeaff8d5b1d85e872760068f94837e",
     "route": "op:remove-mark",
     "image": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
-    "approvedRasterSha256": "94624749418797a379ba45c962479456f0ca4d87547ed8ff9b34bc131385c2f2",
     "workerCalls": 6,
     "maxPackedCharacters": 20524,
     "addedPackedCharacters": 0,
@@ -160,7 +159,8 @@
       "residualAfter": 0,
       "corrected": 377,
       "milliseconds": 62.69883299999492
-    }
+    },
+    "resultRgbaSha256": "94624749418797a379ba45c962479456f0ca4d87547ed8ff9b34bc131385c2f2"
   },
   "landingIdentity": {
     "base": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
@@ -197,5 +197,19 @@
     ],
     "reviewedNativeCrop": true
   },
-  "paidCalls": 0
+  "paidCalls": 0,
+  "publication": {
+    "photos": 21,
+    "acceptedBefore": 20,
+    "acceptedAfter": 20,
+    "lost": [],
+    "gained": [],
+    "afterAbstentions": [
+      {
+        "id": "v2-catalogue-mask-0083",
+        "reason": "visible-native-residual"
+      }
+    ],
+    "receiptSha256": "c1a078e3023cfba9fcb4e0ae7ff1755d8806f9eba51ff5a04fc01ace44d373a6"
+  }
 }
