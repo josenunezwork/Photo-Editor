@@ -1,6 +1,6 @@
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import type { GeneralImageOperationKind } from './operationRegistry';
+import type { GeneralImageLayerOperationKind } from './operationRegistry';
 
 /** Stable identifier for a named scene part or resolved query result. */
 export type PartId = string;
@@ -58,7 +58,7 @@ export type MatteExpr =
   | Readonly<{ not: MatteExpr }>;
 
 /** Alias of the registered typed operation kinds wrapped by `{ op }` Sources. */
-export type OperationKind = GeneralImageOperationKind;
+export type OperationKind = GeneralImageLayerOperationKind;
 
 /** Non-destructive adjustment payload committed directly as an editor adjustment node on Keep. */
 export interface AdjustmentNodeValue {

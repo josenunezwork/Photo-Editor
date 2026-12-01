@@ -75,6 +75,24 @@ function makeRequest(
 }
 
 describe('modelContract LayerProgram integration', () => {
+  it('advertises and admits a deterministic studio shadow without an image service', () => {
+    const request = makeRequest({ mode: 'plan', scene, refusedRungs: [] }, {
+      goal: 'Give the product a soft studio shadow.', previews: [],
+    });
+    const prepared = prepareGeneralImageModelContract(request, true);
+    expect(prepared.metadata).toContain('"studio-shadow"');
+    const projected = projectAgyRequest(request);
+    expect(projected.schemaText).toContain('"studio-shadow"');
+    expect(Buffer.byteLength(projected.schemaText)).toBeLessThan(48_000);
+    const answer = { proposal: {
+      kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: request.goal,
+      intent: [{ id: 'contact', layerId: 'shadow', say: request.goal }],
+      pre: [{ id: 'shadow', kind: 'patch', where: { part: 'backdrop' }, detail: 'none',
+        source: { op: 'studio-shadow', params: { light: 'top-front', strength: 0.5 } } }],
+    } };
+    expect(() => validateGeneralImageModelProposal(answer, request)).not.toThrow();
+  });
+
   it('shares a compact ACP schema and tool prefix across photos and planner repairs', () => {
     const req = makeRequest({ mode: 'plan', scene, refusedRungs: [] });
     const plan = projectAgyRequest(req);

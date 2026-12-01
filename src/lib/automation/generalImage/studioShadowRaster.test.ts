@@ -133,4 +133,43 @@ describe('studio shadow planner program', () => {
     const shot = studio(101, 107, false);
     await expect(preview(shot, shot)).rejects.toMatchObject({ sourceKind: 'op:studio-shadow' });
   });
+
+  it('resolves the native product mask even when Keep and preview have the same dimensions', async () => {
+    const working = studio(101, 107);
+    const native = studio(101, 107);
+    const detail = 71 * native.raster.width + 55;
+    native.parts.product![detail] = 64;
+    const draft = await preview(working, native);
+    expect(draft.raster.data[detail * 4]).toBeLessThan(native.raster.data[detail * 4]!);
+    const kept = renderLayerProgramPublication(native.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+    checkLocks(native, kept);
+    expect(kept.data[detail * 4]).toBe(native.raster.data[detail * 4]);
+  });
+
+  it('moves the soft drop shadow away from the light while leaving the contact shadow at the base', async () => {
+    const shot = studio(101, 107);
+    const withLight = (light: string) => ({
+      ...programFixture,
+      pre: [{ ...programFixture.pre[0]!, source: { op: 'studio-shadow', params: { light, strength: 0.5 } } }],
+    });
+    const front = await preview(shot, shot);
+    const left = await preview(shot, shot, withLight('front-left'));
+    const right = await preview(shot, shot, withLight('front-right'));
+    const red = (image: Raster, x: number, y: number) => image.data[(y * image.width + x) * 4]!;
+    expect(red(left.raster, 84, 74)).toBeLessThan(red(right.raster, 84, 74));
+    expect(red(left.raster, 64, 71)).toBeLessThan(235);
+    expect(red(right.raster, 64, 71)).toBeLessThan(235);
+    const falloff = Array.from({ length: 16 }, (_, i) => red(front.raster, 64, 74 + i));
+    expect(falloff).toEqual(falloff.toSorted((a, b) => a - b));
+    expect(falloff[0]).toBeLessThan(250);
+    expect(falloff.at(-1)).toBe(250);
+  });
+
+  it('refuses a product that leaves no visible floor at its base', async () => {
+    const shot = studio(101, 107);
+    for (let y = 75; y < shot.raster.height; y++) {
+      shot.parts.product!.fill(255, y * shot.raster.width + 21, y * shot.raster.width + 81);
+    }
+    await expect(preview(shot, shot)).rejects.toMatchObject({ sourceKind: 'op:studio-shadow' });
+  });
 });

@@ -144,12 +144,6 @@ export const GENERAL_IMAGE_OPERATIONS = {
     executor: 'local-worker', available: scene => scene.localSkills !== undefined && scene.localSkillSegmentation === true && !scene.logoReference,
     description: 'Blend a single identifiable subject into its existing scene. Supply a tight subject box and a separate floor box on the 0–10000 source grid. Does not insert, move, replace, or relight objects.',
   },
-  'studio-shadow': {
-    parameters: { light: choice('top-front', 'front-left', 'front-right'), strength: number(0.1, 1) },
-    measurements: ['effect-present', 'outside-support-exact'],
-    executor: 'device', available: scene => scene.backdrop === 'plain' && scene.subject !== null,
-    description: 'Add a soft contact and drop shadow under a product on a light studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
-  },
   'cutout-background': {
     parameters: { ...regionBox, mode: choice('solid', 'transparent'), ...rgb },
     measurements: ['matte-confidence', 'edge-fringe', 'subject-retained'],
@@ -166,6 +160,18 @@ export const GENERAL_IMAGE_OPERATIONS = {
 
 export type GeneralImageOperationKind = keyof typeof GENERAL_IMAGE_OPERATIONS;
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
+
+export const GENERAL_IMAGE_LAYER_OPERATIONS = {
+  ...GENERAL_IMAGE_OPERATIONS,
+  'studio-shadow': {
+    parameters: { light: choice('top-front', 'front-left', 'front-right'), strength: number(0.1, 1) },
+    measurements: ['effect-present', 'outside-support-exact'],
+    executor: 'device', available: scene => scene.backdrop === 'plain' && scene.subject !== null,
+    description: 'Add a soft contact and drop shadow under a product on a light studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
+  },
+} as const satisfies Record<string, OperationDefinition>;
+
+export type GeneralImageLayerOperationKind = keyof typeof GENERAL_IMAGE_LAYER_OPERATIONS;
 export const GENERAL_IMAGE_MAX_OPERATIONS = kinds.filter(kind => !isGeneralImageLocalSkill(kind)).length;
 
 export const GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES = Object.freeze([
@@ -243,7 +249,6 @@ export const GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY: Readonly<Record<GeneralIma
   'adjust-tone-colour': 'masked-exposure',
   'recolor-surface': 'color-variant',
   'ground-composite': 'composite',
-  'studio-shadow': 'composite',
   'cutout-background': 'cutout',
   'masked-tone': 'masked-exposure',
 });
@@ -273,8 +278,6 @@ const exactObject = <P extends Readonly<Record<string, unknown>>>(properties: P)
 });
 
 export function generalImageOperationAvailable(kind: GeneralImageOperationKind, scene: GeneralImageOperationScene): boolean {
-  // Studio shadow needs the LayerProgram atlas and retained native replay.
-  if (kind === 'studio-shadow') return false;
   return GENERAL_IMAGE_OPERATIONS[kind].available(scene) && (!isGeneralImageLocalSkill(kind) || scene.localSkills === 'evaluation'
     || assessGeneralImageSkillEvidence(GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE[kind] ?? null) === 'admitted');
 }

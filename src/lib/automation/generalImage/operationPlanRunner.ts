@@ -207,7 +207,8 @@ export function applyRetainedMaskedPatch(
   const limit = step.nativeWriteLimit?.(nativeRoi, current);
   const constrain = (result: RgbaImage) =>
     constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha);
-  const replay = sameGrid ? undefined : step.nativeReplay;
+  const studioShadow = step.nativeReplay?.kind === 'studio-shadow';
+  const replay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {
       ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay, nativeWriteLimit: undefined,
@@ -280,8 +281,9 @@ export function applyRetainedMaskedPatch(
     if (!cover || cover.length !== nativeRoi.width * nativeRoi.height) return current;
     nativeAlpha = Uint8Array.from(cover, (value, index) => value ? 0 : nativeAlpha?.[index] ?? 255);
   }
-  if (replay?.kind === 'studio-shadow' && nativeAlpha && limit) {
-    nativeAlpha = limitWriteAlpha(nativeAlpha, limit);
+  if (studioShadow) {
+    if (!nativeAlpha) return current;
+    if (limit) nativeAlpha = limitWriteAlpha(nativeAlpha, limit);
   }
   const nativeBand = workingBand ? project(workingBand) : null;
   const nativeCrop = () => ({ ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) });
@@ -298,14 +300,14 @@ export function applyRetainedMaskedPatch(
     excludeDetailMask: step.excludeDetailMask ? project(step.excludeDetailMask) : undefined,
     patch,
     workingSource: step.workingSource ?? null,
-    detail: step.nativeReplay?.kind === 'studio-shadow' ? 'none' : step.detail,
+    detail: studioShadow ? 'none' : step.detail,
     ...(mapping ? { patchCoordinates: {
       x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
         mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
       y: (y: number) => expansionPatchSample(mapping.toPreviewY(nativeRoi.y + y + 0.5),
         mapping.top, mapping.bottom, workingRoi.y, workingRoi.height, patch.height),
     } } : {}),
-    inwardFeatherPx: step.nativeReplay?.kind === 'studio-shadow' || sameGrid && step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
+    inwardFeatherPx: studioShadow || sameGrid && step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
   }).raster;
   if (openEdge && fitAlpha && nativeAlpha && nativeBand) {
     const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;
@@ -564,7 +566,6 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
       }
       case 'recolor-surface':
       case 'ground-composite':
-      case 'studio-shadow':
       case 'cutout-background':
       case 'masked-tone':
       case 'upscale':

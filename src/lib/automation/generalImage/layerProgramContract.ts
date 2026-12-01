@@ -36,7 +36,7 @@ import type {
 import {
   GENERAL_IMAGE_LOCAL_SKILL_VARIANTS,
   GENERAL_IMAGE_OPERATION_CORNERS,
-  GENERAL_IMAGE_OPERATIONS,
+  GENERAL_IMAGE_LAYER_OPERATIONS,
   GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS,
   GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
   type OperationCorner,
@@ -395,7 +395,7 @@ const DOUBT_ABOUTS: readonly DoubtAbout[] = ['where', 'what', 'intent'];
 const DOUBT_ORIGINS: readonly DoubtOrigin[] = ['measured', 'review'];
 const ATTEMPT_OUTCOMES: readonly AttemptOutcome[] = ['applied', 'refused', 'superseded', 'cannot-meet'];
 const DETAIL_MODES: readonly DetailTransferMode[] = ['none', 'preserve-hf', 'match-grain'];
-const OPERATION_KINDS = Object.keys(GENERAL_IMAGE_OPERATIONS) as OperationKind[];
+const OPERATION_KINDS = Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS) as OperationKind[];
 
 const nonEmptyText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= max;
@@ -572,7 +572,7 @@ function validOperationParamValue(rule: OperationParamRule, val: unknown): boole
 }
 
 function parseOperationParams(op: OperationKind, raw: unknown): Readonly<Record<string, unknown>> | null {
-  const def = GENERAL_IMAGE_OPERATIONS[op];
+  const def = GENERAL_IMAGE_LAYER_OPERATIONS[op];
   const keys = Object.keys(def.parameters);
   const defaults: Readonly<Record<string, unknown>> | undefined =
     op === 'studio-shadow' ? GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS : undefined;
@@ -1430,7 +1430,7 @@ function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext
     ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
     ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
   };
-  return GENERAL_IMAGE_OPERATIONS[source.op].available(opScene);
+  return GENERAL_IMAGE_LAYER_OPERATIONS[source.op].available(opScene);
 }
 
 function layersAdmitted(
@@ -1899,8 +1899,8 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
   for (const op of OPERATION_KINDS) {
     if (refusedRungs.includes(`source:op:${op}`)) continue;
     const perOpScene = op === 'replace-logo' ? opScene : { ...opScene, logoReference: false };
-    if (!GENERAL_IMAGE_OPERATIONS[op].available(perOpScene)) continue;
-    const paramDefs = GENERAL_IMAGE_OPERATIONS[op].parameters;
+    if (!GENERAL_IMAGE_LAYER_OPERATIONS[op].available(perOpScene)) continue;
+    const paramDefs = GENERAL_IMAGE_LAYER_OPERATIONS[op].parameters;
     variants.push({
       type: 'object',
       additionalProperties: false,
