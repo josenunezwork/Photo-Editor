@@ -22,8 +22,8 @@ export function parseGeneralImageDeliveryGateStatus(value: unknown): GeneralImag
     ? Object.freeze({ version: SCHEMA, ready: v.ready, segmentation: v.ready ? 'sam3.1-multiplex' : null, gateVersion: v.gateVersion }) : null;
 }
 
-export function parseGeneralImageDeliveryGatePrepareRequest(value: unknown): GeneralImageDeliveryGatePrepareRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'source', 'productPrompts'], optional: ['layerProgram'] });
+export function parseGeneralImageDeliveryGatePrepareRequest(value: unknown, options: { ignoreUnknownKeys?: boolean } = {}): GeneralImageDeliveryGatePrepareRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'source', 'productPrompts'], optional: ['layerProgram'], ignoreUnknownKeys: options.ignoreUnknownKeys });
   const source = v ? parseGeneralImagePixels(v.source) : null;
   const prompts = v ? readDenseDataArray(v.productPrompts, LIMITS.maxProductPrompts) : null;
   if (!v || v.version !== SCHEMA || !taskId(v.taskId) || !source || !prompts || !prompts.every((p): p is string => typeof p === 'string' && p === p.trim() && p.length > 0 && p.length <= LIMITS.maxPromptCharacters) || new Set(prompts).size !== prompts.length) return null;

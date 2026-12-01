@@ -239,7 +239,8 @@ export function deliveryGateStatus(segmenter: DeliveryGateSegmenter | undefined)
 /** Parsing precedes scheduling, so malformed requests never consume a native slot or register a task. */
 export function parseDeliveryGateOperation(path: string, value: unknown) {
   if (path === '/v1/delivery-gate/prepare') {
-    const input = parseGeneralImageDeliveryGatePrepareRequest(value);
+    // Additive v1 prepare options can be ignored by older workers without changing the identity rules.
+    const input = parseGeneralImageDeliveryGatePrepareRequest(value, { ignoreUnknownKeys: true });
     return input ? { kind: 'prepare' as const, taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, signal: AbortSignal) => cache.prepare(input, signal) } : null;
   }
   const input = parseGeneralImageDeliveryGateEvaluateRequest(value);

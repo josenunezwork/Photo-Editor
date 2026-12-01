@@ -25,6 +25,17 @@ describe('delivery gate exact wire protocol', () => {
   it.each(['', 'with space', '../task', 'a'.repeat(81)])('rejects bad task id %s', taskId => {
     expect(prepare({ ...prep, taskId })).toBeNull(); expect(evaluate({ ...request, taskId })).toBeNull();
   });
+  it('projects worker extensions out of v1 prepare while validating all known fields', () => {
+    const worker = { ignoreUnknownKeys: true };
+    const future = { ...prep, futureBatch: { new: 'option' }, layerProgram: true };
+    expect(prepare(future, worker)).toEqual({ ...prep, layerProgram: true });
+    expect(prepare({ ...future, version: version2 }, worker)).toBeNull();
+    expect(prepare({ ...future, source: { ...pixels, extra: true } }, worker)).toBeNull();
+    expect(prepare({ ...future, layerProgram: false }, worker)).toBeNull();
+    expect(prepare(Object.defineProperty({ ...prep }, 'futureBatch', {
+      enumerable: true, get: () => { throw Error('getter must not run'); },
+    }), worker)).toBeNull();
+  });
   it.each([Array.from({ length: 13 }, (_, i) => `p${i}`), [''], ['  '], [' hat'], ['hat '], ['hat', 'hat'], ['x'.repeat(121)], new Array(1)])('rejects invalid prompts %j', productPrompts => expect(prepare({ ...prep, productPrompts })).toBeNull());
   it('accepts empty prompts, null target, and rejects malformed rasters or alpha', () => {
     expect(prepare({ ...prep, productPrompts: [] })).not.toBeNull();
