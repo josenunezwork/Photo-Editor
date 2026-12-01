@@ -1,0 +1,1693 @@
+{
+  "implementation": "dfc9299445bd4dc073f89299a9b5402a09c2c469",
+  "seamOnly": "e0f4745638be9f3856c2e784dfe6d272c6be6440",
+  "inheritedRecolourBaseline": "d1c2c51b357551c7af485b6820b9dc3bb6076ee0",
+  "evidence": ".tmp/g2recolour2",
+  "decision": "Keep connected paint eligible across low-chroma relief. Require competing material evidence before preserving faintly coloured strips or irregular shadows as hardware.",
+  "photoMeasurement": {
+    "source": "Identical saved JPEG-derived RGBA and authored masks from recolor-development-receipt.json. Photo JPEG hashes verified again.",
+    "oldColourPixel": "Exact unchanged RGBA inside the authored paint matte and outside explicit fittings, with source ΔE00 from target greater than or equal to 3.",
+    "targetError": "CIEDE2000 against the resolved target swatch. Panel statistics sample every second row and column. Recovered medians use every pixel newly eligible in the classifier comparison.",
+    "baseline": "Inherited named recolour. Both arms run the same renderer, edge fit and masks.",
+    "renderCallsPerArm": 16,
+    "providerCalls": 0,
+    "photos": [
+      {
+        "name": "locker",
+        "rel": "lockers-1000/01-61362GY-A_f1.jpg",
+        "width": 1000,
+        "height": 1000,
+        "sha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+        "rgbaSha256": "2013b099b75ee11ef20f8d00af2fc01de676bbf1c935b04fa1f34c8b52faa490",
+        "alphaSha256": "f36183d3d0772f06bb8d7852331941f8dcc2702b36538dd1f88dfd11039b1b08",
+        "protectionSha256": "f0fa881155533afb6ec8577e8447963ef2349647bff0d84fb5b82cb904794bde",
+        "classifier": {
+          "before": 4078,
+          "after": 412,
+          "recovered": 3666,
+          "newHardware": 0
+        },
+        "rows": [
+          {
+            "colour": "warm tan",
+            "rgb": [
+              210,
+              180,
+              140
+            ],
+            "before": {
+              "oldColour": 4106,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 2.176,
+              "panelP95DE00": 2.921,
+              "recoveredMedianDE00": 32.807,
+              "milliseconds": 184.111
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 2.176,
+              "panelP95DE00": 2.921,
+              "recoveredMedianDE00": 23.185,
+              "milliseconds": 154.595
+            }
+          },
+          {
+            "colour": "navy blue",
+            "rgb": [
+              32,
+              48,
+              86
+            ],
+            "before": {
+              "oldColour": 4106,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 1.016,
+              "panelP95DE00": 1.397,
+              "recoveredMedianDE00": 25.374,
+              "milliseconds": 160.921
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 1.016,
+              "panelP95DE00": 1.397,
+              "recoveredMedianDE00": 8.618,
+              "milliseconds": 193.425
+            }
+          },
+          {
+            "colour": "forest green",
+            "rgb": [
+              34,
+              139,
+              34
+            ],
+            "before": {
+              "oldColour": 4106,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 2.475,
+              "panelP95DE00": 3.167,
+              "recoveredMedianDE00": 30.049,
+              "milliseconds": 187.171
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 2.475,
+              "panelP95DE00": 3.167,
+              "recoveredMedianDE00": 19.525,
+              "milliseconds": 137.515
+            }
+          },
+          {
+            "colour": "matte black",
+            "rgb": [
+              0,
+              0,
+              0
+            ],
+            "before": {
+              "oldColour": 4098,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 29.364,
+              "milliseconds": 96.517
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 0,
+              "milliseconds": 100.388
+            }
+          },
+          {
+            "colour": "ivory",
+            "rgb": [
+              255,
+              255,
+              240
+            ],
+            "before": {
+              "oldColour": 4106,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 45.078,
+              "milliseconds": 103.575
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 17.319,
+              "milliseconds": 98.281
+            }
+          },
+          {
+            "colour": "charcoal",
+            "rgb": [
+              56,
+              58,
+              62
+            ],
+            "before": {
+              "oldColour": 4106,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0.98,
+              "panelP95DE00": 1.468,
+              "recoveredMedianDE00": 15.187,
+              "milliseconds": 114.619
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0.98,
+              "panelP95DE00": 1.468,
+              "recoveredMedianDE00": 8.647,
+              "milliseconds": 103.453
+            }
+          },
+          {
+            "colour": "steel blue",
+            "rgb": [
+              70,
+              130,
+              180
+            ],
+            "before": {
+              "oldColour": 4106,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 2.245,
+              "panelP95DE00": 3.318,
+              "recoveredMedianDE00": 25,
+              "milliseconds": 117.908
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 2.245,
+              "panelP95DE00": 3.318,
+              "recoveredMedianDE00": 19.884,
+              "milliseconds": 114.751
+            }
+          },
+          {
+            "colour": "light salmon",
+            "rgb": [
+              255,
+              160,
+              122
+            ],
+            "before": {
+              "oldColour": 4106,
+              "untouched": 4106,
+              "withheld": 4106,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 36.387,
+              "milliseconds": 106.656
+            },
+            "after": {
+              "oldColour": 413,
+              "untouched": 413,
+              "withheld": 413,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 23.458,
+              "milliseconds": 94.453
+            }
+          }
+        ],
+        "ablation": {
+          "seamOnlyClassifier": {
+            "before": 4078,
+            "after": 470,
+            "recovered": 3608,
+            "newHardware": 0
+          },
+          "seamOnlyOldColourPixels": [
+            [
+              "warm tan",
+              483
+            ],
+            [
+              "navy blue",
+              483
+            ],
+            [
+              "forest green",
+              483
+            ],
+            [
+              "matte black",
+              483
+            ],
+            [
+              "ivory",
+              483
+            ],
+            [
+              "charcoal",
+              483
+            ],
+            [
+              "steel blue",
+              483
+            ],
+            [
+              "light salmon",
+              483
+            ]
+          ]
+        }
+      },
+      {
+        "name": "mailbox",
+        "rel": "mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+        "width": 1000,
+        "height": 1000,
+        "sha256": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c",
+        "rgbaSha256": "6e8fc19493e743d3490ef853909674a80af1a2f42e6493406a55ab083c062996",
+        "alphaSha256": "49224dde5843d916e6f4d7d4c183ac46d5e7281fd1f99ec4aa70dbf7fb749110",
+        "protectionSha256": "bc7f4ec8f729bef88d3faf65b3ba7907be7d1953408e4419b383d234bd975ff6",
+        "classifier": {
+          "before": 2058,
+          "after": 1848,
+          "recovered": 210,
+          "newHardware": 0
+        },
+        "rows": [
+          {
+            "colour": "warm tan",
+            "rgb": [
+              210,
+              180,
+              140
+            ],
+            "before": {
+              "oldColour": 2061,
+              "untouched": 2061,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 63.93,
+              "milliseconds": 122.505
+            },
+            "after": {
+              "oldColour": 1851,
+              "untouched": 1851,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 10.046,
+              "milliseconds": 126.391
+            }
+          },
+          {
+            "colour": "navy blue",
+            "rgb": [
+              32,
+              48,
+              86
+            ],
+            "before": {
+              "oldColour": 2069,
+              "untouched": 2069,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.42,
+              "recoveredMedianDE00": 19.777,
+              "milliseconds": 146.753
+            },
+            "after": {
+              "oldColour": 1858,
+              "untouched": 1858,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.42,
+              "recoveredMedianDE00": 10.753,
+              "milliseconds": 176.81
+            }
+          },
+          {
+            "colour": "forest green",
+            "rgb": [
+              34,
+              139,
+              34
+            ],
+            "before": {
+              "oldColour": 2061,
+              "untouched": 2061,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 43.804,
+              "milliseconds": 129.458
+            },
+            "after": {
+              "oldColour": 1851,
+              "untouched": 1851,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 12.52,
+              "milliseconds": 129.072
+            }
+          },
+          {
+            "colour": "matte black",
+            "rgb": [
+              0,
+              0,
+              0
+            ],
+            "before": {
+              "oldColour": 1281,
+              "untouched": 2071,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 2.517,
+              "milliseconds": 87.593
+            },
+            "after": {
+              "oldColour": 1230,
+              "untouched": 1860,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 0,
+              "milliseconds": 51.327
+            }
+          },
+          {
+            "colour": "ivory",
+            "rgb": [
+              255,
+              255,
+              240
+            ],
+            "before": {
+              "oldColour": 2061,
+              "untouched": 2061,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 94.445,
+              "milliseconds": 146.026
+            },
+            "after": {
+              "oldColour": 1851,
+              "untouched": 1851,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0,
+              "recoveredMedianDE00": 7.651,
+              "milliseconds": 123.714
+            }
+          },
+          {
+            "colour": "charcoal",
+            "rgb": [
+              56,
+              58,
+              62
+            ],
+            "before": {
+              "oldColour": 2069,
+              "untouched": 2069,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.325,
+              "recoveredMedianDE00": 13.358,
+              "milliseconds": 63.926
+            },
+            "after": {
+              "oldColour": 1858,
+              "untouched": 1858,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.325,
+              "recoveredMedianDE00": 9.815,
+              "milliseconds": 61.646
+            }
+          },
+          {
+            "colour": "steel blue",
+            "rgb": [
+              70,
+              130,
+              180
+            ],
+            "before": {
+              "oldColour": 2061,
+              "untouched": 2061,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.212,
+              "recoveredMedianDE00": 41.279,
+              "milliseconds": 124.995
+            },
+            "after": {
+              "oldColour": 1851,
+              "untouched": 1851,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.212,
+              "recoveredMedianDE00": 12.635,
+              "milliseconds": 119.665
+            }
+          },
+          {
+            "colour": "light salmon",
+            "rgb": [
+              255,
+              160,
+              122
+            ],
+            "before": {
+              "oldColour": 2061,
+              "untouched": 2061,
+              "withheld": 2061,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.192,
+              "recoveredMedianDE00": 65.915,
+              "milliseconds": 335.618
+            },
+            "after": {
+              "oldColour": 1851,
+              "untouched": 1851,
+              "withheld": 1851,
+              "hardwareChanged": 0,
+              "exteriorChanged": 0,
+              "panelMedianDE00": 0,
+              "panelP95DE00": 0.192,
+              "recoveredMedianDE00": 10.254,
+              "milliseconds": 115.557
+            }
+          }
+        ],
+        "ablation": {
+          "seamOnlyClassifier": {
+            "before": 2058,
+            "after": 1848,
+            "recovered": 210,
+            "newHardware": 0
+          },
+          "seamOnlyOldColourPixels": [
+            [
+              "warm tan",
+              1851
+            ],
+            [
+              "navy blue",
+              1858
+            ],
+            [
+              "forest green",
+              1851
+            ],
+            [
+              "matte black",
+              1230
+            ],
+            [
+              "ivory",
+              1851
+            ],
+            [
+              "charcoal",
+              1858
+            ],
+            [
+              "steel blue",
+              1851
+            ],
+            [
+              "light salmon",
+              1851
+            ]
+          ]
+        }
+      }
+    ],
+    "remainingPixelAudit": [
+      {
+        "photo": "locker",
+        "sourceJpegSha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+        "annotatedFittingPixels": 13261,
+        "navyUnchangedEligible": 413,
+        "atMostOnePixelFromMatteEdge": 412,
+        "withinTwoPixelsOfAnyExclusion": 412,
+        "largestRemainingClustersSizeAndExclusiveBox": [
+          [
+            75,
+            [
+              346,
+              902,
+              347,
+              977
+            ]
+          ],
+          [
+            72,
+            [
+              490,
+              887,
+              491,
+              959
+            ]
+          ],
+          [
+            69,
+            [
+              611,
+              870,
+              612,
+              939
+            ]
+          ],
+          [
+            67,
+            [
+              458,
+              893,
+              459,
+              960
+            ]
+          ],
+          [
+            65,
+            [
+              580,
+              875,
+              581,
+              940
+            ]
+          ],
+          [
+            64,
+            [
+              282,
+              874,
+              283,
+              938
+            ]
+          ]
+        ]
+      },
+      {
+        "photo": "mailbox",
+        "sourceJpegSha256": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c",
+        "annotatedFittingPixels": 9582,
+        "navyUnchangedEligible": 1858,
+        "atMostOnePixelFromMatteEdge": 1855,
+        "withinTwoPixelsOfAnyExclusion": 1858,
+        "largestRemainingClustersSizeAndExclusiveBox": [
+          [
+            845,
+            [
+              85,
+              381,
+              930,
+              382
+            ]
+          ],
+          [
+            408,
+            [
+              85,
+              596,
+              493,
+              597
+            ]
+          ],
+          [
+            391,
+            [
+              507,
+              596,
+              898,
+              597
+            ]
+          ],
+          [
+            207,
+            [
+              931,
+              385,
+              932,
+              592
+            ]
+          ],
+          [
+            1,
+            [
+              82,
+              381,
+              83,
+              382
+            ]
+          ],
+          [
+            1,
+            [
+              931,
+              381,
+              932,
+              382
+            ]
+          ]
+        ]
+      }
+    ],
+    "classifierExecutions": [
+      {
+        "name": "locker eligible",
+        "width": 1000,
+        "height": 1000,
+        "strips": 29,
+        "stripPixels": 3608,
+        "shadowOnly": 6,
+        "shadowOnlyPixels": 58,
+        "overlap": 25
+      },
+      {
+        "name": "locker grounding",
+        "width": 1000,
+        "height": 1000,
+        "strips": 32,
+        "stripPixels": 3659,
+        "shadowOnly": 7,
+        "shadowOnlyPixels": 64,
+        "overlap": 27
+      },
+      {
+        "name": "mailbox eligible",
+        "width": 1000,
+        "height": 1000,
+        "strips": 1,
+        "stripPixels": 210,
+        "shadowOnly": 0,
+        "shadowOnlyPixels": 0,
+        "overlap": 1
+      },
+      {
+        "name": "mailbox grounding",
+        "width": 1000,
+        "height": 1000,
+        "strips": 15,
+        "stripPixels": 531,
+        "shadowOnly": 5,
+        "shadowOnlyPixels": 37,
+        "overlap": 3
+      },
+      {
+        "name": "adapter working",
+        "width": 477,
+        "height": 66,
+        "strips": 5,
+        "stripPixels": 38,
+        "shadowOnly": 13,
+        "shadowOnlyPixels": 95,
+        "overlap": 5
+      },
+      {
+        "name": "adapter native",
+        "width": 1910,
+        "height": 266,
+        "strips": 1,
+        "stripPixels": 7,
+        "shadowOnly": 498,
+        "shadowOnlyPixels": 4466,
+        "overlap": 1
+      }
+    ],
+    "pairedClassifierTiming": [
+      {
+        "name": "locker",
+        "pairs": 25,
+        "baseMedianMs": 12.537,
+        "candidateMedianMs": 13.256,
+        "pairedMedianDeltaMs": 0.091
+      },
+      {
+        "name": "mailbox",
+        "pairs": 25,
+        "baseMedianMs": 6.253,
+        "candidateMedianMs": 6.633,
+        "pairedMedianDeltaMs": 0.593
+      }
+    ],
+    "collateralAudit": [
+      {
+        "photo": "locker",
+        "comparisons": [
+          {
+            "swatch": "warm-tan",
+            "totalVariantPixelsChanged": 6864,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 43
+          },
+          {
+            "swatch": "navy-blue",
+            "totalVariantPixelsChanged": 6976,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 133
+          },
+          {
+            "swatch": "forest-green",
+            "totalVariantPixelsChanged": 6982,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 131
+          },
+          {
+            "swatch": "matte-black",
+            "totalVariantPixelsChanged": 6969,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 84
+          },
+          {
+            "swatch": "ivory",
+            "totalVariantPixelsChanged": 6984,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 47
+          },
+          {
+            "swatch": "charcoal",
+            "totalVariantPixelsChanged": 6969,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 107
+          },
+          {
+            "swatch": "steel-blue",
+            "totalVariantPixelsChanged": 6961,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 91
+          },
+          {
+            "swatch": "light-salmon",
+            "totalVariantPixelsChanged": 6949,
+            "pixelsChangedOutsideSixPxOfRecovered": 4,
+            "maxChannelDeltaOutsideSixPx": 56
+          }
+        ]
+      },
+      {
+        "photo": "mailbox",
+        "comparisons": [
+          {
+            "swatch": "warm-tan",
+            "totalVariantPixelsChanged": 399,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          },
+          {
+            "swatch": "navy-blue",
+            "totalVariantPixelsChanged": 296,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          },
+          {
+            "swatch": "forest-green",
+            "totalVariantPixelsChanged": 349,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          },
+          {
+            "swatch": "matte-black",
+            "totalVariantPixelsChanged": 295,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          },
+          {
+            "swatch": "ivory",
+            "totalVariantPixelsChanged": 370,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          },
+          {
+            "swatch": "charcoal",
+            "totalVariantPixelsChanged": 296,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          },
+          {
+            "swatch": "steel-blue",
+            "totalVariantPixelsChanged": 416,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          },
+          {
+            "swatch": "light-salmon",
+            "totalVariantPixelsChanged": 419,
+            "pixelsChangedOutsideSixPxOfRecovered": 0,
+            "maxChannelDeltaOutsideSixPx": 0
+          }
+        ]
+      }
+    ]
+  },
+  "nativeReplay": {
+    "previous": {
+      "input": "stores/www.studioneat.com/adapter-d1-2.jpg",
+      "inputRgbaSha256": "518f0391835b295fd978199256854031e8f6dfaae103424b56dc178dada60cd6",
+      "width": 4000,
+      "height": 4000,
+      "previewMs": 369,
+      "nativeMs": 700,
+      "changed": 427845,
+      "exterior": 0,
+      "metal": 0,
+      "nativeMaskSamples": 1,
+      "paidDispatches": 0
+    },
+    "final": {
+      "input": "stores/www.studioneat.com/adapter-d1-2.jpg",
+      "inputRgbaSha256": "518f0391835b295fd978199256854031e8f6dfaae103424b56dc178dada60cd6",
+      "width": 4000,
+      "height": 4000,
+      "previewMs": 275,
+      "nativeMs": 477,
+      "changed": 434560,
+      "exterior": 0,
+      "metal": 0,
+      "nativeMaskSamples": 1,
+      "paidDispatches": 0
+    },
+    "seamOnlyDetectedPixels": {
+      "working": 95,
+      "native": 4946
+    },
+    "finalDetectedPixels": {
+      "working": 0,
+      "native": 480
+    },
+    "visual": "The previously dark clusters mostly take the new colour. Sparse dark pinpoints and the authored contour remain. The adjoining metal tip is byte-identical."
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "inputs": [
+      "mouse",
+      "keyboard"
+    ],
+    "browserVersion": "149.0.7827.55",
+    "physicalRenderHits": 2,
+    "browserRasters": [
+      {
+        "photo": "locker",
+        "digest": "0a34135ecc73fb707d00d968dd0824ff82a931aebd053e6db333c593b935538a"
+      },
+      {
+        "photo": "mailbox",
+        "digest": "e5d89407ff326e8df594c4270cd28d9819280b6c5167d79698d4b102bcffc58b"
+      }
+    ]
+  },
+  "cropSha256": {
+    "locker-crop-1-1to1.png": "b65ee8e2b1cc3728f4e472028e8935242b60bc44c1cf37982891802cf1d63905",
+    "locker-crop-2-1to1.png": "b56c23dcf37ac0a17748190d3744874c46a1c3be0f448811114fc66f89ea3cc4",
+    "locker-crop-3-1to1.png": "93e270da4c9180c7579836c29726a695bb213f345d279ba2ebf00e11a70c3540",
+    "mailbox-crop-1-1to1.png": "d05894018ffc9df4ec30507d687b590a76e290771cc8cc03c9f7c7ec434ac2bf",
+    "mailbox-crop-2-1to1.png": "4643b22972fdbcdaf75c3eb58fd68efcd267dece7485203c09c878b7a16fc3d3",
+    "mailbox-crop-3-1to1.png": "03efa005b0f4d929ad0ba9ed689d177f7372cda7300dc2754ac738002ebc098d",
+    "native-tip-before-1to1.png": "b36991c97e96ad1d82b01c42473a8831ed4d851c5ba59a624e5670db0c78ac03",
+    "native-tip-after-1to1.png": "851ab1ae7214a512531c7ba4d5118de2a02e07cc14b0399b9b1a12cd03905184",
+    "native-engraving-before-1to1.png": "f06bc12488432778a23250cc7299a9f42a664b285c69db4e19e29babbce5d029",
+    "native-engraving-after-1to1.png": "fa147803a7bc48a74dc8230182c6e9f4df7818cfda6672cb68a9db51cffab8b1",
+    "browser-1440x900-locker.png": "aeecae2e57e4c5de764b5747cb76cf44afc684a83678550774a78dafb482935a",
+    "browser-1440x900-mailbox.png": "b1570051e14f547c45057ee4e2b0c696af8625575de0cc04475a66fbc4c14106",
+    "browser-1440x900-native.png": "b6e7a311f0399a8d4347ded778bcfab457ea5bd97314468f58519c84198cd77f"
+  },
+  "verification": {
+    "focused": [
+      "Test Files  3 passed (3)",
+      "Tests  28 passed (28)"
+    ],
+    "focusedPreFix": [
+      "Test Files  1 failed (1)",
+      "Tests  2 failed | 5 skipped (7)"
+    ],
+    "texturePreFix": [
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 7 skipped (8)"
+    ],
+    "packing": {
+      "packedCharactersAdded": 0,
+      "minimumCheckedHeadroom": 1500,
+      "summary": [
+        "Test Files  2 passed (2)",
+        "Tests  11 passed | 10 skipped (21)"
+      ]
+    },
+    "typecheckLogSha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56",
+    "catalogue": {
+      "sourceDigestBaseline": "0628e4cf8178bf912f902d487641c2ea54dccc84",
+      "baselineComparisonRevision": "e0f4745638be9f3856c2e784dfe6d272c6be6440",
+      "savedLook": 30,
+      "roleProgram": 30,
+      "differenceCount": 0,
+      "finalSuite": [
+        "Test Files  28 passed (28)",
+        "Tests  208 passed (208)"
+      ],
+      "firstAttempt": [
+        "Test Files  2 failed | 26 passed (28)",
+        "Tests  2 failed | 206 passed (208)"
+      ],
+      "digests": {
+        "saved-look/1/01-61362GY-A_f1.jpg": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+        "saved-look/1/02-62362TN-A_f.jpg": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+        "saved-look/1/03-63362BL-A_f1.jpg": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+        "saved-look/1/05-66362GY-A_f.jpg": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+        "saved-look/1/06-66016TN-A_f.jpg": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+        "saved-look/1/07-51365GY-A_f.jpg": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+        "saved-look/1/08-52365TN-A_f1.jpg": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+        "saved-look/1/09-53365BL-A_f1.jpg": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+        "saved-look/1/10-54368TN-A_f.jpg": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+        "saved-look/1/20-S-61362GY-A_f3.jpg": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932",
+        "role-program/1/01-61362GY-A_f1.jpg": "7fbbc4425ea839c84d0ae4dcfb1747a02c3f2358ec3e33cc4be9d761c3f0f990",
+        "role-program/1/02-62362TN-A_f.jpg": "a06b8960df7cb641b7fe4a847a7fadfbb70997c9c70644ede1517b6d92623001",
+        "role-program/1/03-63362BL-A_f1.jpg": "e40e700108655cc4c7777de360ba23cc50d28d0a339731dbe06fd6a4c8b035be",
+        "role-program/1/05-66362GY-A_f.jpg": "4a2e9d9b94abe1bc97d280da20ef10361e12e7369f61e64b37f332a24ae3f839",
+        "role-program/1/06-66016TN-A_f.jpg": "b063ea8ac8e46e269842638efc56abfc86e10d7e488c1e00c04e9577f681d890",
+        "role-program/1/07-51365GY-A_f.jpg": "c98f75f9173a98a8c75365eece6ce6ab34601bdfe6666b34ac5e124126555da6",
+        "role-program/1/08-52365TN-A_f1.jpg": "119f5b43ca1ec6b0485575fea29041ffe80e7fb584c10801c5eaf143cb7d98e2",
+        "role-program/1/09-53365BL-A_f1.jpg": "3902bd4ef777adff907fe0875693d1c7236a614a884c38431a17d0cb96e0dafc",
+        "role-program/1/10-54368TN-A_f.jpg": "d0b796cd69c35bdac9b6cb4a61866f5b479c2094876ebc1091f073c000d1e8cd",
+        "role-program/1/20-S-61362GY-A_f3.jpg": "b3bc15bccae5b9f2fe44f6ba6827357a6b77118724d76481a7bf6beb8d98f348",
+        "saved-look/2/01-61362GY-A_f1.jpg": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+        "saved-look/2/02-62362TN-A_f.jpg": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+        "saved-look/2/03-63362BL-A_f1.jpg": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+        "saved-look/2/05-66362GY-A_f.jpg": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+        "saved-look/2/06-66016TN-A_f.jpg": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+        "saved-look/2/07-51365GY-A_f.jpg": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+        "saved-look/2/08-52365TN-A_f1.jpg": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+        "saved-look/2/09-53365BL-A_f1.jpg": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+        "saved-look/2/10-54368TN-A_f.jpg": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+        "saved-look/2/20-S-61362GY-A_f3.jpg": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932",
+        "role-program/2/01-61362GY-A_f1.jpg": "7fbbc4425ea839c84d0ae4dcfb1747a02c3f2358ec3e33cc4be9d761c3f0f990",
+        "role-program/2/02-62362TN-A_f.jpg": "a06b8960df7cb641b7fe4a847a7fadfbb70997c9c70644ede1517b6d92623001",
+        "role-program/2/03-63362BL-A_f1.jpg": "e40e700108655cc4c7777de360ba23cc50d28d0a339731dbe06fd6a4c8b035be",
+        "role-program/2/05-66362GY-A_f.jpg": "4a2e9d9b94abe1bc97d280da20ef10361e12e7369f61e64b37f332a24ae3f839",
+        "role-program/2/06-66016TN-A_f.jpg": "b063ea8ac8e46e269842638efc56abfc86e10d7e488c1e00c04e9577f681d890",
+        "role-program/2/07-51365GY-A_f.jpg": "c98f75f9173a98a8c75365eece6ce6ab34601bdfe6666b34ac5e124126555da6",
+        "role-program/2/08-52365TN-A_f1.jpg": "119f5b43ca1ec6b0485575fea29041ffe80e7fb584c10801c5eaf143cb7d98e2",
+        "role-program/2/09-53365BL-A_f1.jpg": "3902bd4ef777adff907fe0875693d1c7236a614a884c38431a17d0cb96e0dafc",
+        "role-program/2/10-54368TN-A_f.jpg": "d0b796cd69c35bdac9b6cb4a61866f5b479c2094876ebc1091f073c000d1e8cd",
+        "role-program/2/20-S-61362GY-A_f3.jpg": "b3bc15bccae5b9f2fe44f6ba6827357a6b77118724d76481a7bf6beb8d98f348",
+        "saved-look/3/01-61362GY-A_f1.jpg": "2ad0c3cc027addf08e98675c37553ca1730c9474dc15f087d083b4c82e7ce50b",
+        "saved-look/3/02-62362TN-A_f.jpg": "e33e8bf898ce036a1c16573c5e2be838106f0a70acaba1bea85beba2c803eba7",
+        "saved-look/3/03-63362BL-A_f1.jpg": "4c76fb258f37e86e750fc910f6f07febcb6d19465c3ac72d84212020ecc2a887",
+        "saved-look/3/05-66362GY-A_f.jpg": "3396dcdab29e776821d7e776cd0e3924a3eca52e94fc13a5ac3b686d3f921a95",
+        "saved-look/3/06-66016TN-A_f.jpg": "a4923f226c07db2241513b0a208f3459a93f4add864955146a3e739b03498e59",
+        "saved-look/3/07-51365GY-A_f.jpg": "7f3779aa721de13c7bd7ee81320be15b8f2902a3c9971a17ef6a83e80b336a71",
+        "saved-look/3/08-52365TN-A_f1.jpg": "e71860d49cb7ec208fbc6cd2d476e13cf7e34c0ec7113863bf2f1821b269e884",
+        "saved-look/3/09-53365BL-A_f1.jpg": "33d1ee89ce510a90492944cef1a6fa7422fcb4da6b2c3053c282ca6abd84585f",
+        "saved-look/3/10-54368TN-A_f.jpg": "d6e49ee64bb1bdf642232b4a549a18de8d434410ae23e4bf7a7e48a44f4e5392",
+        "saved-look/3/20-S-61362GY-A_f3.jpg": "d4c6792dccf4efdcf0781ff41947d2c1c555b07c7db14b2e48a1aab0f29d4932",
+        "role-program/3/01-61362GY-A_f1.jpg": "7fbbc4425ea839c84d0ae4dcfb1747a02c3f2358ec3e33cc4be9d761c3f0f990",
+        "role-program/3/02-62362TN-A_f.jpg": "a06b8960df7cb641b7fe4a847a7fadfbb70997c9c70644ede1517b6d92623001",
+        "role-program/3/03-63362BL-A_f1.jpg": "e40e700108655cc4c7777de360ba23cc50d28d0a339731dbe06fd6a4c8b035be",
+        "role-program/3/05-66362GY-A_f.jpg": "4a2e9d9b94abe1bc97d280da20ef10361e12e7369f61e64b37f332a24ae3f839",
+        "role-program/3/06-66016TN-A_f.jpg": "b063ea8ac8e46e269842638efc56abfc86e10d7e488c1e00c04e9577f681d890",
+        "role-program/3/07-51365GY-A_f.jpg": "c98f75f9173a98a8c75365eece6ce6ab34601bdfe6666b34ac5e124126555da6",
+        "role-program/3/08-52365TN-A_f1.jpg": "119f5b43ca1ec6b0485575fea29041ffe80e7fb584c10801c5eaf143cb7d98e2",
+        "role-program/3/09-53365BL-A_f1.jpg": "3902bd4ef777adff907fe0875693d1c7236a614a884c38431a17d0cb96e0dafc",
+        "role-program/3/10-54368TN-A_f.jpg": "d0b796cd69c35bdac9b6cb4a61866f5b479c2094876ebc1091f073c000d1e8cd",
+        "role-program/3/20-S-61362GY-A_f3.jpg": "b3bc15bccae5b9f2fe44f6ba6827357a6b77118724d76481a7bf6beb8d98f348"
+      }
+    },
+    "workerAndRuntime": {
+      "initialSuite": [
+        "Test Files  1 failed | 184 passed (185)",
+        "Tests  1 failed | 2405 passed (2406)"
+      ],
+      "finalSuite": [
+        "Test Files  185 passed (185)",
+        "Tests  2406 passed (2406)"
+      ],
+      "singleTestCandidate": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 12 skipped (13)"
+      ],
+      "singleTestBaseline": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 12 skipped (13)"
+      ],
+      "finalFolderCounts": {
+        "runtime": {
+          "files": 39,
+          "tests": 539
+        },
+        "worker": {
+          "files": 146,
+          "tests": 1867
+        }
+      }
+    },
+    "removalIdentity": {
+      "base": "0628e4cf8178bf912f902d487641c2ea54dccc84",
+      "candidate": "dfc9299445bd4dc073f89299a9b5402a09c2c469",
+      "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+      "scope": "Saved SAM with measured remove-mark and deterministic local fills. Uses real local Python and native publication. Donor and LaMa contenders and nested inpainting are disabled in both offline drivers.",
+      "manifestSha256": "772c5f4b01f2f99156ae4e0e75991333163381e4389a36f132d80619448a6273",
+      "count": 52,
+      "removalClassifierCalls": 0,
+      "unexpectedDifferences": 0,
+      "workerRequestStats": {
+        "main": {
+          "executions": 100,
+          "exactCacheHits": 8
+        },
+        "candidate": {
+          "executions": 0,
+          "exactCacheHits": 108
+        },
+        "cache": "One pinned image and the complete serialized experiment request key. Both revisions use the same packing and worker dispatch source."
+      },
+      "fullCompetition": {
+        "baseCompleted": 44,
+        "candidateCompleted": 36,
+        "status": "Timed out at diagonal-multi-surface-45 on main. Stopped candidate after the matching full comparison became unavailable.",
+        "baseLogSha256": "f062e4357ac9d54640ed5d49ac6109ca6e0acdb734055adb585a967cb83f854e",
+        "candidateLogSha256": "90c3150595fcebf61d80fb64d2c5aad45db54dc1f4d4cbc7283d16eca31e7406"
+      },
+      "pixelOutputs": 52,
+      "beforeReceiptSha256": "a8a91e95aa837afe91b53bb30d4f0d7c5828edba1a46dfacf33c510c14fcad66",
+      "afterReceiptSha256": "0fea2ffd0d8aa2993fb0a42340cc90ff2d3d8b1e61574c1394f0c6e167a272ff",
+      "matchingCases": {
+        "shadow-01": {
+          "inputRgbaSha256": "ad9da7e3b919cfc0b9697f43d38882047e9fd900e9327a965491cebfd0493b5d",
+          "sceneDigest": "3abd081299abec958c16d6fb7047773cee2793ec726d34169b2a729cd88136a7",
+          "outcome": "delivered",
+          "matteAlphaSha256": "d04d94f36fcea64ada926636691906bda71756414d4c974b09270a9c5f8828bb",
+          "routedRgbaSha256": "920873b024b28945d597c9cc30f40a17124cd6ad93cb44f4e1746afca106ec82",
+          "nativeKeepSha256": "920873b024b28945d597c9cc30f40a17124cd6ad93cb44f4e1746afca106ec82",
+          "nativeWriteAlphaSha256": "be8e5cd34d01d1eba179bc196eaacff35140b3ac8f9cca07851c855eed88e169",
+          "removalMethod": "fill:match-ring"
+        },
+        "shadow-02": {
+          "inputRgbaSha256": "5085fda9edff022dc60bbb355e54eba37ab7963316c107e0495f1800dec33705",
+          "sceneDigest": "8e07619adb8269f0816415293266b946007a6e4dd13b32c3fb4203c3e35c4d58",
+          "outcome": "delivered",
+          "matteAlphaSha256": "e29e37f6d813463a1223da916b00ef40cf208424611c148a280b4fd6d71b9c56",
+          "routedRgbaSha256": "dc5bfdc80de23527d1aca40cc75a5cfcfdfeb0dfd5a060e22fc83835768aea27",
+          "nativeKeepSha256": "dc5bfdc80de23527d1aca40cc75a5cfcfdfeb0dfd5a060e22fc83835768aea27",
+          "nativeWriteAlphaSha256": "96e3d24799c545f352d8e8330284eb6a9215f9ed4eb2fc4ea2a8947cbe18e45d",
+          "removalMethod": "fill:match-ring"
+        },
+        "shadow-03": {
+          "inputRgbaSha256": "87270886a104f5d0104a92863bc4b6dfbd06bec5f44ca5eadb090eaa96e1a441",
+          "sceneDigest": "62b106aaf7362c4b40453355fdff03c52b85f04525e2a0923b0cdc05e8a95d01",
+          "outcome": "delivered",
+          "matteAlphaSha256": "03439bd3fe3e1d1911396291f2cba234f1524056aa5ef65dd6a1b7a573c01749",
+          "routedRgbaSha256": "3d9d7b45db61e2a76d32b25c60bf6678db6d76ffcb1ed38bbcc0dbbcc5cfe50f",
+          "nativeKeepSha256": "3d9d7b45db61e2a76d32b25c60bf6678db6d76ffcb1ed38bbcc0dbbcc5cfe50f",
+          "nativeWriteAlphaSha256": "ce7db71a5270edb1b97e7f3c916da01ab983ca76090dca2003fd3bced4b0983e",
+          "removalMethod": "fill:match-ring"
+        },
+        "shadow-04": {
+          "inputRgbaSha256": "0bdbf282f4d7d7b95f797d5e8e49ef49a8d08ba49c45e9e33fcb998aef7ff75c",
+          "sceneDigest": "e3a378d93473b3c094ea0119bef15b3591b864d63bd8cf16c6bce2a24bb76747",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6e496ee46fc13d6cb802d5c25cae9f5ead240ad73759885dfba6526aaf9fdeff",
+          "routedRgbaSha256": "19e4ac818022db570fe203cb2673de39030ba684a003b02e3e9444be5b660175",
+          "nativeKeepSha256": "19e4ac818022db570fe203cb2673de39030ba684a003b02e3e9444be5b660175",
+          "nativeWriteAlphaSha256": "bf6729a65400c1dac78e58b7dfff0cfd3e8b9ebd8ea90382528fbcdef4727a55",
+          "removalMethod": "fill:match-ring"
+        },
+        "shadow-05": {
+          "inputRgbaSha256": "f2fb6e0b8a85c2841ca660199f6924a1ee1b3a86af4b835874d6fb3bc89d51dd",
+          "sceneDigest": "caa8fbadacce208117fa1145e67c8cbe0b028e55b0e5ce407e37f2e405223c86",
+          "outcome": "delivered",
+          "matteAlphaSha256": "9b76b137136b0f6c2e9a3c8474b2f167cfe755b9f3dd412091362d16b1f9eb5f",
+          "routedRgbaSha256": "76a823c0e5abc118ea920763a01ccca923a76c833411adc0d6a8b34c2d9b4ac9",
+          "nativeKeepSha256": "76a823c0e5abc118ea920763a01ccca923a76c833411adc0d6a8b34c2d9b4ac9",
+          "nativeWriteAlphaSha256": "7e5b8f6f9f0164d6ee0ebc4604183219123537575c6b41c1d29fdfaf8303b6a9",
+          "removalMethod": "fill:match-ring"
+        },
+        "shadow-06": {
+          "inputRgbaSha256": "2377cd2d895595198417ca3701ffed1714d0b8cae31b59cc4e798020cff01e96",
+          "sceneDigest": "cd40a5aaced2964fbe198ade6e643e5ce1c6a6e3910c6759f1268b1662de29dd",
+          "outcome": "delivered",
+          "matteAlphaSha256": "608f929e9659649eb07770fc7e4a38fc9d232aa428de9da17acb9b1936985fbc",
+          "routedRgbaSha256": "1cbd841aac2b67c9e212526841f7fc0ca2d5b732c2d044f9e74304e0b5c04d4c",
+          "nativeKeepSha256": "1cbd841aac2b67c9e212526841f7fc0ca2d5b732c2d044f9e74304e0b5c04d4c",
+          "nativeWriteAlphaSha256": "0bd6222baeac76f272ec3c9fcdc73ad9035ac7bd8d54e0b2e329a47ce2bf578f",
+          "removalMethod": "op:remove-mark"
+        },
+        "shadow-07": {
+          "inputRgbaSha256": "6af070337d3230bad41d59d2c6d3d1c3b99eea0fc79aad6530b8b34ee2164383",
+          "sceneDigest": "92b317021de305aca4067bf4f8a4225104a1a1ddacc16708f69bc6520426fb82",
+          "outcome": "delivered",
+          "matteAlphaSha256": "c6e85ef4b2548bc3553006064e336cfd86e2a75a867c38258e717a3a04cb43a2",
+          "routedRgbaSha256": "2aed36c7eef40339a0a4e141e9c8baa7088eeb7cc3f566faa3a528eaa95eba39",
+          "nativeKeepSha256": "2aed36c7eef40339a0a4e141e9c8baa7088eeb7cc3f566faa3a528eaa95eba39",
+          "nativeWriteAlphaSha256": "dd49795829c25915b4bb72c3e691d595773f98cc3f7593dd9255c4e2dd0d5588",
+          "removalMethod": "fill:match-ring"
+        },
+        "shadow-08": {
+          "inputRgbaSha256": "2d17691be8360f5e5438ab746fbdca0875f8d3b75d14a5551fb16d29b832baa6",
+          "sceneDigest": "7c975e2472263ea21c894aff7a80f7346ed036cd04d33fe1baee0414bf1b7687",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6744baa89fe85b9c5baaf783faa96634d089c799bb2eb2bbfaee46a9fe4a7bcb",
+          "routedRgbaSha256": "c9a1844588da65723b2fdef10a6504c3c1f23d1d97a965894de85980b61629e1",
+          "nativeKeepSha256": "c9a1844588da65723b2fdef10a6504c3c1f23d1d97a965894de85980b61629e1",
+          "nativeWriteAlphaSha256": "c436043498aa24aa8a360e4a37cdf7293cb437cc6b52da8aa4c5c37694ffc6ef",
+          "removalMethod": "fill:match-ring"
+        },
+        "uniform-09": {
+          "inputRgbaSha256": "9d4430ed2c7cdc0465f9ec1dfa465735157e4bb863c07319aa5b802744c2fa8b",
+          "sceneDigest": "347fe697b2e3dd45e3b49edcde1023548c580d5fbeed0f6c8db90bcb64797695",
+          "outcome": "delivered",
+          "matteAlphaSha256": "b7ba1e5212cbcae96139bad6382caa44cb79ea2ae441f868f466adfb9296600b",
+          "routedRgbaSha256": "fbbf727b19acfcfc9f756f95c79a0aa8d00e1ed98d159199dd30c685decbfb9a",
+          "nativeKeepSha256": "fbbf727b19acfcfc9f756f95c79a0aa8d00e1ed98d159199dd30c685decbfb9a",
+          "nativeWriteAlphaSha256": "eefccffd36e2d3320b9117ecad7d327671b86a1ef64b94c23246e2fe30f14327",
+          "removalMethod": "fill:match-ring"
+        },
+        "uniform-10": {
+          "inputRgbaSha256": "9fe9182768516e82524beeccc0e8962dd40ca3b6daa1b36cca4c88cf9f04c1be",
+          "sceneDigest": "a884ffbf92cd5589b8da09fdb449eef57d6bf180bed242ebe57b69051be54c6b",
+          "outcome": "delivered",
+          "matteAlphaSha256": "08c96b97368f650250e2b9364c841d0d22f7374c97c64c8ab69074eaf04bab65",
+          "routedRgbaSha256": "88c3e04831e28a4fc63fec519d8bafdd3901e8f20e9b63f3d8d746863cfb807e",
+          "nativeKeepSha256": "88c3e04831e28a4fc63fec519d8bafdd3901e8f20e9b63f3d8d746863cfb807e",
+          "nativeWriteAlphaSha256": "8735c11c5e2b2396f2fb678fb0d30b8943efed028120163ae0812579c22fc3c0",
+          "removalMethod": "fill:match-ring"
+        },
+        "uniform-11": {
+          "inputRgbaSha256": "4f449c0c6ebf0ce877bde70279ac110116646fae383d69e88c4b19d74aeeaa13",
+          "sceneDigest": "dccdbf716441fb4188ef16fb06763e3ff02187b04df4437e7e0883c9105e5308",
+          "outcome": "delivered",
+          "matteAlphaSha256": "d67bea1c6269067ba2ab1ca1ee633ef30987bc2842a6d9ffc376658ac674ff85",
+          "routedRgbaSha256": "2ac6087398b5a4905367b4cd3b272984906313dd60f725dfe3db085ef472e8a0",
+          "nativeKeepSha256": "2ac6087398b5a4905367b4cd3b272984906313dd60f725dfe3db085ef472e8a0",
+          "nativeWriteAlphaSha256": "8bfe3334b0e480bf557ef1114cc3a46c43fa78addd04897f7e5557c4b42df74b",
+          "removalMethod": "op:remove-mark"
+        },
+        "uniform-12": {
+          "inputRgbaSha256": "85f4f8ef973c4e926b47c07c69fd2f3a0e039a260dbfa85f74ccc7385d1b6288",
+          "sceneDigest": "0d0b101db9facf151d3aafe97f7270abe44d18db6efbdfae565275c3fd6f2f46",
+          "outcome": "delivered",
+          "matteAlphaSha256": "2e2a81b2dde12b50b671026c79f8d5c278c1039740fc8fd7dc6c49ae2a98b4dc",
+          "routedRgbaSha256": "19c0afab733938ebe70bdbed4ab32cded87a00276ea882f29daa715819736747",
+          "nativeKeepSha256": "19c0afab733938ebe70bdbed4ab32cded87a00276ea882f29daa715819736747",
+          "nativeWriteAlphaSha256": "7729541640808c16590a5e8f0ff8c8dbe31f3fa2a54e9231b443b5b20c437f35",
+          "removalMethod": "fill:match-ring"
+        },
+        "uniform-13": {
+          "inputRgbaSha256": "71fff51be9e0e3a69aded03416a5df1dd5b82472c1281aa85cf9ec4a011dd21a",
+          "sceneDigest": "e706bb7102fc34638e0b34e081b01663677e858803bd60d7187d9cb17525ed5a",
+          "outcome": "delivered",
+          "matteAlphaSha256": "1202fc955572397a1329915142d45b48a864df5b25467bd87397b6761072f7b8",
+          "routedRgbaSha256": "5affc1204fc5aed927b2acd0dfe2b7f86f6e4a91ad5cd0006b3803ae079d0412",
+          "nativeKeepSha256": "5affc1204fc5aed927b2acd0dfe2b7f86f6e4a91ad5cd0006b3803ae079d0412",
+          "nativeWriteAlphaSha256": "53604433046b1eb448c56800e049f969247ef8098daef749521014f389b12f1a",
+          "removalMethod": "fill:match-ring"
+        },
+        "uniform-14": {
+          "inputRgbaSha256": "4ba29157769d314b5403d9e75a217d86806d55efd568f7d82bb702e020d61359",
+          "sceneDigest": "8456ea5b6243e380ad51162a6882ba61703b17be6549f67e52817df052e6ba17",
+          "outcome": "delivered",
+          "matteAlphaSha256": "997cea6bd0173df15b17af5095c69f4ff9f2c1d32ccd712a0fafed3504ca46b3",
+          "routedRgbaSha256": "58d0a30f1986722e1a2c53d0e0c8f0353551a88d13773429df4f4347b988233b",
+          "nativeKeepSha256": "58d0a30f1986722e1a2c53d0e0c8f0353551a88d13773429df4f4347b988233b",
+          "nativeWriteAlphaSha256": "65a571333cd4f9489d42e72a5ecce56e2701d0a635e04b8eae1ebd4df7c2039e",
+          "removalMethod": "fill:match-ring"
+        },
+        "wide-15": {
+          "inputRgbaSha256": "a262fd776705153dacc69b2b9745b36d3200cfb674c923a47e899f10d9ea51f1",
+          "sceneDigest": "911a475382b3eb154b99d5e4c2a80294af5e31b6190c8232b271b31c3e6e1648",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6fb249efc3fd7add4674e0bd6177df14a7aab9115902a8607d38bc1e24463915",
+          "routedRgbaSha256": "fa579d6adbb2d327b0e16142a795f84c4ca8ca6315dc8a957738644070a5134c",
+          "nativeKeepSha256": "fa579d6adbb2d327b0e16142a795f84c4ca8ca6315dc8a957738644070a5134c",
+          "nativeWriteAlphaSha256": "33888c9188ac9f961a983b9fe4aefc2a9a668bc23597141241b33bccb1d7cbd6",
+          "removalMethod": "fill:match-ring"
+        },
+        "wide-16": {
+          "inputRgbaSha256": "6deeefae1926ff9383d962a5b1ca8a5e3de20e75074712ff829b50f878e07d81",
+          "sceneDigest": "a2008fa2e878f9480fdd664a55e5ff259083982e41020563534acd4c1bff6281",
+          "outcome": "delivered",
+          "matteAlphaSha256": "5cb1ec994d99c981da0cdfa02474f1fd2c2a0e3f9fe6d729edd933428abbe26d",
+          "routedRgbaSha256": "164b1077583c3c01425231cfcafbe1a6708130977d3dfdb0212b5fe7861676b4",
+          "nativeKeepSha256": "164b1077583c3c01425231cfcafbe1a6708130977d3dfdb0212b5fe7861676b4",
+          "nativeWriteAlphaSha256": "60f4ba51de8e49870ed8f035e6f5503ea66b19b97ab1ae28252b7b68e1cce87e",
+          "removalMethod": "fill:match-ring"
+        },
+        "wide-17": {
+          "inputRgbaSha256": "e26b4ca78089f0a74fb1de4eff8f6b8104f252845938f196b8e90f5364d53658",
+          "sceneDigest": "0c99495fd8a56a4e13be70bdb67aaf950b32539d6979b2f87e9dc59424b8fcd2",
+          "outcome": "delivered",
+          "matteAlphaSha256": "6fb249efc3fd7add4674e0bd6177df14a7aab9115902a8607d38bc1e24463915",
+          "routedRgbaSha256": "f3833476709ecd1c849484a9fea8b88a2b5d21ee06decbc4f00c1e997a466cc1",
+          "nativeKeepSha256": "f3833476709ecd1c849484a9fea8b88a2b5d21ee06decbc4f00c1e997a466cc1",
+          "nativeWriteAlphaSha256": "33888c9188ac9f961a983b9fe4aefc2a9a668bc23597141241b33bccb1d7cbd6",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 2
+        },
+        "wide-18": {
+          "inputRgbaSha256": "3f4f44b492a31ab42a414e03ebb6bca4d6ac8c3be9811f11c1f2d82d533be3a0",
+          "sceneDigest": "7b0045b9b1301247fe012e07f2ad7ab8d8fb1f529d012714b6e56071a5f9bb5e",
+          "outcome": "delivered",
+          "matteAlphaSha256": "28f898b0753191b93597cfec17edf95b89c4478c42018eb9bd7c9819ee4d00f7",
+          "routedRgbaSha256": "fe1cbf528ba36a0ee8475d0dceab7be3cc1e13ca46358e9401d52ab2de06af37",
+          "nativeKeepSha256": "fe1cbf528ba36a0ee8475d0dceab7be3cc1e13ca46358e9401d52ab2de06af37",
+          "nativeWriteAlphaSha256": "7e6dd716f81436fd38efa1e31445e48b6b9eb4ae28d2f5c4a0cc905ae9735c0e",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 2
+        },
+        "wide-19": {
+          "inputRgbaSha256": "3d9c5dfa4cb0ae0c5a19b977a4c907978c522ba93b27a920c911bb6f4eef1328",
+          "sceneDigest": "dd81950108865015a580dddb483ab2429cadbab8c7f5163841286225a5923c30",
+          "outcome": "delivered",
+          "matteAlphaSha256": "7a8487f0f5daac6344ba2242a8b2f6520e7c07713bddf3dbd9b4fdd4ba5d1bb7",
+          "routedRgbaSha256": "3d5dd0ead64d3dc48a13bdeae6f6ae16ebf57e4ba2d3ac3604598b94306250fa",
+          "nativeKeepSha256": "3d5dd0ead64d3dc48a13bdeae6f6ae16ebf57e4ba2d3ac3604598b94306250fa",
+          "nativeWriteAlphaSha256": "60948f42a2e32834f553279db242e536b54b98a32023dd0566d8484ea00207cd",
+          "removalMethod": "fill:match-ring"
+        },
+        "wide-20": {
+          "inputRgbaSha256": "6f616792b35e5d251e60586e089d12ebba3f74e86611bd93326c92e35a0b7f8d",
+          "sceneDigest": "e87fb6a9cc97ec0957c784bfc34e96ef9edec61cc914e599397d7f437ccb890b",
+          "outcome": "delivered",
+          "matteAlphaSha256": "7064cf16471ff43cd44db69e851c13329c5b0ddd407ba591d85e2d1053da1d11",
+          "routedRgbaSha256": "a6b73f6da409af44a60c53bbdc16b7675d79ec9d23568c7ffaf9dcce23753e01",
+          "nativeKeepSha256": "a6b73f6da409af44a60c53bbdc16b7675d79ec9d23568c7ffaf9dcce23753e01",
+          "nativeWriteAlphaSha256": "60d030fb1603d3dc68ac6164fb81dcf7510a26d14d530f709881b57b3004ea9e",
+          "removalMethod": "fill:match-ring"
+        },
+        "badge-21": {
+          "inputRgbaSha256": "780a26e369456772b68206dc9391b76c80f67bf296474bb853f6f06eaab4e3f6",
+          "sceneDigest": "780bfffed8c8b5dcc8f64db85296c0535c44c862b77e54992bd7a3a23a68e831",
+          "outcome": "delivered",
+          "matteAlphaSha256": "bc66092b6d7a248398eb45ad2f92c6138da5b89f693e8281b1549eae104c29d8",
+          "routedRgbaSha256": "f8ad47b264b61c4fe4ac7b06f744ebfafc736ed4f86f03463d423deca6e26eda",
+          "nativeKeepSha256": "f8ad47b264b61c4fe4ac7b06f744ebfafc736ed4f86f03463d423deca6e26eda",
+          "nativeWriteAlphaSha256": "009b8d3f9dc44cb6de344ad75285ae6aab1ed8fe5541536b80786be1f57b126d",
+          "removalMethod": "fill:match-ring"
+        },
+        "badge-22": {
+          "inputRgbaSha256": "dfdcfdf2423186d14a2b36758af7522488be765d402a82fd59a6a22abc307660",
+          "sceneDigest": "5ac3c306d3b023363cced4178a05c5bef6a6b4f9fff83ec766b15dfe37b0101b",
+          "outcome": "delivered",
+          "matteAlphaSha256": "e180175d023fb4faece0a6f48748427a6de19b76b4ef9f1fd3eda07867181ab1",
+          "routedRgbaSha256": "2d613edea1cefb70449f5d7a676b5cd38220ad65aea0f1c716a93fb8b7f19281",
+          "nativeKeepSha256": "2d613edea1cefb70449f5d7a676b5cd38220ad65aea0f1c716a93fb8b7f19281",
+          "nativeWriteAlphaSha256": "70a61faabe0c4a6a0c657337c12c5c431d433958aaa081b236c62d5c6e66cb1a",
+          "removalMethod": "fill:match-ring"
+        },
+        "badge-23": {
+          "inputRgbaSha256": "ba6bd1bc8e9ccc794244391544c1b643b4393c2be398a3bd307b32cc7b62d905",
+          "sceneDigest": "816cd86af683bfe03c694da42c71b60a2df653c1b0293ff567194f2a19a2331f",
+          "outcome": "delivered",
+          "matteAlphaSha256": "099a720a26d76693a0212f3ac37069c947b4d08854e1b84cffa53685dfed0d99",
+          "routedRgbaSha256": "39168318642359be9df7a182f38a6ea9078a689781053cf2474589f9d3f9f6a2",
+          "nativeKeepSha256": "39168318642359be9df7a182f38a6ea9078a689781053cf2474589f9d3f9f6a2",
+          "nativeWriteAlphaSha256": "039f9288a1199469fcbb3a96ffea7e90afffbbc5653c780f64ec1897cf7ee3e1",
+          "removalMethod": "fill:match-ring"
+        },
+        "badge-24": {
+          "inputRgbaSha256": "ff9b85f0411a3653b9da7b639187db3670dcad38a3d410c9efe3c10460e2b541",
+          "sceneDigest": "6adb5aafa00ff38c776ea6209f67e0ed1f00386db00f8d10ad76b9d398755e2e",
+          "outcome": "delivered",
+          "matteAlphaSha256": "5f88e64ae3c19d0a7d4c88211686cffed9ecb90cfde366cddf210eabf574edd6",
+          "routedRgbaSha256": "185c4cdb2bc8c23c77a1c87301c7f7690b409b0e7372441a11ce8db5bb54d45c",
+          "nativeKeepSha256": "185c4cdb2bc8c23c77a1c87301c7f7690b409b0e7372441a11ce8db5bb54d45c",
+          "nativeWriteAlphaSha256": "d8a6dd6c83e1c950cd6085cf2d4d603e6098f3da9080990a09c0311aa0841a55",
+          "removalMethod": "fill:match-ring"
+        },
+        "badge-25": {
+          "inputRgbaSha256": "063a98c1c0398b7bc88f997eb538227a92da73d5e966e97ea3143175c50f9acf",
+          "sceneDigest": "517e3dc6142578ef4fe71e7d99f2e128997e8b24d576e5ec064a180ecd452776",
+          "outcome": "delivered",
+          "matteAlphaSha256": "d41c9d953cd186d378d455a48c4874c95471e011f5d6b3a7e6d49ebd56e8a67c",
+          "routedRgbaSha256": "5897e2563c98f172cdd7c3b7da601c2314f9b447598e6343794feadcf345c4b3",
+          "nativeKeepSha256": "5897e2563c98f172cdd7c3b7da601c2314f9b447598e6343794feadcf345c4b3",
+          "nativeWriteAlphaSha256": "dbaaa6249f6c3dba0d03ebae2d9aadfbb46d6d61ff33b22f5633c70bc5f4f95d",
+          "removalMethod": "fill:match-ring"
+        },
+        "badge-26": {
+          "inputRgbaSha256": "248499f6280fda932212393348821e2ac784edce97460b58ff833dfce3fe3e92",
+          "sceneDigest": "ba291d39702edb5d588a1454bd1f3f4dc89a921c5ca13d1e7ee57576043934bc",
+          "outcome": "delivered",
+          "matteAlphaSha256": "9538b57048e2bd2aa40afce642f785d600c5d10e3e0ee5ec9bf43623f78a3de9",
+          "routedRgbaSha256": "b7adbbc1f510c0eba4a57506048c4b68461044d39515ce266518b9662d4cb839",
+          "nativeKeepSha256": "b7adbbc1f510c0eba4a57506048c4b68461044d39515ce266518b9662d4cb839",
+          "nativeWriteAlphaSha256": "d5d497084fed35ae3f3658d0f74a358f6dbff6f93965d188807f6b925b7fbc0f",
+          "removalMethod": "fill:match-ring"
+        },
+        "periodic-27": {
+          "inputRgbaSha256": "8aa191b53edf3b65b1dac4d7af4a69ee210e8f217ce545a8c95488f74bf16588",
+          "sceneDigest": "c5afcaad22b788f6bcc6fbb0a6225cc9a8608481e8cbeb17fa4ace4a72bd468e",
+          "outcome": "delivered",
+          "matteAlphaSha256": "dd67fcf492408c13691f9ee1f2c36e5e27fd6aed99fa767b083a7b83f0d48b4d",
+          "routedRgbaSha256": "f1723ed75990861475d876aa1340c193a9b0b732f6c71b2106657db86b949377",
+          "nativeKeepSha256": "f1723ed75990861475d876aa1340c193a9b0b732f6c71b2106657db86b949377",
+          "nativeWriteAlphaSha256": "abf4d177330dc1b73eb677431d3cde4351a74ad90d4c3f91e397507e1ec63218",
+          "removalMethod": "fill:match-ring"
+        },
+        "periodic-28": {
+          "inputRgbaSha256": "0fbc72959c91bf53c1a7b43d6eaff0554591c912accf3eee4d5544dbe2ece584",
+          "sceneDigest": "99c5b6c842dc5bc04d3f26285a60fef741587ffa42bd67f7c6b0ab884453482d",
+          "outcome": "delivered",
+          "matteAlphaSha256": "8ebbe2f5d268efdb172e59582d05d52f54931ebb93385dfe0488cda521422cd9",
+          "routedRgbaSha256": "89e7f0ee3e9e05784c0e899853c1dee52aa5ccbbd1b1d8072775a39a721cef7b",
+          "nativeKeepSha256": "89e7f0ee3e9e05784c0e899853c1dee52aa5ccbbd1b1d8072775a39a721cef7b",
+          "nativeWriteAlphaSha256": "a828ef3a62dae04d2918adc8b2f2b48ad8b15f0663893e93b6d2dee72075eded",
+          "removalMethod": "fill:match-ring"
+        },
+        "periodic-29": {
+          "inputRgbaSha256": "a8f0b005e7bcc51b1efab5a1f4ec58f9e01f0b99e6fdfa3fbaa967f8b1706efc",
+          "sceneDigest": "54b332b10d88f4091b3be77acd129ac5ff3ea2971dd9574c79ad37af0cb7cd2a",
+          "outcome": "delivered",
+          "matteAlphaSha256": "95b13e0042a2f17454e359c527ac91d1d33b54357a85138b59e89f93881cd440",
+          "routedRgbaSha256": "580da1cb6eb1390e883d820bc6cb6386a96f7740277b6af6162ed00d4dfa45ac",
+          "nativeKeepSha256": "580da1cb6eb1390e883d820bc6cb6386a96f7740277b6af6162ed00d4dfa45ac",
+          "nativeWriteAlphaSha256": "2d6c3a8fc7a5198fd3032043ac127c7c8dc2ba8baf1e47335cb68c5f0eccf09f",
+          "removalMethod": "fill:match-ring"
+        },
+        "periodic-30": {
+          "inputRgbaSha256": "f95e31a17816597a4d67c2af21fd2b16b94f86a7b47bec2b60556f87ece7a87a",
+          "sceneDigest": "964bab8bb016a070249e5b0f1ffd390c9dbd099eedfa0c72cba50e3e3bef7f81",
+          "outcome": "delivered",
+          "matteAlphaSha256": "3791ae0c898f81e7849c258785ef9f47ffbc2b0678da4d7cece5c8d4125ef92b",
+          "routedRgbaSha256": "126c2dfdc93a48ae267efd102863c4ded8d8a565a4f591a920a8b5d5daabcf34",
+          "nativeKeepSha256": "126c2dfdc93a48ae267efd102863c4ded8d8a565a4f591a920a8b5d5daabcf34",
+          "nativeWriteAlphaSha256": "64659be7f6dc64356ee229fd014a18f84dfe1dcde36361abbb961d24c3d934db",
+          "removalMethod": "fill:match-ring"
+        },
+        "periodic-31": {
+          "inputRgbaSha256": "5984e5656528469ee450c4e37f2704b415bbe1d4e84fbb30b212355d00998544",
+          "sceneDigest": "010aab91e2db0a1e0f4f384c8bdcae8f87fa83214d0ec4568a30ca925de55d03",
+          "outcome": "delivered",
+          "matteAlphaSha256": "b28bac241f1ac29b82827a499d5ed2d22442fa28e53adb519932890cd87979e3",
+          "routedRgbaSha256": "acdce822bb020b55dc53bd8fef2c1e15024bf483bf0cf1f9515a855562013bd6",
+          "nativeKeepSha256": "acdce822bb020b55dc53bd8fef2c1e15024bf483bf0cf1f9515a855562013bd6",
+          "nativeWriteAlphaSha256": "79f71d5a6c831b9919cc1b28a1a13f693ec7e3bffd388d0e3c3bbd127dace6ad",
+          "removalMethod": "fill:match-ring"
+        },
+        "periodic-32": {
+          "inputRgbaSha256": "4dee36851892aba2a5ac9c36df725277c4df7381dd31add2a10bbc7743fdb09a",
+          "sceneDigest": "e49b80cc368e8941fd66da83de983903ac5a8addbf0a483d1a966d17248a9d57",
+          "outcome": "delivered",
+          "matteAlphaSha256": "66df27354c49b1f762570436c4f517ce4cc63d220c5b588d1a46f9b755c961d3",
+          "routedRgbaSha256": "f05c8760eb59de78acaef069951dca16841cddf3775f1e9ead66d36a49a49482",
+          "nativeKeepSha256": "f05c8760eb59de78acaef069951dca16841cddf3775f1e9ead66d36a49a49482",
+          "nativeWriteAlphaSha256": "9fc1050838788d058db782d90381e1f73347c136e4c508db8553f428245b7163",
+          "removalMethod": "fill:match-ring"
+        },
+        "tight-shadow-stack-33": {
+          "inputRgbaSha256": "5b99693077ef27725ebd191719c2dec42f2a8957debe0254022336229e99d973",
+          "sceneDigest": "9626a78161414fd32becdd1722adac4e2ac7af42a1431711c3a20dd25c2660fc",
+          "outcome": "delivered",
+          "matteAlphaSha256": "8ab32aaf14113cf9ec8f6ccdefc2ba9e780900733fa87367df822069521f0903",
+          "routedRgbaSha256": "fcfe39e1a8b1d056b4a26519a6d1f1c0fb94d5047e22241c5d816e06ee19016c",
+          "nativeKeepSha256": "fcfe39e1a8b1d056b4a26519a6d1f1c0fb94d5047e22241c5d816e06ee19016c",
+          "nativeWriteAlphaSha256": "d6140b4a9a89304595a7fe12cc589252648077f698ca154f08a2cd37ae18c2ef",
+          "removalMethod": "fill:match-ring"
+        },
+        "tight-shadow-stack-34": {
+          "inputRgbaSha256": "9e07f086bc10895291d48b3faf5dc986766044b3138fb190e9942385c6c6b62a",
+          "sceneDigest": "41a015352c59bc3fa1e8cc05fbfa560513fcafdc2da114fc047e584dd802f8b7",
+          "outcome": "delivered",
+          "matteAlphaSha256": "c9c3ab7d421b0906f0997fa9abb53f96cc243fc33acf4724108df69dae8a11aa",
+          "routedRgbaSha256": "813168b5c3e55f43e8caf38e34b2c0e3ad5775c3af84b6264969f498b4b68dfa",
+          "nativeKeepSha256": "813168b5c3e55f43e8caf38e34b2c0e3ad5775c3af84b6264969f498b4b68dfa",
+          "nativeWriteAlphaSha256": "4d2d1dbb9d8bb0ca8f64dc30abfd915bc2ffe5e400d0653c4646f692e43773ca",
+          "removalMethod": "fill:match-ring"
+        },
+        "tight-shadow-stack-35": {
+          "inputRgbaSha256": "7a275e8d89577063a7de3f186ed974987f5cdac1a6ab465d27a6df77b2fa9426",
+          "sceneDigest": "edcf610f6227ed3f426a1e032897f4be9f9de1db8a5882a7ab1b2ea58531006f",
+          "outcome": "delivered",
+          "matteAlphaSha256": "0dbcc99c3c9a6e62ec437a425e6ed07562fe141fb6d1bb95a0d29a529dd191e4",
+          "routedRgbaSha256": "192f96aa9d24cbd1aa249c997d7649f4098d103587142ef88f78b3e3b2d30c20",
+          "nativeKeepSha256": "192f96aa9d24cbd1aa249c997d7649f4098d103587142ef88f78b3e3b2d30c20",
+          "nativeWriteAlphaSha256": "134d338fdfda9a0c544052a0e8ab198ff33f7e8f7f2b9e412ab209e5a43b7d1d",
+          "removalMethod": "fill:match-ring"
+        },
+        "tight-shadow-stack-36": {
+          "inputRgbaSha256": "755c552fe602ce6472bde3d538d855352f8e18e0c9ebf45df25379c215a26268",
+          "sceneDigest": "3b47714b5968a44c8e01df619ce3d3d9cda6ec42b050efd794910d4f7275275b",
+          "outcome": "delivered",
+          "matteAlphaSha256": "17a45d0833c90ae1471546009cfbb6d069175e39f99ed34280306f5760f45357",
+          "routedRgbaSha256": "bd70581d34196986eae736b0fa2b941e5e6976bb8b38cff11277f5707609a3f8",
+          "nativeKeepSha256": "bd70581d34196986eae736b0fa2b941e5e6976bb8b38cff11277f5707609a3f8",
+          "nativeWriteAlphaSha256": "9e5e6b718e3b202f880edfa6283d9eea6c7bf8daa29528d64f98e56f89d55f9e",
+          "removalMethod": "fill:match-ring"
+        },
+        "tight-shadow-stack-37": {
+          "inputRgbaSha256": "43fd34c7e36e6f9b34e1c5fd6574277e4ed29d74a38b6055acee915bf05b1a12",
+          "sceneDigest": "75a8b8c5c1ae918586963e82739b0d09143ffab4ad31bf0471cf68b0cf5eda67",
+          "outcome": "delivered",
+          "matteAlphaSha256": "b22159baf5e0991f24f308a3e0b0dca662fa794da80cda341dda6373ed70abf0",
+          "routedRgbaSha256": "25b8f3a2d88e1a5fb26139d566003079721f9567c85a7478e737caa8fbd2d280",
+          "nativeKeepSha256": "25b8f3a2d88e1a5fb26139d566003079721f9567c85a7478e737caa8fbd2d280",
+          "nativeWriteAlphaSha256": "05e30c8e8d25955d11eba027dbe0ad8f0d1f5efd42f153b15d17f9d482bf8aff",
+          "removalMethod": "fill:match-ring"
+        },
+        "tight-shadow-stack-38": {
+          "inputRgbaSha256": "daeebb46da689a4cd9d0cc44dbbed11557472965ce0cc540576d6fc31848ac18",
+          "sceneDigest": "e9624109de0099ef503e813c789ce4ebbed4d336a748087cc930ecbc1f0b27c4",
+          "outcome": "delivered",
+          "matteAlphaSha256": "d0f30c79d89e9f599cb9f2528a6bb977c6cce61ac2ed11567672d1fd4097bad6",
+          "routedRgbaSha256": "49d776def52d59b5cc8dab39e9cf5aa7a80d24058796d545668809c5039feb28",
+          "nativeKeepSha256": "49d776def52d59b5cc8dab39e9cf5aa7a80d24058796d545668809c5039feb28",
+          "nativeWriteAlphaSha256": "c1351698ee471ebd3b06809c724f039bbab2e44ff7b38792de04a8ae9abeea63",
+          "removalMethod": "fill:match-ring"
+        },
+        "emboss-bevel-39": {
+          "inputRgbaSha256": "396d830cd13dbeef9cc69c2af202d555fd3bb75ad25a28be76f4de2bb7328e92",
+          "sceneDigest": "fef504415a65ca3de5a254a2b375006fa1f07facfb002b94caf3a5488ef65a92",
+          "outcome": "delivered",
+          "matteAlphaSha256": "b7cc38d7dc1479501d421e3e333183ad9a41ab79f98e92cb5a80c3f1775cf32d",
+          "routedRgbaSha256": "6ca1a799d46df29f3c16a5487477d87e2dd73c0bfe107c54dd7558dfebfe86e4",
+          "nativeKeepSha256": "6ca1a799d46df29f3c16a5487477d87e2dd73c0bfe107c54dd7558dfebfe86e4",
+          "nativeWriteAlphaSha256": "b182bb029b6a110ae70e151ab9f581c48bc6ca597d5e506e523883f23aa0db24",
+          "removalMethod": "fill:match-ring"
+        },
+        "emboss-bevel-40": {
+          "inputRgbaSha256": "f49e0532c5adf798d60a7177de2222010cf9d99cf3ef503265a90ebd54123a63",
+          "sceneDigest": "ddffa719624dab10896b99f0c4e1cfe71d74608663ae5f4ca379d26bb5cd55ea",
+          "outcome": "delivered",
+          "matteAlphaSha256": "dc7ace1d132aa54ddc95f3feecfbf28f45236059e6280008ef61a190b66da43c",
+          "routedRgbaSha256": "6f70f537460dd5371e29d399083e48440e092c14d550ac8a047d0b357fe5de2d",
+          "nativeKeepSha256": "6f70f537460dd5371e29d399083e48440e092c14d550ac8a047d0b357fe5de2d",
+          "nativeWriteAlphaSha256": "fdcca74f5963785ae9d3b8ae78a292844cf7bd043c5dbcbb4ed69918b9e044fc",
+          "removalMethod": "fill:match-ring"
+        },
+        "emboss-bevel-41": {
+          "inputRgbaSha256": "85c0ea426fff3466a30af4a6d80c08ccfe716ca9b5eb4e153dde2f858aca90b1",
+          "sceneDigest": "78f4359234ed2ed667e60ec199cee3a204456a63a48d40c5b386277bbd003806",
+          "outcome": "delivered",
+          "matteAlphaSha256": "d58cbf576769fd96b0b3ade081c69e41871f903303635523fb4fdeb125d0be05",
+          "routedRgbaSha256": "0f6e7bd70acb46688c10377bc386074c5c944668cd809bd3a4c1d2d37207bc55",
+          "nativeKeepSha256": "0f6e7bd70acb46688c10377bc386074c5c944668cd809bd3a4c1d2d37207bc55",
+          "nativeWriteAlphaSha256": "c7c666864873cd36e17177cfea18cce5a43d378632334ea84b75d287dce837c8",
+          "removalMethod": "fill:match-ring"
+        },
+        "emboss-bevel-42": {
+          "inputRgbaSha256": "d3c4748db46881bf93fc0f43720b1aa7d8d603beb02bb89a96e2aa750bec439c",
+          "sceneDigest": "9a872e927e9a7d7c40573b45f594cacb2f77075652093f6cd49f225329f04219",
+          "outcome": "delivered",
+          "matteAlphaSha256": "ae0182b0cfe74ef0bb82494918389f2698d4bf106172cca108c4c75211fae56f",
+          "routedRgbaSha256": "c6fb3f7abfd337c927d8bd90c5316e993cbd02e1d48d54ce40b744ab82d2c59f",
+          "nativeKeepSha256": "c6fb3f7abfd337c927d8bd90c5316e993cbd02e1d48d54ce40b744ab82d2c59f",
+          "nativeWriteAlphaSha256": "53fbb6b05f59fc367fd5c301b9940289227788ba521c34175ce3d98eca3f9714",
+          "removalMethod": "fill:match-ring"
+        },
+        "emboss-bevel-43": {
+          "inputRgbaSha256": "e27e9b6ecd8bab434d1e6f12820acdc609490973f781cc6c350e98d048335750",
+          "sceneDigest": "4ffad7e8527743ec0b83a4cf6730f6d7a60f2af2a7031357c534ecf1c78a9b8e",
+          "outcome": "delivered",
+          "matteAlphaSha256": "3869194d42d7f84586ca9d7f808d7b03d50abd7e7b6ea4f865e3872043e906fb",
+          "routedRgbaSha256": "deb984728f8095f11437bc12c34659af2c35dbb6e9918006e2f8e55e6a32dbad",
+          "nativeKeepSha256": "deb984728f8095f11437bc12c34659af2c35dbb6e9918006e2f8e55e6a32dbad",
+          "nativeWriteAlphaSha256": "6a2ab3c39d57c7e06bb6473bd404a1561d53c250c5a96e7ee77f1174b8db527a",
+          "removalMethod": "fill:match-ring"
+        },
+        "emboss-bevel-44": {
+          "inputRgbaSha256": "0c4c6766cb4508c8eed0045adf2471d792819a2196600f023517326be6a177df",
+          "sceneDigest": "82852399905a628f0ff2d5b0be966ccef93bce7d2bf5860b1cb988645c203736",
+          "outcome": "delivered",
+          "matteAlphaSha256": "da81b8499999dfbd521cce92ff9dac511b86fd5cfeff5e907747e69ebf09be92",
+          "routedRgbaSha256": "b1f308da68bac84f3485e7afce42f328b5d35d5ebc8378548075b4cc7b651045",
+          "nativeKeepSha256": "b1f308da68bac84f3485e7afce42f328b5d35d5ebc8378548075b4cc7b651045",
+          "nativeWriteAlphaSha256": "efffc3cdd155669b135472bd0e9fee44d9f9a51ae741d98d9f5a152f9fde4592",
+          "removalMethod": "fill:match-ring"
+        },
+        "diagonal-multi-surface-45": {
+          "inputRgbaSha256": "2178d1b8c39133bc5ffa82f52c8133f16b39dac8a69860094775dcfa2611519e",
+          "sceneDigest": "cc28e00be7e47a072a1eb7af90ee515d1becf0d905c5b82446083ec42c172b11",
+          "outcome": "delivered",
+          "matteAlphaSha256": "5f2f44128357869d8832b21df790ed08f553253d26a8ca65c55cc2d7129b6bca",
+          "routedRgbaSha256": "9ea74e726c0c021bb1f14bb37d99a3659f77919f12a5d1d588bc42ba06aff9bb",
+          "nativeKeepSha256": "9ea74e726c0c021bb1f14bb37d99a3659f77919f12a5d1d588bc42ba06aff9bb",
+          "nativeWriteAlphaSha256": "6ac156fde3d887c0b0283cb06cc9146d0e2312ab8bc7e8616e3aa8815e32ff69",
+          "removalMethod": "fill:match-ring"
+        },
+        "diagonal-multi-surface-46": {
+          "inputRgbaSha256": "dd288cf46546b44c38f2b3a7ee6e1112fdb4499b45f567d074ca752428cb398f",
+          "sceneDigest": "007bfb5f6b23c330b3649960ad09d1b6242d57e2c0c6e4d8efaca2de2ece5781",
+          "outcome": "delivered",
+          "matteAlphaSha256": "33df34bad34b27d82abe745c416bceabaf19dab32c4ce635020029ca9f72fab0",
+          "routedRgbaSha256": "48abeb9a2dec28b498547963eab3336ba9f8930a5ab73eeefc2e8c978eae7b8a",
+          "nativeKeepSha256": "48abeb9a2dec28b498547963eab3336ba9f8930a5ab73eeefc2e8c978eae7b8a",
+          "nativeWriteAlphaSha256": "5ed412734abdbcc76faa8006e8a274439dea6e49b6b63cf7d07646600deb1480",
+          "removalMethod": "fill:match-ring"
+        },
+        "diagonal-multi-surface-47": {
+          "inputRgbaSha256": "cf9f02aa846dd7bce0ff2a1e330391e0535bef71266c733cd0d2b11957fd0720",
+          "sceneDigest": "1af5768581ab2090016ed0e53c4c8971f4dd8ec28eb49b123e4cef95db8c62e6",
+          "outcome": "delivered",
+          "matteAlphaSha256": "5ce1226f4a6a95be32eee5e8f5f791946d1933cd4398987f4bb35da1be7064b0",
+          "routedRgbaSha256": "038ea9eed93a24607c45922f3003cd8b344fee3570efc2f5a0be50dd0ba097c6",
+          "nativeKeepSha256": "038ea9eed93a24607c45922f3003cd8b344fee3570efc2f5a0be50dd0ba097c6",
+          "nativeWriteAlphaSha256": "6c50ec4cdccf615f0aa0b34ed84081442ed4c135ef03537c9517a8de50217a1b",
+          "removalMethod": "fill:match-ring"
+        },
+        "diagonal-multi-surface-48": {
+          "inputRgbaSha256": "53adefe18f5552e8415e54e499b3f0cf77d959c5b7d281ff111dfc9ea4e0c017",
+          "sceneDigest": "adae0de9fac744af5b2d6b1840881680ad983c16d7f1f2672e61fe594f8db964",
+          "outcome": "delivered",
+          "matteAlphaSha256": "f0e37efba06b5798dfe661baa3ae2e4b31b958ac9ecab9c385d450697f3e6bab",
+          "routedRgbaSha256": "5889816db1ec28070d225fc92e6f2639ab1e7ec060c366c6c0061602c542791b",
+          "nativeKeepSha256": "5889816db1ec28070d225fc92e6f2639ab1e7ec060c366c6c0061602c542791b",
+          "nativeWriteAlphaSha256": "976ca0b0e0e0677a3cefb917b31fa0c81965b20ab92bfbcdd1eaeb896781bd1a",
+          "removalMethod": "fill:match-ring"
+        },
+        "native-49": {
+          "inputRgbaSha256": "6246e7aac1b4cf55e0d2ff1c5b55b3fe1671163093ef03ffa46f44a475d5719c",
+          "sceneDigest": "2140b53bff88bd49a6bd7445f7fdb5ac718b11a429a6709a752707749254b4f6",
+          "outcome": "delivered",
+          "matteAlphaSha256": "76e53f6f4703fa3fc0f8d4cd77863e962d821486a48e0c142a026fe5c5f0b65c",
+          "routedRgbaSha256": "dcdfd90711b0308394423b506440650e293b34c45dbdd215d49d533c1bcd4998",
+          "nativeKeepSha256": "b7149540e92ad83099a45d6e62ae52c36adb47b1d57777ba4c50e390ec3117ae",
+          "nativeWriteAlphaSha256": "ff733cd98cd86599f74865f4ba0a4cf443c6fec3537d9d77cc2742e29c88fb0d",
+          "removalMethod": "fill:match-ring"
+        },
+        "native-50": {
+          "inputRgbaSha256": "45945407cb0cddc77b6615c28ded10e06cb10f6e9ef9c2efdb1517705d4c9c6e",
+          "sceneDigest": "7882405f14f1e6fe51f0bb5653e8f3e70f9827d3bd7175c72755f73c7239cf27",
+          "outcome": "delivered",
+          "matteAlphaSha256": "33b900c72624631145179381825fa078a1f28bd87d6157630452734c9e088a16",
+          "routedRgbaSha256": "fbc2ac3ad18db8e01461a126d5b567a520a32091858f03959320b20f2f8df797",
+          "nativeKeepSha256": "c73e8e05d9e1780bcd9cd0a4cc6ce0057d2c09530506a316e613936bf3292f1d",
+          "nativeWriteAlphaSha256": "401efb2deb4c0d85c5061c10a146d6ac532f6559c8ca0c614929975300fdb076",
+          "removalMethod": "fill:match-ring"
+        },
+        "native-51": {
+          "inputRgbaSha256": "123e13219f40bf70c1063d47ca2638bfa3af5217d4b4ed111fb51b6db39f74a0",
+          "sceneDigest": "7c98718e156375df7e4ebdc98e7d0fa01d1636accf6a35a3c159f0827eab05d1",
+          "outcome": "delivered",
+          "matteAlphaSha256": "76e53f6f4703fa3fc0f8d4cd77863e962d821486a48e0c142a026fe5c5f0b65c",
+          "routedRgbaSha256": "613baddcf1eb8b37744a82f60ef8744eaac0c8f1c3ef80c1002e996a795060fe",
+          "nativeKeepSha256": "73ced969cfe76d0978af6cb05f671f7eb02878da430c9b5d4206f47fc26e78a9",
+          "nativeWriteAlphaSha256": "ff733cd98cd86599f74865f4ba0a4cf443c6fec3537d9d77cc2742e29c88fb0d",
+          "removalMethod": "op:remove-mark",
+          "workerRemovalMethod": 2
+        },
+        "native-52": {
+          "inputRgbaSha256": "7aae2251d360631b3a22a7ba595248f36f7104c6f6ac072100c4cc5a2b434a46",
+          "sceneDigest": "f209a1b3f7df2c0dc1313a5214e25eddda6f0a652c28864093976c5888b8b8a4",
+          "outcome": "delivered",
+          "matteAlphaSha256": "54b70b30b378d0e2ce68732421c1fc2346b62494d474063d2ea16988eea056b3",
+          "routedRgbaSha256": "9a32533d7948cd8132ec30e2a49750674c2b869e2cfbbc1c7749894eee092877",
+          "nativeKeepSha256": "81e4b1aec7bc6526ba9ea66c11196de99cb8fb920d08b057ed8841dfb5a810f4",
+          "nativeWriteAlphaSha256": "3616aa9e04c958046a4bfb3146f71da9f1d9881a8c30d8631f530ea4e698225f",
+          "removalMethod": "fill:match-ring"
+        }
+      }
+    },
+    "untouchedData": "Only named development inputs and the registered development removal replay were opened. No held-out pixels were loaded.",
+    "pending": "Fresh held-out paint quality, live planner and judge, full donor and LaMa removal competition identity, and normal-app Ask to History interaction."
+  }
+}

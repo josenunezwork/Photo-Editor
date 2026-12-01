@@ -26,6 +26,7 @@ import {
 } from './framing';
 import { planSelectiveCrop } from './selectiveCrop';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
+import { deltaE2000Lab, srgb8ToLab, type CieLab } from '@/lib/automation/agent/agentColorDifference';
 import { backgroundReviewTarget, measureBackgroundReview, type BackgroundReviewKind } from './backgroundReviewMeasurements';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
@@ -1335,6 +1336,7 @@ export interface ScoreLayerCandidateInput {
   readonly after: Raster;
   readonly matte: ResolvedMatte;
   readonly targetRgb?: Rgb | null;
+  readonly targetLab?: CieLab;
   readonly personMask?: Uint8Array | null;
   readonly targetsPerson?: boolean;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
@@ -1593,6 +1595,7 @@ export function measureRecolorFidelity(
   after: Raster,
   matte: ResolvedMatte,
   targetRgb: Rgb,
+  targetLab?: CieLab,
 ): RecolorFidelityMeasurement {
   if (before.width !== after.width || before.height !== after.height) {
     return Object.freeze({ changedPixels: 0, medianTargetDeltaE: 0, targetChromaError: 0, rimHaloFraction: 0, coverageFraction: 0 });
@@ -1624,7 +1627,8 @@ export function measureRecolorFidelity(
         changedPixels += 1;
         const [aL, aA, aB] = rgb8ToLabFast(ar, ag, ab);
         const abDist = Math.hypot(aA - tA, aB - tB);
-        const de = Math.hypot((aL - tL) * 0.35, aA - tA, aB - tB);
+        const de = targetLab ? deltaE2000Lab(targetLab, srgb8ToLab(ar, ag, ab))
+          : Math.hypot((aL - tL) * 0.35, aA - tA, aB - tB);
         chromaErrSum += abDist;
         deltaHist[Math.min(255, Math.round(de))]! += 1;
 
@@ -1742,7 +1746,7 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
 
   const ringMatch = input.kind === 'removal' ? measureRingContrastMatch(input.before, input.after, input.matte) : null;
   const recolor = input.kind === 'recolor' && input.targetRgb
-    ? measureRecolorFidelity(input.before, input.after, input.matte, input.targetRgb)
+    ? measureRecolorFidelity(input.before, input.after, input.matte, input.targetRgb, input.targetLab)
     : null;
   const composite = input.kind === 'composite'
     ? measureCompositeGroundingQuality(input.before, input.after, input.matte, seam, speckle)
