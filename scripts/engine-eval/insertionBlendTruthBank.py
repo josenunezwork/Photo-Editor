@@ -15,6 +15,10 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from scipy import ndimage
 
 PHOTO_ROOT = Path("/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos")
+DEVELOPMENT_COLLECTIONS = frozenset(
+    Path(name) for name in ("smb/mailboxes", "smb/lockers-1000",
+                           "stores/eatfishwife.com", "stores/www.studioneat.com")
+)
 FAMILIES = ("surface-graphic-add", "mark-replace", "cutout-composite-blend", "layer-paste-harmonize")
 FORBIDDEN = re.compile(r"holdout|heldout|held[-_]out|engine-baselines", re.I)
 WIDTH, HEIGHT = 320, 256
@@ -370,8 +374,11 @@ def cases(root, paths, photos=PHOTOS):
     root = paths.resolve(root)
     seen = set()
     for photo_index, photo in enumerate(photos):
-        file = paths.resolve(root / photo.relative)
-        if file != root / photo.relative:
+        relative = Path(photo.relative)
+        if relative.parent not in DEVELOPMENT_COLLECTIONS or FORBIDDEN.search(relative.name):
+            raise ValueError("Source photo is outside the named development collections.")
+        file = paths.resolve(root / relative)
+        if file != root / relative:
             raise ValueError("Source photo escaped its registered development path.")
         original = file.read_bytes()
         digest = sha256(original).hexdigest()
@@ -428,7 +435,8 @@ def build(root, destination):
     destination = paths.resolve(destination)
     if destination == root or destination.is_relative_to(root):
         raise ValueError("The truth bank output must be outside the photo fixtures.")
-    destination.mkdir(parents=True, exist_ok=True)
+    # Each build owns a fresh directory so packets cannot overwrite an earlier receipt.
+    destination.mkdir(parents=True)
     rows = []
     for case in cases(root, paths):
         layout, packet = case.packet()

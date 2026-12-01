@@ -1,14 +1,17 @@
 from collections import Counter, defaultdict
+from dataclasses import replace
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 import pytest
+from scipy.ndimage import binary_dilation
 
 from insertionBlendTruthBank import (
-    ART_HEIGHT, ART_WIDTH, FAMILIES, HEIGHT, PHOTO_ROOT, WIDTH,
+    ART_HEIGHT, ART_WIDTH, FAMILIES, HEIGHT, PHOTOS, PHOTO_ROOT, WIDTH,
     DevelopmentPaths, build, cases, encode, projective_warp, score,
 )
 
@@ -52,7 +55,8 @@ def test_bank_repeats_exact_bytes_and_self_scores(tmp_path):
         assert source_score["insideRgbMae"] > 0
         live_change_cases += 1
 
-        exterior = np.flatnonzero(~case.masks["authorized"])[0]
+        adjacent = binary_dilation(case.masks["authorized"]) & ~case.masks["authorized"]
+        exterior = np.flatnonzero(adjacent)[0]
         candidate = case.truth.copy().reshape(-1, 4)
         candidate[exterior, 0] ^= 1
         assert score(case, candidate.reshape(case.truth.shape))["outsideAuthorizedMaxDelta"] == 1
@@ -126,6 +130,43 @@ def test_path_firewall_rejects_before_following_link(tmp_path, monkeypatch):
     assert resolved == [str(admitted)]
     assert (paths.reached, paths.admitted, paths.rejected) == (6, 1, 5)
     print(f"path firewall reached={paths.reached} triggered={paths.rejected} adversarialRejected={paths.rejected}")
+
+
+def test_case_registration_checks_collection_before_resolving_photo(tmp_path, monkeypatch):
+    paths = DevelopmentPaths()
+    realpath = os.path.realpath
+    resolved = []
+
+    def traced(path, *args, **kwargs):
+        resolved.append(Path(path))
+        return realpath(path, *args, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", traced)
+    rejected = (
+        "smb/unregistered/photo.jpg",
+        "smb/mailboxes/nested/photo.jpg",
+        "smb/mailboxes/../unregistered/photo.jpg",
+        "smb/mailboxes/HELDOUT-photo.jpg",
+        str(tmp_path / "smb/mailboxes/absolute.jpg"),
+    )
+    for relative in rejected:
+        with pytest.raises(ValueError, match="named development collections"):
+            next(cases(tmp_path, paths, (replace(PHOTOS[0], relative=relative),)))
+    assert resolved == [tmp_path] * len(rejected)
+    assert paths.reached == paths.admitted == len(rejected)
+    print(f"collection firewall reached={len(rejected)} rejected={len(rejected)} photoLookups=0")
+
+
+def test_bank_refuses_to_overwrite_existing_output(tmp_path):
+    fixture_root = tmp_path / "development"
+    fixture_root.mkdir()
+    destination = tmp_path / "bank"
+    destination.mkdir()
+    prior_manifest = destination / "manifest.json"
+    prior_manifest.write_bytes(b"prior receipt")
+    with pytest.raises(FileExistsError):
+        build(fixture_root, destination)
+    assert prior_manifest.read_bytes() == b"prior receipt"
 
 
 def test_graphic_warp_keeps_linear_alpha_and_gamma_baked_overlay_separate():
