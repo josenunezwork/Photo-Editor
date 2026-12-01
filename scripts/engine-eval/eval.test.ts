@@ -1709,6 +1709,7 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
 
   it('enforces one shared hard budget cap atomically across racing trackers and OS processes without overspending', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-race-'));
+    let scriptDir: string | null = null;
     try {
       // 1. In-process race across 8 independent EvalBudgetTracker instances sharing one ledger file.
       const inProcLedger = join(dir, 'in-proc-ledger.json');
@@ -1749,7 +1750,13 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
 
       // 2. Real cross-process race: 6 independent OS processes racing to reserve from one shared ledger file.
       const crossProcLedger = join(dir, 'cross-proc-ledger.json');
-      const workerScript = join(dir, 'race-worker.mts');
+      // Node 26 dropped --experimental-transform-types and its built-in strip-only mode rejects
+      // budget.ts parameter properties, so each worker runs through the repo's vite-node runner.
+      // vite-node only serves files under the project root, hence the git-ignored .tmp/ script dir.
+      await mkdir(resolve(process.cwd(), '.tmp'), { recursive: true });
+      scriptDir = await mkdtemp(resolve(process.cwd(), '.tmp', 'engine-eval-budget-race-'));
+      const workerScript = join(scriptDir, 'race-worker.mts');
+      const viteNodeCli = resolve(process.cwd(), 'node_modules/vite-node/vite-node.mjs');
       const budgetModulePath = resolve(process.cwd(), 'scripts/engine-eval/budget.ts');
       await writeFile(
         workerScript,
@@ -1784,7 +1791,7 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
         new Promise<{ workerId: string; granted: number; blocked: number; peak: number }>((resolveChild, rejectChild) => {
           const child = spawn(
             process.execPath,
-            ['--experimental-transform-types', workerScript, crossProcLedger, String(id), String(capMicros), String(holdMicros)],
+            [viteNodeCli, workerScript, crossProcLedger, String(id), String(capMicros), String(holdMicros)],
             { cwd: process.cwd(), env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
           );
           let stdout = '';
@@ -1824,6 +1831,7 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       await expect(EvalBudgetTracker.open(corruptLedger, capMicros)).rejects.toThrow(/Unreadable budget ledger/);
     } finally {
       await rm(dir, { recursive: true, force: true });
+      if (scriptDir) await rm(scriptDir, { recursive: true, force: true });
     }
   }, 30_000);
 

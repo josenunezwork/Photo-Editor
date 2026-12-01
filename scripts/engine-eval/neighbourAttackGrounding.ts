@@ -34,6 +34,7 @@ export interface GroundingRecipe {
   readonly within?: true;
   readonly ensure?: PixelRect | true;
   readonly branding?: ScenePartKind;
+  readonly verifyProtectedMatte?: true;
   readonly require?: 'resolved' | 'missing';
 }
 
@@ -95,6 +96,15 @@ export async function runGrounding(recipe: GroundingRecipe, grid: Grid): Promise
   const route = grounded?.status ?? (ensured.length ? 'resolved' : 'missing');
   const part = grounded?.status === 'resolved' ? 'mark' : ensured[0]?.name;
   if (!part) return { after: null, route };
+  if (recipe.verifyProtectedMatte) {
+    const protection = groundingFixture(recipe).frame('preview').protected;
+    const atlas = scene.toPartAtlas(native);
+    const mask = atlas.getMask({ part }, 'working');
+    const core = atlas.getMarkCore?.({ part }, 'working');
+    if (!mask || !core || mask.some((value, i) => protection[i] && (value || core[i]))) {
+      throw new Error(`${recipe.id}: registered protection overlaps the grounded mark mask or core.`);
+    }
+  }
   const program: LayerProgram = {
     programId: recipe.id, sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [], reframe: null, post: [],
     intent: [{ id: 'goal', layerId: 'remove', say: goal }],
@@ -149,6 +159,8 @@ const completionCases = [
 ] as const;
 
 export const groundingRecipes: readonly GroundingRecipe[] = [
+  control('overlay-footprint/classical-caption', 'red overlay text', strokes(5, 102, 136, 12, 5, 18),
+    draw(strokes(5, 102, 136, 12, 5, 18), red), [], { ensure: rect(88, 121, 88, 48) }),
   ...['cabinet', 'watermark'].map(noun => refuse(`p8rev/specks-${noun}`, noun, draw(specks, gray(25)),
     [[noun, 0.85, specks, { unreliable: true, cleanupGuarded: true }]])),
   ...([
@@ -213,6 +225,9 @@ export const groundingRecipes: readonly GroundingRecipe[] = [
   ...[true, false].map(detector => control(detector ? 'p9rev/abutting-wordmark' : 'p15rev/abutting-wordmark', 'red promotional text',
     p9Lettering, [...draw(p9Lettering, red), [p9Brand, blue]], detector ? [['words', 0.85, [...p9Lettering, p9Brand]]] : [],
     { edge: 400, protected: [p9Brand] })),
+  control('grounding/abutting-registered-wordmark', 'red promotional text', p9Lettering,
+    [...draw(p9Lettering, red), [p9Brand, red]], [],
+    { edge: 400, protected: [p9Brand], branding: 'logo', verifyProtectedMatte: true }),
   control('p9rev/two-box-masks', 'sticker', [faintSticker], [[seam, gray(185)], [faintSticker, gray(93)], ...draw(keyholeT, gray(25))],
     [['box', 0.94, [faintSticker]], ['box', 0.81, keyholeT]], { backdrop: gray(115), donor: [[seam, gray(185)]], near: rect(115, 120, 33, 50), protected: keyholeT }),
   refuse('p11rev/printed-alias', 'top watermark', draw([topBrand, bottomBrand], gray(20)),

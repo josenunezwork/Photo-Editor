@@ -32,7 +32,7 @@ export function useGeneralImageReconnect() {
 export function GeneralImageReconnect({ phase, reconnecting, disabled, onReconnect }: Readonly<{ phase: EngineConnection['phase']; reconnecting: boolean; disabled?: boolean; onReconnect: () => void }>) {
   const blocked = phase === 'origin-refused';
   const full = phase === 'capacity';
-  const status = blocked ? ENGINE_CONNECTION_COPY.originRefused : full ? ENGINE_CONNECTION_COPY.capacity : COPY.engineDisconnected;
+  const status = blocked ? ENGINE_CONNECTION_COPY.originRefused : phase === 'proof-required' ? ENGINE_CONNECTION_COPY.proofRequired : full ? ENGINE_CONNECTION_COPY.capacity : COPY.engineDisconnected;
   return <div className="grid gap-1" data-general-image-reconnect>
     <p role="status" className="text-[12px] leading-5 text-primary">
       {reconnecting ? COPY.engineReconnecting : status}

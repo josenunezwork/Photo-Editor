@@ -195,16 +195,17 @@ export function layerWriteScope(
 
 /** Preserve the fitted result inside scope and restore the source bytes outside it. */
 export function constrainMatteWrites(
-  before: Raster, after: Raster, roi: PixelRect, limit: Uint8Array, preserveAlpha = false,
+  before: Raster, after: Raster, roi: PixelRect, limit: Uint8Array | undefined, preserveAlpha = false,
 ): Raster {
   if (before === after) return before;
-  if (limit.length !== roi.width * roi.height) return before;
+  if (limit && limit.length !== roi.width * roi.height) return before;
+  if (!limit && !preserveAlpha) return after;
   const right = Math.min(roi.width, before.width - roi.x);
   const bottom = Math.min(roi.height, before.height - roi.y);
   for (let y = Math.max(0, -roi.y); y < bottom; y++) {
     for (let x = Math.max(0, -roi.x); x < right; x++) {
       const offset = ((roi.y + y) * before.width + roi.x + x) * 4;
-      if (limit[y * roi.width + x]) {
+      if (!limit || limit[y * roi.width + x]) {
         if (preserveAlpha) after.data[offset + 3] = before.data[offset + 3]!;
         continue;
       }
