@@ -101,6 +101,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   invert: [],
   'shadows-highlights': [pm('shadowsPermille'), pm('highlightsPermille')],
   'color-range': COLOR_FIELDS.map(pm),
+  recolor: [['redByte', 0, 255], ['greenByte', 0, 255], ['blueByte', 0, 255], ['referenceLumaPermille', 1, 1000], ['amountPermille', 0, 1000]],
   'split-tone': [pm('splitTonePermille')],
   crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535], ['outputSquarePixels', 0, MAX_PROJECT_DIMENSION]],
   straighten: [['angleMillidegrees', -45000, 45000]],

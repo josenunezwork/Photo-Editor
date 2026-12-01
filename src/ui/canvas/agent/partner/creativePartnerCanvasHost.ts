@@ -661,14 +661,19 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       let recolorRevision: { request: SubjectRecolorRequest; region: CreativeAssignmentRegionV1 } | null = null;
       if (palette) {
         const draft = request.currentDraft!;
+        const paletteTreatment = (region: CreativeAssignmentRegionV1) => {
+          const operation = request.graph.operations.find(op => (op.kind === 'color-range' || op.kind === 'recolor')
+            && op.scope.kind === 'region' && op.scope.regionId === region.regionId);
+          return operation?.kind === 'color-range' || operation?.kind === 'recolor' ? operation.kind : undefined;
+        };
         const regions = request.graph.regions.filter(region => subjectRecolors.has(region.acceptanceId)
           && draft.graph.regions.some(previous => previous.acceptanceId === region.acceptanceId)
-          && request.graph.operations.some(op => op.kind === 'color-range' && op.scope.kind === 'region'
-            && op.scope.regionId === region.regionId));
+          && paletteTreatment(region));
         if (regions.length > 1) return refused('needs-clarification');
         const region = regions[0];
         if (region) {
-          const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette };
+          // Each treatment builds a different matte. Palette steering reuses the admitted treatment and checks its digest.
+          const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette, treatment: paletteTreatment(region) };
           recolorRevision = { request: recolor, region };
           targets = [{ target: 'subject', operations: [], recolor }];
         }

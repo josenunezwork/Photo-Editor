@@ -331,7 +331,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(useEditorStore.getState().history).toBe(before.history);
   });
 
-  it.each(['single', 'compound'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
+  it.each(['single', 'compound', 'measured'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
     const width = 40, height = 30;
     const f = fixture(width, height);
     const blue = [55, 97, 164, 255], silver = [150, 154, 159, 255];
@@ -361,8 +361,9 @@ describe('source-bound subject proposals through the canvas host', () => {
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
-    const text = kind === 'single' ? 'Recolor the blue locker forest green, keeping the handles silver'
-      : 'Recolor the blue locker forest green and darken the background, but keep the handles silver';
+    const finish = kind === 'measured' ? '#0c1530' : 'forest green';
+    const text = kind === 'compound' ? 'Recolor the blue locker forest green and darken the background, but keep the handles silver'
+      : `Recolor the blue locker ${finish}, keeping the handles silver`;
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
@@ -375,7 +376,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     }
     const view = f.session.client.getView();
     expect(view.currentDraft?.graph.operations).toEqual([
-      expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
+      expect.objectContaining({ kind: kind === 'measured' ? 'recolor' : 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
       ...(kind === 'compound' ? [
         expect.objectContaining({ kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'background-region' } }),
       ] : []),
@@ -388,9 +389,9 @@ describe('source-bound subject proposals through the canvas host', () => {
       ]);
     } else {
       expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
-      expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+      expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(finish) });
       const initialOperation = view.currentDraft?.graph.operations[0];
-      for (const followUp of ['a deeper, more saturated forest green', 'a lighter forest green']) {
+      for (const followUp of [`a deeper, more saturated ${finish}`, `a lighter ${finish}`]) {
         const current = f.session.client.getView();
         const context = current.inputContext;
         if (!context) throw new Error('A checked recolour draft must admit steering.');
@@ -401,7 +402,7 @@ describe('source-bound subject proposals through the canvas host', () => {
           expect(steered.publicationReview).not.toBeNull();
           expect(steered.currentDraft?.graph.regions).toEqual(view.currentDraft?.graph.regions);
           expect(steered.currentDraft?.graph.operations).toEqual([expect.objectContaining({
-            kind: 'color-range', instanceId: initialOperation?.instanceId, scope: initialOperation?.scope,
+            kind: initialOperation?.kind, instanceId: initialOperation?.instanceId, scope: initialOperation?.scope,
           })]);
           expect(steered.currentDraft?.graph.operations[0]).not.toEqual(initialOperation);
         });
@@ -410,11 +411,10 @@ describe('source-bound subject proposals through the canvas host', () => {
       if (!revisedDraft.inputContext) throw new Error('A checked recolour draft must admit steering.');
       const changedMark = Float32Array.from(alpha, (_, i) => detachedMark(i) || (inSubject(i) && i % width < 19) ? 1 : 0);
       setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, changedMark);
-      expect(f.session.client.dispatch({
-        type: 'steer', text: 'a deeper forest green', context: revisedDraft.inputContext,
-      }).code).toBe('accepted');
+      const retarget = `a deeper ${finish}`;
+      expect(f.session.client.dispatch({ type: 'steer', text: retarget, context: revisedDraft.inputContext }).code).toBe('accepted');
       await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses).toContainEqual(
-        expect.objectContaining({ wording: 'a deeper forest green', support: 'needs-target' }),
+        expect.objectContaining({ wording: retarget, support: 'needs-target' }),
       ));
       expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(1);
     }
