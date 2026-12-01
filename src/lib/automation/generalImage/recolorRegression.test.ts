@@ -185,9 +185,12 @@ it.each([
       const i = (y * before.width + x) * 4;
       const part = x < leftEdge ? 0 : x >= rightEdge ? 1 : 2;
       const rgb = part === 2 ? [110, 110, 112] : expected[part];
-      // The conservative native projection can leave one inner boundary column unchanged.
-      if (before === native && (x === leftEdge - 1 || x === rightEdge)
-        && before.data.subarray(i, i + 4).every((value, c) => value === after.data[i + c])) continue;
+      // Native projection may leave the inner edge unchanged. Planner patches can also feather inward.
+      if (before === native && (x === leftEdge - 1 || x === rightEdge) && after.data[i + 3] === 255
+        && rgb.every((target, c) => {
+          const original = before.data[i + c]!, actual = after.data[i + c]!;
+          return named ? actual === original : actual >= Math.min(original, target) && actual <= Math.max(original, target);
+        })) continue;
       if ([...rgb, 255].some((value, c) => value !== after.data[i + c])) counts[part]!++;
     }
     expect(counts).toEqual([0, 0, 0]);
