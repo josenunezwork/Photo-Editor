@@ -119,7 +119,7 @@ export function renderStudioShadowPatch(
   image: Raster,
   atlas: PartAtlas,
   grid: MatteGrid,
-): RgbCrop {
+): { patch: RgbCrop; alpha: Uint8Array } {
   const refuse = () => new SourceUnavailableError('op:studio-shadow', COPY.studioShadowBaseUnavailable);
   const subject = subjectCrop(atlas, grid, image);
   if (!subject) throw refuse();
@@ -155,6 +155,7 @@ export function renderStudioShadowPatch(
   // Resolve the entire write footprint so native-only product detail outside the base crop stays locked.
   const protect = atlas.getMask(PRODUCT, grid, { x: roi.x + firstX, y: roi.y + firstY, width, height });
   if (protect?.length !== width * height) throw refuse();
+  const alpha = new Uint8Array(allowed.length);
   let changed = false;
 
   for (let x = firstX; x < endX; x++) {
@@ -187,9 +188,12 @@ export function renderStudioShadowPatch(
       data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * lightRemaining);
       data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * lightRemaining);
       data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * lightRemaining);
-      changed ||= data[p] !== red || data[p + 1] !== green || data[p + 2] !== blue;
+      if (data[p] !== red || data[p + 1] !== green || data[p + 2] !== blue) {
+        alpha[i] = allowed[i]!;
+        changed = true;
+      }
     }
   }
   if (!changed) throw refuse();
-  return { ...crop, data };
+  return { patch: { ...crop, data }, alpha };
 }

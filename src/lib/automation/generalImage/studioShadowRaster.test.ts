@@ -139,11 +139,18 @@ describe('studio shadow planner program', () => {
     const native = studio(101, 107);
     const detail = 71 * native.raster.width + 55;
     native.parts.product![detail] = 64;
+    const clear = 72 * native.raster.width + 55;
+    for (const shot of [working, native]) {
+      shot.raster.data.set([251, 247, 249, 0], clear * 4);
+      shot.parts.backdrop![clear] = 80;
+    }
     const draft = await preview(working, native);
     expect(draft.raster.data[detail * 4]).toBeLessThan(native.raster.data[detail * 4]!);
     const kept = renderLayerProgramPublication(native.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
     checkLocks(native, kept);
     expect(kept.data[detail * 4]).toBe(native.raster.data[detail * 4]);
+    expect(kept.data.subarray(clear * 4, clear * 4 + 4)).toEqual(native.raster.data.subarray(clear * 4, clear * 4 + 4));
+    expect(draft.raster.data.subarray(clear * 4, clear * 4 + 4)).toEqual(working.raster.data.subarray(clear * 4, clear * 4 + 4));
   });
 
   it('moves the soft drop shadow away from the light while leaving the contact shadow at the base', async () => {

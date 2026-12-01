@@ -287,15 +287,16 @@ export function applyRetainedMaskedPatch(
   }
   const nativeBand = workingBand ? project(workingBand) : null;
   const nativeCrop = () => ({ ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) });
-  const patch = replay?.kind === 'studio-shadow' && nativeAlpha
+  const shadow = replay?.kind === 'studio-shadow' && nativeAlpha
     ? renderStudioShadowPatch(replay.source, nativeCrop(), nativeAlpha, current, replay.atlas, 'native-roi')
-    : replay?.kind === 'background' && nativeAlpha
+    : null;
+  const patch = shadow?.patch ?? (replay?.kind === 'background' && nativeAlpha
     ? renderBackgroundLayerSource(replay.source, nativeCrop(), nativeAlpha)
-    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch;
+    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch);
   const result = compositeDetailTransferPatch({
     destination: current,
     roi: nativeRoi,
-    alpha: nativeAlpha,
+    alpha: shadow?.alpha ?? nativeAlpha,
     band: nativeBand,
     excludeDetailMask: step.excludeDetailMask ? project(step.excludeDetailMask) : undefined,
     patch,

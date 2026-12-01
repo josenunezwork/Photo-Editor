@@ -66,12 +66,15 @@ export async function renderLayerSource(
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
+  let shadowWrites: Uint8Array | undefined;
   let nativeReplay: LayerEdgeReplay | undefined;
   if ('op' in source && source.op === 'studio-shadow') {
     if (!stage || stage.frame || !matte.reliable) {
       throw new SourceUnavailableError('op:studio-shadow', COPY.studioShadowBaseUnavailable);
     }
-    patch = renderStudioShadowPatch(source, crop, alpha, stage.raster, stage.atlas, stage.grid);
+    const shadow = renderStudioShadowPatch(source, crop, alpha, stage.raster, stage.atlas, stage.grid);
+    patch = shadow.patch;
+    shadowWrites = shadow.alpha;
     nativeReplay = { kind: 'studio-shadow', atlas: stage.atlas, source };
     detail = 'none';
   } else if (treatment && matte.edge) {
@@ -156,7 +159,7 @@ export async function renderLayerSource(
   const composited = compositeDetailTransferPatch({
     destination,
     roi: matte.roi,
-    alpha,
+    alpha: shadowWrites ?? alpha,
     band: matte.band,
     patch,
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
