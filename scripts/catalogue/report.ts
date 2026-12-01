@@ -130,6 +130,8 @@ export interface ImageRow {
   listingSnapshotSha256: string;
   image: PlannedImage['image'];
   fingerprint: string;
+  renderFingerprint?: string;
+  renderOrigin?: { fingerprint: string; listingSnapshotSha256: string };
   sourceSha256: string | null;
   presentationSpec: PresentationSpec;
   status: 'prepared' | 'held' | 'error';

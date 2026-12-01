@@ -1757,11 +1757,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return onInput(input, scopeSettled, expectedSession);
     };
     const canvas = actions?.generalImage;
-    const perspective = input.type === 'submit' && readPerspectiveStraightenRequest(input.text) !== null;
+    const perspective = input.type === 'submit' ? readPerspectiveStraightenRequest(input.text) : null;
     const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || readLocalFrameRequest(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
+      if (typeof perspective === 'object' && perspective && (generalImageSessionSetup.get() || generalImageSessionSetup.getOffer())) {
+        setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        changeDraft({ text: '', context: null });
+        return { code: 'accepted' as const };
+      }
       const attempt = new AbortController();
       localFrameAttempt.current = attempt;
       const current = () => !attempt.signal.aborted && mounted.current && useEditorStore.getState().document === upscaleSource

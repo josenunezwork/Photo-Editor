@@ -34,13 +34,19 @@ import type { runPresentationFrame } from '../catalogue/presentationFrameProgram
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
 const INPUT_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png']);
 
+interface MarketplaceFrameEvidence {
+  readonly transform: ReturnType<typeof planLayout>;
+  readonly composite: ReturnType<typeof resampleComposite>;
+  readonly resampledSource: ReturnType<typeof resampleSourceOpaque>;
+}
+
 export interface BatchDependencies {
   readonly log?: (line: string) => void;
   readonly spawnChild?: ChildSpawn;
   readonly python?: string;
   /** Test seam for SAM; the CLI builds a Sam31Runner from the arguments. */
   readonly samPorts?: SegmenterPorts;
-  readonly frameProgram?: typeof runPresentationFrame;
+  readonly frameProgram?: typeof runPresentationFrame<MarketplaceFrameEvidence>;
   readonly nested?: true;
 }
 

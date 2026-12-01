@@ -11,6 +11,18 @@ const listings = (count: number) => parseListings({ listings: Array.from({ lengt
   arbitraryMetadata: { keep: true }, images: [{ path: `inputs/${i}.png` }, { path: `inputs/${i}-b.png` }] })) });
 
 describe('closed shop presentation', () => {
+  it('accepts an explicit short-edge mark policy and keeps the legacy policy in pixels', () => {
+    const pixels = { file: 'mark.png', anchor: 'bottom-right', inset: 12, opacity: 75 };
+    const relative = { file: 'mark.png', anchor: 'bottom-right', opacity: 75,
+      mode: 'relative', widthFraction: 0.2, insetFraction: 0.04, minHeightPx: 10 };
+    expect(parseSpec({ ...exampleSpec, mark: pixels }).mark).toEqual(pixels);
+    expect(parseSpec({ ...exampleSpec, mark: relative }).mark).toEqual(relative);
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, inset: 12 } })).toThrow('spec.mark.inset');
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, widthFraction: 0 } })).toThrow('spec.mark.widthFraction');
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, insetFraction: 1 } })).toThrow('spec.mark.insetFraction');
+    expect(() => parseSpec({ ...exampleSpec, mark: { ...relative, minHeightPx: 2.5 } })).toThrow('spec.mark.minHeightPx');
+  });
+
   it('requires an approved role and view and a valid line on the per-size framing path', () => {
     const baseline = { fraction: 0.9, role: 'product', view: 'front' };
     const optIn = { ...exampleSpec, framing: { ...exampleSpec.framing, baseline } };
@@ -89,12 +101,18 @@ describe('listing continuity and selection', () => {
     expect(() => selectImages(planned, { only: ['missing'], shard: null })).toThrow('unknown listing');
   });
   it('reuses unchanged candidates, retries errors and lets --only force a fresh attempt', () => {
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(true);
-    expect(shouldResume(true, ['a'], 'a', 'same', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'changed', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: false, status: 'prepared' })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'held' })).toBe(true);
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'error' })).toBe(false);
+    const identity = { fingerprint: 'same', renderFingerprint: 'render' };
+    const previous = { ...identity, complete: true, status: 'prepared' };
+    const legacy = { fingerprint: 'same', complete: true, status: 'prepared' };
+    expect(shouldResume(true, [], 'a', identity, previous, true)).toBe(true);
+    expect(shouldResume(true, ['a'], 'a', identity, previous, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, renderFingerprint: 'changed' }, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, complete: false }, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, fingerprint: 'old', status: 'held' }, true)).toBe(true);
+    expect(shouldResume(true, [], 'a', identity, { ...previous, status: 'error' }, true)).toBe(false);
+    expect(shouldResume(true, [], 'a', identity, legacy, true)).toBe(true);
+    expect(shouldResume(true, [], 'a', identity, legacy, false)).toBe(false);
+    expect(shouldResume(true, [], 'a', { ...identity, fingerprint: 'changed' }, legacy, true)).toBe(false);
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: '../secret' }] }] })).toThrow('relative asset');
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: 'a.png' }, { path: 'a.png' }] }] })).toThrow('duplicate image');
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: 'folder/a.png' }, { path: 'folder\\a.png' }] }] })).toThrow('forward slashes');

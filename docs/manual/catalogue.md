@@ -144,6 +144,13 @@ a field-specific error. Every field below is required except `stages` and `shado
 - Set `mark` to `null` for no mark. A supplied mark is relative to the spec file, has visible
   transparency and must fit each target at native size. Anchors are `top-left`, `top-right`,
   `bottom-left`, `bottom-right`; inset is integer pixels and opacity is 1–100 percent.
+- For proportional placement, use `"mode": "relative"` with `widthFraction`, `insetFraction` and
+  `minHeightPx` in place of `inset`. Width and inset are fractions of each output’s short edge
+  (for example, `0.2` and `0.04`). The artwork keeps its original aspect ratio to the nearest
+  pixel. Set `minHeightPx` to the smallest acceptable rendered artwork height. When the minimum
+  increases the logo’s size, the variant is retained for review. If the logo cannot fit, would
+  overlap the product, or loses measurable visibility, the variant is retained unmarked for review.
+  Each variant records its actual placement and any review reason in `evidence.markPolicy`.
 - Filename tokens are `{sku}`, `{listingId}`, `{imageId}`, `{n}` (one-based image order), `{slug}`
   (title), `{size}` and `{ext}`. `sku` falls back to the listing ID. Values become safe basenames;
   the selected format determines the extension. Collisions, including case-insensitive collisions
@@ -170,11 +177,11 @@ does not upscale its already prepared master.
 
 ## Stages and outputs
 
-The conductor calls the existing production implementations behind `marketplace:batch`,
-`graphics:prepare`, `graphics:pack`, and `studio:assets mark`. It copies only report-designated
-outputs into the next stage, keeping source previews and proof images out of production inputs.
-Stage guards are retained. Every row gets an isolated immutable attempt folder, avoiding one
-bad image aborting a folder intake. Source bytes and the supplied mark are snapshotted there.
+The marketplace CPU path calls the production implementations behind `marketplace:batch`,
+`graphics:prepare`, `graphics:pack`, and `studio:assets mark`. It passes only report-designated
+outputs to the next stage. The editor path applies the supplied mark to the framed pixels in
+memory and keeps a hash-checked crop of the unmarked frame for the branding close-up in triage.
+Every row gets an isolated immutable attempt folder with snapshots of the source and supplied mark.
 
 The output directory must be separate from the assets, listings, spec and mark. It contains:
 
@@ -230,8 +237,10 @@ npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-pre
   --out ../prepared-shard-1 --local-only --on-error report-and-continue --shard 1/4
 ```
 
-The resume fingerprint includes original source bytes, normalized spec, mark bytes, listing/image
-facts, planned filenames, conductor revision and segmentation revision. Saved final output hashes are checked before reuse.
+The render fingerprint binds the original source bytes, normalized spec, mark bytes, image facts,
+planned filenames, render and segmentation revisions, and the tone target. A price-only listing
+change updates the listing snapshot and can reuse a render after its final output hashes have
+been verified. Other listing changes are included in the render fingerprint.
 An interrupted row gets a fresh attempt; previously completed work is not overwritten. An unchanged
 failed row is retried once per invocation. Held outputs retain their QC exceptions without
 repeating expensive work; use `--only` to force those rows. Changing the source or spec also
