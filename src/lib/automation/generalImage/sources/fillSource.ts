@@ -1,7 +1,7 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fitRailExtrusion, renderRailExtrusion } from './railExtrusion';
-import { fitSeamContinuation, renderSeamContinuation } from './seamContinuation';
+import { continueSeam } from './seamContinuation';
 import { SourceUnavailableError, type SourcePlugin } from './types';
 
 function percentileSorted(sorted: readonly number[], fraction: number, fallback: number): number {
@@ -226,11 +226,7 @@ export const fillSourcePlugin: SourcePlugin = Object.freeze({
       return fillMatchRing(rgbCrop, alpha, ring);
     }
     if (source.fill === 'continue-seam') {
-      const seamContinuation = fitSeamContinuation(rgbCrop, alpha);
-      if (!seamContinuation) {
-        throw new SourceUnavailableError('fill:continue-seam', 'A seam needs compatible visible edges on both sides of the mark.');
-      }
-      return { ...renderSeamContinuation(rgbCrop, alpha, seamContinuation), seamContinuation };
+      return continueSeam(rgbCrop, alpha);
     }
     if (source.fill === 'extrude-rail') {
       const railExtrusion = fitRailExtrusion(rgbCrop, alpha);

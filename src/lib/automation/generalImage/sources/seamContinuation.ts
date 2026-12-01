@@ -1,5 +1,7 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { Raster, Rgb, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Size } from '@/lib/marketplace/types';
+import { SourceUnavailableError } from './types';
 
 export interface SeamContinuation {
   readonly transposed: boolean;
@@ -27,6 +29,7 @@ interface EdgeSample {
 const WITNESS_LENGTH = 8;
 const MIN_STEP = 16;
 const PHASE_ERROR = 0.8;
+const WORKING_SCALE = { width: 1, height: 1 };
 
 function contrastBytes(data: Uint8Array, a: number, b: number): number {
   return (Math.abs(data[a]! - data[b]!) + Math.abs(data[a + 1]! - data[b + 1]!)
@@ -102,29 +105,37 @@ function fitPhase(samples: readonly EdgeSample[]) {
   return { slope, intercept: v - slope * u };
 }
 
-function fitOrientation(crop: RgbCrop, alpha: Uint8Array, bounds: Bounds, transposed: boolean): SeamContinuation | null {
+function fitOrientation(crop: RgbCrop, alpha: Uint8Array, bounds: Bounds, transposed: boolean, scale: Size): SeamContinuation | null {
   const [start, end, from, to, along, across] = transposed
     ? [bounds.y0, bounds.y1, bounds.x0, bounds.x1, crop.height, crop.width]
     : [bounds.x0, bounds.x1, bounds.y0, bounds.y1, crop.width, crop.height];
   const span = end - start + 1;
-  if (span < 4 || span > 3 * WITNESS_LENGTH || to - from + 1 < 9 || to - from + 1 > 64
-    || start < WITNESS_LENGTH + 1 || end >= along - WITNESS_LENGTH - 1) return null;
+  const [alongScale, acrossScale] = transposed ? [scale.height, scale.width] : [scale.width, scale.height];
+  const near = Math.round(2 * alongScale);
+  const margin = Math.round(3 * acrossScale);
+  // The native ROI can have less padding in working pixels. Keep distinct witness strips within it.
+  const context = Math.min(start, along - end - 1);
+  const stride = Math.min(alongScale, (context - near) / (WITNESS_LENGTH - 1));
+  if (span < Math.round(4 * alongScale) || span > Math.round(3 * WITNESS_LENGTH * alongScale)
+    || to - from + 1 < Math.round(9 * acrossScale) || to - from + 1 > Math.round(64 * acrossScale)
+    || stride < 1) return null;
   const left: EdgeSample[] = [], right: EdgeSample[] = [], heldLeft: EdgeSample[] = [], heldRight: EdgeSample[] = [];
   for (let i = 0; i < WITNESS_LENGTH; i++) {
-    const a = sampleEdge(crop, alpha, transposed, start - 2 - i, Math.max(0, from - 3), Math.min(across - 2, to + 3));
-    const b = sampleEdge(crop, alpha, transposed, end + 2 + i, Math.max(0, from - 3), Math.min(across - 2, to + 3));
+    const offset = near + Math.round(i * stride);
+    const a = sampleEdge(crop, alpha, transposed, start - offset, Math.max(0, from - margin), Math.min(across - 2, to + margin));
+    const b = sampleEdge(crop, alpha, transposed, end + offset, Math.max(0, from - margin), Math.min(across - 2, to + margin));
     if (a) (i % 2 ? heldLeft : left).push(a);
     if (b) (i % 2 ? heldRight : right).push(b);
   }
   if ([left, right, heldLeft, heldRight].some(samples => samples.length < 3)) return null;
   const l = fitPhase(left), r = fitPhase(right);
   const midpoint = (start + end) / 2;
-  if (Math.abs(l.slope - r.slope) * span > 1.6
-    || Math.abs((l.slope - r.slope) * midpoint + l.intercept - r.intercept) > 1.5) return null;
+  if (Math.abs(l.slope - r.slope) * span > 1.6 * acrossScale
+    || Math.abs((l.slope - r.slope) * midpoint + l.intercept - r.intercept) > 1.5 * acrossScale) return null;
   const { slope, intercept } = fitPhase([...left, ...right]);
-  if (Math.abs(slope) > 1 || [start, end].some(u => {
+  if (Math.abs(slope) > acrossScale / alongScale || [start, end].some(u => {
     const edge = slope * u + intercept;
-    return edge < from + 3 || edge > to - 3;
+    return edge < from + margin || edge > to - margin;
   })) return null;
 
   const tones = (samples: readonly EdgeSample[]): readonly [Rgb, Rgb] => {
@@ -134,7 +145,7 @@ function fitOrientation(crop: RgbCrop, alpha: Uint8Array, bounds: Bounds, transp
   const startTones = tones(left), endTones = tones(right);
   if (startTones.some((tone, side) => toneDistance(tone, endTones[side]!) > 16)) return null;
   for (const [samples, predicted] of [[left.concat(heldLeft), startTones], [right.concat(heldRight), endTones]] as const) {
-    if (samples.some(p => Math.abs(p.v - (slope * p.u + intercept)) > PHASE_ERROR
+    if (samples.some(p => Math.abs(p.v - (slope * p.u + intercept)) > PHASE_ERROR * acrossScale
       || p.tones.some((tone, side) => toneDistance(tone, predicted[side]!) > 10))) return null;
   }
   return { start, end, slope, intercept, transposed, startTones, endTones };
@@ -197,16 +208,24 @@ function interruptsBothSides(crop: RgbCrop, alpha: Uint8Array, seam: SeamContinu
   return samples.every((count, side) => count >= 12 && changed[side]! >= count * 0.65);
 }
 
-export function fitSeamContinuation(crop: RgbCrop, alpha: Uint8Array): SeamContinuation | null {
+export function fitSeamContinuation(crop: RgbCrop, alpha: Uint8Array, scale: Size = WORKING_SCALE): SeamContinuation | null {
   // A padded local matte can testify to a short gap. Large regions have no single bounded continuation.
-  if (crop.width * crop.height > 96 * 96) return null;
+  if (crop.width * crop.height > 96 * 96 * scale.width * scale.height) return null;
   const bounds = matteBounds(crop, alpha);
   if (!bounds) return null;
-  const horizontal = fitOrientation(crop, alpha, bounds, false);
-  const vertical = fitOrientation(crop, alpha, bounds, true);
+  const horizontal = fitOrientation(crop, alpha, bounds, false, scale);
+  const vertical = fitOrientation(crop, alpha, bounds, true, scale);
   if (horizontal && vertical) return null;
   const seam = horizontal ?? vertical;
   return seam && interruptsBothSides(crop, alpha, seam) ? seam : null;
+}
+
+export function continueSeam(crop: RgbCrop, alpha: Uint8Array, scale?: Size): RgbCrop {
+  const seamContinuation = fitSeamContinuation(crop, alpha, scale);
+  if (!seamContinuation) {
+    throw new SourceUnavailableError('fill:continue-seam', 'A seam needs compatible visible edges on both sides of the mark.');
+  }
+  return { ...renderSeamContinuation(crop, alpha, seamContinuation), seamContinuation };
 }
 
 /** A plausible edge may compete only where the existing winner has lost the witnessed step. */

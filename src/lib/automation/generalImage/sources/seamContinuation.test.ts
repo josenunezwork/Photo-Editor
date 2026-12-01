@@ -2,14 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LayerProgram, PartAtlas, Raster, ResolvedMatte, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
-import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
-import { computeRing, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { adaptResolveMatteForRunner, runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import { computeRing, extractMatteCrop, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { proposeLayerCandidates, runLayerCompetition } from './compete';
 import { SourceUnavailableError } from './types';
-import { fitSeamContinuation } from './seamContinuation';
+import * as seamContinuation from './seamContinuation';
 import { layerSourceVerificationMatte, renderLayerSource } from './layerSourceComposite';
 import { runSource } from './runSource';
+
+const { fitSeamContinuation } = seamContinuation;
 
 const layer = {
   id: 'label', kind: 'patch', where: { part: 'label' },
@@ -76,6 +79,84 @@ const localSource: RunSourceFn = (source, crop, alpha, band) => {
   if ('op' in source) throw new SourceUnavailableError('op:remove-mark', 'Opaque label refused by the measured source.');
   return runSource(source, crop, alpha, band);
 };
+
+async function seamFlowFixture(clipAt: number, handle: boolean, clipWorking = true) {
+  const working = fixture('straight', 79, 61, handle);
+  const native = fixture('straight', 239, 183, handle);
+  const restrict = ({ marked, matte }: ReturnType<typeof fixture>) => matte.alpha.map((a, i) => {
+    const x = i % marked.width;
+    return x + 0.5 >= clipAt * marked.width / 79 ? 0 : a;
+  });
+  const allowed = clipWorking ? restrict(working) : working.matte.alpha, nativeAllowed = restrict(native);
+  const workingSource = working.marked;
+  const interior = projectWriteScope(nativeAllowed, native.marked, workingSource, working.matte.roi)
+    .map((value, i) => Math.min(value, allowed[i]!));
+  const nativeInterior = projectWriteScope(interior, workingSource, native.marked, native.matte.roi)
+    .map((value, i) => Math.min(value, nativeAllowed[i]!));
+  const atlas: PartAtlas = {
+    workingSize: workingSource, nativeSize: native.marked,
+    getMask(ref, grid, roi) {
+      if (!('part' in ref)) return null;
+      const gridFixture = grid === 'working' ? working : native;
+      const data = ref.part === 'label' ? gridFixture.matte.alpha
+        : ref.part === 'handle' ? gridFixture.protectedPixels : null;
+      if (!data || !roi) return data;
+      const crop = new Uint8Array(roi.width * roi.height);
+      for (let y = 0; y < roi.height; y++) {
+        const start = (roi.y + y) * gridFixture.marked.width + roi.x;
+        crop.set(data.subarray(start, start + roi.width), y * roi.width);
+      }
+      return crop;
+    },
+    isReliable: () => true,
+    listPicks: () => [],
+    listParts: () => ['label', 'handle'],
+  };
+  const program: LayerProgram = {
+    programId: 'seam', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    queries: [], pre: [{ ...layer, ...(handle ? { protect: { part: 'handle' } } : {}), source: { inpaint: 'donor' } }],
+    post: [], reframe: null, attempts: [], intent: [{ id: 'label-intent', layerId: layer.id, say: 'Remove the label.' }],
+  };
+  const draft = vi.fn();
+  const permissions = {
+    userPermissionMask: { alpha: allowed, size: workingSource },
+    writePermissionMask: { alpha: nativeAllowed, size: native.marked },
+  };
+  const removeSource: RunSourceFn = (source, ...args) => {
+    if ('inpaint' in source) throw new SourceUnavailableError('inpaint:donor', 'No repeating donor.');
+    return localSource(source, ...args);
+  };
+  const result = await runLayerProgramFlow({
+    programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+    workingSource, nativeSource: native.marked, atlas, scene: {
+      native: native.marked, working: workingSource, backdrop: 'uncertain', subject: null, tilt: null, corners: [],
+      logoReference: false, upscale: false, parts: [], markRemoval: true,
+    },
+    pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
+    isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+    groundQuery: () => { throw new Error('All masks are already grounded.'); },
+    runSource: removeSource,
+    propose: () => { throw new Error('The structural fix must not need a model turn.'); },
+    review: () => { throw new Error('Preview sharing is off.'); },
+    onDraftArrived: draft,
+    ...permissions,
+  });
+  if (result.status !== 'completed') throw new Error(`The draft did not complete: ${result.status}`);
+  const parsed = parseLayerProgram(result.program);
+  if (!parsed) throw new Error('The draft program cannot be replayed.');
+  const replay = (target: 'preview' | 'native-keep') => executeLayerProgram({
+    program: parsed,
+    atlas,
+    cache: createLayerRenderCache(),
+    target,
+    workingSource,
+    nativeSource: native.marked,
+    resolveMatte: adaptResolveMatteForRunner(),
+    runSource: removeSource,
+    ...permissions,
+  });
+  return { working, native, workingSource, allowed, nativeAllowed, interior, nativeInterior, draft, result, replay };
+}
 
 describe('single witnessed seam continuation', () => {
   it.each(['straight', 'vertical', 'angled'] as const)('restores the %s edge across an opaque label at preview and native Keep', async (pattern) => {
@@ -150,64 +231,9 @@ describe('single witnessed seam continuation', () => {
   });
 
   it('keeps same-colour adjoining hardware, a protected handle, and the edge of the selection byte-exact', async () => {
-    const working = fixture('straight', 79, 61, true);
-    const native = fixture('straight', 239, 183, true);
-    const restrict = ({ marked, matte }: ReturnType<typeof fixture>) => matte.alpha.map((a, i) => {
-      const x = i % marked.width;
-      return x + 0.5 >= 47.5 * marked.width / 79 ? 0 : a;
-    });
-    const allowed = restrict(working), nativeAllowed = restrict(native);
-    const workingSource = working.marked;
-    const interior = projectWriteScope(nativeAllowed, native.marked, workingSource, working.matte.roi)
-      .map((value, i) => Math.min(value, allowed[i]!));
-    const nativeInterior = projectWriteScope(interior, workingSource, native.marked, native.matte.roi)
-      .map((value, i) => Math.min(value, nativeAllowed[i]!));
-    const atlas: PartAtlas = {
-      workingSize: workingSource, nativeSize: native.marked,
-      getMask(ref, grid, roi) {
-        if (!('part' in ref)) return null;
-        const gridFixture = grid === 'working' ? working : native;
-        const data = ref.part === 'label' ? gridFixture.matte.alpha
-          : ref.part === 'handle' ? gridFixture.protectedPixels : null;
-        if (!data || !roi) return data;
-        const crop = new Uint8Array(roi.width * roi.height);
-        for (let y = 0; y < roi.height; y++) {
-          const start = (roi.y + y) * gridFixture.marked.width + roi.x;
-          crop.set(data.subarray(start, start + roi.width), y * roi.width);
-        }
-        return crop;
-      },
-      isReliable: () => true,
-      listPicks: () => [],
-      listParts: () => ['label', 'handle'],
-    };
-    const program: LayerProgram = {
-      programId: 'seam', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
-      queries: [], pre: [{ ...layer, protect: { part: 'handle' }, source: { inpaint: 'donor' } }],
-      post: [], reframe: null, attempts: [], intent: [{ id: 'label-intent', layerId: layer.id, say: 'Remove the label.' }],
-    };
-    const draft = vi.fn();
-    const result = await runLayerProgramFlow({
-      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
-      workingSource, nativeSource: native.marked, atlas, scene: {
-        native: native.marked, working: workingSource, backdrop: 'uncertain', subject: null, tilt: null, corners: [],
-        logoReference: false, upscale: false, parts: [], markRemoval: true,
-      },
-      pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 0,
-      isSteerEpochCurrent: () => true, signal: new AbortController().signal,
-      groundQuery: () => { throw new Error('All masks are already grounded.'); },
-      runSource: (source, ...args) => {
-        if ('inpaint' in source) throw new SourceUnavailableError('inpaint:donor', 'No repeating donor.');
-        return localSource(source, ...args);
-      },
-      propose: () => { throw new Error('The structural fix must not need a model turn.'); },
-      review: () => { throw new Error('Preview sharing is off.'); },
-      onDraftArrived: draft,
-      userPermissionMask: { alpha: allowed, size: workingSource },
-      writePermissionMask: { alpha: nativeAllowed, size: native.marked },
-    });
+    const { working, native, workingSource, allowed, nativeAllowed, interior, nativeInterior, draft, result, replay } =
+      await seamFlowFixture(47.5, true);
     expect(draft).toHaveBeenCalledOnce();
-    if (result.status !== 'completed') throw new Error(`The draft did not complete: ${result.status}`);
     expect(result.program.pre[0]).toMatchObject({ source: { fill: 'continue-seam' } });
     expect(parseLayerProgram(result.program)).toEqual(result.program);
     expect(exteriorWrites(workingSource, result.execution.raster, allowed)).toBe(0);
@@ -219,12 +245,49 @@ describe('single witnessed seam continuation', () => {
     expect(exteriorWrites(native.marked, kept, nativeAllowed)).toBe(0);
     expect(error(kept, native.truth, nativeInterior)).toBeLessThan(4);
 
+    const fit = vi.spyOn(seamContinuation, 'continueSeam');
+    try {
+      const preview = await replay('preview');
+      expect(preview.cacheHits).toBe(0);
+      expect(preview.raster.data).toEqual(result.execution.raster.data);
+      const coldKeep = await replay('native-keep');
+      expect(coldKeep.cacheHits).toBe(0);
+      const nativeSelection = projectWriteScope(allowed, workingSource, native.marked, native.matte.roi)
+        .map((value, i) => value === 255 ? nativeAllowed[i]! : 0);
+      expect(exteriorWrites(native.marked, coldKeep.raster, nativeSelection)).toBe(0);
+      expect(error(coldKeep.raster, native.truth, nativeSelection)).toBeLessThan(4);
+      expect(fit.mock.calls.map(([, , scale]) => scale)).toEqual([
+        undefined, { width: 239 / 79, height: 183 / 61 },
+      ]);
+    } finally {
+      fit.mockRestore();
+    }
+
     for (const [photo, permission] of [[workingSource, allowed], [native.marked, nativeAllowed]] as const) {
       const partial = permission.map((value, i) => value && i % 3 === 0 ? 128 : value);
       const fullyAdmitted = partial.map(value => value === 255 ? 255 : 0);
       const after = renderLayerProgramPublication(photo, steps, partial).after;
       expect(exteriorWrites(photo, after, fullyAdmitted)).toBe(0);
     }
+  });
+
+  it('does not promote a seam that cannot fit the replayable matte', async () => {
+    const fit = vi.spyOn(seamContinuation, 'continueSeam');
+    const flow = await seamFlowFixture(44, false, false).then(result => {
+      expect(fit).toHaveBeenCalledOnce();
+      return { ...result, seamFit: fit.mock.calls[0]! };
+    }).finally(() => fit.mockRestore());
+    const [crop, alpha] = flow.seamFit;
+    const { working, native, result, replay, interior, nativeAllowed } = flow;
+    expect(alpha).toEqual(extractMatteCrop({ ...working.matte, alpha: interior }, working.marked, crop.roi).alpha);
+    expect(fitSeamContinuation({ ...working.marked, roi: working.matte.roi }, working.matte.alpha)).not.toBeNull();
+    expect(fitSeamContinuation({ ...working.marked, roi: working.matte.roi }, interior)).toBeNull();
+    const preview = await replay('preview');
+    const kept = await replay('native-keep');
+    expect(result.program.pre[0]).toMatchObject({ source: { fill: 'match-ring' } });
+    expect(preview.raster.data).toEqual(result.execution.raster.data);
+    expect(exteriorWrites(working.marked, preview.raster, interior)).toBe(0);
+    expect(exteriorWrites(native.marked, kept.raster, nativeAllowed)).toBe(0);
   });
 
 });
