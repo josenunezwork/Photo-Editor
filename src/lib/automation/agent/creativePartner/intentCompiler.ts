@@ -10,7 +10,7 @@ import { readSteeringFollowUpPhraseV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
-import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
+import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -143,6 +143,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   photoStatistics?: PhotoStatistics | null;
   regionPhotoStatistics?: PhotoStatistics | null;
   hasMarkedTarget?: boolean;
+  requireRegionalAdjustment?: boolean;
   subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
   markRemovalReady?: boolean;
@@ -528,6 +529,10 @@ const FOR_SHOP_SUFFIX_RE = / for (?:(?:my|the|our|a|an) )?(?:(?:online|web|produ
 
 export function namesCreativeAssignmentSelectedAreaV1(text: string): boolean {
   return /\b(?:this (?:selected )?|selected )(?:area|region|selection)\b/iu.test(text);
+}
+
+export function namesCreativeAssignmentWholePhotoV1(text: string): boolean {
+  return /\b(?:whole|entire)\s+(?:photo|image)\b|\b(?:globally|overall)\b/iu.test(text);
 }
 
 function read(wording: string): Reading {
@@ -1431,7 +1436,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   if (earlierReference) return earlierReference;
   const reading = read(request.attempt.origin === 'local' ? photoComplaintCorrectionWords(wording) : wording);
   const text = reading.text;
-  const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
+  const explicitWhole = namesCreativeAssignmentWholePhotoV1(text);
   const inherited = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && singleClause
     && reading.numbers.length === 0 && reading.tokens.some(token => CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token])
     && reading.tokens.every(token => CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] || FOLLOW_UP_SMALL.has(token) || FOLLOW_UP_FILLER.has(token))
@@ -1508,6 +1513,8 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       corrections = autoCorrection(statistics, correctionKind);
     }
     if (correctionKind !== 'colour' && scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
+      // A marquee supplies a hard edit boundary even when its statistics cannot support an automatic correction.
+      if (request.requireRegionalAdjustment) return failure('guided');
       target = { kind: 'whole-photo' };
       if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
       corrections = autoCorrection(request.photoStatistics, correctionKind);
@@ -2309,17 +2316,18 @@ export function canDraftCreativeAssignmentInRegionV1(
     provenance: 'drawn' as const,
     polarity: 'edit-inside' as const,
   };
+  const attempt = {
+    sessionId: 'probe-session',
+    assignmentId: 'probe-assignment',
+    intentRevision: 1,
+    workEpoch: 1,
+    attemptId: 'probe-attempt',
+    source: probeSource,
+    parentBranchId: null,
+    origin: 'local' as const,
+  };
   const result = interpretCreativeAssignmentLocallyV1({
-    attempt: {
-      sessionId: 'probe-session',
-      assignmentId: 'probe-assignment',
-      intentRevision: 1,
-      workEpoch: 1,
-      attemptId: 'probe-attempt',
-      source: probeSource,
-      parentBranchId: null,
-      origin: 'local',
-    },
+    attempt,
     brief: {
       version: 'creative-assignment-v1',
       assignmentId: 'probe-assignment',
@@ -2340,6 +2348,8 @@ export function canDraftCreativeAssignmentInRegionV1(
     scope: { kind: 'region', regionId },
     text: wording,
     hasMarkedTarget: true,
+    // This synthetic ticket stays in the probe. Actual drafts must bind their own source and mask.
+    subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined,
   });
   return result.code === 'interpreted'
     && result.graph.operations.length > 0

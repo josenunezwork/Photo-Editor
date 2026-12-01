@@ -278,6 +278,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly atlas: PartAtlas;
   readonly cache: LayerRenderCache;
   readonly target: RenderTarget;
+  readonly cacheOnly?: boolean;
 }
 
 function canonicalJson(value: unknown): string {
@@ -1101,6 +1102,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         continue;
       }
 
+      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft pixels are no longer cached.');
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;
@@ -1242,6 +1244,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
+      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft framing is no longer cached.');
       cacheMisses += 1;
       let reframed: Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>;
       if (retained) {
