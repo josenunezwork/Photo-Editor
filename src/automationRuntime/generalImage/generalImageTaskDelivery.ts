@@ -6,10 +6,19 @@ import {
   GENERAL_IMAGE_DELIVERY_NO_GATE, GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY, generalImageBestGatePassingPick,
   generalImageDeliveryGateError, generalImageDeliveryRank,
 } from './generalImageBestEffortDelivery';
-import { checkedGeneralImageDeliveryGateResult, readGeneralImageDeliveryGateNotes, readGeneralImageDeliveryGatePeopleMeta } from './generalImageWorkerDeliveryGate';
+import { attachGeneralImageDeliveryGateNotes, checkedGeneralImageDeliveryGateResult, readGeneralImageDeliveryGateNotes, readGeneralImageDeliveryGatePeopleMeta } from './generalImageWorkerDeliveryGate';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
 type DeadlineDelivery = Readonly<{ taskId: string; candidateId: string }>;
+const PEOPLE_UNCHECKED_NOTE = 'people could not be checked';
+
+function onlyUncheckedPeople(gate: GeneralImageDeliveryGateResult): boolean {
+  if (gate.measured.includes('person-identity')) return false;
+  const meta = readGeneralImageDeliveryGatePeopleMeta(gate);
+  const unchecked = meta?.peopleUnchecked === true || gate.failures.includes(PEOPLE_UNCHECKED_NOTE)
+    || (gate.pass && meta?.sourceDetectedPerson === true);
+  return unchecked && gate.failures.every(failure => failure === 'person-identity' || failure === PEOPLE_UNCHECKED_NOTE);
+}
 
 interface DeliveryPorts {
   readonly view: () => GeneralImageTaskView;
@@ -30,6 +39,7 @@ export function createGeneralImageTaskDelivery(
   const abort = new AbortController();
   const assetForRole = (input: GeneralImageTaskInput, role: 'source' | 'mask') => input.assets.find(asset => asset.role === role) ?? null;
   const gateResults = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>>();
+  const wholePhotoTone = new WeakSet<GeneralImagePixels>();
   const candidateTargetMask = (candidate: GeneralImageCandidate, mask: GeneralImageAsset | null): GeneralImageAsset | null =>
     ports.targets.get(candidate.id) ?? ports.masks.get(candidate.id) ?? mask;
 
@@ -38,14 +48,7 @@ export function createGeneralImageTaskDelivery(
     gate: GeneralImageDeliveryGateResult | null,
   ): 'pass' | 'hold-people-unchecked' | 'fail' => {
     if (!deliveryGate || gate === null) return 'pass';
-    const meta = readGeneralImageDeliveryGatePeopleMeta(gate);
-    const peopleUnchecked =
-      meta?.peopleUnchecked === true
-      || gate.failures.includes('people could not be checked')
-      || (gate.pass && !gate.measured.includes('person-identity') && meta?.sourceDetectedPerson === true);
-    if (peopleUnchecked && gate.failures.every(failure => failure === 'person-identity' || failure === 'people could not be checked')) {
-      return 'hold-people-unchecked';
-    }
+    if (onlyUncheckedPeople(gate)) return 'hold-people-unchecked';
     return gate.pass ? 'pass' : 'fail';
   };
 
@@ -82,6 +85,15 @@ export function createGeneralImageTaskDelivery(
       const { taskId, intentRevision } = ports.view();
       if (!input || !taskId || !source) return generalImageDeliveryGateError('no task');
       const deliveryTarget = candidateTargetMask(candidate, assetForRole(input, 'mask'));
+      const decideGate = (raw: unknown): GeneralImageDeliveryGateResult => {
+        const gate = checkedGate(raw);
+        if (!wholePhotoTone.has(candidate.pixels) || !onlyUncheckedPeople(gate)) return gate;
+        // Delivery and headless Keep both consume this decision. Keep the unchecked result visible as a note.
+        return attachGeneralImageDeliveryGateNotes(
+          Object.freeze({ pass: true, failures: Object.freeze([]), measured: gate.measured }),
+          [...readGeneralImageDeliveryGateNotes(gate), PEOPLE_UNCHECKED_NOTE],
+        );
+      };
       const result: unknown = deliveryGate(candidate, {
         taskId,
         intentEpoch: intentRevision,
@@ -91,8 +103,8 @@ export function createGeneralImageTaskDelivery(
       });
       value =
         typeof (result as { then?: unknown } | null)?.then === 'function'
-          ? Promise.resolve(result).then(checkedGate, generalImageDeliveryGateError)
-          : checkedGate(result);
+          ? Promise.resolve(result).then(decideGate, generalImageDeliveryGateError)
+          : decideGate(result);
     } catch (error) {
       value = generalImageDeliveryGateError(error);
     }
@@ -210,6 +222,7 @@ export function createGeneralImageTaskDelivery(
   };
 
   return {
+    registerWholePhotoTone: (pixels: GeneralImagePixels) => { wholePhotoTone.add(pixels); },
     deliveryGateDisposition,
     requiresKeepGate,
     keepGateStatus,

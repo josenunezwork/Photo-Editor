@@ -1005,6 +1005,7 @@ export function createGeneralImageTaskController(
     abortWorker,
     updateCandidate,
     candidateRequirements,
+    registerWholePhotoTone: delivery.registerWholePhotoTone,
     deliveryGateDisposition,
     gateOf,
     deliveryOf,

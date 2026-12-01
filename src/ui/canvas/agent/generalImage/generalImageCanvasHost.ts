@@ -2328,7 +2328,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             params: { ...baseNode.params, ...adj.node.params },
             ...(adj.node.opacity !== undefined ? { opacity: adj.node.opacity } : {}),
           };
-          const hasMask = adj.mask !== null;
+          // An opaque mask over the entire photo has the same effect as an unmasked node.
+          // Installing it would allocate a native mask and its backing texture for each adjustment.
+          const fullCoverage = isAdjustmentsOnlyKeep && frameKeep && activeCanonicalRegion === null
+            && !adj.nativeWriteLimit && sameFrameSize(adj.maskSize, frameKeep.transform.output)
+            && adj.mask?.every(value => value === 255);
+          const mask = fullCoverage ? null : adj.mask;
           const adjLayer = {
             ...createAdjustmentLayer({
               name: sanitizeFileName(adj.name.trim() || baseNode.type),
@@ -2337,11 +2342,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               adjustmentSelection: 'ignore',
               effects: [mergedNode],
             }),
-            hasMask,
+            hasMask: mask !== null,
           };
-          if (adj.mask !== null) {
-            const maskResource = makeMaskResource(adj.mask, adj.maskSize, offset);
-            retainedMaskBytes += adj.mask.byteLength;
+          if (mask !== null) {
+            const maskResource = makeMaskResource(mask, adj.maskSize, offset);
+            retainedMaskBytes += mask.byteLength;
             stagedLayers.push({ layer: adjLayer, pixels: null, mask: null, maskResource });
           } else {
             stagedLayers.push({ layer: adjLayer, pixels: null, mask: null });
@@ -2382,7 +2387,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           ? stagedLayers.map(item => item.layer)
           : [rasterLayer, ...stagedLayers.map(item => item.layer)];
         const primaryLayer = addedLayers[addedLayers.length - 1]!;
-        const hasAdjustmentMasks = stagedLayers.some(item => item.layer.hasMask);
+        const stagedMasks = stagedLayers.filter(item => item.layer.hasMask);
+        const modelOnlyAdjustments = addedLayers.filter(layer => layer.type === 'adjustment' && !layer.hasMask);
+        const modelOnlyResourcesAbsent = () => modelOnlyAdjustments.every(layer => compositor.layerResourceAbsent(layer.id));
 
         // A full replacement hides source roots so transparent output pixels are not refilled; an area overlay or adjustments-only Keep keeps roots visible.
         const hiddenSource = publishedForm === 'replacement' && !isAdjustmentsOnlyKeep
@@ -2470,13 +2477,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           dispose();
           return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
         }
-        const maskVerified = hasAdjustmentMasks
-          ? captureNativeStageAddedState(compositor, initialBridge, stagedLayers.map(item => ({ ...item, kind: 'added' as const })))
+        const maskVerified = stagedMasks.length > 0
+          ? captureNativeStageAddedState(compositor, initialBridge, stagedMasks.map(item => ({ ...item, kind: 'added' as const })))
           : null;
-        if (hasAdjustmentMasks && !maskVerified) { dispose(); return Object.freeze({ status: 'failed' as const }); }
-        const installedResourcesList = addedLayers.map(added =>
-          compositor.captureLayerResourceWitness(added.id, added.sourceSize.w, added.sourceSize.h),
-        );
+        if (stagedMasks.length > 0 && !maskVerified) { dispose(); return Object.freeze({ status: 'failed' as const }); }
+        const installedResourcesList = addedLayers.filter(layer => layer.type !== 'adjustment' || layer.hasMask)
+          .map(added => compositor.captureLayerResourceWitness(added.id, added.sourceSize.w, added.sourceSize.h));
         if (installedResourcesList.some(item => !item)) { dispose(); return Object.freeze({ status: 'failed' as const }); }
         const installedResources = installedResourcesList as readonly NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[];
         const beforeCommit = useEditorStore.getState();
@@ -2485,7 +2491,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || !sourceIsCurrent(capture, beforeCommit, compositor, environment.generation())
           || environment.compositor() !== compositor || environment.generation() !== capture.generation
           || installedResources.some(item => !compositor.layerResourceWitnessMatches(item))
-          || hasAdjustmentMasks && !maskVerified?.()
+          || !modelOnlyResourcesAbsent() || maskVerified && !maskVerified()
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
         const label = upscaleKeep ? GENERAL_IMAGE_UPSCALE_COPY.keepHistory : 'Keep general image candidate';
         let commitAttempted = false;
@@ -2512,7 +2518,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             && published.history.undoStack.includes(command) && !historyBefore.undoStack.includes(command)
             && addedLayers.every(added => published.document!.layers.some(publishedLayer => publishedLayer.id === added.id))
             && published.resourceBridge === initialBridge && published.documentReplacementEpoch === initial.documentReplacementEpoch
-            && environment.compositor() === compositor && environment.generation() === capture.generation && (!hasAdjustmentMasks || maskVerified?.())
+            && environment.compositor() === compositor && environment.generation() === capture.generation
+            && modelOnlyResourcesAbsent() && (!maskVerified || maskVerified())
             && sourceResourcesMatch(capture, target) && installedResources.every(item => compositor.layerResourceWitnessMatches(item))) {
             const sourceKey = sourceKeyFor(published, compositor, environment.generation());
             if (!sourceKey) return Object.freeze({ status: 'uncertain' as const });
