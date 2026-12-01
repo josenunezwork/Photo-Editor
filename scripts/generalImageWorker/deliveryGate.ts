@@ -7,11 +7,11 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGatePrepareRequest, parseGeneralImageDeliveryGateEvaluateRequest, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE, GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_NOTE } from '@/lib/automation/generalImage/deliveryGateCopy';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
-import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS, GENERAL_IMAGE_LAYER_PROGRAM_PRODUCT_PROMPT_LIMIT, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, type Sam31Request, type Sam31Response, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 import { IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
 
-export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; readonly failed?: boolean }
+export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; segmentTextBatch?(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>; readonly failed?: boolean }
 export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, minPersonPx: 32, maxArea: 0.6, maxPersonArea: 1.0, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
 export class DeliveryGateUnavailableError extends Error {
   constructor() { super('The local identity check is unavailable.'); this.name = 'DeliveryGateUnavailableError'; }
@@ -47,8 +47,12 @@ export class GeneralImageDeliveryGateCache {
     if (signal.aborted) return Promise.reject(new DeliveryGateUnavailableError());
     const source = decodeGeneralImagePixels(request.source);
     if (!source) return Promise.reject(new DeliveryGateUnavailableError());
-    const products = [...new Set([...DEFAULT_PROMPTS, ...request.productPrompts])].sort();
-    const sourceSha256 = sha256(source), promptsSha256 = sha256(JSON.stringify({ products, people: ['person'] }));
+    const people: readonly string[] = request.layerProgram ? GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS : ['person'];
+    const products = request.layerProgram
+      ? [...new Set(['text', ...request.productPrompts].map(text => text.toLowerCase()))]
+          .filter(text => !people.includes(text)).slice(0, GENERAL_IMAGE_LAYER_PROGRAM_PRODUCT_PROMPT_LIMIT).sort()
+      : [...new Set([...DEFAULT_PROMPTS, ...request.productPrompts])].sort();
+    const sourceSha256 = sha256(source), promptsSha256 = sha256(JSON.stringify({ products, people }));
     const key = keyOf({ sourceSha256, promptsSha256 });
     const known = this.entries.get(key) ?? this.pending.get(key);
     if (known && (known.width !== request.source.width || known.height !== request.source.height)) return Promise.reject(new DeliveryGateUnavailableError());
@@ -61,15 +65,25 @@ export class GeneralImageDeliveryGateCache {
       try {
         const instances: Instance[] = [];
         const { width, height, rgbaBase64 } = request.source;
-        // Person detection runs on the source image independently of product prompts and plan target masks.
-        // Edits outside every detected instance are outside the person check's scope (handled by collateral checks
-        // when collateral regions are supplied, not here).
-        for (const kind of ['product', 'person'] as const) {
+        const samSource = { width, height, rgbaBase64, sha256: sourceSha256 };
+        // Keep each source person search independent of the edit and give face and hand masks their own slots.
+        const groups = [
+          { kind: 'product' as const, texts: products, limit: request.layerProgram ? 4 : DELIVERY_GATE_ADMISSION.maxPerKind.product },
+          ...people.map((text, index) => ({ kind: 'person' as const, texts: [text], limit: index === 0 ? DELIVERY_GATE_ADMISSION.maxPerKind.person : 4 })),
+        ].map(group => ({ ...group, queries: group.texts.map((text): Sam31TextRequest => ({
+          version: SAM31_VERSION, requestId: `delivery-gate-${++this.sequence}`, source: samSource, mode: 'text', text,
+        })) }));
+        const queries = groups.flatMap(group => group.queries);
+        const batch = request.layerProgram ? await this.options.segmenter.segmentTextBatch?.(queries, signal) : undefined;
+        if (batch && batch.length !== queries.length) throw new DeliveryGateUnavailableError();
+        let batchIndex = 0;
+        let personCount = 0;
+        for (const { kind, queries, limit } of groups) {
           const admitted: Mask[] = [];
-          for (const text of kind === 'product' ? products : ['person']) {
+          for (const query of queries) {
             signal.throwIfAborted();
-            const requestId = `delivery-gate-${++this.sequence}`;
-            const response = await this.options.segmenter.segment({ version: SAM31_VERSION, requestId, source: { width, height, rgbaBase64, sha256: sourceSha256 }, mode: 'text', text }, signal);
+            const { requestId } = query;
+            const response = batch ? batch[batchIndex++]! : await this.options.segmenter.segment(query, signal);
             signal.throwIfAborted();
             await runWorkerRaster(signal, () => {
               if (response.version !== SAM31_VERSION || response.requestId !== requestId || response.mode !== 'text' || response.sourceSha256 !== sourceSha256 || response.width !== width || response.height !== height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) throw new DeliveryGateUnavailableError();
@@ -97,9 +111,10 @@ export class GeneralImageDeliveryGateCache {
           for (const mask of admitted.sort((a, b) => a.area - b.area)) {
             if (kept.some(prior => iou(mask.mask, prior.mask) > DELIVERY_GATE_ADMISSION.dedupeIou)) continue;
             kept.push(mask);
-            if (kept.length === DELIVERY_GATE_ADMISSION.maxPerKind[kind]) break;
+            if (kept.length === limit) break;
           }
-          instances.push(...kept.map((mask, index) => ({ ...mask, kind, id: `${kind}-${index}` })));
+          instances.push(...kept.map((mask, index) => ({ ...mask, kind, id: `${kind}-${kind === 'person' ? personCount + index : index}` })));
+          if (kind === 'person') personCount += kept.length;
         }
         signal.throwIfAborted();
         const metadata: readonly GeneralImageDeliveryGateInstance[] = Object.freeze(instances.map(i => Object.freeze({ id: i.id, kind: i.kind, areaFraction: i.area / (width * height), score: i.score })));

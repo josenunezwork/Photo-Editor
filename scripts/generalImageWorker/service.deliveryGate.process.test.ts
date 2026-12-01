@@ -1,4 +1,5 @@
 import { createServer } from 'node:net';
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import type { Layer } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -29,7 +30,9 @@ async function fixture(withSam = true, propose?: GeneralImageWorkerBackend['prop
     status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'unavailable', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: null, capabilities: ['interactive', 'text'] })),
     segment: vi.fn<Sam31WorkerRunner['segment']>(async input => ({ version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: input.source.width, height: input.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 } })),
     close: vi.fn(async () => undefined),
+    segmentTextBatch: vi.fn<NonNullable<Sam31WorkerRunner['segmentTextBatch']>>(),
   };
+  sam31.segmentTextBatch.mockImplementation((inputs, batchSignal) => Promise.all(inputs.map(input => sam31.segment(input, batchSignal))));
   const backend: GeneralImageWorkerBackend = {
     status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fake', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: propose ?? (async request => generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn(),
@@ -62,6 +65,18 @@ async function admitTask(f: Awaited<ReturnType<typeof fixture>>) {
   expect((await f.call('turn', turn)).status).toBe(200); return turn;
 }
 afterEach(async () => { await Promise.all(services.splice(0).map(service => service.close())); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('reuses grounding detections and batches only the remaining delivery prompts', async () => {
+  const f = await fixture();
+  const sourceSha256 = createHash('sha256').update(bytes).digest('hex');
+  const query = { version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source, sourceSha256, text: 'person' };
+  expect((await f.call('sam/scene-query', query)).status).toBe(200);
+  expect((await f.call('delivery-gate/prepare', { ...prepare, layerProgram: true })).status).toBe(200);
+  expect(f.sam31.segmentTextBatch).toHaveBeenCalledOnce();
+  expect(f.sam31.segmentTextBatch.mock.calls[0]![0].map(input => input.text)).toEqual(['text', 'face', 'hand']);
+  expect((await f.call('sam/scene-query', { ...query, text: 'face' })).status).toBe(200);
+  expect(f.sam31.segment.mock.calls.map(([input]) => input.mode === 'text' ? input.text : '')).toEqual(['person', 'text', 'face', 'hand']);
+});
 
 describe('engine wire parity', () => {
   it('reports the manifest from the real status endpoint and refuses a different Python source', async () => {
@@ -208,16 +223,17 @@ describe('delivery gate HTTP capability', () => {
     expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(200);
     expect(f.runner.cancel).not.toHaveBeenCalled();
   });
-  it('cancels an in-flight preparation by task id and releases the native slot for retry', async () => {
+  it.each([false, true])('cancels in-flight preparation by task id and releases the native slot with batching %s', async layerProgram => {
     const f = await fixture(), turn = await admitTask(f);
     let started!: () => void;
     const entered = new Promise<void>(resolve => { started = resolve; });
     f.sam31.segment.mockImplementationOnce(async (_input, signal) => new Promise((_resolve, reject) => { started(); signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }));
-    const pending = f.call('delivery-gate/prepare', prepare); await entered;
+    const request = layerProgram ? { ...prepare, layerProgram: true } : prepare;
+    const pending = f.call('delivery-gate/prepare', request); await entered;
     expect((await f.call('cancel', { taskId: 'task' })).status).toBe(200);
     expect((await pending).status).toBe(409);
     expect((await f.call('turn', { ...turn, step: 2 })).status).toBe(409);
-    expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(200);
+    expect((await f.call('delivery-gate/prepare', request)).status).toBe(200);
   });
 
   it('allows intentional LayerProgram recolour drafts on real HTTP worker with detected SAM products while still vetoing person damage', async () => {

@@ -1,8 +1,10 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { bytesToBase64, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2, type GeneralImageDeliveryGateEvaluateVersion, type GeneralImageDeliveryGatePrepareResult } from '@/lib/automation/generalImage/deliveryGateTypes';
-import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2, GENERAL_IMAGE_LAYER_PROGRAM_PRODUCT_PROMPT_LIMIT, type GeneralImageDeliveryGateEvaluateVersion, type GeneralImageDeliveryGatePrepareResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImagePixels, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { generalImageDeliveryGateError } from './generalImageBestEffortDelivery';
 
 export interface GeneralImageDeliveryGateContext {
@@ -49,6 +51,17 @@ const EMPTY_NOTES: readonly string[] = Object.freeze([]);
 const gateNumericMetrics = new WeakMap<GeneralImageDeliveryGateResult, GeneralImageDeliveryGateNumericMetrics>();
 const gatePeopleMeta = new WeakMap<GeneralImageDeliveryGateResult, GeneralImageDeliveryGatePeopleMeta>();
 const gateNotes = new WeakMap<GeneralImageDeliveryGateResult, readonly string[]>();
+const layerProgramPrompts = new WeakMap<GeneralImagePixels, readonly string[]>();
+
+export function setLayerProgramDeliveryPrompts(pixels: GeneralImagePixels, goal: string, scene: LayerProgramWireScene, program: LayerProgram): void {
+  const names = [...program.queries.flatMap(({ query }) => query.kind === 'find' ? [query.noun] : []),
+    ...scene.parts.flatMap(part => part.reliable && part.kind !== 'backdrop' ? [part.label] : [])];
+  const words = (value: string) => ` ${value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  const request = words(goal);
+  const mentioned = names.map(name => name.trim().toLowerCase()).filter(name =>
+    name.length > 0 && name.length <= 120 && words(name) !== '  ' && request.includes(words(name)));
+  layerProgramPrompts.set(pixels, Object.freeze([...new Set(['text', ...mentioned])].slice(0, GENERAL_IMAGE_LAYER_PROGRAM_PRODUCT_PROMPT_LIMIT)));
+}
 export const readGeneralImageDeliveryGateNumericMetrics = (result: GeneralImageDeliveryGateResult | null | undefined): GeneralImageDeliveryGateNumericMetrics | null =>
   result ? gateNumericMetrics.get(result) ?? null : null;
 export const readGeneralImageDeliveryGatePeopleMeta = (result: GeneralImageDeliveryGateResult | null | undefined): GeneralImageDeliveryGatePeopleMeta | null =>
@@ -85,7 +98,7 @@ export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralIm
 }
 
 export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWorkerPort, 'prepareDeliveryGate' | 'evaluateDeliveryGate'>, options: { productPrompts?: readonly string[]; timeoutMs?: number } = {}): (candidate: GeneralImageCandidate, context?: GeneralImageDeliveryGateContext) => Promise<GeneralImageDeliveryGateResult> {
-  const prepared = new WeakMap<GeneralImageAsset, Promise<GeneralImageDeliveryGatePrepareResult>>();
+  const prepared = new WeakMap<GeneralImageAsset, Map<string, Promise<GeneralImageDeliveryGatePrepareResult>>>();
   const productPrompts = Object.freeze([...(options.productPrompts ?? [])]);
   let evaluateVersion: GeneralImageDeliveryGateEvaluateVersion = GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2;
   return async (candidate, context) => {
@@ -93,18 +106,24 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
     try {
       const signal = AbortSignal.any([context.signal, AbortSignal.timeout(options.timeoutMs ?? GENERAL_IMAGE_DELIVERY_GATE_TIMEOUT_MS)]);
       signal.throwIfAborted();
+      const prompts = candidate.layerProgram ? layerProgramPrompts.get(candidate.pixels) ?? ['text'] : productPrompts;
+      const key = JSON.stringify([candidate.layerProgram === true, prompts]);
+      let byPrompt = prepared.get(context.source);
+      if (!byPrompt) { byPrompt = new Map(); prepared.set(context.source, byPrompt); }
+      const preparations = byPrompt;
       const prepare = () => {
-        const known = prepared.get(context.source);
+        const known = preparations.get(key);
         if (known) return known;
         const { width, height, rgbaBase64 } = context.source;
-        const promise = Promise.resolve().then(() => worker.prepareDeliveryGate!({ version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, taskId: context.taskId, source: { width, height, rgbaBase64 }, productPrompts }, signal)).then(value => {
+        const promise = Promise.resolve().then(() => worker.prepareDeliveryGate!({ version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, taskId: context.taskId, source: { width, height, rgbaBase64 }, productPrompts: prompts, ...(candidate.layerProgram ? { layerProgram: true as const } : {}) }, signal)).then(value => {
           signal.throwIfAborted();
           const result = parseGeneralImageDeliveryGatePrepareResult(value);
           if (!result) throw new Error('Invalid identity check preparation.');
           return result;
         });
-        prepared.set(context.source, promise);
-        void promise.catch(() => { if (prepared.get(context.source) === promise) prepared.delete(context.source); });
+        if (preparations.size >= 8) preparations.delete(preparations.keys().next().value!);
+        preparations.set(key, promise);
+        void promise.catch(() => { if (preparations.get(key) === promise) preparations.delete(key); });
         return promise;
       };
       let targetAlpha8Base64: string | null = null;
@@ -150,7 +169,7 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
             }
             if (!reprepareUsed && error.message.includes('(409 delivery-gate-unprepared)')) {
               reprepareUsed = true;
-              prepared.delete(context.source);
+              preparations.delete(key);
               continue;
             }
           }
