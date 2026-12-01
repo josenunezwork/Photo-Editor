@@ -169,45 +169,40 @@ export interface BuildReviewPromptOptions {
   readonly packedCropPairs?: boolean;
 }
 
-function buildReviewResponseSchema(): Readonly<Record<string, unknown>> {
-  const normCoord = { type: 'integer', minimum: 0, maximum: NORM_RECT_GRID };
-  return Object.freeze({
-    type: 'object',
-    additionalProperties: false,
-    required: ['findings'],
-    properties: {
-      findings: {
-        type: 'array',
-        maxItems: MAX_REVIEW_FINDINGS,
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
-          properties: {
-            layerId: { type: 'string', minLength: 1, maxLength: 64 },
-            primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
-            about: { type: 'string', enum: ['where', 'what', 'intent'] },
-            result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
-            box: {
-              anyOf: [
-                { type: 'null' },
-                {
-                  type: 'object',
-                  additionalProperties: false,
-                  required: ['left', 'top', 'right', 'bottom'],
-                  properties: { left: normCoord, top: normCoord, right: normCoord, bottom: normCoord },
-                },
-              ],
-            },
-            preExisting: { type: 'boolean' },
-            matchesControl: { type: 'boolean' },
-            note: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
-          },
-        },
+const DEFECT_FIELDS = ['l', 'd', 'b', 'n'] as const;
+const LEGACY_FINDING_FIELDS = ['layerId', 'primitive', 'about', 'result', 'box', 'note', 'preExisting', 'matchesControl'] as const;
+const DEFECT_PRIMITIVES = {
+  e: 'edit-effect', s: 'seam', p: 'protected-detail', t: 'surface', c: 'composition', i: 'intent',
+} as const satisfies Readonly<Record<string, Primitive>>;
+const DEFECT_ASPECTS = { w: 'where', o: 'what', i: 'intent' } as const satisfies Readonly<Record<string, DoubtAbout>>;
+const DEFECT_RESULTS = { f: 'fail', u: 'unclear' } as const;
+const DEFECT_CODES = Object.keys(DEFECT_PRIMITIVES).flatMap(primitive =>
+  Object.keys(DEFECT_ASPECTS).flatMap(about => Object.keys(DEFECT_RESULTS).map(result => primitive + about + result)));
+
+export function reviewDefectArraySchema(allowedLayerIds: readonly string[] = [], requireBox = false) {
+  const box = { type: 'array', minItems: 4, maxItems: 4, items: { type: 'integer', minimum: 0, maximum: NORM_RECT_GRID } };
+  return {
+    type: 'array',
+    maxItems: MAX_REVIEW_FINDINGS,
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      required: [...DEFECT_FIELDS],
+      properties: {
+        l: { type: 'string', minLength: 1, maxLength: 64, ...(allowedLayerIds.length ? { enum: [...allowedLayerIds] } : {}) },
+        d: { type: 'string', enum: DEFECT_CODES },
+        b: requireBox ? box : { anyOf: [{ type: 'null' }, box] },
+        n: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
       },
     },
-  });
+  };
 }
+
+export const DEFECT_ONLY_REVIEW_INSTRUCTIONS = [
+  'Return only visible edit defects or uncertainty about a required check in findings. Omit passed checks and flaws already visible identically in before or the unchanged control. Use findings=[] when clear.',
+  'For each finding copy the layer ID into l. Put the box in b as [left, top, right, bottom] on the full draft’s 0..10000 grid or null when permitted. Give one short note in n.',
+  'Use three letters in d: primitive (e edit-effect, s seam, p protected-detail, t surface, c composition, i intent), aspect (w where, o what, i intent), result (f fail, u unclear). For example, swf means a clear seam-location defect.',
+].join(' ');
 
 /**
  * Builds the single-turn review payload for one of the three D5/KT4 arms while enforcing the 10-preview cap.
@@ -234,11 +229,11 @@ export function buildReviewPromptPayload(
   const hasControl = attached.some(crop => crop.reason === 'control');
   const armGuidance = arm === 'matched-pairs-control'
     ? hasControl
-      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. An unchanged control crop outside the edit is attached: pre-existing flaws already visible in before or matching the control crop are NOT edit defects (mark preExisting/matchesControl true or pass).'
-      : 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Ignore flaws already present identically in before (mark preExisting true or pass).'
+      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. An unchanged control crop outside the edit is attached: pre-existing flaws already visible in before or matching the control crop are NOT edit defects.'
+      : 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Ignore flaws already present identically in before.'
     : arm === 'matched-pairs-only'
-      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.'
-      : 'Inspect the 4-panel native strip alongside the before/after overview against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.';
+      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Locate each reported defect with a tight 0..10000 box.'
+      : 'Inspect the 4-panel native strip alongside the before/after overview against the layer intent. Locate each reported defect with a tight 0..10000 box.';
 
   const openVisualChecks = (options.checks ?? []).filter(check => !check.deterministic);
   const checkLines = openVisualChecks.map(
@@ -251,7 +246,8 @@ export function buildReviewPromptPayload(
   const instructions = [
     'Single-turn visual review (no inspection calls). Be strict on real introduced or missed defects at 1:1, and disciplined against false alarms on clean edits.',
     armGuidance,
-    'Primitive rubric (report result="fail" ONLY for a clear visible defect, with a tight 0..10000 box):',
+    DEFECT_ONLY_REVIEW_INSTRUCTIONS,
+    'Primitive rubric (use result code f only for a clear visible defect, with a tight 0..10000 box):',
     '- edit-effect: fail for skipped targets, faint mark/text/shadow ghosts, or unedited pockets inside the target (e.g. unrecolored vent/mesh patches).',
     '- seam: fail for old-colour halos or fringes along edges or around hardware/locks/handles, jagged/aliased cutout edges, colour spill outside the target, or hard unfeathered tonal/shadow cutoff lines.',
     '- protected-detail: fail for colour bleed, jagged mask bites, blur, or smearing on untouched hardware, handles, locks, labels, lettering, people, or background.',
@@ -259,7 +255,7 @@ export function buildReviewPromptPayload(
     '- composition: fail for visibly off-centre framing, uneven/clipped margins, residual vertical tilt, or broken cutout silhouettes.',
     '- intent: fail when the visible edit applied the wrong colour/direction/padding or missed a requested clause.',
     'Calibration discipline: Do NOT invent hypothetical flaws on clean edits—natural shading, original camera grain, pre-existing source imperfections, and requested colour/tone changes are PASS. Conversely, do NOT overlook localized 1:1 defects (2–4 px halos/fringes, faint ghost outlines, jagged handle edges, unrecolored pockets, blurry upscaled features) just because the overview looks acceptable.',
-    'Set about="where" for mask/boundary/halo/spill/placement faults, "what" for ghost/texture/speckle/blur/blending faults, or "intent" for wrong target/colour/direction or missed clauses.',
+    'Use aspect w for mask/boundary/halo/spill/placement faults, o for ghost/texture/speckle/blur/blending faults, or i for wrong target/colour/direction or missed clauses.',
     ...(intentLines.length > 0 ? ['Layer intent:', ...intentLines] : []),
     ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
     ...(overview.measurements?.length ? ['Device measurements (visual quality still requires review):', ...overview.measurements] : []),
@@ -286,7 +282,7 @@ export function buildReviewPromptPayload(
     intent: Object.freeze([...intent]),
     checks: Object.freeze([...(options.checks ?? [])]),
     previewCount,
-    schema: buildReviewResponseSchema(),
+    schema: { type: 'object', additionalProperties: false, required: ['findings'], properties: { findings: reviewDefectArraySchema() } },
   });
 }
 
@@ -328,18 +324,32 @@ export function parseReviewModelResponse(
   const allowedSet = allowedLayerIds ? new Set(allowedLayerIds) : null;
   const parsed: ReviewModelFinding[] = [];
   for (const entry of rows) {
-    const row = readExactDataRecord(entry, {
-      required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
-    });
-    if (!row) return null;
+    const defect = readExactDataRecord(entry, { required: DEFECT_FIELDS });
+    // Worker adapters normalize replies before the controller sees them. Saved replies use that
+    // same expanded shape and still need control subtraction when replayed.
+    let row: Record<string, unknown> | null;
+    if (defect) {
+      if (typeof defect.d !== 'string' || !DEFECT_CODES.includes(defect.d)) return null;
+      const coords = defect.b === null ? null : readDenseDataArray(defect.b, 4);
+      if (defect.b !== null && coords?.length !== 4) return null;
+      row = {
+        layerId: defect.l, note: defect.n,
+        primitive: DEFECT_PRIMITIVES[defect.d[0] as keyof typeof DEFECT_PRIMITIVES],
+        about: DEFECT_ASPECTS[defect.d[1] as keyof typeof DEFECT_ASPECTS],
+        result: DEFECT_RESULTS[defect.d[2] as keyof typeof DEFECT_RESULTS],
+        box: coords ? { left: coords[0], top: coords[1], right: coords[2], bottom: coords[3] } : null,
+        preExisting: false, matchesControl: false,
+      };
+    } else {
+      row = readExactDataRecord(entry, { required: LEGACY_FINDING_FIELDS });
+      if (!row || typeof row.preExisting !== 'boolean' || typeof row.matchesControl !== 'boolean') return null;
+    }
     if (
       typeof row.layerId !== 'string' || !row.layerId.trim() || row.layerId.length > 64
       || (allowedSet && !allowedSet.has(row.layerId))
       || !isPrimitive(row.primitive)
       || (row.about !== 'where' && row.about !== 'what' && row.about !== 'intent')
-      || (row.result !== 'pass' && row.result !== 'fail' && row.result !== 'unclear')
-      || typeof row.preExisting !== 'boolean'
-      || typeof row.matchesControl !== 'boolean'
+      || (row.result !== 'fail' && row.result !== 'unclear' && row.result !== 'pass')
       || typeof row.note !== 'string' || !row.note.trim() || row.note.length > MAX_NOTE_LENGTH
     ) {
       return null;
@@ -352,8 +362,8 @@ export function parseReviewModelResponse(
       about: row.about,
       result: row.result,
       box,
-      preExisting: row.preExisting,
-      matchesControl: row.matchesControl,
+      preExisting: row.preExisting === true,
+      matchesControl: row.matchesControl === true,
       note: row.note.trim(),
     }));
   }
@@ -956,6 +966,9 @@ export function mergeDeltaReviewVerdict(
   };
 }
 
+/** The local detector supplies the defect geometry. Reviewer replies cannot enter this channel. */
+export type MeasuredRepairHit = Readonly<Pick<Doubt, 'layerId' | 'primitive' | 'about' | 'note'> & { box: NormRect }>;
+
 /**
  * Synthesizes the internal three-state D3 `Verdict` (`clean` | `look` | `partial`) from measured and reviewer doubts.
  * When `binaryFallback` is enabled (D3 reverse condition: `clean` coverage < 50% of consensus passes),
@@ -963,12 +976,16 @@ export function mergeDeltaReviewVerdict(
  */
 export function synthesizeVerdict(input: Readonly<{
   measuredDoubts: readonly Doubt[];
+  detectorHits?: readonly MeasuredRepairHit[];
   reviewDoubts: readonly Doubt[];
   cannotMeet?: boolean;
   calibration?: PrimitiveCalibrationTable;
   binaryFallback?: boolean;
 }>): Verdict {
-  const allDoubts = Object.freeze([...input.measuredDoubts, ...input.reviewDoubts]);
+  const triggered: readonly Doubt[] = (input.detectorHits ?? []).map(hit => Object.freeze({
+    ...hit, from: 'measured' as const, gating: true, repairable: true as const,
+  }));
+  const allDoubts = Object.freeze([...triggered, ...input.measuredDoubts, ...input.reviewDoubts]);
   if (input.cannotMeet) {
     return Object.freeze({ state: 'partial' as const, doubts: allDoubts });
   }
@@ -1028,6 +1045,7 @@ export interface ReviewDraftOptions {
   readonly arm?: ReviewPromptArm;
   readonly checks?: readonly Check[];
   readonly measuredDoubts?: readonly Doubt[];
+  readonly detectorHits?: readonly MeasuredRepairHit[];
   readonly layerKinds?: Readonly<Record<string, ReviewLayerKind>>;
   readonly calibration?: PrimitiveCalibrationTable;
   readonly hasReference?: boolean;
@@ -1067,6 +1085,7 @@ export async function reviewDraft(
   const incompleteReview = (note: string): Verdict => {
     const verdict = synthesizeVerdict({
       measuredDoubts,
+      detectorHits: options.detectorHits,
       reviewDoubts: Object.freeze([{
         layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
         primitive: 'intent',
@@ -1099,6 +1118,7 @@ export async function reviewDraft(
   const reviewDoubts = reviewFindingsToDoubts(subtracted.kept, layerKinds, calibration);
   return synthesizeVerdict({
     measuredDoubts,
+    detectorHits: options.detectorHits,
     reviewDoubts,
     cannotMeet: options.cannotMeet,
     calibration,
