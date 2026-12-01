@@ -62,6 +62,9 @@ describe('layerProgramContract', () => {
     expect(reply).not.toBeNull();
     expect(generalImageLayerProgramReplyAllowed(reply!, context, false)).toBe(true);
     expect(generalImageLayerProgramReplyAllowed(reply!, planContext, false)).toBe(false);
+    if (reply?.kind !== 'layer-program-plan' || !reply.pre[0]) throw new Error('Expected the reference plan.');
+    const regional = { ...reply, pre: [{ ...reply.pre[0], where: { pick: 1 } }] };
+    expect(generalImageLayerProgramReplyAllowed(regional, context, false)).toBe(false);
     const schema = JSON.stringify(generalImageLayerProgramSchema(context, false, true));
     expect(schema).toContain('match-reference-look');
     expect(schema.length).toBeLessThan(55 * 1024);

@@ -1457,7 +1457,8 @@ function layersAdmitted(
     } else {
       if (layer.over !== undefined && !seen.has(layer.over)) return false;
       if ('op' in layer.source && layer.source.op === 'match-reference-look'
-        && (layer.detail !== 'none' || layer.over !== undefined)) return false;
+        && (layer.detail !== 'none' || layer.over !== undefined
+          || !('part' in layer.where) || layer.where.part !== 'whole-photo')) return false;
       if ('part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')
         && ('inpaint' in layer.source || ('fill' in layer.source && layer.source.fill === 'match-ring')
           || ('op' in layer.source && layer.source.op === 'remove-mark'))) return false;

@@ -1101,6 +1101,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
+        if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || frame) {
+          throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referenceToneUnavailable);
+        }
         const reference = input.readToneReference?.();
         if (!reference) throw new LayerSourceRefusedError(layer.id, 'op:match-reference-look', COPY.referencePhotoRequired);
         const { planReferenceLookMatch } = await import('./referenceLookMatch');
