@@ -520,3 +520,27 @@ it('shows critic dissatisfaction warning beside Keep without disabling Keep', ()
   expect(notice?.textContent).toBe(warning);
   expect(notice?.getAttribute('role')).toBe('status');
 });
+
+it('opens Try Again only once the selected alternate has decoded', async () => {
+  const { props, view } = show();
+  let finishDecode!: () => void;
+  const decode = vi.fn(() => new Promise<void>(resolve => { finishDecode = resolve; }));
+  Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode });
+  vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:alternate');
+  try {
+    view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
+    const retry = screen.getByRole<HTMLButtonElement>('button', { name: COPY.tryAgain });
+    fireEvent.click(retry);
+    const correction = screen.queryByRole('textbox', { name: COPY.correction });
+    if (correction) fireEvent.change(correction, { target: { value: 'Retain the original texture.' } });
+    expect(decode).toHaveBeenCalledOnce();
+    await act(async () => finishDecode());
+    expect(correction).toBeNull();
+    fireEvent.click(retry);
+    const settledCorrection = screen.getByRole('textbox', { name: COPY.correction });
+    fireEvent.change(settledCorrection, { target: { value: 'Retain the original texture.' } });
+    expect(settledCorrection).toHaveProperty('value', 'Retain the original texture.');
+  } finally {
+    Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+  }
+});

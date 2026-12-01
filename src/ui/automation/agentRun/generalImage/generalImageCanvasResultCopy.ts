@@ -4,6 +4,7 @@ import { generalImageMoney } from './generalImageMoney';
 export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   region: 'Result on your photo',
   draftResolution: 'Draft preview — Keep applies at full size',
+  draftPreviewFailed: 'This draft couldn’t be shown on your photo.',
   resultAlt: 'The result, shown over your photo',
   before: 'Before',
   holdBefore: 'Hold for Before',

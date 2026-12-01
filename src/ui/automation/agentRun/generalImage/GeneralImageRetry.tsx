@@ -20,7 +20,7 @@ export function GeneralImageRetry({ busy, imageHoldNotice = null, blockedReason 
       {GENERAL_IMAGE_TRY_AGAIN_REASONS.map((reason, index) => <button ref={index === 0 ? first : undefined} type="button" key={reason.id}
         className={`${ASK_CONTROL_CLASS} rounded-full`} disabled={disabled} onClick={() => onCorrection(reason.text)}>{reason.label}</button>)}
     </div>
-    <input aria-label={COPY.correction} value={text} maxLength={4000} className="focus-ring min-h-11 min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary"
+    <input aria-label={COPY.correction} value={text} readOnly={busy} maxLength={4000} className="focus-ring min-h-11 min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary"
       onChange={event => setText(event.target.value)} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} />
     <button type="submit" className={ASK_CONTROL_CLASS} disabled={disabled || composing || !text.trim()}>{COPY.sendCorrection}</button>
   </form>;

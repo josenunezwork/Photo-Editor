@@ -96,6 +96,7 @@ export interface GeneralImageCanvasResultProps {
   /** Reports the result owning canvas controls; narrow sheets leave those controls in the panel. */
   readonly onPresentedChange?: (candidateId: string | null) => void;
   readonly onSwapPendingChange?: (pending: boolean) => void;
+  readonly onDraftDecodeFailed?: (requestedId: string, paintedId: string | null) => void;
 }
 
 /** Where a document rectangle sits in the canvas area: the editor viewport's own projection. */
@@ -342,7 +343,7 @@ interface ResultPicture {
   readonly slot: 0 | 1;
 }
 
-function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, documentSize, onDecoded }: {
+function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, documentSize, onDecoded, onDecodeFailed }: {
   picture: ResultPicture;
   shown: boolean;
   before: boolean;
@@ -350,7 +351,8 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
   viewport: { zoom: number; panX: number; panY: number };
   bounds: { width: number; height: number };
   documentSize: { width: number; height: number };
-  onDecoded: (picture: ResultPicture | null) => void;
+  onDecoded: (picture: ResultPicture) => void;
+  onDecodeFailed: (picture: ResultPicture) => void;
 }) {
   const image = useRef<HTMLImageElement>(null);
   const { pixels } = picture;
@@ -372,10 +374,10 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
     let current = true;
     void element.decode().then(
       () => { if (current) onDecoded(picture); },
-      () => { if (current) onDecoded(null); },
+      () => { if (current) onDecodeFailed(picture); },
     );
     return () => { current = false; };
-  }, [onDecoded, picture, shown, url]);
+  }, [onDecoded, onDecodeFailed, picture, shown, url]);
 
   if (!url) return null;
   const clipPath = area.areaEdit
@@ -393,7 +395,7 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -406,9 +408,14 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
   const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
+  const [failed, setFailed] = useState<ResultPicture | null>(null);
   const [requested, setRequested] = useState<ResultPicture>({ candidateId, framed, pixels, capture: sourceCapture, slot: 0 });
-  if (requested.candidateId !== candidateId || requested.pixels !== pixels || requested.framed !== framed || requested.capture !== sourceCapture) {
-    setRequested({ candidateId, framed, pixels, capture: sourceCapture, slot: displayed?.slot === 0 ? 1 : 0 });
+  const isRequestedPicture = (picture: ResultPicture | null) => picture !== null && picture.candidateId === candidateId
+    && picture.pixels === pixels && picture.framed === framed && picture.capture === sourceCapture;
+  if (!isRequestedPicture(requested)) {
+    setRequested(displayed && isRequestedPicture(displayed) ? displayed
+      : { candidateId, framed, pixels, capture: sourceCapture, slot: displayed?.slot === 0 ? 1 : 0 });
+    setFailed(null);
   }
   const areaEdit = sourceCapture?.areaEdit ?? null;
   const areaFrame = areaEdit ? generalImageAreaCropFrame(areaEdit.cropRect, { width: areaEdit.documentWidth, height: areaEdit.documentHeight }) : null;
@@ -481,16 +488,21 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const shown = displayed && displayed.capture === sourceCapture && matches(displayed) ? displayed : null;
   const canPrepare = host !== null && matches(requested);
   const presented = host !== null && shown !== null;
-  const swapPending = presented && shown !== requested;
+  const swapPending = (canPrepare || presented) && shown !== requested;
+  const decodeFailure = useRef(onDraftDecodeFailed);
+  decodeFailure.current = onDraftDecodeFailed;
   useLayoutEffect(() => {
-    if (swapPending) setRevealState('settled');
-  }, [swapPending]);
+    if (failed === requested) decodeFailure.current?.(requested.candidateId, shown?.candidateId ?? null);
+  }, [failed, requested, shown]);
+  useLayoutEffect(() => {
+    if (presented && swapPending) setRevealState('settled');
+  }, [presented, swapPending]);
   const showControls = presented && controlsOnPhoto;
   const canReview = showControls && !swapPending;
   useImperativeHandle(reviewRef, () => showControls && layerRef.current
     ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held) }
     : null);
-  usePresentedReport(showControls ? candidateId : null, null, onPresentedChange);
+  usePresentedReport(showControls ? shown?.candidateId ?? null : null, null, onPresentedChange);
   usePresentedReport(swapPending, false, onSwapPendingChange);
   useDraftPresence(presented);
   useLayoutEffect(() => {
@@ -518,11 +530,12 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const placement = generalImageResultPlacement(frame, bounds, { width: bounds.barWidth, height: bounds.barHeight });
   const activeSplit = comparing && controlsOnPhoto && !swapPending ? split : 0;
   // Both image elements retain their URLs until the incoming one decodes; only then is the old element removed.
-  const pictures = shown && swapPending ? (canPrepare ? [shown, requested] : [shown]) : [shown ?? requested];
+  const pictures = shown ? (swapPending && canPrepare && failed !== requested ? [shown, requested] : [shown])
+    : canPrepare && failed !== requested ? [requested] : [];
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
-        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} />)}
+        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
       {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaFrame ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaFrame ?? undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
       {focusedDoubt && !before ? <div
         data-general-image-doubt-focus-box="true"
@@ -560,7 +573,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
         {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
-        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
+        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
           title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
         {options}
@@ -576,7 +589,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         setChoosingReason(false);
         retryButtonRef.current?.focus();
       }}>
-        <GeneralImageRetry busy={busy} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason}
+        <GeneralImageRetry busy={busy || swapPending} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason}
           onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} />
       </div> : null}
     </div> : null}

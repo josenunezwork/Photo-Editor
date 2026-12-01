@@ -169,11 +169,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       && view.candidates.some(entry => entry.id === step.candidate.id && entry.pixels === step.candidate.pixels);
   }
   function stepKeepCheck(step: Step, activeView: GeneralImageTaskView): GeneralImageTaskView['selectedKeepCheck'] {
+    const ownerView = step.owner === active ? activeView : step.owner.getSnapshot();
+    if (step.candidate.localVariant && step.candidate.reviewRevision !== ownerView.intentRevision) return 'failed';
     if (keepViaOwner(step, activeView)) {
-      const ownerView = step.owner === active ? activeView : step.owner.getSnapshot();
       // A stopped owner may have cleared its selection while the wrapper retained its last picture.
       const ownerSelection = ownerView.candidates.find(entry => entry.id === step.candidate.id);
-      if (ownerSelection?.localVariant && ownerSelection.reviewRevision !== ownerView.intentRevision) return 'failed';
       const selectedMatches = ownerView.selectedCandidateId === step.candidate.id
         || (step.candidate.layerProgram === true && step.owner === active);
       return selectedMatches && ownerSelection?.id === step.candidate.id && ownerSelection.pixels === step.candidate.pixels
@@ -444,16 +444,18 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       await active.start(input);
     },
     async keep(review): Promise<GeneralImagePublication> {
-      const step = chosen() ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
+      const selectedStep = chosen();
+      const step = selectedStep ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
       const activeView = active.getSnapshot();
       if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || strengthChanging || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
+      if (selectedStep && stepKeepCheck(selectedStep, activeView) !== undefined) return { status: 'invalid' };
       if (keepViaOwner(step, activeView)) {
         publishing = true; const ticket = ++generation; emit();
         try {
           if (step.owner !== active) active.stop();
           else if (activeView.selectedCandidateId !== step.candidate.id) active.selectCandidate(step.candidate.id);
           const ownerView = step.owner.getSnapshot();
-          if (ownerView.selectedCandidateId !== step.candidate.id
+          if (ownerView.selectedKeepCheck !== undefined || ownerView.selectedCandidateId !== step.candidate.id
             || !ownerView.candidates.some(entry => entry.id === step.candidate.id && entry.pixels === step.candidate.pixels)) {
             return { status: 'invalid' };
           }
