@@ -25,6 +25,7 @@ const CANVAS_KEY_LISTENERS: Record<string, string> = {
   'CanvasView.tsx#cancelPlacement': FENCED,
   'CanvasView.tsx#cancelOnUnhandledEscape': FENCED,
   'hooks/useCanvasInteraction.ts#onKeyDown': FENCED,
+  'hooks/useCanvasKeyboardInteraction.ts#onKeyDownCapture': FENCED,
   'hooks/useCanvasKeyboardInteraction.ts#onKeyDown': FENCED,
   'useAdjustmentBeforePeek.ts#down': FENCED,
   'SelectionRefinementMount.tsx#switchView': 'acts only on targets inside #canvas-workspace, which is inert behind the Hub',

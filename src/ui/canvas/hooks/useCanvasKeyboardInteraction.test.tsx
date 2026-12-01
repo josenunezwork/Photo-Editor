@@ -110,6 +110,7 @@ describe('canvas Space ownership', () => {
   it('leaves Space to the Project Hub while it covers the editor', () => {
     const ports = mountKeyboard({ getViewState: () => ({
       compareEffectsEnabled: false, compareEffectsPeek: false, effectSoloTarget: null, document: {}, hubOpen: true,
+      automationDocumentIsolationActive: false,
     }) });
     const hubPane = document.createElement('div');
     hubPane.tabIndex = -1;
@@ -118,6 +119,30 @@ describe('canvas Space ownership', () => {
     expect(pressSpace(hubPane).defaultPrevented).toBe(false);
     expect(ports.setSpacePanning).not.toHaveBeenCalled();
     expect(ports.spacePressedRef.current).toBe(false);
+  });
+
+  it('releases canvas Space without claiming it on the shared menu bar in the Hub', () => {
+    let hubOpen = false;
+    const ports = mountKeyboard({ getViewState: () => ({
+      compareEffectsEnabled: false, compareEffectsPeek: false, effectSoloTarget: null, document: {}, hubOpen,
+      automationDocumentIsolationActive: false,
+    }) });
+    const menuBar = document.createElement('header');
+    menuBar.setAttribute('data-editor-menu-bar', 'true');
+    const trigger = document.createElement('button');
+    menuBar.append(trigger);
+    document.body.append(menuBar);
+
+    clickToFocus(trigger);
+    hoverCanvas();
+    expect(pressSpace(trigger).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+
+    hubOpen = true;
+    expect(pressSpace(trigger).defaultPrevented).toBe(false);
+    expect(releaseSpace(trigger).defaultPrevented).toBe(false);
+    expect(ports.spacePressedRef.current).toBe(false);
+    expect(ports.setSpacePanning).toHaveBeenLastCalledWith(false);
   });
 
   it('lets an active marquee drag claim Space even when a toolbar button still holds focus', () => {

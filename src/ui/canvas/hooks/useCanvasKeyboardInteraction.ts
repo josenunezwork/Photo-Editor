@@ -81,13 +81,14 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       // Local controls such as annotation pins and crop actions own Space in their own handlers.
       if (!spaceControl(event.target)?.closest(POINTER_PAN_HANDOFF_SELECTOR)
         || ports.isEditableTarget(event.target) || ports.isAutomationWorkspaceTarget(event.target)) return;
+      const state = ports.getViewState();
+      if (state.hubOpen) return;
       if (!ports.spacePressedRef.current) {
         if (event.repeat) return;
         const pointerAimsAtCanvas = focus.pointerFocusedElement === event.target
           && ports.isCanvasPointerTarget(focus.pointerTarget);
         if (!pointerAimsAtCanvas && !ports.ownsActiveCanvasDrag?.()) return;
-        const state = ports.getViewState();
-        if (!state.document || state.hubOpen || state.automationDocumentIsolationActive) return;
+        if (!state.document || state.automationDocumentIsolationActive) return;
       }
       // The tool rail stops Space at the control. Claim it before the control can activate.
       latchSpace(event);
@@ -112,7 +113,7 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
     const onKeyUpCapture = (event: KeyboardEvent) => {
       if (event.code !== 'Space' || !ports.spacePressedRef.current) return;
       releaseSpace();
-      if (spaceControl(event.target)) {
+      if (!ports.getViewState().hubOpen && spaceControl(event.target)) {
         event.preventDefault();
         event.stopPropagation();
       }
