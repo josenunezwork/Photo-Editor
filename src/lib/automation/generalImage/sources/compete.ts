@@ -499,10 +499,11 @@ async function competeStructuralFill(
   const sourceKind = describeSourceKind(source);
   if (!matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
   const started = performance.now();
-  const report = (outcome: RailCompetitionAttempt['outcome']) => {
+  const report = (outcome: RailCompetitionAttempt['outcome']): undefined => {
     if (fill === 'extrude-rail') input.railExtrusion?.onAttempt?.({
       control: winner, outcome, cropPixels: crop.width * crop.height, milliseconds: performance.now() - started,
     });
+    return undefined;
   };
   let composited: CompositedLayerSource;
   try {
