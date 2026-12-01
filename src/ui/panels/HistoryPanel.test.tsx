@@ -1079,6 +1079,27 @@ describe('HistoryPanel bookmark and action continuity', () => {
     expect(undo.getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('sends its Undo and Redo buttons as presses, so ones made while a step loads wait their turn', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Press host'));
+    useEditorStore.getState().commitCompletedResourceCommand('First stroke', () => undefined, () => undefined);
+    useEditorStore.getState().commitCompletedResourceCommand('Second stroke', () => undefined, () => undefined);
+    useEditorStore.getState().undo();
+    const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn();
+    useEditorStore.setState({ undo, redo });
+    try {
+      render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo First stroke' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Redo Second stroke' }));
+
+      expect(undo.mock.calls).toEqual([['press']]);
+      expect(redo.mock.calls).toEqual([['press']]);
+    } finally {
+      useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
+
   it('returns focus to the stable Clear host after confirmation removes history', async () => {
     const user = userEvent.setup();
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Stable clear host'));

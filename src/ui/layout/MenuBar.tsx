@@ -2546,10 +2546,10 @@ export function MenuBar() {
         items: [
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => setCommandPaletteOpen(true) },
           { label: '-' },
-          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: undo },
-          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: redo },
-          { label: 'Step Backward', disabled: !canUndo, onSelect: undo },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: redo },
+          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
+          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
+          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
           { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {

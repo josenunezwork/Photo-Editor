@@ -977,13 +977,13 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           disabled={!hasDocument || history.undoStack.length === 0}
           icon={RotateCcw}
           meta={undoMeta}
-          onClick={undo}
+          onClick={() => undo('press')}
         />
         <HistoryActionButton
           disabled={!hasDocument || history.redoStack.length === 0}
           icon={RotateCw}
           meta={redoMeta}
-          onClick={redo}
+          onClick={() => redo('press')}
         />
         <HistoryActionButton
           disabled={!hasDocument || !hasHistoryCommands}

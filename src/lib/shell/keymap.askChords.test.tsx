@@ -76,6 +76,9 @@ describe('document chords from Ask controls', () => {
     expect(fireEvent.keyDown(button, { key: 'b' })).toBe(true);
     expect(undo).toHaveBeenCalledOnce();
     expect(redo).toHaveBeenCalledOnce();
+    // A shortcut is the person's press: made while a step still loads, it waits its turn.
+    expect(undo).toHaveBeenCalledWith('press');
+    expect(redo).toHaveBeenCalledWith('press');
     expect(setActiveTool).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(button);
   });

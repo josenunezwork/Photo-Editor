@@ -358,6 +358,42 @@ describe('image clipboard scale commands', () => {
   });
 });
 
+describe('history commands', () => {
+  function findRow(items: readonly TestDropdownItem[], match: (item: TestDropdownItem) => boolean): TestDropdownItem | undefined {
+    for (const item of items) {
+      if (match(item)) return item;
+      const nested = item.children ? findRow(item.children, match) : undefined;
+      if (nested) return nested;
+    }
+    return undefined;
+  }
+
+  it('sends Undo, Redo, Step Backward and Step Forward as presses, so ones made while a step loads wait their turn', () => {
+    const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'History presses'), experienceMode: 'pro', hubOpen: false, undo, redo });
+    try {
+      render(<MenuBar />);
+      const edit = capturedMenu('Edit');
+      for (const match of [
+        (item: TestDropdownItem) => item.commandId === 'editor.edit.undo',
+        (item: TestDropdownItem) => item.commandId === 'editor.edit.redo',
+        (item: TestDropdownItem) => item.label === 'Step Backward',
+        (item: TestDropdownItem) => item.label === 'Step Forward',
+      ]) {
+        const row = findRow(edit, match);
+        expect(row?.onSelect).toBeTypeOf('function');
+        act(() => { row?.onSelect?.(); });
+      }
+
+      expect(undo.mock.calls).toEqual([['press'], ['press']]);
+      expect(redo.mock.calls).toEqual([['press'], ['press']]);
+    } finally {
+      useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
+});
+
 describe('explicit panel focus commands', () => {
   it.each(['pro', 'essentials'] as const)('can refocus an already-selected Inspector in %s', async (experienceMode) => {
     const previous = useEditorStore.getState();
