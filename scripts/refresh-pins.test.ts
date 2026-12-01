@@ -37,6 +37,12 @@ describe('mechanical source pin planning', () => {
     expect(discover).toThrow('Missing Vite config import ./config-helper.mjs in scripts/config-plugin.ts');
   });
 
+  it('pins the isolated marketplace cutout helper with its adjacent colour module', () => {
+    const cutout = 'scripts/generalImageWorker/marketplaceCutout.py';
+    const colour = 'scripts/generalImageWorker/colorMath.py';
+    expect(sourcePaths([cutout], [], () => true)).toEqual([colour, cutout]);
+  });
+
   it('records HEAD on refresh and accepts only matching valid prior revisions on check', () => {
     const previous = 'a'.repeat(40), head = 'b'.repeat(40);
     expect(pinRevision({ qualifiedBase: previous, editorRevision: previous }, head, false)).toBe(head);

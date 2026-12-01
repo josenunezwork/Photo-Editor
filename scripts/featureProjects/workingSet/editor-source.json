@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0b72800417c31c5832af9eb0c69dd70baf8dc0b6",
-  "editorRevision": "0b72800417c31c5832af9eb0c69dd70baf8dc0b6",
+  "qualifiedBase": "29a9c408a70a99a515e92afde4a2057af3b547f5",
+  "editorRevision": "29a9c408a70a99a515e92afde4a2057af3b547f5",
   "files": [
     {
       "path": "index.html",
@@ -1435,6 +1435,11 @@
       "bytes": 532
     },
     {
+      "path": "scripts/generalImageWorker/colorMath.py",
+      "sha256": "931c88dd351ef93bd4b49ca8e8927bb4854505477e42458538527f3a6702831a",
+      "bytes": 5786
+    },
+    {
       "path": "scripts/generalImageWorker/contactShadow.py",
       "sha256": "f99abfaceb1dea1db51af2e10a0949c8aaa86ed7526c449d70aa26c0ca2ee254",
       "bytes": 41397
@@ -1601,8 +1606,8 @@
     },
     {
       "path": "scripts/generalImageWorker/marketplaceCutout.py",
-      "sha256": "ebce233c7bd158db27284669b9b2b450814820692f60639007480438540fbf93",
-      "bytes": 20285
+      "sha256": "28a6acb879e0b1a3561878a05c2167ae274d687b17db1eddea0c94258f129cd7",
+      "bytes": 17963
     },
     {
       "path": "scripts/generalImageWorker/marketplaceCutoutChild.py",
@@ -3311,8 +3316,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentColorDifference.ts",
-      "sha256": "56629d6dae296ef20c6d9e835cd164dfc4bd2e6052f1632726d6f66f722fec49",
-      "bytes": 5175
+      "sha256": "fff4315a6ad190c82e9b98196c4c3e7b1699506c63e27eac54947e950229f751",
+      "bytes": 126
     },
     {
       "path": "src/lib/automation/agent/agentCommandParityDecisions.ts",
@@ -7536,8 +7541,8 @@
     },
     {
       "path": "src/lib/color/color.ts",
-      "sha256": "7820fb73bdc1bc2cebb7e586dd1e44753c6ce70b26298562f6f18d1981b91055",
-      "bytes": 3683
+      "sha256": "2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b",
+      "bytes": 3636
     },
     {
       "path": "src/lib/color/colorContrast.ts",
@@ -8591,8 +8596,8 @@
     },
     {
       "path": "src/lib/marketplace/color.ts",
-      "sha256": "119605bfc4f3782c59c9699adaf849fead89655381fc3600c9256e228059cc08",
-      "bytes": 1494
+      "sha256": "6b6b60fa38e0e713cd56d6f53c9c1829d944ea37e57ae02469f1af4612d86d7b",
+      "bytes": 9178
     },
     {
       "path": "src/lib/marketplace/contrastSubjectCutout.ts",
@@ -8691,8 +8696,8 @@
     },
     {
       "path": "src/lib/marketplace/toneAnchorEvidence.ts",
-      "sha256": "24000e2917ab82139c7f3e87e5f9c0f6168fb97ae30c003d2d3416490b366470",
-      "bytes": 15034
+      "sha256": "e88b7366ca074aa86a9f64ee988b20ee9eb5473a84a9d192d1a30b1371d578d2",
+      "bytes": 15021
     },
     {
       "path": "src/lib/marketplace/toneAnchors.ts",
@@ -8706,8 +8711,8 @@
     },
     {
       "path": "src/lib/marketplace/toneMatch.ts",
-      "sha256": "72f995b1e512427013d27ddc85ffda20d00e9da25338021b952b0a8af21e526b",
-      "bytes": 21102
+      "sha256": "daa24510b442065af356f86b0949048166bb7ecc9ce58eae025d680ce6554622",
+      "bytes": 20956
     },
     {
       "path": "src/lib/marketplace/types.ts",
