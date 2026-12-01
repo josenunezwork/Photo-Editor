@@ -10,7 +10,7 @@ import { resolveLocalRemovalWorker, startCatalogueWorker, type CatalogueMaskCase
 
 const { values } = parseArgs({ options: {
   batch: { type: 'string' }, census: { type: 'string' }, out: { type: 'string' }, image: { type: 'string' },
-  minutes: { type: 'string' }, workers: { type: 'string', default: '1' },
+  minutes: { type: 'string' }, workers: { type: 'string', default: '1' }, prior: { type: 'string' },
 } });
 const workers = Number(values.workers), minutes = Number(values.minutes);
 if (!values.batch || !values.census || !values.out || !values.image
@@ -34,13 +34,35 @@ const aligned = JSON.parse((await jsonBytes(join(import.meta.dirname, 'cohortMas
   catalogue: { alignedPlacements: Record<string, { cases: string[] }> };
 };
 const priority = new Set(Object.values(aligned.catalogue.alignedPlacements).flatMap(group => group.cases));
-const selected = frozen.rows.filter(row => row.route && row.crossingsExtruded === null)
+const missing = frozen.rows.filter(row => row.route && row.crossingsExtruded === null)
   .sort((a, b) => Number(priority.has(b.id)) - Number(priority.has(a.id)));
 const cases = new Map(rows.filter(row => row.case).map(row => [row.case!.id, row]));
 const image = await resolveLocalRemovalWorker(values.image);
+const binding = { planSha256: digest(plan), censusSha256: digest(census), image };
+const completed = new Set<string>();
+if (values.prior) {
+  const prior = await developmentPath(values.prior);
+  const receipt = JSON.parse((await jsonBytes(join(prior, 'inputs.json'))).toString('utf8')) as typeof binding;
+  if (receipt.planSha256 !== binding.planSha256 || receipt.censusSha256 !== binding.censusSha256 || receipt.image !== image) {
+    throw new Error('Prior pairs must use the same catalogue, census and worker image.');
+  }
+  for (const row of missing) {
+    if (!/^v2-catalogue-mask-\d+$/.test(row.id)) throw new Error('Invalid catalogue development case id.');
+    const bytes = await jsonBytes(join(prior, `${row.id}.json`)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (!bytes) continue;
+    const saved = JSON.parse(bytes.toString('utf8')) as { beforeRgbaSha256?: string; afterRgbaSha256?: string;
+      railExtrusion?: { crossingsFound: number } };
+    if (saved.beforeRgbaSha256 && saved.afterRgbaSha256 && saved.railExtrusion?.crossingsFound === row.crossingsFound) {
+      completed.add(row.id);
+    }
+  }
+}
+const selected = missing.filter(row => !completed.has(row.id));
 await mkdir(out);
 const write = (name: string, data: unknown) => writeFile(join(out, name), JSON.stringify(data) + '\n', { flag: 'wx' });
-await write('inputs.json', { planSha256: digest(plan), censusSha256: digest(census), image, workers, minutes, ids: selected.map(row => row.id) });
+await write('inputs.json', { ...binding, workers, minutes, retained: completed.size, ids: selected.map(row => row.id) });
 
 let next = 0, finished = 0;
 const writePng = async (id: string, side: string, raster: NonNullable<Awaited<ReturnType<typeof runCatalogueRemoval>>['result']>) => {
