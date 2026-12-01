@@ -116,8 +116,8 @@ export function renderGeneralImageFrame(
   padding?: readonly [number, number, number], exterior?: CropExteriorSampler,
 ): Uint8Array {
   if (transform.perspective) {
-    if (matte || padding || exterior) throw new Error('Perspective crops sample only the original photo.');
-    return renderPerspectiveCrop(source, output, transform.perspective, strip);
+    if (matte || padding || exterior) throw new Error('Perspective frames sample only the original photo.');
+    return renderPerspectiveFrame(source, output, transform.perspective, strip);
   }
   const result = new Uint8Array(output.width * strip.height * 4);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
@@ -219,7 +219,7 @@ export function renderSelectiveCrop(source: RgbaImage, output: Size, crop: NonNu
   return data;
 }
 
-function renderPerspectiveCrop(
+function renderPerspectiveFrame(
   source: RgbaImage, output: Size, inverseMap: Homography, strip: { y: number; height: number },
 ): Uint8Array {
   const [a, b, c, d, e, f, g, h, i] = inverseMap;
@@ -238,6 +238,7 @@ function renderPerspectiveCrop(
           const w = g * s + h * t + i;
           if (w <= HOMOGRAPHY_MIN_W) continue;
           const u = width * (a * s + b * t + c) / w, v = height * (d * s + e * t + f) / w;
+          // Samples beyond a full-view source edge contribute transparent coverage.
           if (u < 0 || v < 0 || u >= width || v >= height) continue;
           const x = Math.max(0, Math.min(width - 1, u - 0.5)), y = Math.max(0, Math.min(height - 1, v - 0.5));
           const left = Math.floor(x), top = Math.floor(y);

@@ -121,21 +121,50 @@ describe('local photo framing', () => {
     controller.dispose();
   });
 
-  it('previews a perspective crop on device and issues a source-bound receipt only on Keep', async () => {
+  it.each([
+    ['Correct the keystoning in this room.', false],
+    ['Straighten the verticals without cropping, with transparent padding.', true],
+  ] as const)('previews %s on device and issues a source-bound receipt only on Keep', async (goal, fullView) => {
     const { controller, worker, start, publish, retained } = fixture();
     const raster = perspectiveRoomFixture();
     const source = { id: 'source', role: 'source' as const, name: 'Room', ...encodeGeneralImagePixels(raster.width, raster.height, raster.data)! };
-    await start('Correct the keystoning in this room.', source, false, true);
+    await start(goal, source, false, true);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0,
       layerProgram: { reframe: { kind: 'perspective' } }, layerProgramVerdict: { state: 'clean', doubts: [] } });
     const { width, height } = retained[0]!.requestedSize!;
-    expect(controller.getSnapshot().summary).toBe(PERSPECTIVE_STRAIGHTEN_COPY.draft(width, height));
+    if (fullView) {
+      expect(retained[0]!.perspectiveFullView).toBe(true);
+      expect(controller.getSnapshot().summary).toBe(PERSPECTIVE_STRAIGHTEN_COPY.fullViewDraft(width, height));
+      expect(width).toBeGreaterThan(source.width);
+      expect(height).toBeGreaterThan(source.height);
+      const data = decodeGeneralImagePixels(controller.getSnapshot().candidates[0]!.pixels)!;
+      expect(data.some((value, index) => index % 4 === 3 && value === 0)).toBe(true);
+    } else {
+      expect(controller.getSnapshot().summary).toBe(PERSPECTIVE_STRAIGHTEN_COPY.draft(width, height));
+    }
     expect(publish).not.toHaveBeenCalled();
     await controller.keep('human');
     expect(publish).toHaveBeenCalledOnce();
     const { frameKeep, binding, pixels } = vi.mocked(publish).mock.calls[0]![0];
     expect(frameKeep?.transform.perspective).toBeDefined();
     expect(verifyGeneralImageFrameKeep(frameKeep!, binding, source, pixels)).toBe(true);
+    controller.dispose();
+    for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Straighten the verticals without cropping.', false, PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice],
+    ['Straighten the verticals without cropping. Keep the same framing. Allow transparent padding.', false, PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice],
+    ['Straighten the verticals without cropping. Allow transparent padding.', true, PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope],
+  ] as const)('asks for a choice or refuses scoped geometry for %s', async (goal, areaEdit, summary) => {
+    const { controller, worker, start, publish, retained } = fixture();
+    const raster = perspectiveRoomFixture();
+    const source = { id: 'source', role: 'source' as const, name: 'Room', ...encodeGeneralImagePixels(raster.width, raster.height, raster.data)! };
+    await start(goal, source, areaEdit, true);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary, candidates: [] });
+    await controller.keep('human');
+    expect(retained).toHaveLength(0);
+    expect(publish).not.toHaveBeenCalled();
     controller.dispose();
     for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
   });
