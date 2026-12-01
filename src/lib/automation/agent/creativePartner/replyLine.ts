@@ -252,7 +252,7 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
     const reduced = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) < Math.abs(change.to);
     const action = reduced ? `reduction in ${UNDO_ACTION[change.field]?.[change.to > 0 ? 0 : 1] ?? FIELD_WORDS[change.field]?.quality ?? 'the adjustment'}`
       : UNDO_ACTION[change.field]?.[change.from > change.to ? 0 : 1]
-      ?? (change.kind === 'color-range' ? 'colour adjustment' : change.kind === 'split-tone' ? 'split toning' : 'draft change');
+      ?? (change.kind === 'color-range' ? 'colour adjustment' : change.kind === 'recolor' ? 'recolour' : change.kind === 'split-tone' ? 'split toning' : 'draft change');
     const extra = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) > Math.abs(change.to);
     return `${extra ? 'extra ' : ''}${action}`;
   });
@@ -384,7 +384,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
   }
   const recolor = requests?.[0]?.recolor;
-  if (recolor && target === 'subject' && changes.every(change => change.kind === 'color-range')) {
+  if (recolor && target === 'subject' && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
     return reply(copy.surfaceRecolored(recolor.destinationText), false);
   }
   const cast = readColourCastRequest(repairedInput.text);
@@ -948,6 +948,9 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'split-tone':
         if (op.splitTonePermille !== 0) record('split toning', Math.abs(op.splitTonePermille) * 0.7);
+        break;
+      case 'recolor':
+        if (op.amountPermille > 0) record(`recoloured ${describeColorFillLabelV1(op.redByte, op.greenByte, op.blueByte, 0).toLowerCase()}`, 900 * (op.amountPermille / 1000));
         break;
       case 'color-range': {
         let bestRange: string | null = null;

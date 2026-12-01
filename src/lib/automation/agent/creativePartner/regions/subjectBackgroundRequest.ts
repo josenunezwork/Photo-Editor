@@ -251,6 +251,18 @@ export function interpretSubjectBackgroundRequestV1(
     }
     const values = description.recolor && binding.recolorOperation ? [binding.recolorOperation] : description.operations;
     for (const value of values) {
+      if (description.recolor) {
+        const oldKind = value.kind === 'recolor' ? 'color-range' : 'recolor';
+        const sameRegion = (scope: typeof clauses[number]['scope']) => scope.kind === 'region' && scope.regionId === regionId;
+        const previousRecolor = (clause: typeof clauses[number]) => clause.operation?.kind === oldKind
+          && sameRegion(clause.scope) && readSubjectRecolor(clause.wording) !== null;
+        // The measured treatment can change with the destination. A second colour on the same
+        // admitted finish replaces its old treatment so their shaders cannot stack.
+        if (clauses.some(previousRecolor)) {
+          operations = operations.filter(op => op.kind !== oldKind || !sameRegion(op.scope));
+          clauses = clauses.filter(clause => !previousRecolor(clause));
+        }
+      }
       submittedSlotKeys.add(`region:${regionId}:${value.kind}`);
       const previous = clauses.findIndex(clause =>
         clause.operation?.kind === value.kind

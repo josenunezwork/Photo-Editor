@@ -296,17 +296,18 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(useEditorStore.getState().history).toBe(before.history);
   });
 
-  it.each(['single', 'compound'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
+  it.each(['single', 'compound', 'measured'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
     const width = 40, height = 30;
     const f = fixture(width, height);
     const blue = [55, 97, 164, 255], silver = [150, 154, 159, 255];
     const inSubject = (i: number) => i % width >= 10 && i % width < 30 && i >= 5 * width && i < 25 * width;
     const handle = (i: number) => i % width >= 23 && i % width < 26 && i >= 12 * width && i < 18 * width;
     const detachedMark = (i: number) => i % width >= 2 && i % width < 7 && i >= width && i < 5 * width;
+    const touchingPaint = (i: number) => i % width === 30 && i >= 5 * width && i < 25 * width;
     const alpha = Uint8Array.from({ length: width * height }, (_, i) => inSubject(i) || detachedMark(i) ? 255 : 0);
     const data = new Uint8Array(width * height * 4);
     for (let i = 0; i < alpha.length; i++) {
-      data.set(handle(i) ? silver : inSubject(i) || detachedMark(i) ? blue : [235, 235, 235, 255], i * 4);
+      data.set(handle(i) ? silver : inSubject(i) || detachedMark(i) || touchingPaint(i) ? blue : [235, 235, 235, 255], i * 4);
     }
     f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
       deepColorReadbackSupported: () => false } as unknown as Compositor;
@@ -326,8 +327,9 @@ describe('source-bound subject proposals through the canvas host', () => {
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
-    const text = kind === 'single' ? 'Recolor the blue locker forest green, keeping the handles silver'
-      : 'Recolor the blue locker forest green and darken the background, but keep the handles silver';
+    const text = kind === 'compound' ? 'Recolor the blue locker forest green and darken the background, but keep the handles silver'
+      : kind === 'measured' ? 'Recolor the blue locker #0c1530, keeping the handles silver'
+      : 'Recolor the blue locker forest green, keeping the handles silver';
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
@@ -335,10 +337,13 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(admitted.alpha8[15 * width + 24]).toBe(0);
     expect(admitted.alpha8[3 * width + 4]).toBe(0);
     const keepAlpha = await admitted.forKeep?.(new AbortController().signal) ?? admitted.alpha8;
-    expect(keepAlpha[15 * width + 24]).toBe(0);
+    for (const i of [15 * width + 24, 3 * width + 4, 15 * width + 30]) {
+      expect(admitted.alpha8[i]).toBe(0);
+      expect(keepAlpha[i]).toBe(0);
+    }
     const view = f.session.client.getView();
     expect(view.currentDraft?.graph.operations).toEqual([
-      expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
+      expect.objectContaining({ kind: kind === 'measured' ? 'recolor' : 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
       ...(kind === 'compound' ? [
         expect.objectContaining({ kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'background-region' } }),
       ] : []),

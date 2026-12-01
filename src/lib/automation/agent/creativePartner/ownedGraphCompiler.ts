@@ -121,6 +121,7 @@ function mappedStage(
     const operation = operations[index]!, id = ids[index]!;
     // A colour fill replaces the background behind a subject matte and is never combined with another node.
     if (operation.kind === 'color-fill' && (!regional || !subjectBackground || operations.length !== 1)) return null;
+    if (operation.kind === 'recolor' && (!regional || !subjectBackground || !localAttempt)) return null;
     if (regional && !(regionalOperations as readonly string[]).includes(operation.kind)
       && !(subjectBackground && (CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 as readonly string[]).includes(operation.kind))) return null;
     if (regional && !subjectBackground && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;

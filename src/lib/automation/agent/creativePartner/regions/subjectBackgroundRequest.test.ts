@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { COLOR_NEUTRAL } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { prepareSubjectRecolor } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
 
@@ -45,11 +46,11 @@ describe('local subject and background words', () => {
       const request = readSubjectBackgroundRequest(`Recolor the blue locker ${color}, keeping the handles silver`, 'local')![0]!.recolor!;
       return prepareSubjectRecolor(request, sample, matte, signal, true)!;
     };
-    const forest = finish('forest green');
-    expect(forest.operation.bluesSaturationPermille).toBeLessThan(-400);
-    expect(forest.operation.bluesLightnessPermille).toBeLessThan(-300);
-    expect(forest.alpha8.slice(6)).toEqual(new Uint8Array(2));
-    expect(finish('#228b22').operation.bluesSaturationPermille).toBeGreaterThan(-100);
+    const alpha8 = Uint8Array.of(255, 255, 255, 255, 255, 255, 0, 0);
+    expect(finish('forest green')).toEqual({ alpha8, operation: { ...COLOR_NEUTRAL, kind: 'color-range',
+      bluesHuePermille: -446, bluesSaturationPermille: -556, bluesLightnessPermille: -340 } });
+    expect(finish('#228b22')).toEqual({ alpha8, operation: { ...COLOR_NEUTRAL, kind: 'color-range',
+      bluesHuePermille: -520, bluesSaturationPermille: -58, bluesLightnessPermille: -94 } });
   });
   it('uses a visible blur, a stronger request, and a smaller request', () => {
     expect(readSubjectBackgroundRequest('blur the background', 'local')?.[0]?.operations).toEqual([{ kind: 'gaussian-blur', stdDevMilliPixels: 8000 }]);
@@ -78,6 +79,33 @@ import { interpretSubjectBackgroundRequestV1 } from './subjectBackgroundRequest'
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
 describe('private local subject capability', () => {
+  it('replaces the earlier colour on the same subject and admits the new treatment only on its private region', () => {
+    const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1();
+    const capability = issueSubjectBackgroundCapabilityV1(attempt, [region])!;
+    const request = { attempt, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] },
+      graph: { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] }, currentDraft: null,
+      scope: { kind: 'whole-photo' as const }, text: 'recolour the product green', subjectBackgroundCapability: capability };
+    const previous = interpretSubjectBackgroundRequestV1(request, [{ target: 'subject', region,
+      recolorOperation: { ...COLOR_NEUTRAL, kind: 'color-range', bluesHuePermille: -520 } }]);
+    expect(previous.code).toBe('interpreted');
+    if (previous.code !== 'interpreted') return;
+    const next = interpretSubjectBackgroundRequestV1({ ...request, graph: previous.graph, brief: previous.brief,
+      text: 'recolour the product navy' }, [{ target: 'subject', region, recolorOperation: {
+        kind: 'recolor', redByte: 24, greenByte: 44, blueByte: 97, referenceLumaPermille: 641, amountPermille: 1000,
+      } }]);
+    expect(next.code).toBe('interpreted');
+    if (next.code !== 'interpreted') return;
+    expect(next.graph.operations.map(op => op.kind)).toEqual(['recolor']);
+    expect(next.brief.clauses.map(clause => clause.operation?.kind)).toEqual(['recolor']);
+    const support = { graph: next.graph, source: attempt.source };
+    expect(creativeAssignmentGraphSupportV1({ ...support, attemptOrigin: 'local', subjectBackgroundCapability: capability }).support).toBe('executable');
+    expect(creativeAssignmentGraphSupportV1({ ...support, attemptOrigin: 'local' }).support).toBe('guided');
+    expect(creativeAssignmentGraphSupportV1({ ...support, attemptOrigin: 'model', subjectBackgroundCapability: capability }).support).toBe('guided');
+    expect(creativeAssignmentGraphSupportV1({ ...support, attemptOrigin: 'local', graph: { ...next.graph, regions: [],
+      operations: next.graph.operations.map(op => ({ ...op, scope: { kind: 'whole-photo' } })) },
+    }).support).toBe('guided');
+  });
+
   it('retires the matching area question once the native region resolves that step', () => {
     const attempt = creativeAssignmentAttemptFixtureV1();
     const region = creativeAssignmentRegionFixtureV1();

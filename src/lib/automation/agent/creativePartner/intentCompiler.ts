@@ -391,7 +391,9 @@ export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 = Object.freeze(Object.fromEnt
     Object.freeze(params.map(([f]) => f).filter(f => f !== 'radiusPixels'
       && !(kind === 'sharpen' && f !== 'scalePermille')
       && !(kind === 'crop' && (f === 'aspectWidth' || f === 'aspectHeight'))
-      && !(kind === 'color-fill' && f !== 'opacityPermille'))),
+      && !(kind === 'color-fill' && f !== 'opacityPermille')
+      // A recolour's colour and measured luma say what it paints; only its amount steps.
+      && !(kind === 'recolor' && f !== 'amountPermille'))),
   ]),
 )) as Readonly<Record<OperationKind, readonly string[]>>;
 /**
@@ -407,7 +409,8 @@ const NEUTRAL = Object.freeze(Object.fromEntries(
       ...(kind === K_CL ? { radiusPixels: 8 }
         : kind === 'sharpen' ? { stdDevMilliPixels: 1500, thresholdPermille: 0 }
           : kind === 'crop' ? { aspectWidth: 0, aspectHeight: 0 }
-            : kind === 'color-fill' ? { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 } : {}),
+            : kind === 'color-fill' ? { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 }
+              : kind === 'recolor' ? { redByte: 0, greenByte: 0, blueByte: 0, referenceLumaPermille: 500 } : {}),
     }),
   ]),
 )) as Readonly<Record<OperationKind, Readonly<Record<string, number>>>>;
@@ -471,6 +474,13 @@ export function creativeAssignmentFieldChangesV1(before: PlanSnapshot, after: Pl
       for (const field of ['redByte', 'greenByte', 'blueByte', 'transparentPermille'] as const) {
         if ((from[field] ?? 0) !== (to[field] ?? 0)) {
           changes.push(Object.freeze({ scope: operation.scope, kind: 'color-fill', field, from: from[field] ?? 0, to: to[field] ?? 0 }));
+        }
+      }
+    }
+    if (operation.kind === 'recolor' && (from.amountPermille ?? 0) > 0 && (to.amountPermille ?? 0) > 0 && from.amountPermille === to.amountPermille) {
+      for (const field of ['redByte', 'greenByte', 'blueByte', 'referenceLumaPermille'] as const) {
+        if ((from[field] ?? 0) !== (to[field] ?? 0)) {
+          changes.push(Object.freeze({ scope: operation.scope, kind: 'recolor', field, from: from[field] ?? 0, to: to[field] ?? 0 }));
         }
       }
     }
@@ -727,7 +737,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     && !/\b(?:bright|dark|light|dim|exposure|contrast|flat|pop|punch|vintage|retro|cinematic|filmic|moody|moodier|golden|sunset|winter|pastel|noir|key|soft|softer|natural|matte|fade)\b/iu.test(wordings[0]!);
   const changes = keepColourFocus
     ? rawChanges.filter(c => !(c.kind === 'brightness-contrast' && c.from === 0 && c.to <= 0))
-    : rawChanges.filter(c => kind === 'undo' || c.kind !== 'color-fill' || c.field === 'opacityPermille');
+    : rawChanges.filter(c => kind === 'undo'
+      || (c.kind !== 'color-fill' || c.field === 'opacityPermille') && (c.kind !== 'recolor' || c.field === 'amountPermille'));
   const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
     operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.program, change.scope) }, scope: change.scope,
     support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
