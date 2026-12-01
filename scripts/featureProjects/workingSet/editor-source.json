@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eacda2cd86a7033edf28095e2b8be392120ceb4f",
-  "editorRevision": "eacda2cd86a7033edf28095e2b8be392120ceb4f",
+  "qualifiedBase": "53b5eefff3a1ac1a79e9c6ca779b80b172d68e03",
+  "editorRevision": "53b5eefff3a1ac1a79e9c6ca779b80b172d68e03",
   "files": [
     {
       "path": "index.html",
@@ -2831,8 +2831,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
-      "sha256": "88b664b5834cae02b11f33066b3172cbbe9ae6a363403b13513ca5f7a5ca4dfb",
-      "bytes": 25138
+      "sha256": "a20126c919df4f3f14f3d48086c02e2addbcae5ac5700feb8511f6b3ef83d909",
+      "bytes": 26966
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgress.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "3cfd861f3cda1516aa5675c3bd895038104fe6519181ba2f7e7767ca237a64e2",
-      "bytes": 154982
+      "sha256": "40b8954263b12b8416c2f58b3abf68576697475a3c6637d0338f1874ec235395",
+      "bytes": 155181
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -5476,8 +5476,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "260e9c9c82cc978aa2d59352ae99cff046359bf3e20fe236b235a946a6d97f36",
-      "bytes": 5694
+      "sha256": "8d930d1e4947b977fb49f922bb96ef6dd398eacbb0c0f3962d373ece3e640fb5",
+      "bytes": 5782
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
@@ -5511,8 +5511,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "33211e76b484d2234b713dbb65a3b20ea66dc42711828df32e018de2a56975f3",
-      "bytes": 23625
+      "sha256": "405465ea6527122c374cdff3875ec024d1b501bd3a3ac14ebd44f0619fbdacb4",
+      "bytes": 23791
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5871,8 +5871,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/neutralOverlayGrounding.ts",
-      "sha256": "64ec7781349e0257224fdc20ef57c4296e66c72ae9f7ee3112e4971760fc33e7",
-      "bytes": 6421
+      "sha256": "3f6e17ec27fb7fc755f28ea97c8e1f453a6725f488fbfc684fbe93e56e85b5e8",
+      "bytes": 11707
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
@@ -6201,8 +6201,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "41cc1df1051a6d5a1d2b1ccb08e8bf95a22eaaab8555f92833d3719e1d149d5e",
-      "bytes": 141849
+      "sha256": "b3f65e3f0c566354f350c99a2f3569a2461877632f4d626ec62baed801c08d01",
+      "bytes": 144336
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
@@ -6211,8 +6211,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "sha256": "d9fbae63d2916927e183d210621db31c9da5ee8322508fd755891375b714f6d9",
-      "bytes": 15066
+      "sha256": "50d06b14c2862f03764140f6ea8c85b7b3e8a4a8a9cc373daa492aae92a91aac",
+      "bytes": 15103
     },
     {
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
@@ -6241,8 +6241,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "6b583df85a1a36883217618578be4631240ec1b4c938a1444706666b1d84bb77",
-      "bytes": 33630
+      "sha256": "1e8dfe36dcf592ee466d86720ee8bb7889164529d30dace609be32a36bcbe328",
+      "bytes": 33727
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
@@ -10156,8 +10156,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "411f676665899f017fa4157adeb151e37ba672fb767cb58eb9db6afe35d48d58",
-      "bytes": 373131
+      "sha256": "62de80ef4fbcca1f41a06a94bb49ae23c446deb28bd73704095936986120883f",
+      "bytes": 372959
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -10221,8 +10221,8 @@
     },
     {
       "path": "src/state/slices/channelsSlice.ts",
-      "sha256": "cff82d167544af1e5bacb5461ebf84faeae1dfc917433edd11e4d66ab6fab838",
-      "bytes": 4828
+      "sha256": "088d1592caeb0ea11b5b14a97c4404b625def18cfc896ddb28d3a89bc2972da7",
+      "bytes": 4889
     },
     {
       "path": "src/state/slices/colorSamplerSlice.ts",

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { createBlankDocument } from '@/model/Document';
+import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { createHistoryState, type Command } from '@/state/history';
 
@@ -34,6 +35,7 @@ function documentTab(id: string): DocumentTabSession {
     selectedEffectId: null,
     activeEditTarget: null,
     quickMaskActive: false,
+    channelTarget: ALL_CHANNELS_TARGETED,
     lastPickedColor: null,
     lastPickedColorContext: null,
     compareEffectsEnabled: false,
