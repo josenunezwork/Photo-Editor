@@ -265,3 +265,14 @@ The existing bundled call can outlive the 300-second competition deadline.
 After it returns, the timeout recovery records the refusal and the batch
 moves on. These are operational refusals under the measured load and carry
 no claim about the missing draft's visual quality.
+
+The ordinary pass completed all 275 rows across partitions of 92, 92 and
+91. It produced 266 drafts and nine deadline refusals. The winning
+routes were measured removal (49), same-photo donor (96), and ring fill
+(121). The observed packing maximum was 30,830 characters, leaving 1,938.
+These are draft outcomes. The per-photo validator still determines which
+drafts can be published or need a cohort fallback.
+
+`npm run typecheck` and `npm run typecheck:scripts` passed. The lane branch
+contains no new merges from main and its tracked `src` and `scripts` files
+contain no merge-conflict markers.
