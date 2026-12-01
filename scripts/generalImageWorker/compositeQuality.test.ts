@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { blendCompositeRepairNearPeople, compositeContactSubject, compositeQualitySummary, inspectCompositeQuality, requestsAddedContactShadow } from './compositeQuality';
+import {
+  blendCompositeRepairNearPeople,
+  COMPOSITE_COLOR_CAST_DELTA_E00_THRESHOLD,
+  COMPOSITE_HARD_SHADOW_SHARPNESS_THRESHOLD,
+  compositeContactSubject,
+  compositeQualitySummary,
+  inspectCompositeQuality,
+  inspectCompositeQualityWithMetrics,
+  requestsAddedContactShadow,
+} from './compositeQuality';
 
 const width = 220, height = 180;
 const base = (x: number) => 130 - Math.floor(x / 9);
@@ -125,5 +134,104 @@ describe('composite inspection', () => {
       if (!mask[p + 3] || person[i]) expect(output[p]).toBe(frame.candidate[p]);
     }
     expect(output[(177 * width + 180) * 4]).toBe(111);
+  });
+
+  it('flags hard dark shadow edges with k_dark_sharpness >= 8.0 while passing soft linear-light shadows', () => {
+    const { frame, subject, person } = scene();
+    const softCheck = inspectCompositeQualityWithMetrics(frame, subject, [person], { expectAddedContactShadow: true });
+    expect(softCheck.findings).toEqual([]);
+    expect(softCheck.metrics.reached).toBe(1);
+    expect(softCheck.metrics.kDarkSharpness).toBeLessThan(COMPOSITE_HARD_SHADOW_SHARPNESS_THRESHOLD);
+
+    // Paint a hard 3 px black outline along the floor below the subject base.
+    for (let x = 25; x < 150; x++) {
+      for (let d = 1; d <= 3; d++) {
+        const y = base(x) + d;
+        frame.candidate.set([18, 18, 18, 193], (y * width + x) * 4);
+      }
+      for (let d = 4; d <= 20 && base(x) + d < height; d++) {
+        const p = ((base(x) + d) * width + x) * 4;
+        frame.candidate.set(frame.source.subarray(p, p + 4), p);
+      }
+    }
+    const hardCheck = inspectCompositeQualityWithMetrics(frame, subject, [person], { expectAddedContactShadow: true });
+    expect(hardCheck.metrics.kDarkSharpness).toBeGreaterThanOrEqual(COMPOSITE_HARD_SHADOW_SHARPNESS_THRESHOLD);
+    expect(hardCheck.findings).toContainEqual(expect.objectContaining({ kind: 'shadow-edge' }));
+    expect(hardCheck.metrics.triggered).toBeGreaterThan(0);
+  });
+
+  it('flags floor shadow colour casts exceeding 4.5 ΔE00 while accepting subtle natural ambient tints', () => {
+    const { frame, subject, person } = scene();
+    // Apply a subtle natural cool ambient tint (< 2.0 ΔE00) in the floor shadow.
+    for (let x = 20; x < 158; x++) {
+      for (let d = 1; d <= 16 && base(x) + d < height; d++) {
+        const p = ((base(x) + d) * width + x) * 4;
+        const v = frame.candidate[p]!;
+        frame.candidate.set([Math.max(0, v - 1), v, Math.min(255, v + 2), 193], p);
+      }
+    }
+    const natural = inspectCompositeQualityWithMetrics(frame, subject, [person], { expectAddedContactShadow: true });
+    expect(natural.metrics.shadowColorCastDeltaE00).toBeLessThan(COMPOSITE_COLOR_CAST_DELTA_E00_THRESHOLD);
+    expect(natural.findings.some(item => item.kind === 'color-cast')).toBe(false);
+
+    // Inject an unnatural strong green colour cast (> 4.5 ΔE00) into the shadow band.
+    for (let x = 20; x < 158; x++) {
+      for (let d = 1; d <= 16 && base(x) + d < height; d++) {
+        const p = ((base(x) + d) * width + x) * 4;
+        const v = frame.candidate[p]!;
+        frame.candidate.set([Math.max(0, v - 22), Math.min(255, v + 18), Math.max(0, v - 22), 193], p);
+      }
+    }
+    const cast = inspectCompositeQualityWithMetrics(frame, subject, [person], { expectAddedContactShadow: true });
+    expect(cast.metrics.shadowColorCastDeltaE00).toBeGreaterThan(COMPOSITE_COLOR_CAST_DELTA_E00_THRESHOLD);
+    expect(cast.findings).toContainEqual(expect.objectContaining({ kind: 'color-cast' }));
+  });
+
+  it('accepts subtle photographed contact creases on clipped pure-white sweeps while still catching unshadowed pastes', () => {
+    const subject = new Uint8Array(width * height);
+    const source = new Uint8Array(width * height * 4).fill(255);
+    const candidate = new Uint8Array(source.length).fill(255);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const p = y * width + x;
+      if (x >= 30 && x < 180 && y >= 25 && y <= 125) {
+        subject[p] = 255;
+        source.set([70, 75, 85, 255], p * 4);
+        candidate.set([70, 75, 85, 255], p * 4);
+      }
+    }
+    // Unshadowed paste on clipped white must be caught.
+    const unshadowed = inspectCompositeQualityWithMetrics({ width, height, source, candidate }, subject, [], { expectAddedContactShadow: true });
+    expect(unshadowed.findings).toContainEqual(expect.objectContaining({
+      kind: 'base-seam', reason: 'no visible added contact shadow on the floor below the subject',
+    }));
+
+    // Subtle 2-3 sRGB photographed contact crease below the base on a clipped white sweep must pass.
+    for (let x = 35; x < 175; x++) {
+      for (let d = 1; d <= 3; d++) {
+        const v = 255 - (4 - d);
+        candidate.set([v, v, v, 255], ((125 + d) * width + x) * 4);
+      }
+    }
+    const subtleReal = inspectCompositeQualityWithMetrics({ width, height, source, candidate }, subject, [], { expectAddedContactShadow: true });
+    expect(subtleReal.findings).toEqual([]);
+    expect(subtleReal.metrics.reached).toBe(1);
+    expect(unshadowed.metrics.triggered).toBeGreaterThan(0);
+  });
+
+  it('accepts a naturally side-lit directional shadow tapering off one side of the base', () => {
+    const { frame, subject, person } = scene();
+    for (let x = 20; x < 158; x++) {
+      // Smooth directional shadow strong on the right and tapering cleanly to 0 on the lit left side.
+      const weight = Math.max(0, Math.min(1, (x - 45) / 55));
+      for (let y = base(x) + 1; y < height; y++) {
+        const p = y * width + x;
+        if (person[p]) continue;
+        const d = y - base(x);
+        const v = Math.round(170 - 34 * weight * Math.exp(-d / 11));
+        frame.candidate.set([v, v, v, 193], p * 4);
+      }
+    }
+    const findings = inspectCompositeQuality(frame, subject, [person], { expectAddedContactShadow: true });
+    expect(findings).toEqual([]);
   });
 });

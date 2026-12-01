@@ -146,4 +146,80 @@ describe('screenedPoissonBlend', () => {
     expect(() => screenedPoissonBlend({ ...draft, width: -4 }, mask)).toThrow(RangeError);
     expect(() => screenedPoissonBlend(draft, mask, { sigmaFlat: Number.NaN })).toThrow(RangeError);
   });
+
+  it('pins a reliable boundary more tightly and leaves a protected dark obstacle alone', () => {
+    const { draft, mask } = fixture(63, 61, (x, y) => {
+      if (x === 5 && y >= 12 && y < 48) return gray(24);
+      if (x >= 25 && x <= 29) return gray(33);
+      return gray(x < 6 ? 184 : 124);
+    }, x => x >= 6);
+    const original = screenedPoissonBlend(draft, mask);
+    const stronger = screenedPoissonBlend(draft, mask, undefined, { kind: 'strong-boundary' });
+    expect(read(stronger.raster, 6, 4)).toBeGreaterThan(read(original.raster, 6, 4));
+    expect(read(stronger.raster, 6, 28) - read(original.raster, 6, 28)).toBeLessThanOrEqual(1);
+    expect(read(stronger.raster, 27, 28)).toBe(33);
+    expect(maxCollateral(draft, stronger.raster, mask)).toBe(0);
+    expect(stronger.drivenSamples).toBeGreaterThan(0);
+    expect(stronger.stoppedBoundarySamples).toBeGreaterThan(0);
+    console.info('strong-boundary contour', {
+      reached: stronger.boundarySamples, triggered: stronger.drivenSamples,
+      adversarialRejected: stronger.stoppedBoundarySamples,
+    });
+  });
+
+  it('extends a coherent additive correction across a connected repair interior', () => {
+    const supported = (x: number, y: number) => x >= 8 && x < 73 && y >= 7 && y < 54;
+    const { draft, mask } = fixture(83, 65, (x, y) => {
+      if (x >= 36 && x <= 39 && y >= 25 && y <= 34) return gray(30);
+      if (x === 35 && y === 29) return [121, 121, 121, 63];
+      return gray(supported(x, y) ? 121 : 144);
+    }, (x, y) => supported(x, y) && !(x === 34 && y === 29));
+    const original = screenedPoissonBlend(draft, mask);
+    const broad = screenedPoissonBlend(draft, mask, undefined, { kind: 'contour-colour' });
+    expect(read(original.raster, 48, 30)).toBeLessThan(139);
+    expect(read(broad.raster, 48, 30)).toBe(144);
+    expect(read(broad.raster, 37, 29)).toBe(30);
+    expect(read(broad.raster, 35, 29)).toBe(121);
+    expect(maxCollateral(draft, broad.raster, mask)).toBe(0);
+    expect(broad.contourInliers).toBeGreaterThan(0);
+  });
+
+  it('estimates layer gain from a feather without changing the underlying pixels', () => {
+    const supported = (x: number, y: number) => x >= 5 && x < 52 && y >= 5 && y < 41;
+    const alpha = (x: number, y: number) => {
+      if (!supported(x, y)) return 0;
+      return Math.min(x - 5, 51 - x, y - 5, 40 - y) === 0 ? 64 : 255;
+    };
+    const target = 110;
+    const transformed = 153;
+    const { draft: foreground } = fixture(57, 47, (x, y) => [transformed, transformed, transformed, alpha(x, y)], supported);
+    const { draft, mask } = fixture(57, 47, (x, y) => {
+      const cover = alpha(x, y) / 255;
+      const value = cover * srgbToLinearChannel(transformed / 255) + (1 - cover) * srgbToLinearChannel(target / 255);
+      return gray(Math.round(255 * linearToSrgbChannel(value)));
+    }, (x, y) => supported(x, y) && !(x === 30 && y === 29));
+    const broad = screenedPoissonBlend(draft, mask, undefined, { kind: 'contour-colour', foreground });
+    expect(read(broad.raster, 25, 26)).toBe(target);
+    expect(read(broad.raster, 5, 20)).toBe(target);
+    expect(read(broad.raster, 30, 29)).toBe(transformed);
+    expect(maxCollateral(draft, broad.raster, mask)).toBe(0);
+    expect(broad.contourInliers).toBeGreaterThan(0);
+  });
+
+  it('rejects contour colour when a real edge or clean surface supplied the samples', () => {
+    const edge = fixture(65, 55, x => gray(x < 7 ? 150 : 120), x => x >= 7);
+    const kind = { kind: 'contour-colour' } as const;
+    const oneSide = screenedPoissonBlend(edge.draft, edge.mask, undefined, kind);
+    expect(oneSide.contourInliers).toBeGreaterThan(0);
+    expect(oneSide.raster.data).toEqual(screenedPoissonBlend(edge.draft, edge.mask).raster.data);
+    const clean = fixture(65, 55, () => gray(145), (x, y) => x >= 7 && x <= 54 && y >= 7 && y <= 43);
+    const sham = screenedPoissonBlend(clean.draft, clean.mask, undefined, kind);
+    expect(sham.contourSamples).toBeGreaterThan(0);
+    expect(sham.contourInliers).toBe(0);
+    expect(sham.raster).toBe(clean.draft);
+    console.info('contour-colour corroboration', {
+      reached: oneSide.contourSamples! + sham.contourSamples!, triggered: oneSide.contourInliers,
+      adversarialRejected: sham.contourRejected,
+    });
+  });
 });

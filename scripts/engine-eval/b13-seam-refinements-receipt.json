@@ -1,0 +1,144 @@
+{
+  "verdict": "blocked",
+  "solverCommit": "9d46aa3b3637c90fc4bbc89ef4790da4af432503",
+  "baseCommit": "e4db3b194208f774a7fa99b8b81efe2ea7d16aaf",
+  "spendUsd": 0,
+  "inputs": {
+    "insertionManifestSha256": "1d2a1c014502bce50a9ae45c95e26a04ca4b3378bfd032bf569d2560db5e661d",
+    "damageManifestSha256": "fc06e83e28209689c9a9ba8be4a71370b1ca5490efe03f34836c6563d646dfc9",
+    "fullLocalReceiptSha256": "59ea36db5d7fdd8032b91f126943a3535a530c5e82e56068985e4fd6f7d9c7c7",
+    "scoredCases": 88,
+    "changedCleanShams": 0
+  },
+  "metricColumns": {
+    "boundary": [
+      "reached",
+      "driven",
+      "stopped"
+    ],
+    "contour": [
+      "reached",
+      "inliers",
+      "rejected",
+      "casesApplied"
+    ],
+    "smoothSeamP95": [
+      "draftBypass",
+      "solver"
+    ],
+    "biasMae": [
+      "draftBypass",
+      "solver"
+    ]
+  },
+  "developmentGroups": [
+    {"mode": "b13", "family": "layer-paste-harmonize", "split": "fit", "regime": "vendor", "cases": 10, "changed": 3, "boundary": [5632, 750, 4017], "contour": [0, 0, 0, 0], "smoothSeamP95": [19.9358, 14], "biasMae": [50.5191, 50.4458], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "layer-paste-harmonize", "split": "fit", "regime": "native", "cases": 10, "changed": 3, "boundary": [5836, 547, 3990], "contour": [0, 0, 0, 0], "smoothSeamP95": [10.5732, 8.282], "biasMae": [25.8501, 25.8255], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "layer-paste-harmonize", "split": "test", "regime": "vendor", "cases": 10, "changed": 7, "boundary": [5792, 1416, 2981], "contour": [0, 0, 0, 0], "smoothSeamP95": [16.357, 12.4974], "biasMae": [52.5316, 52.413], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "layer-paste-harmonize", "split": "test", "regime": "native", "cases": 10, "changed": 2, "boundary": [5780, 451, 3265], "contour": [0, 0, 0, 0], "smoothSeamP95": [13.0746, 9.7192], "biasMae": [32.0218, 31.9955], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "silhouette-notch-and-seam-step", "split": "fit", "regime": "vendor", "cases": 6, "changed": 5, "boundary": [1200, 678, 522], "contour": [0, 0, 0, 0], "smoothSeamP95": [15.6562, 13.6562], "biasMae": [12.1977, 8.9364], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "silhouette-notch-and-seam-step", "split": "fit", "regime": "native", "cases": 6, "changed": 6, "boundary": [1200, 1038, 161], "contour": [0, 0, 0, 0], "smoothSeamP95": [16.9924, 5.7874], "biasMae": [12.2313, 6.7619], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "silhouette-notch-and-seam-step", "split": "test", "regime": "vendor", "cases": 6, "changed": 5, "boundary": [1200, 711, 457], "contour": [0, 0, 0, 0], "smoothSeamP95": [25.3164, 15], "biasMae": [14.7071, 10.7618], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "silhouette-notch-and-seam-step", "split": "test", "regime": "native", "cases": 6, "changed": 6, "boundary": [1200, 1044, 156], "contour": [0, 0, 0, 0], "smoothSeamP95": [15.7874, 4.0722], "biasMae": [11.8217, 6.299], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "clean-sham", "split": "fit", "regime": "vendor", "cases": 6, "changed": 0, "boundary": [3540, 0, 1946], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "clean-sham", "split": "fit", "regime": "native", "cases": 6, "changed": 0, "boundary": [3540, 0, 1456], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "clean-sham", "split": "test", "regime": "vendor", "cases": 6, "changed": 0, "boundary": [3540, 0, 1096], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "b13", "family": "clean-sham", "split": "test", "regime": "native", "cases": 6, "changed": 0, "boundary": [3540, 0, 961], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "layer-paste-harmonize", "split": "fit", "regime": "vendor", "cases": 10, "changed": 3, "boundary": [5632, 750, 4017], "contour": [0, 0, 0, 0], "smoothSeamP95": [19.9358, 14.0], "biasMae": [50.5191, 50.4333], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "layer-paste-harmonize", "split": "fit", "regime": "native", "cases": 10, "changed": 3, "boundary": [5836, 547, 3990], "contour": [0, 0, 0, 0], "smoothSeamP95": [10.5732, 8.2768], "biasMae": [25.8501, 25.8199], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "layer-paste-harmonize", "split": "test", "regime": "vendor", "cases": 10, "changed": 7, "boundary": [5792, 1416, 2981], "contour": [0, 0, 0, 0], "smoothSeamP95": [16.357, 12.4212], "biasMae": [52.5316, 52.3884], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "layer-paste-harmonize", "split": "test", "regime": "native", "cases": 10, "changed": 2, "boundary": [5780, 451, 3265], "contour": [0, 0, 0, 0], "smoothSeamP95": [13.0746, 9.6522], "biasMae": [32.0218, 31.9905], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "silhouette-notch-and-seam-step", "split": "fit", "regime": "vendor", "cases": 6, "changed": 5, "boundary": [1200, 678, 522], "contour": [0, 0, 0, 0], "smoothSeamP95": [15.6562, 13], "biasMae": [12.1977, 8.9866], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "silhouette-notch-and-seam-step", "split": "fit", "regime": "native", "cases": 6, "changed": 6, "boundary": [1200, 1038, 161], "contour": [0, 0, 0, 0], "smoothSeamP95": [16.9924, 3.2126], "biasMae": [12.2313, 6.934], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "silhouette-notch-and-seam-step", "split": "test", "regime": "vendor", "cases": 6, "changed": 5, "boundary": [1200, 711, 457], "contour": [0, 0, 0, 0], "smoothSeamP95": [25.3164, 14.0722], "biasMae": [14.7071, 10.7663], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "silhouette-notch-and-seam-step", "split": "test", "regime": "native", "cases": 6, "changed": 6, "boundary": [1200, 1044, 156], "contour": [0, 0, 0, 0], "smoothSeamP95": [15.7874, 3.1484], "biasMae": [11.8217, 6.6691], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "clean-sham", "split": "fit", "regime": "vendor", "cases": 6, "changed": 0, "boundary": [3540, 0, 1946], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "clean-sham", "split": "fit", "regime": "native", "cases": 6, "changed": 0, "boundary": [3540, 0, 1456], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "clean-sham", "split": "test", "regime": "vendor", "cases": 6, "changed": 0, "boundary": [3540, 0, 1096], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "strong-boundary", "family": "clean-sham", "split": "test", "regime": "native", "cases": 6, "changed": 0, "boundary": [3540, 0, 961], "contour": [0, 0, 0, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "layer-paste-harmonize", "split": "fit", "regime": "vendor", "cases": 10, "changed": 6, "boundary": [5632, 750, 4017], "contour": [918, 643, 275, 6], "smoothSeamP95": [19.9358, 12.7794], "biasMae": [50.5191, 24.3881], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "layer-paste-harmonize", "split": "fit", "regime": "native", "cases": 10, "changed": 5, "boundary": [5836, 547, 3990], "contour": [1264, 724, 540, 4], "smoothSeamP95": [10.5732, 5.349], "biasMae": [25.8501, 14.3869], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "layer-paste-harmonize", "split": "test", "regime": "vendor", "cases": 10, "changed": 10, "boundary": [5792, 1416, 2981], "contour": [1687, 1149, 538, 9], "smoothSeamP95": [16.357, 12.1388], "biasMae": [52.5316, 18.8982], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "layer-paste-harmonize", "split": "test", "regime": "native", "cases": 10, "changed": 6, "boundary": [5780, 451, 3265], "contour": [1679, 859, 820, 6], "smoothSeamP95": [13.0746, 4.4212], "biasMae": [32.0218, 13.9303], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "silhouette-notch-and-seam-step", "split": "fit", "regime": "vendor", "cases": 6, "changed": 5, "boundary": [1200, 678, 522], "contour": [678, 617, 61, 5], "smoothSeamP95": [15.6562, 11.0722], "biasMae": [12.1977, 2.9409], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "silhouette-notch-and-seam-step", "split": "fit", "regime": "native", "cases": 6, "changed": 6, "boundary": [1200, 1038, 161], "contour": [1039, 1011, 28, 6], "smoothSeamP95": [16.9924, 0.7152], "biasMae": [12.2313, 0.3791], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "silhouette-notch-and-seam-step", "split": "test", "regime": "vendor", "cases": 6, "changed": 5, "boundary": [1200, 711, 457], "contour": [743, 683, 60, 5], "smoothSeamP95": [25.3164, 19.651], "biasMae": [14.7071, 6.534], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "silhouette-notch-and-seam-step", "split": "test", "regime": "native", "cases": 6, "changed": 6, "boundary": [1200, 1044, 156], "contour": [1044, 987, 57, 6], "smoothSeamP95": [15.7874, 0.7152], "biasMae": [11.8217, 0.7566], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "clean-sham", "split": "fit", "regime": "vendor", "cases": 6, "changed": 0, "boundary": [3540, 0, 1946], "contour": [1594, 0, 1594, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "clean-sham", "split": "fit", "regime": "native", "cases": 6, "changed": 0, "boundary": [3540, 0, 1456], "contour": [2084, 0, 2084, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "clean-sham", "split": "test", "regime": "vendor", "cases": 6, "changed": 0, "boundary": [3540, 0, 1096], "contour": [2444, 0, 2444, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0},
+    {"mode": "contour-colour", "family": "clean-sham", "split": "test", "regime": "native", "cases": 6, "changed": 0, "boundary": [3540, 0, 961], "contour": [2579, 0, 2579, 0], "smoothSeamP95": [0, 0], "biasMae": [0, 0], "maxOutside": 0, "maxAlpha": 0}
+  ],
+  "hardwareFixture": {
+    "b13": {
+      "haloP95": 6,
+      "boundarySamples": 39,
+      "corroboratedSamples": 13,
+      "drivenSamples": 13,
+      "stoppedBoundarySamples": 26,
+      "stoppedInteriorEdges": 78
+    },
+    "strong-boundary": {
+      "haloP95": 6,
+      "boundarySamples": 39,
+      "corroboratedSamples": 13,
+      "drivenSamples": 13,
+      "stoppedBoundarySamples": 26,
+      "stoppedInteriorEdges": 78
+    },
+    "contour-colour": {
+      "haloP95": 6,
+      "boundarySamples": 39,
+      "corroboratedSamples": 13,
+      "drivenSamples": 13,
+      "stoppedBoundarySamples": 26,
+      "stoppedInteriorEdges": 78,
+      "contourSamples": 13,
+      "contourInliers": 13,
+      "contourRejected": 0,
+      "contourApplied": false
+    }
+  },
+  "dense512InterleavedMs": {
+    "b13": {
+      "p50": 33.2022,
+      "p95": 33.8847,
+      "max": 34.8009
+    },
+    "strong-boundary": {
+      "p50": 33.0957,
+      "p95": 34.8118,
+      "max": 35.7975
+    },
+    "contour-repair": {
+      "p50": 25.6218,
+      "p95": 27.0172,
+      "max": 27.0189
+    },
+    "contour-paste": {
+      "p50": 28.2696,
+      "p95": 29.6709,
+      "max": 29.8722
+    }
+  },
+  "dense512ContendedP95Ms": {
+    "b13": 71.4827,
+    "strong-boundary": 55.7903,
+    "contour-colour": 38.5806
+  },
+  "identity": {
+    "archivedMainSolverMatchesDefault": 88,
+    "rejectedRefinementsMatchArchivedMainSolver": 90,
+    "unexpectedDifferences": 0,
+    "fastLandingGuard": "Skipped because the stock guard reads original photos outside the two permitted bank runners.",
+    "solverRuntimeCallers": 0
+  },
+  "verification": {
+    "vitestFiles": 3,
+    "vitestTestsPassed": 21,
+    "pythonBankTestsPassed": 10,
+    "packingTestsPassed": 11,
+    "packingTestsFiltered": 14,
+    "nativePhotoCropsInspected": 6
+  }
+}

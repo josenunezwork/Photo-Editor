@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6b7b545a35c8be206b96c82a93febe4c224dbbe5",
-  "editorRevision": "6b7b545a35c8be206b96c82a93febe4c224dbbe5",
+  "qualifiedBase": "1d1add7e2b80a96301b049ab7eda470b395d968d",
+  "editorRevision": "1d1add7e2b80a96301b049ab7eda470b395d968d",
   "files": [
     {
       "path": "index.html",
@@ -1441,8 +1441,8 @@
     },
     {
       "path": "scripts/generalImageWorker/contactShadow.py",
-      "sha256": "f99abfaceb1dea1db51af2e10a0949c8aaa86ed7526c449d70aa26c0ca2ee254",
-      "bytes": 41397
+      "sha256": "27044130af56bafac4a493cd93538e3865b82c1719cf11ab0cea91e774ba4be1",
+      "bytes": 47711
     },
     {
       "path": "scripts/generalImageWorker/contactShadow_test.py",
@@ -1456,8 +1456,8 @@
     },
     {
       "path": "scripts/generalImageWorker/defringeSubjectEdges.py",
-      "sha256": "f800d88be44287c03b25ab0f20867333a95aa03246b845a655dfced6009bd28d",
-      "bytes": 38873
+      "sha256": "24fd89c35e5fcfa6af199e62397cef1ee383f26c2a2e6c3c34379ac0134a2a81",
+      "bytes": 53753
     },
     {
       "path": "scripts/generalImageWorker/defringeSubjectEdges_test.py",
@@ -1551,8 +1551,8 @@
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
-      "sha256": "6b9476a3aa88f446995d1af951808518df0b91a89eb4357cd6bfc933857d9dca",
-      "bytes": 23259
+      "sha256": "63950c90febfaeee448f1d5150d8f542082a161b7f4e6665b310c66eacfa6fec",
+      "bytes": 37077
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject_test.py",
@@ -5601,8 +5601,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "6bcc1a180b91ed43f1f550f5ac17cd780959606974c91f37e67539d032e4b9c4",
-      "bytes": 26955
+      "sha256": "1e01989bbec1abe96164442280186c691744f8f1e0b5c25ce1a20ae934f7d573",
+      "bytes": 49037
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -5881,8 +5881,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/neutralOverlayGrounding.ts",
-      "sha256": "3f6e17ec27fb7fc755f28ea97c8e1f453a6725f488fbfc684fbe93e56e85b5e8",
-      "bytes": 11707
+      "sha256": "7d1457f8ba3f2afd386f1d2159e61591eb69410ae5a6c9140fb19665c579572a",
+      "bytes": 39720
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
@@ -5956,8 +5956,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/overlayStrokeFootprint.ts",
-      "sha256": "2f60cfb9f742b4459903a7d2a312be801d1ecb4b859823aaae2b1ed5e8128041",
-      "bytes": 17976
+      "sha256": "31155c4bb673ba3a6b3afef6dd61f752de3cd3637b80d95568e5ff41af37e175",
+      "bytes": 31679
     },
     {
       "path": "src/lib/automation/generalImage/overlayTextGuard.ts",
@@ -6211,13 +6211,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
-      "sha256": "a3422a9962708cc06a76fb3d98da66fb99e30cad1ae74cf3b5a90da6fb998e9c",
-      "bytes": 47491
+      "sha256": "deaa6a8508a13375c9767b4c044a1ec6678ed07641b3940720e1455e4ee61d95",
+      "bytes": 51247
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "b3f65e3f0c566354f350c99a2f3569a2461877632f4d626ec62baed801c08d01",
-      "bytes": 144336
+      "sha256": "c90e940619d29512769528418f56e3454a69b354838b557010fd787b77e93a3a",
+      "bytes": 147221
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
@@ -6236,8 +6236,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
-      "sha256": "896d919f9dac0caa862b16a558630179cbc5c3ae9fcaa7e743b651fb1ae01cba",
-      "bytes": 14952
+      "sha256": "3c16aa8209e8f33c4844d35852348bc29c8b7501d5a0e547a2787ddf898b3a8a",
+      "bytes": 16551
+    },
+    {
+      "path": "src/lib/automation/generalImage/seamContourColour.ts",
+      "sha256": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019",
+      "bytes": 6914
     },
     {
       "path": "src/lib/automation/generalImage/selectiveCrop.ts",
@@ -6341,8 +6346,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/studioShadowRaster.ts",
-      "sha256": "2a046d338b64b1c3d3bae2bd10bb8c84fd31cfe7a59d951860696fe109667088",
-      "bytes": 11108
+      "sha256": "b47db84db90133c90adace7b0e5255bcd4c3cef8c5859b9656236fc6a48ea5a8",
+      "bytes": 14942
     },
     {
       "path": "src/lib/automation/generalImage/targetColorResolver.ts",

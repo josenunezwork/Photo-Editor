@@ -77,7 +77,33 @@ def _shd_seam_boxes(contours, h, w):
     return out
 
 
-def _shd_matte_field(contact, cols, base, soft, strength, h, w):
+def _shd_two_component_field(contact, seed, base_rows, cols, slab_row_map, cy0, cy1, cx0, cx1, soft, strength, yy, *, matte_footprint=False, bounce_scale=1.0):
+    # Two-component linear-light contact model: tight 0-4 px foot-contact AO plus a
+    # distance-linear proximity penumbra sigma(d) = sigma_0 + k*d (no flat horizontal squash).
+    d_raw = _shd_ndi.distance_transform_edt(~seed).astype(contact.dtype)
+    d_ao = _shd_np.maximum(0.0, d_raw - 0.5)
+    sigma_ao = min(4.0, max(2.2, 0.30 * soft))
+    sigma_0 = max(2.8, 0.65 * soft)
+    sigma_d = sigma_0 + 0.14 * d_ao
+    ao = _shd_np.exp(-0.5 * (d_ao / sigma_ao) ** 2)
+    prox = _shd_np.exp(-0.5 * (d_ao / sigma_d) ** 2) * _shd_np.exp(-0.5 * (d_ao / (1.25 * soft)) ** 2)
+    w_ao = 0.42
+    w_prox = (1.0 - w_ao) * bounce_scale
+    field = (strength * (w_ao * ao + w_prox * prox)).astype(contact.dtype)
+    if matte_footprint:
+        tip_feather = max(2.0, 0.35 * soft)
+        projected_base = _shd_np.interp(_shd_np.arange(cx0, cx1), cols, base_rows).astype(contact.dtype)
+        depth = _shd_np.arange(cy0, cy1, dtype=contact.dtype)[:, None] - projected_base
+        floor_side = _shd_np.clip(1.0 + depth / tip_feather, 0.0, 1.0)
+        field *= floor_side * floor_side * (3.0 - 2.0 * floor_side)
+    else:
+        climb = _shd_np.clip(1.0 - (slab_row_map - yy[cy0:cy1]) / soft, 0.0, 1.0)
+        field *= climb
+    _shd_np.maximum(contact[cy0:cy1, cx0:cx1], field, out=contact[cy0:cy1, cx0:cx1])
+    return (cy0, cy1, cx0, cx1, field)
+
+
+def _shd_matte_field(contact, cols, base, soft, strength, h, w, *, bounce_scale=1.0):
     # The footprint seeds the entire falloff. Seeding from the slab above it
     # can send an extra lobe up either end when the floor mask spills.
     reach = int(_shd_math.ceil(4.5 * soft)) + 2
@@ -87,18 +113,11 @@ def _shd_matte_field(contact, cols, base, soft, strength, h, w):
     x0, x1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
     seed = _shd_np.zeros((y1 - y0, x1 - x0), bool)
     seed[base - y0, cols - x0] = True
-    distance = _shd_ndi.distance_transform_edt(~seed, sampling=(_shd_FLAT, 1.0)).astype(contact.dtype)
-    normalized = distance / soft
-    field = strength * _shd_np.exp(-0.5 * normalized ** 2)
-    projected_base = _shd_np.interp(_shd_np.arange(x0, x1), cols, base).astype(contact.dtype)
-    depth = _shd_np.arange(y0, y1, dtype=contact.dtype)[:, None] - projected_base
-    floor_side = _shd_np.clip(1.0 + depth / tip_feather, 0.0, 1.0)
-    field *= floor_side * floor_side * (3.0 - 2.0 * floor_side)
-    _shd_np.maximum(contact[y0:y1, x0:x1], field, out=contact[y0:y1, x0:x1])
-    return y0, y1, x0, x1, field
+    return _shd_two_component_field(contact, seed, base, cols, None, y0, y1, x0, x1, soft, strength, None,
+                                    matte_footprint=True, bounce_scale=bounce_scale)
 
 
-def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False, matte_footprint=False):
+def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False, matte_footprint=False, bounce_scale=1.0):
     rows = _shd_np.nonzero(body.any(1))[0]
     top, bottom = int(rows[0]), int(rows[-1])
     slab_h = max(3, int(round(_shd_SLAB * height)))
@@ -114,12 +133,18 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
         pwin = None
         base_rows = cbot[_shd_np.searchsorted(pcols, cols)] if per_column else _shd_np.full(cols.size, bottom, _shd_np.int32)
         if strength > 0 and not off_frame and matte_footprint:
-            pwin = _shd_matte_field(contact, cols, base_rows, soft, strength, h, w)
+            pwin = _shd_matte_field(contact, cols, base_rows, soft, strength, h, w, bounce_scale=bounce_scale)
         elif strength > 0 and not off_frame:
             reach = int(_shd_math.ceil(4.5 * soft)) + 2
             cy0, cy1 = max(0, int(_shd_math.floor(slab_top - soft)) - 1), min(h, bottom + reach + 1)
             cx0, cx1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
-            pwin = _shd_ellipse(contact, seed[cy0:cy1, cx0:cx1], slab_top, cy0, cy1, cx0, cx1, soft, strength, yy)
+            if per_column:
+                bseed = _shd_np.zeros((cy1 - cy0, cx1 - cx0), bool)
+                bseed[base_rows - cy0, cols - cx0] = True
+                pwin = _shd_two_component_field(contact, bseed, base_rows, cols, slab_top, cy0, cy1, cx0, cx1,
+                                                soft, strength, yy, bounce_scale=bounce_scale)
+            else:
+                pwin = _shd_ellipse(contact, seed[cy0:cy1, cx0:cx1], slab_top, cy0, cy1, cx0, cx1, soft, strength, yy)
         contour = None if off_frame else (cols, base_rows)
         return cols, off_frame, int(0 if off_frame else cols.size), int(cols.size if off_frame else 0), pwin, contour
 
@@ -144,20 +169,19 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
     gbot = fbot[gcols]
     pwin = None
     if strength > 0 and matte_footprint:
-        pwin = _shd_matte_field(contact, gcols, gbot, soft, strength, h, w)
+        pwin = _shd_matte_field(contact, gcols, gbot, soft, strength, h, w, bounce_scale=bounce_scale)
     elif strength > 0:
         reach = int(_shd_math.ceil(4.5 * soft)) + 2
         cy0, cy1 = max(0, int(_shd_math.floor(int((gbot - slab_h).min()) - soft)) - 1), min(h, int(gbot.max()) + reach + 1)
         cx0, cx1 = max(0, int(gcols[0]) - reach), min(w, int(gcols[-1]) + reach + 1)
         wseed = _shd_np.zeros((cy1 - cy0, cx1 - cx0), bool)
-        for gx, gb in zip(gcols, gbot):
-            s0, s1 = max(cy0, int(gb) - slab_h), min(cy1, int(gb) + 1)
-            wseed[s0 - cy0:s1 - cy0, int(gx) - cx0] = body[s0:s1, int(gx)]
+        wseed[gbot - cy0, gcols - cx0] = True
         xs = _shd_np.arange(cx0, cx1)
         ni = _shd_np.clip(_shd_np.searchsorted(gcols, xs), 0, gcols.size - 1)
         pi = _shd_np.maximum(ni - 1, 0)
         bi = _shd_np.where(_shd_np.abs(xs - gcols[pi]) < _shd_np.abs(xs - gcols[ni]), pi, ni)
-        pwin = _shd_ellipse(contact, wseed, (gbot[bi] - slab_h).astype(_shd_np.float32)[None, :], cy0, cy1, cx0, cx1, soft, strength, yy)
+        pwin = _shd_two_component_field(contact, wseed, gbot, gcols, (gbot[bi] - slab_h).astype(_shd_np.float32)[None, :],
+                                        cy0, cy1, cx0, cx1, soft, strength, yy, bounce_scale=bounce_scale)
     return gcols, False, int(gcols.size), off_n, pwin, (gcols, gbot)
 
 
@@ -200,8 +224,35 @@ def _shd_room_light(img, ground, excluded, references):
     return _shd_math.degrees(_shd_math.atan2(votes[1], -votes[0])) % 360.0
 
 
-def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h, w, contour=None):
-    # One part's sheared silhouette, max-combined into cast.
+def _shd_ambient_tint(img, ground, excluded, lut):
+    # Sample ambient shadow chromaticity C_sh from darker vs lit room floor quantiles
+    # so cast shadows carry room fill tint rather than collapsing toward neutral #000 black.
+    obs = (ground >= 0.5) & ~excluded & (img[..., 3] > 0)
+    count = int(obs.sum())
+    if count < 64:
+        return _shd_np.ones(3, _shd_np.float32), 0.5, 0.0
+    rgb = img[obs, :3]
+    clip_frac = float((rgb.min(axis=-1) >= 253).mean())
+    lin = lut[rgb]
+    luma_w = _shd_np.array([0.2126, 0.7152, 0.0722], _shd_np.float32)
+    y = lin @ luma_w
+    flr_y = float(_shd_np.median(y))
+    y_lo, y_hi = float(_shd_np.percentile(y, 12)), float(_shd_np.percentile(y, 85))
+    if y_hi - y_lo >= 0.025 and (y <= y_lo).sum() >= 16 and (y >= y_hi).sum() >= 16:
+        dark_rgb = _shd_np.median(lin[y <= y_lo], axis=0)
+        lit_rgb = _shd_np.median(lin[y >= y_hi], axis=0)
+        ratio = _shd_np.clip(dark_rgb / _shd_np.maximum(lit_rgb, 1e-4), 0.05, 0.99)
+        att = 1.0 - ratio
+        denom = float(att @ luma_w)
+        if denom > 1e-4:
+            tint = _shd_np.clip(att / denom, 0.75, 1.25).astype(_shd_np.float32)
+            tint /= float(tint @ luma_w)
+            return tint, flr_y, clip_frac
+    return _shd_np.ones(3, _shd_np.float32), flr_y, clip_frac
+
+
+def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h, w, contour=None, *, legacy=False, ground=None):
+    # One part's perspective-sheared ground/wall cast shadow with distance-linear penumbra sigma(d) = sigma_0 + k*d.
     vx, vy = -_shd_math.cos(_shd_math.radians(light)), _shd_math.sin(_shd_math.radians(light))
     ys, xs = _shd_np.nonzero(body)
     if contour is None:
@@ -211,8 +262,23 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
         # Project along the perspective base. A single bottom row can sit entirely off the floor.
         base = _shd_np.interp(xs, *contour).astype(_shd_np.float32)
         t = _shd_np.clip((base - ys) / _shd_np.maximum(base - bottom + height - 1, 1), 0.0, 1.0)
-    tx = _shd_np.rint(xs + t * (length * vx)).astype(_shd_np.int32)
-    ty = _shd_np.rint(base + t * (length * vy)).astype(_shd_np.int32)
+    if legacy:
+        tx = _shd_np.rint(xs + t * (length * vx)).astype(_shd_np.int32)
+        ty = _shd_np.rint(base + t * (length * vy)).astype(_shd_np.int32)
+    else:
+        # Perspective ground foreshortening compresses receding casts while bending rays onto a vertical wall if reached.
+        vy_persp = vy * (0.78 if vy < 0 else 0.95)
+        tx = _shd_np.rint(xs + t * (length * vx)).astype(_shd_np.int32)
+        ty = _shd_np.rint(base + t * (length * vy_persp)).astype(_shd_np.int32)
+        if ground is not None and vy < -0.15:
+            gtop = _shd_np.argmax(ground >= 0.5, axis=0)
+            has_g = (ground >= 0.5).any(axis=0)
+            tx_c = _shd_np.clip(tx, 0, w - 1)
+            wall_y = gtop[tx_c]
+            past_wall = has_g[tx_c] & (ty < wall_y)
+            if past_wall.any():
+                # Climb vertically up the wall plane past the floor-wall crease.
+                ty = _shd_np.where(past_wall, wall_y - _shd_np.rint((wall_y - ty) * 0.65).astype(_shd_np.int32), ty)
     del ys, xs
     keep = (tx >= 0) & (tx < w) & (ty >= 0) & (ty < h)
     tx, ty, t = tx[keep], ty[keep], t[keep]
@@ -221,7 +287,9 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
         return
     # Wide blurs run on a grid reduced by about softness/4 (block means in, linear zoom out).
     f = max(1, int(soft // 4))
-    pad = int(_shd_math.ceil(12.0 * soft)) + 4
+    sigma_0 = max(1.5, 0.50 * soft)
+    sigma_far_px = max(3.0 * soft, sigma_0 + 0.22 * length) if not legacy else 3.0 * soft
+    pad = int(_shd_math.ceil(4.0 * sigma_far_px)) + 4
     cy0, cy1 = max(0, int(ty.min()) - pad), min(h, int(ty.max()) + pad + 1)
     cx0, cx1 = max(0, int(tx.min()) - pad), min(w, int(tx.max()) + pad + 1)
     hr, wr = -(-(cy1 - cy0) // f), -(-(cx1 - cx0) // f)
@@ -245,15 +313,32 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
     del ridx, t
     tmean = _shd_np.where(count > 0, tsum / _shd_np.maximum(count, 1.0), 0.0).astype(_shd_np.float32)
     del count, tsum
-    sigma_far = 3.0 * soft / f
+    sigma_far = sigma_far_px / f
     tt = _shd_np.clip(_shd_ndi.gaussian_filter(tmean * hit_r, sigma_far)
                       / _shd_np.maximum(_shd_ndi.gaussian_filter(hit_r, sigma_far), 1e-6), 0.0, 1.0)
     del tmean, hit_r
-    near = _shd_ndi.gaussian_filter(occ_r, 0.5 * soft / f)
-    far = _shd_ndi.gaussian_filter(occ_r, sigma_far)
-    del occ_r
-    cast_r = (strength * (1.0 - _shd_FADE * tt) * (near * (1.0 - tt) + far * tt)).astype(_shd_np.float32)
-    del near, far, tt
+    if legacy:
+        near = _shd_ndi.gaussian_filter(occ_r, 0.5 * soft / f)
+        far = _shd_ndi.gaussian_filter(occ_r, sigma_far)
+        del occ_r
+        cast_r = (strength * (1.0 - _shd_FADE * tt) * (near * (1.0 - tt) + far * tt)).astype(_shd_np.float32)
+        del near, far, tt
+    else:
+        # 4-band scale-space interpolation evaluating distance-linear penumbra sigma(d) = sigma_0 + k*d.
+        s_lo = sigma_0 / f
+        s_hi = sigma_far
+        sigma_d = _shd_np.clip((sigma_0 + 0.22 * length * tt) / f, s_lo, s_hi)
+        pos = 3.0 * (sigma_d - s_lo) / max(s_hi - s_lo, 1e-6)
+        bands = [_shd_ndi.gaussian_filter(occ_r, s_lo + (s_hi - s_lo) * (k / 3.0)) for k in range(4)]
+        del occ_r
+        idx = _shd_np.clip(_shd_np.floor(pos).astype(_shd_np.int32), 0, 2)
+        frac = (pos - idx).astype(_shd_np.float32)
+        blended = _shd_np.where(idx == 0, bands[0] * (1.0 - frac) + bands[1] * frac,
+                  _shd_np.where(idx == 1, bands[1] * (1.0 - frac) + bands[2] * frac,
+                                bands[2] * (1.0 - frac) + bands[3] * frac))
+        del bands, idx, frac, pos, sigma_d
+        cast_r = (strength * (1.0 - _shd_FADE * tt) * blended).astype(_shd_np.float32)
+        del blended, tt
     if f > 1:
         cast_r = _shd_ndi.zoom(cast_r, f, order=1, mode="nearest", grid_mode=True)
     patch = cast_r[:cy1 - cy0, :cx1 - cx0]
@@ -561,6 +646,22 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
             excluded |= ~allowed
         protected_floor_holes = _shd_fill_floor_holes(ground, excluded, floor_hole_limit)
         del excluded
+    legacy = components == "largest"
+    lut = _shd_linear(_shd_np.arange(256, dtype=_shd_np.float64) / 255.0).astype(_shd_np.float32)
+    ambient_tint = _shd_np.ones(3, _shd_np.float32)
+    flr_y, clip_frac = 0.5, 0.0
+    if not legacy:
+        obs_excl = (cover >= 0.5) | protected | ~visible
+        if allowed is not None:
+            obs_excl |= ~allowed
+        ambient_tint, flr_y, clip_frac = _shd_ambient_tint(img, ground, obs_excl, lut)
+        del obs_excl
+    # High-reflectance bright studio sweeps add indirect bounce fill that softens broad proximity tails
+    # while leaving mid-tone room floors (Y <= 0.70) at full physical occlusion depth.
+    bounce_scale = 1.0
+    if not legacy and ground_mask is not None and flr_y > 0.70:
+        t_hi = min(1.0, (flr_y - 0.70) / 0.16)
+        bounce_scale = 1.0 - 0.48 * t_hi
     yy = _shd_np.arange(h, dtype=_shd_np.float32)[:, None]
     contact = _shd_np.zeros((h, w), _shd_np.float32)
     geometry, subjects, pwins, contours, grounded, off_frames, main = [], [], [], [], 0, 0, None
@@ -582,6 +683,7 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         cols, off_frame, g_n, o_n, pwin, contour = _shd_contact_into(
             contact, body, height, soft, contact_strength, h, w, yy,
             per_column=components == "all" or multi, matte_footprint=room_base and matte is not None,
+            bounce_scale=bounce_scale,
         )
         off_frames += int(off_frame)
         ok = contact_strength > 0 and not off_frame
@@ -614,7 +716,8 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         del lbody, ys, xs, luma, left, right
     cast = _shd_np.zeros((h, w), _shd_np.float32)
     cwins = [
-        _shd_cast_into(cast, body, bottom, height, length, 0.65 * soft if contour is not None else soft, light, strength, h, w, contour)
+        _shd_cast_into(cast, body, bottom, height, length, 0.65 * soft if contour is not None else soft, light, strength, h, w, contour,
+                       legacy=legacy, ground=ground if ground_mask is not None else None)
         if strength > 0 and length > 0 else None
         for body, bottom, height, soft, length, strength, contour in geometry
     ]
@@ -672,7 +775,11 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     else:
         shadow = _shd_np.clip((1.0 - (1.0 - contact) * (1.0 - cast)) * scene, 0.0, 1.0)
     del cwins
-    lut = _shd_linear(_shd_np.arange(256, dtype=_shd_np.float64) / 255.0).astype(_shd_np.float32)
+    if not legacy and ground_mask is not None and clip_frac >= 0.55:
+        # Blown-out pure-white studio sweeps carry overexposure headroom above 1.0 linear:
+        # outer penumbra tails clip back to white while the peak contact crease dips softly below 255.
+        sweep_ev = 1.0 + 0.42 * min(1.0, (clip_frac - 0.55) / 0.25)
+        shadow = _shd_np.clip(1.0 - sweep_ev * (1.0 - shadow), 0.0, 1.0)
     if floor_contacts and contact_strength > 0:
         _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, bridge_gap, min(1.0, 2.0 * contact_strength), lut, broad_base=broad_base)
     patches = []
@@ -688,7 +795,11 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     max_delta = 0
     if hit.any():
         before = img[..., :3][hit]
-        new = _shd_np.minimum(_shd_np.clip(_shd_np.rint(_shd_srgb(lut[before] * (1.0 - shadow[hit])[:, None]) * 255.0), 0, 255).astype(_shd_np.uint8), before)
+        if legacy:
+            factor = (1.0 - shadow[hit])[:, None]
+        else:
+            factor = _shd_np.clip(1.0 - shadow[hit, None] * ambient_tint[None, :], 0.04, 1.0)
+        new = _shd_np.minimum(_shd_np.clip(_shd_np.rint(_shd_srgb(lut[before] * factor) * 255.0), 0, 255).astype(_shd_np.uint8), before)
         result[..., :3][hit] = new
         for ys, xs, linear in patches:
             result[ys, xs, :3] = _shd_np.rint(255.0 * _shd_srgb(linear)).astype(_shd_np.uint8)
