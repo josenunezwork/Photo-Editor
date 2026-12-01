@@ -115,7 +115,6 @@ proof('compares routed extrusion on the real crossings and independent truth ban
         const workerCrop = worker && { ...roi, roi, data: sliceDestinationRoi(worker, roi) };
         const compare = () => runLayerCompetition({
           layer, intent: 'Remove the mark.', baseRaster: before, matte, sharePreviews: false, proposals: proposeLayerCandidates(layer, options),
-          railExtrusion: {},
           runSource(source, ...args) {
             if ('op' in source) {
               if (workerCrop) return workerCrop;
@@ -219,9 +218,7 @@ proof('counts rail visits and measures routed truth on the archived removal bank
           onRouted(value: Raster) { preview = value; },
           result: undefined as RemovalIdentity | undefined,
         };
-        await rehearseCase(item, directory, worker, maskMode, capture, {
-          railExtrusion: enable ? {} : undefined, signal: AbortSignal.timeout(180_000),
-        }, { nativeKeep: false });
+        await rehearseCase(item, directory, worker, maskMode, capture, 180_000, { nativeKeep: false });
         backend.assertHealthy();
         return { preview, result: capture.result };
       };
