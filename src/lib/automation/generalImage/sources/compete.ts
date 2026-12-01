@@ -29,7 +29,8 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
-import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { fillAgreedSurround } from './fillSource';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 export interface CompetitionKindCalibrationEntry {
@@ -116,6 +117,7 @@ export interface RenderedLayerCandidate {
   readonly crop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: CompositedLayerSource['nativeReplay'];
+  readonly preserveCoverage?: true;
   readonly score: CandidateMeasuredScore;
 }
 
@@ -481,6 +483,9 @@ export async function runLayerCompetition(
   const refused: RefusedLayerCandidate[] = [];
   const results = await renderCompetingSources(input);
   if (input.signal?.aborted) return null;
+  const phaseConflict = kind === 'removal' && results.some(result =>
+    'refused' in result && result.refused.sourceKind === 'inpaint:donor'
+    && result.refused.reason === GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
   for (const result of results) {
     if (input.signal?.aborted) return null;
     if ('error' in result) throw result.error;
@@ -488,10 +493,23 @@ export async function runLayerCompetition(
       refused.push(result.refused);
       continue;
     }
-    const { proposal, composited } = result;
-
+    let { proposal, composited } = result;
     const limit = input.writeLimit?.(proposal.source);
-    const raster = limit
+    const boundedFill = phaseConflict && proposal.sourceKind === 'fill:match-ring';
+    if (boundedFill) {
+      const crop = sliceCrop(input.baseRaster, input.matte.roi);
+      const fill = fillAgreedSurround(crop, input.matte.alpha, limit);
+      if (!fill) {
+        refused.push(Object.freeze({ proposal, sourceKind: proposal.sourceKind, reason: 'No flat surround agrees across the mark.' }));
+        continue;
+      }
+      // Keep the sparse coverage for native replay. A fitted edge would extend the fill past those witnesses.
+      proposal = Object.freeze({ ...proposal, detail: 'none' });
+      const matte = { ...input.matte, alpha: fill.alpha, edge: undefined };
+      composited = await renderLayerSource(proposal.source, crop, matte, undefined, () => fill.crop, input.baseRaster, 'none');
+      if (input.signal?.aborted) return null;
+    }
+    const raster = limit && !boundedFill
       ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit)
       : composited.raster;
     const score = scoreLayerCandidate({
@@ -510,6 +528,7 @@ export async function runLayerCompetition(
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,
+      ...(boundedFill ? { preserveCoverage: true as const } : {}),
       score,
     }));
   }

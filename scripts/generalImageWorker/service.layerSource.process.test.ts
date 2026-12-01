@@ -11,12 +11,13 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import {
+  GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
   GENERAL_IMAGE_LAYER_SOURCES_HEADER,
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
@@ -676,6 +677,44 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     }
     expect(nativeChanges).toBeGreaterThan(0);
     expect(outsideChanges).toBe(0);
+  });
+
+  it('carries a packed periodic phase refusal over the existing layer-source response', async () => {
+    const width = 161, height = 111;
+    const data = new Uint8Array(width * height * 4);
+    const mask = new Uint8Array(width * height);
+    const stripe = [156, 149, 138, 67, 63, 69, 138, 150, 153, 155];
+    const columns = [12, 22, -34, 22, -2, 1, 9, -15, 34, -32, -16, -8, 5, -6, -26, -32, -35, -32, -25, 35,
+      -22, 11, 18, -19, -15, -5, -17, 34, -23, 28, 21, 24, -27];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const pixel = y * width + x, segment = Math.floor(x / 5), fraction = (x % 5) / 5;
+        const tone = stripe[y % stripe.length]!
+          + Math.round(columns[segment]! * (1 - fraction) + (columns[segment + 1] ?? columns[segment]!) * fraction);
+        const marked = y >= 22 && y < 89 && x >= 24 && x < 137;
+        const fastener = y >= 16 && y < 22 && x >= 74 && x < 79;
+        mask[pixel] = marked ? 255 : 0;
+        data.set(marked ? [20, 180, 90, 255] : fastener ? [235, 212, 54, 255] : [tone, tone, tone, 255], pixel * 4);
+      }
+    }
+    const runner = createRealPythonRunner();
+    const experiment = vi.spyOn(runner, 'experiment');
+    const { worker } = await startLoopbackWorker({
+      runner,
+      propose: async () => { throw new Error('Donor verification is local.'); },
+    });
+    const source = encodeGeneralImagePixels(width, height, data)!;
+    const reply = await worker.runLayerSource!({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'phase-conflict', kind: 'donor', fullPhoto: source,
+      roi: { x: 0, y: 0, width, height }, alpha8Base64: bytesToBase64(mask), requireVerified: true,
+    }, new AbortController().signal);
+    expect(experiment).toHaveBeenCalledTimes(1);
+    expect(await experiment.mock.results[0]!.value).toMatchObject({
+      kind: 'candidate', pixels: source, report: { measurements: {
+        donorPeriodic: 1, donorPhaseChecked: 1, donorApplied: 0, donorVerified: 0,
+      } },
+    });
+    expect(reply).toEqual({ kind: 'refused', sourceKind: 'inpaint:donor', reason: GENERAL_IMAGE_DONOR_PHASE_REFUSAL });
   });
 
   it.each([false, true])('executes real recolorToTarget.py via /v1/layer-source with reframe=%s and preserves outside pixels exactly', async reframed => {

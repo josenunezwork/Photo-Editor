@@ -383,6 +383,7 @@ export interface LayerRenderCacheEntry {
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly preserveCoverage?: true;
 }
 
 export type RenderTarget = 'preview' | 'native-keep';
