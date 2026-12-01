@@ -64,6 +64,7 @@ import {
   computeRasterDigest,
   createLayerRenderCache,
   executeLayerProgram,
+  independentLayerProgramSuffix,
   LayerSourceRefusedError,
   localRemovalTarget,
   reframeLayerProgramAtlas,
@@ -171,6 +172,8 @@ export interface LayerProgramDraftArrival {
 export interface LayerProgramLocalVariant extends LayerProgramDraftArrival {
   readonly option: string;
 }
+
+export type ReplayLayerProgramLocalVariant = (current: () => boolean) => Promise<LayerProgramLocalVariant | null>;
 
 export type LayerProgramFlowOutcome =
   | Readonly<{
@@ -293,6 +296,7 @@ export interface LayerProgramFlowInput {
   readonly onBestReviewedDraft?: (execution: LayerProgramExecutionResult, restored: boolean) => void;
   readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void | Promise<void>;
   readonly onLocalVariants?: (winner: LayerProgramExecutionResult, variants: readonly LayerProgramLocalVariant[]) => void;
+  readonly onDeferredLocalVariant?: (winner: LayerProgramExecutionResult, replay: ReplayLayerProgramLocalVariant) => void;
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
@@ -1424,13 +1428,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
         return isCompetitionEnabledForKind(kind, input.competitionConfig) || (planVariants !== undefined && planVariants.length > 0);
       };
-      const localAlternatives: Readonly<{
+      type LocalAlternative = Readonly<{
         program: LayerProgram;
         option: string;
         layerId: string;
         cached: Readonly<{ parentDigest: string; layerHash: string; entry: LayerRenderCacheEntry }> | null;
-      }>[] = [];
-      const canRetainLocalVariants = input.onLocalVariants && !groundingDraftReview
+      }>;
+      const localAlternatives: LocalAlternative[] = [];
+      let deferredAlternative: LocalAlternative | undefined;
+      const canRetainLocalVariants = (input.onLocalVariants || input.onDeferredLocalVariant) && !groundingDraftReview
         && ![...activeProgram.pre, ...activeProgram.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source);
       const hasEligiblePreCompete = activeProgram.pre.some(isCompeteEligibleLayer);
       const hasEligiblePostCompete = activeProgram.post.some(isCompeteEligibleLayer);
@@ -1563,9 +1569,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       rejected.has(labelById.get(candidate.proposal.id) ?? '');
                     const passingRunners = competed.candidates
                       .filter(c => c.score.passedHardChecks && !isRejected(c) && c.proposal.id !== competed.winner.proposal.id);
+                    let rankedRunners = passingRunners;
                     if (passingRunners.length > 0) {
                       const rankOrder = competed.rankDecision?.ranking ?? [];
-                      const ranked = [...passingRunners].sort((a, b) => {
+                      rankedRunners = [...passingRunners].sort((a, b) => {
                         const ia = rankOrder.findIndex(label => label === labelById.get(a.proposal.id));
                         const ib = rankOrder.findIndex(label => label === labelById.get(b.proposal.id));
                         if (ia >= 0 && ib >= 0) return ia - ib;
@@ -1573,7 +1580,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         if (ib >= 0) return 1;
                         return b.score.compositeScore - a.score.compositeScore;
                       });
-                      competitionAlternativesByLayer[layer.id] = Object.freeze(ranked.map(c => Object.freeze({
+                      competitionAlternativesByLayer[layer.id] = Object.freeze(rankedRunners.map(c => Object.freeze({
                         candidateId: c.proposal.id,
                         label: c.proposal.label,
                         source: c.proposal.source,
@@ -1634,29 +1641,39 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     }
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
-                    // A runner-up is a whole draft only at the end of the program. Earlier choices would require
-                    // rendering downstream operations again on a different input.
-                    if (canRetainLocalVariants && idx === sectionLayers.length - 1
-                      && (section === 'post' || (!activeProgram.reframe && activeProgram.post.length === 0))) {
+                    const terminal = idx === sectionLayers.length - 1
+                      && (section === 'post' || (!activeProgram.reframe && activeProgram.post.length === 0));
+                    const canDefer = !terminal && !deferredAlternative && input.onDeferredLocalVariant
+                      && independentLayerProgramSuffix(activeProgram, layer.id);
+                    if (canRetainLocalVariants && (terminal && input.onLocalVariants || canDefer)) {
                       const distinct = [competed.winner.raster.data];
-                      for (const runner of passingRunners) {
+                      for (const runner of terminal ? passingRunners : rankedRunners) {
                         const { raster, crop, alpha, nativeReplay, preserveCoverage, proposal } = runner;
+                        if (canDefer && (nativeReplay?.kind === 'recolor' || recolorTargets.has(layer.id))) continue;
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
                         // Named paint must use the runner's stricter write scope before it can be kept.
+                        const runnerLimit = writeLimit(proposal.source);
+                        const runnerMatte = canDefer && nativeReplay?.kind === 'seam' && runnerLimit
+                          ? { ...effectiveMatte, alpha: limitWriteAlpha(effectiveMatte.alpha, runnerLimit) } : effectiveMatte;
                         const cached = nativeReplay?.kind === 'recolor' ? null : {
                           parentDigest: runningDigest,
                           layerHash: computeLayerHash(runnerLayer,
-                            await computeMatteDigest(effectiveMatte, writeLimit(proposal.source)), 'preview', runSource.cacheKey?.(proposal.source)),
+                            await computeMatteDigest(runnerMatte, runnerLimit), 'preview', runSource.cacheKey?.(proposal.source)),
                           entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
                         };
-                        localAlternatives.push({
+                        const alternative = {
                           program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
                           option: proposal.id.slice(layer.id.length + 1),
                           layerId: layer.id,
                           cached,
-                        });
+                        };
+                        if (canDefer) {
+                          deferredAlternative = alternative;
+                          break;
+                        }
+                        localAlternatives.push(alternative);
                       }
                     }
                     onProgram?.(program);
@@ -2069,44 +2086,71 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
             ...(initialMeasuredDoubts.length === 0 && replayChecks ? { replayChecks } : {}),
           }));
-          if (localAlternatives.length > 0 && isLive()) {
-            const variants: LayerProgramLocalVariant[] = [];
-            const distinctDrafts = new Set([execution.outputDigest]);
-            for (const alternative of localAlternatives) {
+          if ((localAlternatives.length > 0 || deferredAlternative) && isLive()) {
+            const winnerExecution = execution;
+            const renderAlternative = async (
+              alternative: LocalAlternative,
+              current: () => boolean,
+              replaySuffix = false,
+            ): Promise<LayerProgramLocalVariant | null> => {
               const { program: variantProgram, option, layerId, cached } = alternative;
+              if (!current() || (replaySuffix && (!cached
+                || winnerExecution.traces.find(trace => trace.layerId === layerId)?.parentDigest !== cached.parentDigest))) return null;
+              // Suffix renders may add entries. Keep them out of the winner's cache.
+              const replayCache = replaySuffix ? createLayerRenderCache() : cache;
+              let usedRunner = false;
               const variantCache: LayerRenderCache = cached ? {
-                ...cache,
-                get: (parent, layer) => parent === cached.parentDigest && layer === cached.layerHash ? cached.entry : cache.get(parent, layer),
+                set: replayCache.set,
+                get(parent, layer) {
+                  if (parent === cached.parentDigest && layer === cached.layerHash) {
+                    usedRunner = true;
+                    return cached.entry;
+                  }
+                  return (replaySuffix ? replayCache.get(parent, layer) : undefined) ?? cache.get(parent, layer);
+                },
               } : cache;
               let variant: LayerProgramExecutionResult;
               try {
                 variant = await executeLayerProgram({
                   program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
                   cacheOnlyRecolorLayerId: cached ? undefined : layerId,
+                  replaySuffixAfter: replaySuffix ? layerId : undefined,
                   goal, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
                   writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
-                  signal, isSteerEpochCurrent,
+                  signal, isSteerEpochCurrent: () => current(),
                 });
               } catch (error) {
-                if (error instanceof SourceUnavailableError) continue;
+                if (error instanceof SourceUnavailableError) return null;
                 throw error;
               }
-              if (!isLive() || variant.aborted) break;
-              if (distinctDrafts.has(variant.outputDigest)) continue;
+              if (!current() || variant.aborted || variant.outputDigest === winnerExecution.outputDigest) return null;
+              if (replaySuffix && (!usedRunner
+                || JSON.stringify(variant.reframeFrame?.transform) !== JSON.stringify(winnerExecution.reframeFrame?.transform))) return null;
               const checks = measureLayerProgramExecution({
                 program: variantProgram, goal, recolorGoal, execution: variant, workingSource, scene, atlas,
                 resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
                 personMask, resolvePersonMask: input.resolvePersonMask,
               }).measured;
               const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
-              if (checks.fastFailed || doubts.some(doubt => doubt.gating)) continue;
-              distinctDrafts.add(variant.outputDigest);
-              variants.push({
+              if (checks.fastFailed || doubts.some(doubt => doubt.gating)) return null;
+              return {
                 program: variantProgram, execution: variant, option, steerEpoch, measuredChecksPassed: true,
                 verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [] }), checks.productFacts),
-              });
+              };
+            };
+            const variants: LayerProgramLocalVariant[] = [];
+            const distinctDrafts = new Set<string>();
+            for (const alternative of localAlternatives) {
+              const variant = await renderAlternative(alternative, isLive);
+              if (!variant || distinctDrafts.has(variant.execution.outputDigest)) continue;
+              distinctDrafts.add(variant.execution.outputDigest);
+              variants.push(variant);
             }
             if (variants.length && isLive()) input.onLocalVariants?.(execution, variants);
+            const runnerUp = deferredAlternative;
+            if (runnerUp && isLive()) {
+              input.onDeferredLocalVariant?.(execution, current => renderAlternative(runnerUp, current, true));
+            }
           }
           if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
             return checkLive(program) ?? Object.freeze({ status: 'stale', program, steerEpoch, modelCalls });
