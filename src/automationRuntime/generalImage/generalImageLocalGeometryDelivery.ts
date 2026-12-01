@@ -56,6 +56,7 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
     const totalPixels = pixels.width * pixels.height;
     const source = ports.input()?.assets.find(asset => asset.role === 'source') ?? null;
     const measuredDelta = source && sameFrameSize(source, pixels) ? measureGeneralImageCandidate(source, pixels, null) : null;
+    const requirementIds = Object.freeze(ports.view().requirements.map(requirement => requirement.id));
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${ports.nextCandidateNumber()}`,
       pixels,
@@ -66,8 +67,8 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       review: 'unreviewed',
       reviewRevision: ports.view().intentRevision,
       hardChecks: 'passed',
-      requirementIds: Object.freeze(ports.view().requirements.map(requirement => requirement.id)),
-      metRequirementIds: [],
+      requirementIds,
+      metRequirementIds: perspective ? requirementIds : [],
       measurement: Object.freeze(
         measuredDelta ?? { changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels },
       ),
@@ -108,6 +109,8 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       }),
       activeRequirementIds: [],
       selectedCandidateId: candidate.id,
+      ...(accepted && candidate.frame?.perspective
+        ? { layerProgramVerdict: Object.freeze({ state: 'clean' as const, doubts: Object.freeze([]) }) } : {}),
       ...(accepted ? { incumbentCandidateId: candidate.id } : {}),
     });
     if (current()) ports.recordTask(phase);

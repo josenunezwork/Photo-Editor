@@ -56,7 +56,7 @@ describe('local photo framing', () => {
     const source = { id: 'source', role: 'source' as const, name: 'Room', ...encodeGeneralImagePixels(raster.width, raster.height, raster.data)! };
     await start('Correct the keystoning in this room.', source, false, true);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0,
-      layerProgram: { reframe: { kind: 'perspective' } } });
+      layerProgram: { reframe: { kind: 'perspective' } }, layerProgramVerdict: { state: 'clean', doubts: [] } });
     const { width, height } = retained[0]!.requestedSize!;
     expect(controller.getSnapshot().summary).toBe(PERSPECTIVE_STRAIGHTEN_COPY.draft(width, height));
     expect(publish).not.toHaveBeenCalled();

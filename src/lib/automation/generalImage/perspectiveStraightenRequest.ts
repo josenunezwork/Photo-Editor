@@ -2,7 +2,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 export const PERSPECTIVE_STRAIGHTEN_COPY = {
-  draft: (width: number, height: number) => `Straightened verticals. Cropped to ${dimensionText(width, height)} using the original photo.`,
+  draft: (width: number, height: number) => `Straightened verticals and cropped to ${dimensionText(width, height)} using the original photo.`,
   unavailable: 'I couldn’t find enough tilted vertical lines that agree. I left the photo as it was.',
   scope: 'Perspective straightening crops the whole photo. Clear the selection or ask for it on its own.',
 };
