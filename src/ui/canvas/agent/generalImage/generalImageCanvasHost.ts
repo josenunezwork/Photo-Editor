@@ -2407,6 +2407,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft) + selectionGrowth,
           historyBytes: historyBefore.estimatedMemoryBytes,
           additionalCommandHistoryBytes: candidate.byteLength + retainedMaskBytes + retainedPatchBytes,
+          // History and the document share the live selection mask: charge it once.
+          history: historyBefore,
+          afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted) return Object.freeze({ status: 'failed' as const });
         if (geometry && metadataSource) {
@@ -2712,6 +2715,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
           historyBytes: current.history.estimatedMemoryBytes,
           additionalCommandHistoryBytes: historyBytes,
+          history: current.history,
+          afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted || !generalImageSignalIsLive(signal)) return null;
         if (!installCompositionResources(bridge, layers)) return null;
@@ -2948,6 +2953,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const admission = admitPredictedDocumentByteGrowth({
           beforeDocument: target, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
           historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: compositionLayerBytes(layers),
+          history, afterKeepsLiveSelection: target.selection !== null && draft.selection?.data.buffer === target.selection.data.buffer,
         });
         if (!admission.admitted) return null;
         const prepared = native ? prepareGeneralImageNativeAdjustmentResources(target, draft, layers, hideOriginalRoots,
