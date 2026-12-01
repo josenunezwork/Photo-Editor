@@ -15,12 +15,13 @@ import { projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/m
 import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair';
 import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/generalImage/layerProgramRepair';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
 import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { ModelAdmissionError } from './generalImageModelTurns';
-import { computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
 
 const okGroundQuery: PartQueryResolver = entry => Object.freeze({
   kind: 'resolved' as const,
@@ -89,6 +90,48 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it('attaches a measured backdrop warning before review and keeps it after a clean reply', async () => {
+    const workingSource = paintBox(makeSolidRaster(64, 64, 245, 245, 245), 8, 8, 25, 43, 90, 52, 24);
+    const subject = makeBoxMask(64, 64, 8, 8, 25, 43);
+    const erroneousPocket = makeBoxMask(64, 64, 25, 24, 33, 33);
+    const atlas = makeAtlas(64, 64, { subject: subject.map((alpha, i) => alpha | erroneousPocket[i]!) }, {});
+    const program: LayerProgram = {
+      programId: 'backdrop-with-pocket', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'backdrop', layerId: 'background', say: 'Replace the background.' }], reframe: null, post: [],
+      pre: [{ id: 'background', kind: 'patch', where: { not: { part: 'subject' } }, source: { fill: [174, 149, 133] }, detail: 'none' }],
+    };
+    const rendered = await executeLayerProgram({
+      program, atlas, workingSource, cache: createLayerRenderCache(), target: 'preview',
+      resolveMatte: adaptResolveMatteForRunner(), runSource,
+    });
+    const expectedKeep = renderLayerProgramPublication(workingSource, buildLayerProgramOperationRaster(rendered).programSteps!).after;
+    const note = expect.objectContaining({ note: COPY.backgroundResidue, from: 'measured', gating: false });
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
+      async () => ({ state: 'clean', doubts: [] }),
+    );
+    const onDraftArrived = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>(
+      async arrival => {
+        expect(review).not.toHaveBeenCalled();
+        expect(arrival.verdict.doubts).toEqual([note]);
+        expect(arrival.measuredChecksPassed).toBe(true);
+        expect(arrival.execution.raster.data).toEqual(rendered.raster.data);
+      },
+    );
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+      imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, runSource, review, onDraftArrived,
+      propose: async () => { throw new Error('An advisory warning must not request repair.'); },
+    });
+    expect(onDraftArrived).toHaveBeenCalledTimes(1);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(outcome).toMatchObject({ status: 'completed', verdict: { state: 'look', doubts: [note] } });
+    if (outcome.status !== 'completed') throw new Error('Expected a keepable draft.');
+    const keep = buildLayerProgramOperationRaster(outcome.execution);
+    expect(renderLayerProgramPublication(workingSource, keep.programSteps!).after.data).toEqual(expectedKeep.data);
+  });
+
   it.each(['fringe', 'target label', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
     'preserves the donor boundary during ordinary repairs for %s', async kind => {
       const preprotected = kind === 'fringe' || kind === 'target label' || kind === 'explicit protection';
