@@ -1,3 +1,4 @@
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automation/generalImage/recolorLayer';
@@ -35,6 +36,7 @@ import { describeSourceKind, SourceUnavailableError } from './types';
 import { fillAgreedSurround } from './fillSource';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
+import { missesWitnessedRail } from './railExtrusion';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -152,7 +154,7 @@ export function isOnDeviceSource(source: Source): boolean {
 export function classifyCompetitionKind(source: Source): CandidateCompetitionKind | null {
   if (!isOnDeviceSource(source)) return null;
   if ('inpaint' in source) return 'removal';
-  if ('fill' in source) return source.fill === 'match-ring' || source.fill === 'continue-seam' ? 'removal' : null;
+  if ('fill' in source) return source.fill === 'match-ring' || isStructuralRemovalFill(source.fill) ? 'removal' : null;
   if ('op' in source) {
     switch (source.op) {
       case 'recolor-surface':
@@ -411,6 +413,7 @@ export interface RunLayerCompetitionInput {
   readonly runSource: RunSourceFn;
   readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
+  readonly structuralExclusion?: Uint8Array;
   readonly sandboxConcurrency?: number;
   readonly sharePreviews: boolean;
   readonly rankCandidates?: CandidateRankerFn;
@@ -457,8 +460,10 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         const limit = input.writeLimit?.(proposal.source);
         let matte = input.matte;
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
-        if (settings && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
-        const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail);
+        const rail = 'fill' in proposal.source && proposal.source.fill === 'extrude-rail';
+        if ((settings || rail) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail,
+          undefined, input.structuralExclusion ?? input.matte.alpha);
         results[index] = { proposal, composited, matte, limit, targetLab: settings ? swatch?.lab : undefined };
       } catch (error) {
         if (error instanceof SourceUnavailableError) {
@@ -479,26 +484,35 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
   return results;
 }
 
-async function competeSeamContinuation(
+async function competeStructuralFill(
   input: RunLayerCompetitionInput, crop: RgbCrop, winner: RenderedLayerCandidate | undefined,
+  fill: 'continue-seam' | 'extrude-rail',
 ): Promise<RenderedLayerCandidate | undefined> {
   const { matte, layer, baseRaster, signal } = input;
-  if (!matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === 'fill:continue-seam')) return;
-  const source = { fill: 'continue-seam' } as const;
+  const source = { fill } as const;
+  const sourceKind = describeSourceKind(source);
+  if (!matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
   let composited: CompositedLayerSource;
   try {
-    composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none');
+    composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
+      input.structuralExclusion);
   } catch (error) {
     if (error instanceof SourceUnavailableError) return;
     throw error;
   }
-  if (signal?.aborted || composited.nativeReplay?.kind !== 'seam') return;
   const { nativeReplay } = composited;
+  if (signal?.aborted || (nativeReplay?.kind !== 'seam' && nativeReplay?.kind !== 'rail')) return;
   const limit = input.writeLimit?.(source);
   // Protected pixels can be useful context. Their colour never enters the retained write footprint.
   const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
   const raster = limit ? constrainMatteWrites(baseRaster, composited.raster, matte.roi, alpha) : composited.raster;
-  if (winner?.score.passedHardChecks && !missesWitnessedSeam(winner.raster, raster, matte.roi, alpha, nativeReplay.continuation)) return;
+  if (nativeReplay.kind === 'rail' && !missesWitnessedRail(baseRaster, raster, matte.roi, alpha, nativeReplay.extrusion)) return;
+  if (winner?.score.passedHardChecks) {
+    const missed = nativeReplay.kind === 'rail'
+      ? missesWitnessedRail(winner.raster, raster, matte.roi, alpha, nativeReplay.extrusion)
+      : missesWitnessedSeam(winner.raster, raster, matte.roi, alpha, nativeReplay.continuation);
+    if (!missed) return;
+  }
   const score = scoreLayerCandidate({
     kind: 'removal', before: baseRaster, after: raster, matte,
     groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
@@ -507,12 +521,13 @@ async function competeSeamContinuation(
   if (!score.passedHardChecks) return;
   return Object.freeze({
     proposal: Object.freeze({
-      id: `${layer.id}:continue-seam`,
+      id: `${layer.id}:${fill}`,
       label: CANDIDATE_LABELS[Math.min(input.proposals.length, CANDIDATE_LABELS.length - 1)]!,
       source,
       detail: 'none',
-      sourceKind: describeSourceKind(source),
-      rationale: 'Continue a single edge supported on both sides of the mark.',
+      sourceKind,
+      rationale: fill === 'continue-seam' ? 'Continue a single edge supported on both sides of the mark.'
+        : 'Reconstruct the moulding from matching cross-sections on both sides of the mark.',
     }),
     raster, crop: composited.patch, alpha, nativeReplay, score,
   });
@@ -520,7 +535,7 @@ async function competeSeamContinuation(
 
 /**
  * Scores on-device Sources for one patch layer through the pixel-lock composite. Distinct passing
- * candidates can share one contact sheet. The witnessed seam fallback is evaluated locally.
+ * candidates can share one contact sheet. Witnessed structural fills are evaluated locally.
  */
 export async function runLayerCompetition(
   input: RunLayerCompetitionInput,
@@ -662,7 +677,9 @@ export async function runLayerCompetition(
   // Keep the existing reviewer comparison intact. The local fit is a fallback for missing structure,
   // and does not add previews to the reviewer request or compete with an already continuous edge.
   if (kind === 'removal') {
-    const continuation = await competeSeamContinuation(input, rgbCrop, winner);
+    const seam = await competeStructuralFill(input, rgbCrop, winner, 'continue-seam');
+    const rail = await competeStructuralFill(input, rgbCrop, seam ?? winner, 'extrude-rail');
+    const continuation = rail ?? seam;
     if (input.signal?.aborted) return null;
     if (continuation) {
       winner = continuation;

@@ -72,12 +72,16 @@ export interface AdjustmentNodeValue {
 /** High-frequency detail restoration mode when compositing a working-resolution patch at native size. */
 export type DetailTransferMode = 'none' | 'preserve-hf' | 'match-grain';
 
+export function isStructuralRemovalFill(fill: unknown): fill is 'continue-seam' | 'extrude-rail' {
+  return fill === 'continue-seam' || fill === 'extrude-rail';
+}
+
 /**
  * Plug-in pixel producer seam. The device composites the returned crop through the layer's resolved matte;
  * a Source has no path to write pixels outside `alpha`.
  */
 export type Source =
-  | Readonly<{ fill: Rgb | 'transparent' | 'match-ring' | 'continue-seam' }>
+  | Readonly<{ fill: Rgb | 'transparent' | 'match-ring' | 'continue-seam' | 'extrude-rail' }>
   | Readonly<{ op: OperationKind; params: unknown }>
   | Readonly<{ inpaint: 'donor' | 'lama' }>
   | Readonly<{ asset: string; fit: 'contain' | 'corner-inset' }>
@@ -365,6 +369,7 @@ export interface PartAtlas {
 export interface RgbCrop extends RgbaImage {
   readonly roi: PixelRect;
   readonly seamContinuation?: import('./sources/seamContinuation').SeamContinuation;
+  readonly railExtrusion?: import('./sources/railExtrusion').RailExtrusion;
 }
 
 /** Full-frame straight-RGBA raster produced by `render`. */
@@ -387,6 +392,7 @@ export type StandardLayerEdgeReplay =
     }>
   | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>
   | Readonly<{ kind: 'seam'; continuation: NonNullable<RgbCrop['seamContinuation']> }>
+  | Readonly<{ kind: 'rail'; extrusion: NonNullable<RgbCrop['railExtrusion']>; excluded: Uint8Array }>
   | Readonly<{ kind: 'recolor'; settings: import('./recolorLayer').RecolorLayerSettings; allowed: Uint8Array }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
