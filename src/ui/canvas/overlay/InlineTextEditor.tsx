@@ -5,10 +5,9 @@ import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/tex
 import { applyTextCanvasFont, renderTextToPixels } from '@/lib/text/text';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
-import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { useTextInputSplices, type TextInputCompositionChange, type TextInputMutationOutcome, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 
 import { InlineTextBoxControls } from './InlineTextBoxControls';
+import { useInlineTextInput } from './InlineTextInput';
 
 interface Props {
   readonly controlsHost?: RefObject<HTMLElement | null>;
@@ -16,21 +15,10 @@ interface Props {
   readonly screenScale?: number;
   readonly maxBoxHeight?: number;
   readonly maxBoxWidth?: number;
-  readonly ariaLabel: string;
   readonly text: TextContent;
   readonly value: string;
   readonly zoom: number;
   readonly fallbackHeight: number;
-  readonly inputRef: RefObject<HTMLTextAreaElement | null>;
-  readonly onChange: (value: string) => void;
-  readonly onCancel: () => void;
-  readonly onCommit: () => void;
-  /** Compatibility draft callback until CanvasView adopts exact text splices. */
-  readonly onCompositionChange?: (composing: boolean) => void;
-  readonly onCompositionLifecycle?: (change: TextInputCompositionChange) => void;
-  readonly onInputMutation?: (mutation: TextInputMutation) => TextInputMutationOutcome;
-  readonly onInputRejected?: (rejection: TextInputRejected) => void;
-  readonly onHistoryIntent?: (intent: 'undo' | 'redo') => void;
   /** Maps a viewport client point through the host-owned projective transform. */
   readonly pointerToSource?: (clientPoint: { readonly x: number; readonly y: number }) => { readonly x: number; readonly y: number } | null;
 }
@@ -58,7 +46,6 @@ function lineOffsetX(line: TextEditingLayout['editingLines'][number], text: Text
 }
 
 type Affinity = 'upstream' | 'downstream';
-const keepReactControlled = () => undefined;
 function positionForOffset(layout: TextEditingLayout, text: TextContent, offset: number, affinity: Affinity): { line: number; x: number; top: number; height: number } {
   const lineIndex = layout.editingLines.findIndex((line, index) => (affinity === 'downstream' && line.start === offset) || (affinity === 'upstream' && line.end === offset) || (line.start < offset && offset < line.end) || index === layout.editingLines.length - 1);
   const line = layout.editingLines[Math.max(0, lineIndex)]!;
@@ -70,7 +57,8 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   return { line: Math.max(0, lineIndex), x: lineOffsetX(line, text) + chosen.x, top: line.top, height: line.height };
 }
 
-export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
+export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
+  const { composing, inputRef, presentation } = useInlineTextInput();
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
   const naturalLayout = useMemo(() => canvasLayout({ ...liveText, overflow: 'visible', boxHeight: undefined }), [liveText]);
@@ -79,23 +67,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const resizeRef = useRef<{ pointerId: number; width: number; height: number } | null>(null);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
   const previewRef = useRef<HTMLCanvasElement>(null);
-  const composing = useRef(false);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity } | null>(null);
-  const inputSplices = useTextInputSplices({
-    onCompositionChange: (change) => {
-      composing.current = change.phase === 'start';
-      onCompositionChange?.(change.phase === 'start');
-      onCompositionLifecycle?.(change);
-    },
-    onMutation: (mutation) => {
-      if (onInputMutation) return onInputMutation(mutation);
-      onChange(mutation.afterValue);
-      return { ok: true };
-    },
-    ...(onHistoryIntent ? { onHistoryIntent } : {}),
-    ...(onInputRejected ? { onRejected: onInputRejected } : {}),
-    value,
-  });
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
@@ -120,9 +92,6 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     image.data.set(pixels);
     context.putImageData(image, 0, 0);
   }, [liveText, previewHeight, previewLeft, previewTop, previewWidth]);
-  // Stable across renders: the body reads only the caller's textarea ref and
-  // the state updater, so listing it in the two layout effects below cannot
-  // refocus or reschedule selection on an unrelated render.
   const readSelection = useCallback(() => {
     const node = inputRef.current;
     if (node) setSelection((current) => {
@@ -131,16 +100,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       return { anchor: backward ? end : start, focus: backward ? start : end, anchorAffinity: current.anchorAffinity, focusAffinity: current.focusAffinity, preferredX: current.preferredX };
     });
   }, [inputRef]);
-  // CanvasView starts the edit transaction before this optional chunk exists.
-  // Focusing here (after the delayed component actually mounts) preserves the
-  // first keystroke; its earlier rAF can only focus a pre-import null ref.
-  useLayoutEffect(() => {
-    const node = inputRef.current;
-    node?.focus({ preventScroll: true });
-    node?.select();
-    readSelection();
-  }, [inputRef, readSelection]);
-  // Synchronize the DOM selection only when the value changes.
+  // Typing or composition can start before the projection mounts.
   useLayoutEffect(() => { readSelection(); }, [readSelection, value]);
   const caretStopAt = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -208,8 +168,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     });
   })();
   const caret = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+  const onArrowKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       if (!event.shiftKey && selection.anchor !== selection.focus && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
@@ -245,11 +204,12 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       const next = { anchor: event.shiftKey ? selection.anchor : targetStop.offset, focus: targetStop.offset, anchorAffinity: event.shiftKey ? selection.anchorAffinity : targetStop.affinity, focusAffinity: targetStop.affinity, preferredX: event.key === 'ArrowUp' || event.key === 'ArrowDown' ? selection.preferredX || (current.x - lineOffsetX(line, text)) : targetStop.x };
       inputRef.current?.setSelectionRange(Math.min(next.anchor, next.focus), Math.max(next.anchor, next.focus), next.focus < next.anchor ? 'backward' : 'forward');
       setSelection(next);
-      return;
     }
-    if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
-    else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onCommit(); }
   };
+  useLayoutEffect(() => {
+    presentation.current = { onArrowKey, onSelect: readSelection };
+    return () => { presentation.current = null; };
+  });
   return <div
     className="relative"
     data-inline-text-editor="true"
@@ -270,7 +230,6 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
     </div>
-    <textarea aria-label={ariaLabel} className="focus-ring absolute inset-0 block h-full w-full resize-none opacity-0" data-inline-text-input="true" onChange={keepReactControlled} onKeyDown={onKeyDown} onSelect={readSelection} ref={(node) => { inputSplices.ref(node); (inputRef as { current: HTMLTextAreaElement | null }).current = node; }} spellCheck value={value} style={{ caretColor: 'transparent', color: 'transparent', pointerEvents: 'none' }} />
     </div>
     {text.boxWidth && onLayoutChange ? <>
       <button aria-label={inlineTextBoxCopy.resize} className="focus-ring absolute border border-accent bg-panel" type="button"
