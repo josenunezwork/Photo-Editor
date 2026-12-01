@@ -76,6 +76,10 @@ function padMarkBox(output: Size, { x, y, width, height }: Rect, pad: number): R
     height: Math.min(output.height, y + height + pad) - top };
 }
 
+export function relativeMarkClearance(output: RelativeMarkVariant, pad = PRESENTATION_MARK_CLEARANCE_PX): Rect | null {
+  return output.placement ? padMarkBox(output, output.placement, pad) : null;
+}
+
 export function presentationMarkPlacement(output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null): Rect | null {
   if (mark.relative) return relativeMarkVariant(mark, output.name)?.placement ?? null;
   if (!markSize) return null;
@@ -90,6 +94,10 @@ export function presentationMarkPlacement(output: NamedOutput, mark: Presentatio
 export function presentationMarkClearance(
   output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null, pad = PRESENTATION_MARK_CLEARANCE_PX,
 ): Rect | null {
+  if (mark.relative) {
+    const variant = relativeMarkVariant(mark, output.name);
+    return variant ? relativeMarkClearance(variant, pad) : null;
+  }
   const placement = presentationMarkPlacement(output, mark, markSize);
   return placement && padMarkBox(output, placement, pad);
 }

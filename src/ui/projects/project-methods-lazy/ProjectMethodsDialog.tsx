@@ -295,7 +295,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [base, setBase] = useState<SavedProjectMethod | null>(null);
   const [settingsFromTeach, setSettingsFromTeach] = useState(false);
   /** A sample is being swapped: the others keep their results and only the newcomer is tried. */
-  const [replacing, setReplacing] = useState(false);
+  const [replacing, setReplacing] = useState<string | null>(null);
   const fixedScope = useMemo(() => {
     if (!effectiveTargetIds) return null;
     const requested = new Set(effectiveTargetIds);
@@ -913,6 +913,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     [assessedOptions, exactSubjects],
   );
   const samples = selectedSamples ?? suggested;
+  const hasSpareSample = view === 'proof' && scopeIds.some(id => !samples.includes(id));
+  const sampleChangeLabel = hasSpareSample ? COPY.replace : samples.length > 3 ? COPY.removeSample : null;
   const checkedCount = samples.filter(id => exactSubjects?.has(id)).length;
   const allChosenChecked = samples.length > 0 && checkedCount === samples.length;
   const sampleCheckStatus = samples.length > 0 && options ? COPY.sampleCheckProgress(checkedCount, samples.length) : undefined;
@@ -967,18 +969,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const alternative = manualSamples && (replacing || assessedOptions?.some(option => option.subjectRefusal && samples.includes(option.sample.id)))
     && suggested.every(id => samples.includes(id))
-    ? usableOptions.find(option => !samples.includes(option.sample.id))?.sample.id : undefined;
+    ? usableOptions.find(option => option.sample.id !== replacing && !samples.includes(option.sample.id))?.sample.id : undefined;
   const visibleOptions = assessedOptions ?? [];
+  const pickerOptions = replacing ? visibleOptions.filter(option => option.sample.id !== replacing) : visibleOptions;
   const suggestedIds = new Set([...suggested, alternative]);
   const orderedSampleOptions = view === 'samples'
-    ? [...visibleOptions].sort((a, b) => Number(suggestedIds.has(b.sample.id)) - Number(suggestedIds.has(a.sample.id)))
+    ? [...pickerOptions].sort((a, b) => Number(suggestedIds.has(b.sample.id)) - Number(suggestedIds.has(a.sample.id)))
     : visibleOptions;
   const sampleTabStop = orderedSampleOptions.find(option => option.sample.id === focusedSampleId)?.sample.id ?? orderedSampleOptions[0]?.sample.id;
-  const selection = visibleOptions.length ? methodSampleSelectionView(visibleOptions, samples) : null;
+  const selection = pickerOptions.length ? methodSampleSelectionView(pickerOptions, samples) : null;
   const definitelyRefused = brandMarksReady
     ? (assessedOptions?.filter(option => option.subjectRefusal || exactSubjects?.get(option.sample.id) === null).length ?? 0)
     : 0;
-  const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setProofMarkScope(null); setMessage(null); setEngineSpend(null); setReplacing(false); };
+  const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setProofMarkScope(null); setMessage(null); setEngineSpend(null); setReplacing(null); };
   const retryStale = async (method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) => {
     if (startingReproof.current) return;
     startingReproof.current = true;
@@ -1106,7 +1109,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const tryVersion = async (next: GeneralImageMethodVersion, ids: readonly string[], reader: ProjectMethodSourceReader = readSource,
     spend: ProjectMethodAuthoringSpend | null = null, kept: readonly ProjectSampleTrial[] = [], previous: readonly string[] = previousTrials) => {
     if (!live.current) return;
-    if (kept.length) { setProof(null); setMessage(null); setReplacing(false); } else resetProof();
+    if (kept.length) { setProof(null); setMessage(null); setReplacing(null); } else resetProof();
     setPreviousTrials(previous.filter(id => kept.some(t => t.refId === id) && ids.includes(id)));
     sampleTrial.current?.abort();
     const trial = new AbortController();
@@ -1224,6 +1227,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setDecisions(new Map(decisionsNow.current).set(trial.refId, 'rejected'));
   };
   const replaceSample = (refId: string) => {
+    if (!sampleChangeLabel || acceptingNow.current || savingNow.current) return;
     // Samples still waiting are dropped with the run; the ones that arrived keep their results.
     sampleTrial.current?.abort(); sampleTrial.current = null; setTrialProgress(null);
     const next = new Map(decisionsNow.current); next.delete(refId);
@@ -1231,7 +1235,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setPreviousTrials(current => current.filter(id => id !== refId));
     setTrials(current => current.filter(t => t.refId !== refId));
     setManualSamples(samples.filter(id => id !== refId));
-    setReplacing(true); setView('samples');
+    setReplacing(refId); setView('samples');
   };
   const keptTrials = replacing && version ? trials.filter(t => samples.includes(t.refId)) : [];
   const newSampleCount = samples.length - keptTrials.length;
@@ -1557,6 +1561,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     : view === 'samples' ? importedLook ? importedLook.returnView : (saved?.length || hasOtherLooks ? 'list' : null)
     : (view === 'run' && (runTarget || runProgress)) || view === 'review' ? 'list' : null;
   const proofBusy = accepting || saving;
+  const noSpareSample = view === 'proof' && !sampleChangeLabel && trials.some(trial => !previousTrials.includes(trial.refId)
+    && (trial.trial?.result.status !== 'checks-passed' || decisions.get(trial.refId) === 'rejected'));
   const stepKey = `${view}:${choosingSizeGroup}:${runProgress !== null}`;
   const previousStep = useRef(stepKey);
   useLayoutEffect(() => {
@@ -1639,11 +1645,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         onClick={() => { setRoleReturnView(view); setView('role'); }}>{ROLE_COPY.open}</button> : null}
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
-      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
+      {back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={`${BUTTON} w-fit`}
+        disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
         sampleTrial.current?.abort();
         otherReadController.current?.abort();
         setMessage(null);
-        setReplacing(false);
+        setReplacing(null);
         if (backToSizeGroups) {
           setInventory(null);
           setManualSamples(null);
@@ -1671,7 +1678,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           if (groupTargetIds) { setGroupTargetIds(null); onReviewJob?.(null, null); }
         }
         setView(back);
-      }} type="button">{COPY.back}</button> : null}
+      }} type="button">{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null}
 
       {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1987,6 +1994,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-proof" tabIndex={-1}>{COPY.proofTitle}</h3>
         {engineSpend ? <p className="text-[11px] text-secondary" role="status">{COPY.engineSpend(engineSpend)}</p> : null}
         <p className="text-[12px] text-secondary">{COPY.proofHelp}</p>
+        {noSpareSample ? <p className="text-[12px] text-primary" id="project-method-no-spare-sample" role="status">
+          {COPY.noSpareSample}{back === 'samples' ? ` ${COPY.noSpareSampleFixedLook}` : ''}
+        </p> : null}
         {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" role="status">{sampleCheckStatus}</p> : null}
         {trialProgress !== null ? <p className="text-[12px] text-primary" data-project-method-sample-progress="true" role="status">{COPY.trying(trialProgress, samples.length)}</p> : null}
         {version && previousTrials.length && trialProgress === null ? <button className={`${PRIMARY} w-fit`} disabled={proofBusy}
@@ -2054,7 +2064,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             return <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy || Boolean((sizingFix || markOverlapRefused.length > 0) && trialProgress !== null)} key={trial.refId}
               maskInspector={maskInspector}
               onAccept={button => { focusAcceptedCount(button); void acceptSamples([trial]); }} onReject={() => rejectSample(trial)}
-              onReplace={() => replaceSample(trial.refId)}
+              onReplace={sampleChangeLabel ? () => replaceSample(trial.refId) : undefined} replaceLabel={sampleChangeLabel ?? undefined}
               photo={documentById.get(trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'} previousSettings={previousTrials.includes(trial.refId)}
               fix={cardFix} substitute={substitute} targetSize={methodSize(version)} trial={trial} />;
           })}

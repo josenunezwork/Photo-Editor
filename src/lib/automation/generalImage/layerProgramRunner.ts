@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from './layerProgramTypes';
+import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { paidMarkSourceScope } from './paidMarkFootprint';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
@@ -1179,8 +1179,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
-      const seam = layer.kind === 'patch' && 'fill' in layer.source && layer.source.fill === 'continue-seam';
-      const strictSelection = (seam || target === 'preview' && markTarget) && permission;
+      const structural = layer.kind === 'patch' && 'fill' in layer.source && isStructuralRemovalFill(layer.source.fill);
+      const strictSelection = (structural || target === 'preview' && markTarget) && permission;
       const userScoped = scoped && strictSelection
         ? limitWriteAlpha(scoped, projectWriteScope(strictSelection.alpha, strictSelection.size, current, permittedMatte.roi)
           .map(value => value === 255 ? 255 : 0))

@@ -15,7 +15,7 @@ import { parseBatchArgs } from '../marketplaceBatch/args';
 import { decodeSourceSrgb, startBrowserColorDecoder } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { runMarketplaceBatch } from '../marketplaceBatch/pipeline';
-import { BOUNDS as ASSET_BOUNDS } from '../studioAssets/contract';
+import { BOUNDS as ASSET_BOUNDS, NATIVE_LOGO_PIXEL_LIMIT } from '../studioAssets/contract';
 import { alphaEvidence, cropBox } from '../studioAssets/images';
 import { fileIdentity, readFile as readBoundAsset } from '../studioAssets/io';
 import { runAssets } from '../studioAssets/main';
@@ -27,7 +27,8 @@ import {
   type RenderedCandidatePayload,
   type RenderedSizePayload,
 } from './editorSession';
-import { hash } from './identity';
+import { cpuSeparationKey, hash } from './identity';
+import type { SeparationCheckpoints } from './batchJournal';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, countNewClipping, isHardwareAdjustment, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
@@ -51,6 +52,7 @@ export interface StageContext {
   packedMarkMaster?: Size & { alpha: Float32Array };
   baseline?: number;
   baselineMarkBoxes?: Readonly<Record<string, Rect | null>>;
+  cpuCheckpoint?: { storage: SeparationCheckpoints; implementation: string };
 }
 
 export interface SeparationResult {
@@ -97,14 +99,29 @@ export const builtinStages: StageRegistry = {
         };
         const profileFile = join(directory, 'profile.json');
         await writeFile(profileFile, JSON.stringify(profile, null, 2) + '\n', { flag: 'wx' });
-        const result = await runMarketplaceBatch(parseBatchArgs([
+        const args = parseBatchArgs([
           '--in', join(directory, 'input'),
           '--out', join(directory, 'marketplace'),
           '--profile', profileFile,
           '--sam', 'none',
           '--format', 'png',
           '--concurrency', '1',
-        ]), { nested: true, frameProgram: async input => {
+        ]);
+        const { cpuCheckpoint, sourceSha256 } = context;
+        const key = cpuCheckpoint && sourceSha256 ? (tonedSourceSha256: string) => cpuSeparationKey({
+          implementation: cpuCheckpoint.implementation,
+          sourceSha256,
+          tonedSourceSha256,
+          toneStage: spec.stages.tone,
+          toneAdjustment: context.toneAdjustment ?? null,
+          settings: { subjectPolicy: args.subjectPolicy ?? 'auto', holePolicy: args.holePolicy ?? 'background' },
+        }) : null;
+        const result = await runMarketplaceBatch(args, { nested: true, ...(cpuCheckpoint && key ? {
+          separationCheckpoint: {
+            read: digest => cpuCheckpoint.storage.read(key(digest)),
+            write: (digest, value) => cpuCheckpoint.storage.write(key(digest), value),
+          },
+        } : {}), frameProgram: async input => {
           const result = await runPresentationFrame({ ...input, mark: context.markBinding });
           context.frameContinuation = result.continuation;
           if (context.markBinding?.relative) {
@@ -316,13 +333,16 @@ export async function markOutput(item: SizedOutput, context: StageContext, check
     assumeSrgb: true,
     allowHeld: true,
     job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset, opacity: context.spec.mark.opacity },
-  }, async (source, mark, options, assetSha256) => {
-    try {
-      return await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size, undefined, checkedClearance);
-    } catch (error) {
-      if (error instanceof AssetHold) hold = error;
-      throw error;
-    }
+  }, {
+    logoFit: relative ? 'resample' : 'native',
+    async render(source, mark, options, assetSha256) {
+      try {
+        return await renderPresentationMark(source, mark, options, assetSha256, continuation, item.size, undefined, checkedClearance);
+      } catch (error) {
+        if (error instanceof AssetHold) hold = error;
+        throw error;
+      }
+    },
   }).catch(error => {
     // Studio Assets saves its per-file reason before refusing a zero-delivery run.
     if (relative && hold && error instanceof Error && error.message.startsWith('delivery-refused:')) {
@@ -351,7 +371,7 @@ export async function markFramedOutput(
     || hash(await readBoundAsset(markFile, ASSET_BOUNDS.sourceBytes, identity)) !== approved.sha256) {
     throw new StageFailure('mark', 'Presentation mark does not match its planned binding.', { size: size.name });
   }
-  if (approved.raster.width * approved.raster.height > 1_000_000) {
+  if (!relative && approved.raster.width * approved.raster.height > NATIVE_LOGO_PIXEL_LIMIT) {
     throw new StageFailure('mark', 'logo-pixel-limit', { size: size.name });
   }
   const image = { width: size.width, height: size.height, data: size.rgba };

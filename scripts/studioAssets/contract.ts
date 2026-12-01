@@ -8,6 +8,7 @@ export const BOUNDS = {
   receiptBytes: 2 * 1024 ** 2, wallMs: 15 * 60_000, rssBytes: 1536 * 1024 ** 2,
 } as const;
 export const METHOD = 'studio-assets-v1-linear-native';
+export const NATIVE_LOGO_PIXEL_LIMIT = 1_000_000;
 export type Anchor = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type Job = { mode: 'trim'; padding: number; canvas?: { width: number; height: number } }
   | { mode: 'mark'; logo: string; anchor: Anchor; inset: number; opacity: number; visibility?: VisibilityOptions & { lightLogo: string } };
