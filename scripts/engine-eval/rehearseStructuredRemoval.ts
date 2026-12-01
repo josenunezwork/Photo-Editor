@@ -379,6 +379,7 @@ export interface RemovalIdentity {
   workingWriteAlphaSha256?: string;
   removalMethod?: string;
   workerRemovalMethod?: number;
+  candidateDraftsSha256?: string;
   outcome: string;
 }
 
@@ -397,8 +398,16 @@ export function rehearsalRasterDigest(raster: Raster) {
   return createHash('sha256').update(`${raster.width}x${raster.height}:`).update(raster.data).digest('hex');
 }
 
+export interface CompetitionIdentityTrace {
+  readonly concurrency: number;
+  calls: number;
+  peak: number;
+  gridPixels?: number;
+}
+
 interface IdentityCapture {
   readonly sourcePath?: string;
+  readonly competition?: CompetitionIdentityTrace;
   result?: RemovalIdentity;
 }
 
@@ -447,12 +456,22 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
   }
   let workerRemovalMethod: number | undefined;
+  let active = 0;
+  const trace = identity?.competition;
   const measuredWorker: GeneralImageWorkerPort = identity ? {
     ...worker,
     async runLayerSource(request, signal) {
-      const result = await worker.runLayerSource!(request, signal);
-      if (request.kind === 'remove-mark' && result.kind === 'pixels') workerRemovalMethod = result.measurements.removalMethod;
-      return result;
+      if (trace) {
+        trace.calls++;
+        trace.peak = Math.max(trace.peak, ++active);
+      }
+      try {
+        const result = await worker.runLayerSource!(request, signal);
+        if (request.kind === 'remove-mark' && result.kind === 'pixels') workerRemovalMethod = result.measurements.removalMethod;
+        return result;
+      } finally {
+        if (trace) active--;
+      }
     },
   } : worker;
   const runSource = createGeneralImageProgramWorkerSources(measuredWorker, {
@@ -468,10 +487,12 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);
+  if (trace) trace.gridPixels = working.width * working.height;
   const proposals = proposeLayerCandidates(layer, {
     inpaintDonorAvailable: !landing, inpaintLamaAvailable: !landing, markRemovalAvailable: true,
   });
   const competition = await runLayerCompetition({
+    ...(trace ? { sandboxConcurrency: trace.concurrency } : {}),
     layer, intent, baseRaster: working, matte, runSource,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
@@ -490,6 +511,17 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
       ...(landing && !landing.nativeKeep ? { workingWriteAlphaSha256: writeDigest } : {
         nativeKeepSha256: rehearsalRasterDigest(replay?.result ?? winner.raster), nativeWriteAlphaSha256: writeDigest,
       }),
+      ...(trace ? {
+        candidateDraftsSha256: rehearsalSourceSha(Buffer.from(JSON.stringify({
+          candidates: competition.candidates.map(candidate => ({
+            proposal: candidate.proposal,
+            raster: rehearsalRasterDigest(candidate.raster),
+            patch: rehearsalRasterDigest(candidate.crop),
+            alpha: rehearsalSourceSha(candidate.alpha),
+          })),
+          refused: competition.refused,
+        }))),
+      } : {}),
       removalMethod: winner.proposal.sourceKind,
       workerRemovalMethod,
     });

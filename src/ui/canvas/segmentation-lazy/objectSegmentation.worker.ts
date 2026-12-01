@@ -13,8 +13,15 @@ async function segmentPeople(frame: Extract<ObjectSegmentationRequest, { kind: '
   const identity = Object.freeze({});
   const binding = { source: identity, document: identity, documentId: 'project-method', revision: 0, generation: 0,
     sourceDigest: await sha256Bytes(frame.rgba), width: frame.width, height: frame.height };
-  const [found] = await peopleModel!.segmentSelectionSet({ binding, rgba: frame.rgba, kinds: ['subject'], signal });
-  return found ? readLocalSegmentationSelectionCandidateAlpha8(found.candidate) : null;
+  try {
+    const candidate = await peopleModel!.segmentSelection({ binding, rgba: frame.rgba, kind: 'subject', signal });
+    const alpha = readLocalSegmentationSelectionCandidateAlpha8(candidate);
+    if (!alpha) throw new Error('Local person evidence is unavailable.');
+    return alpha;
+  } catch (error) {
+    if (error instanceof Error && error.message === 'The local segmentation selection candidate is empty.') return null;
+    throw error;
+  }
 }
 
 self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl>) => {

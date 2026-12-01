@@ -1,4 +1,4 @@
-import { encodeLinear, SRGB8_TO_LINEAR, percentileSorted } from './color';
+import { encodeLinear, linearLuma709, SRGB8_TO_LINEAR, percentileSorted } from './color';
 import { compactHardware } from './toneCompactHardware';
 import { dilate, erode, labelComponents, type MaskComponent } from './morphology';
 
@@ -56,7 +56,7 @@ interface AnchorInput {
   };
 }
 
-export const luma = ([r, g, b]: ToneRgb): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+export const luma = ([r, g, b]: ToneRgb): number => linearLuma709(r, g, b);
 export function meanOne(rgb: ToneRgb): ToneRgb {
   const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
   return mean > 0 ? [rgb[0] / mean, rgb[1] / mean, rgb[2] / mean] : [1, 1, 1];
@@ -134,6 +134,16 @@ function rgbMedian(rgba: Uint8Array, mask: Uint8Array, selected?: (i: number) =>
   return { count, rgb, linear: [SRGB8_TO_LINEAR[rgb[0]]!, SRGB8_TO_LINEAR[rgb[1]]!, SRGB8_TO_LINEAR[rgb[2]]!] as ToneRgb };
 }
 
+export function measureToneBackdrop(rgba: Uint8Array, sweep: Uint8Array, width: number, height: number) {
+  const { count, rgb, linear } = rgbMedian(rgba, erode(sweep, width, height, 2));
+  const low = Math.min(...rgb), high = Math.max(...rgb);
+  const qualified = count >= 64 && low >= 140 && high - low <= 38;
+  const anchor: ToneAnchor | null = qualified && high <= 250
+    ? { kind: 'backdrop', pixels: count, luminance: luma(linear), neutralRgb: meanOne(linear), canExp: true, canWb: true }
+    : null;
+  return { count, low, high, anchor, clipped: count >= 64 && low >= 252, appearance: qualified ? linear : null };
+}
+
 // Two separable sliding extrema keep metallic-contrast measurement independent of the window area.
 function localExtrema(source: Uint8Array, width: number, height: number, radius: number, maximum: boolean): Uint8Array {
   const horizontal = new Uint8Array(source.length);
@@ -187,14 +197,10 @@ export function extractToneAnchors(input: AnchorInput, diagnose?: (data: ToneAnc
   let clippedSweep = false;
 
   if (input.backdrop && input.backdrop.uniformFraction >= 0.85) {
-    const backdrop = rgbMedian(rgba, erode(sweep, width, height, 2));
-    const lo = Math.min(...backdrop.rgb), hi = Math.max(...backdrop.rgb);
-    backdropStats = { uniformFraction: input.backdrop.uniformFraction, count: backdrop.count, low: lo, high: hi };
-    clippedSweep = backdrop.count >= 64 && lo >= 252;
-    if (backdrop.count >= 64 && lo >= 140 && hi <= 250 && hi - lo <= 38) {
-      anchors.push({ kind: 'backdrop', pixels: backdrop.count, luminance: luma(backdrop.linear),
-        neutralRgb: meanOne(backdrop.linear), canExp: true, canWb: true });
-    }
+    const backdrop = measureToneBackdrop(rgba, sweep, width, height);
+    backdropStats = { uniformFraction: input.backdrop.uniformFraction, count: backdrop.count, low: backdrop.low, high: backdrop.high };
+    clippedSweep = backdrop.clipped;
+    if (backdrop.anchor) anchors.push(backdrop.anchor);
   }
 
   const deepRadius = Math.max(8, Math.min(12, short / 70));
@@ -224,7 +230,7 @@ export function extractToneAnchors(input: AnchorInput, diagnose?: (data: ToneAnc
     const r = SRGB8_TO_LINEAR[r8]!, g = SRGB8_TO_LINEAR[g8]!, b = SRGB8_TO_LINEAR[b8]!;
     if (Math.abs(g - (r + b) / 2) > 0.11 * (r + g + b) / 3) continue;
     const sat = 1 - Math.min(r, g, b) / Math.max(r, g, b);
-    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const y = linearLuma709(r, g, b);
     lum[i] = y;
     neutralMaterial[i] = Number(sat <= satLimit && max8 <= 246 && y >= 0.09 && y <= 0.86);
     metal[i] = Number(neutralMaterial[i] && localMax[i]! - localMin[i]! >= 65);

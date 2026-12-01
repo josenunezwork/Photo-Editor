@@ -983,6 +983,7 @@ export function detectBoundarySpillDiscontinuity(
   width: number,
   height: number,
   compositedRgba?: Uint8Array,
+  featherRadius = 0,
 ): BoundarySpillReport {
   const count = width * height;
   const isRgba = mask.length === count * 4;
@@ -1040,10 +1041,18 @@ export function detectBoundarySpillDiscontinuity(
         const rawInDelta = maxRgbDelta(rawCandidateRgba, inOff, sourceRgba, inOff);
         if (rawInDelta < BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD) continue;
 
-        // Measure the visible discontinuity on the COMPOSITED image against source's own edge contrast there.
-        const rawSeam = maxRgbDelta(rawCandidateRgba, inOff, rawCandidateRgba, outOff);
-        const srcSeam = maxRgbDelta(sourceRgba, inOff, sourceRgba, outOff);
-        const compSeam = maxRgbDelta(composited, inOff, composited, outOff);
+        // A linear-light blend can hide a large darkening in its first step. Measure through the blend.
+        let innerOff = inOff;
+        for (let step = 1; step <= featherRadius; step++) {
+          const ix = x - dx * step, iy = y - dy * step;
+          if (ix < 0 || iy < 0 || ix >= width || iy >= height) break;
+          const index = iy * width + ix;
+          if (!maskAlphaAt(mask, index, isRgba) || !sourceRgba[index * 4 + 3]) break;
+          innerOff = index * 4;
+        }
+        const rawSeam = maxRgbDelta(rawCandidateRgba, innerOff, rawCandidateRgba, outOff);
+        const srcSeam = maxRgbDelta(sourceRgba, innerOff, sourceRgba, outOff);
+        const compSeam = maxRgbDelta(composited, innerOff, composited, outOff);
         if (compSeam - Math.max(rawSeam, srcSeam) >= BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD) {
           isBridged = true;
           break;

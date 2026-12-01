@@ -51,58 +51,14 @@ def _mkc_load_helper(name, symbol, helper_dir=None):
     return ns[symbol], ns
 
 
-def _mkc_linear(srgb01):
-    return _mkc_np.where(srgb01 <= 0.04045, srgb01 / 12.92, ((srgb01 + 0.055) / 1.055) ** 2.4)
+# The child runs with Python -I, so dependencies are resolved beside this helper.
+_mkc_LUT, _mkc_color = _mkc_load_helper("colorMath.py", "SRGB8_TO_LINEAR")
+_mkc_de2000 = _mkc_color["delta_e2000_lab"]
+_mkc_lab = _mkc_color["srgb8_to_lab"]
 
 
 def _mkc_srgb(linear):
-    linear = _mkc_np.clip(linear, 0.0, 1.0)
-    return _mkc_np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1.0 / 2.4) - 0.055)
-
-
-_mkc_LUT = _mkc_linear(_mkc_np.arange(256, dtype=_mkc_np.float64) / 255.0)
-
-
-def _mkc_lab(rgb8):
-    """uint8 sRGB (..., 3) -> CIE Lab (D65), float64."""
-    lin = _mkc_LUT[_mkc_np.asarray(rgb8, _mkc_np.uint8)]
-    m = _mkc_np.array([[0.4124564, 0.3575761, 0.1804375],
-                       [0.2126729, 0.7151522, 0.0721750],
-                       [0.0193339, 0.1191920, 0.9503041]])
-    xyz = lin @ m.T / _mkc_np.array([0.95047, 1.0, 1.08883])
-    f = _mkc_np.where(xyz > 216 / 24389, _mkc_np.cbrt(xyz), (24389 / 27 * xyz + 16) / 116)
-    return _mkc_np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
-
-
-def _mkc_de2000(lab1, lab2):
-    """Vectorised CIEDE2000 (Sharma et al. 2005); lab2 may broadcast."""
-    L1, a1, b1 = lab1[..., 0], lab1[..., 1], lab1[..., 2]
-    L2, a2, b2 = lab2[..., 0], lab2[..., 1], lab2[..., 2]
-    c_bar = (_mkc_np.hypot(a1, b1) + _mkc_np.hypot(a2, b2)) / 2
-    g = 0.5 * (1 - _mkc_np.sqrt(c_bar ** 7 / (c_bar ** 7 + 25.0 ** 7)))
-    a1p, a2p = (1 + g) * a1, (1 + g) * a2
-    c1p, c2p = _mkc_np.hypot(a1p, b1), _mkc_np.hypot(a2p, b2)
-    h1p = _mkc_np.degrees(_mkc_np.arctan2(b1, a1p)) % 360
-    h2p = _mkc_np.degrees(_mkc_np.arctan2(b2, a2p)) % 360
-    dlp, dcp = L2 - L1, c2p - c1p
-    dh = h2p - h1p
-    dh = _mkc_np.where(dh > 180, dh - 360, _mkc_np.where(dh < -180, dh + 360, dh))
-    dh = _mkc_np.where(c1p * c2p == 0, 0.0, dh)
-    dhp = 2 * _mkc_np.sqrt(c1p * c2p) * _mkc_np.sin(_mkc_np.radians(dh / 2))
-    lp = (L1 + L2) / 2
-    cp = (c1p + c2p) / 2
-    hs = h1p + h2p
-    hp = _mkc_np.where(c1p * c2p == 0, hs,
-                       _mkc_np.where(_mkc_np.abs(h1p - h2p) <= 180, hs / 2,
-                                     _mkc_np.where(hs < 360, (hs + 360) / 2, (hs - 360) / 2)))
-    t = (1 - 0.17 * _mkc_np.cos(_mkc_np.radians(hp - 30)) + 0.24 * _mkc_np.cos(_mkc_np.radians(2 * hp))
-         + 0.32 * _mkc_np.cos(_mkc_np.radians(3 * hp + 6)) - 0.20 * _mkc_np.cos(_mkc_np.radians(4 * hp - 63)))
-    sl = 1 + 0.015 * (lp - 50) ** 2 / _mkc_np.sqrt(20 + (lp - 50) ** 2)
-    sc = 1 + 0.045 * cp
-    sh = 1 + 0.015 * cp * t
-    rt = (-2 * _mkc_np.sqrt(cp ** 7 / (cp ** 7 + 25.0 ** 7))
-          * _mkc_np.sin(_mkc_np.radians(60 * _mkc_np.exp(-(((hp - 275) / 25) ** 2)))))
-    return _mkc_np.sqrt((dlp / sl) ** 2 + (dcp / sc) ** 2 + (dhp / sh) ** 2 + rt * (dcp / sc) * (dhp / sh))
+    return _mkc_color["linear_to_srgb"](_mkc_np.clip(linear, 0.0, 1.0))
 
 
 def _mkc_border(rgb, ring):

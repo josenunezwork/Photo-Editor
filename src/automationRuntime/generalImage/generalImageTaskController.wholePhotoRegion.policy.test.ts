@@ -312,7 +312,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     });
 
     await controller.start({
-      goal: 'Edit 89% wall.',
+      goal: 'Use the image model to edit 89% of the wall.',
       assets: [capture!.asset],
       binding: capture!.binding,
       sourceKey: capture!.sourceKey,
@@ -663,7 +663,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
       layerProgramHooks: makeEnginePartHooks(W, H, { 'r-40': makeCountAlpha(40, 0) }),
     });
     await ctrl1.start({
-      goal: 'Warm the wall.',
+      goal: 'Use the image model to warm the wall.',
       assets: [cap1!.asset],
       binding: cap1!.binding,
       sourceKey: cap1!.sourceKey,
