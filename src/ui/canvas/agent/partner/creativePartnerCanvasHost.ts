@@ -1749,9 +1749,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (selectionCoverage.has(selection)) return selectionCoverage.get(selection)!;
     let edited = 0, protectedPixels = 0, feathered = 0;
     const exact = selection.width === document.width && selection.height === document.height && selection.data.length === document.width * document.height;
-    if (exact) for (const value of selection.data) {
-      const alpha = Math.round(Math.max(0, Math.min(1, value)) * 255);
-      if (alpha === 0) protectedPixels++; else { edited++; if (alpha < 255) feathered++; }
+    // Same counts as rounding each weight to an 8-bit alpha (0 below 0.5/255, 255 from 254.5/255), without the
+    // per-pixel rounding: this runs on the selection-release frame of photos up to 24 MP.
+    if (exact) {
+      const data = selection.data;
+      for (let i = 0, length = data.length; i < length; i += 1) {
+        const scaled = data[i]! * 255;
+        if (scaled < 0.5) protectedPixels++; else { edited++; if (scaled < 254.5) feathered++; }
+      }
     }
     const coverage = exact ? Object.freeze({ edited, protected: protectedPixels, feathered }) : null;
     selectionCoverage.set(selection, coverage);
