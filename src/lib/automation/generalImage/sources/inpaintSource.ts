@@ -719,6 +719,50 @@ function unmixBakedTranslucentOverlay(
   return harmonicSolveLinear(denoised, opaqueHole, width, height, false, 160);
 }
 
+function exemplarPassesBoundaryCheck(
+  data: Uint8Array,
+  alpha: Uint8Array,
+  prior: Uint8Array,
+  exemplar: Uint8Array,
+  maskPts: readonly number[],
+  width: number,
+  height: number,
+  ringSpread: number,
+): boolean {
+  if (!maskPts.length) return false;
+  let exR = 0, exG = 0, exB = 0;
+  let prR = 0, prG = 0, prB = 0;
+  let seamEx = 0, seamPr = 0, seamCnt = 0;
+  const checkEdge = (insideIdx: number, outsideIdx: number) => {
+    if (alpha[outsideIdx]! >= 128 || data[outsideIdx * 4 + 3]! < 240) return;
+    const ip = insideIdx * 4, op = outsideIdx * 4;
+    for (let c = 0; c < 3; c++) {
+      seamEx += Math.abs(exemplar[ip + c]! - data[op + c]!);
+      seamPr += Math.abs(prior[ip + c]! - data[op + c]!);
+    }
+    seamCnt += 3;
+  };
+  for (const i of maskPts) {
+    const p = i * 4;
+    exR += exemplar[p]!; exG += exemplar[p + 1]!; exB += exemplar[p + 2]!;
+    prR += prior[p]!; prG += prior[p + 1]!; prB += prior[p + 2]!;
+    const x = i % width, y = (i - x) / width;
+    if (x > 0) checkEdge(i, i - 1);
+    if (x + 1 < width) checkEdge(i, i + 1);
+    if (y > 0) checkEdge(i, i - width);
+    if (y + 1 < height) checkEdge(i, i + width);
+  }
+  const n = maskPts.length;
+  const meanDiff = Math.max(
+    Math.abs(exR - prR) / n,
+    Math.abs(exG - prG) / n,
+    Math.abs(exB - prB) / n,
+  );
+  if (meanDiff > Math.max(8, ringSpread * 0.25)) return false;
+  if (seamCnt > 0 && seamEx / seamCnt > (seamPr / seamCnt) * 1.6 + 6) return false;
+  return true;
+}
+
 /**
  * Pure-CPU on-device same-photo donor patcher for periodic/repeating surfaces (browser-safe $0 fallback
  * when the paired Python worker's FFT+Poisson `donorInpaint.py` solver is not attached).
@@ -947,9 +991,9 @@ export function runDeviceDonorInpaint(
   let prior: Uint8Array;
   let priorIsCleanDonor = false;
 
-  // On nearly flat, low-spread surfaces (no grooves or periodic features), smooth trimmed
-  // harmonic interpolation avoids importing uncorrelated donor grain or distant shadow edges.
-  if (ringSpread <= 8) {
+  // On ultra-flat surfaces (virtually zero tonal spread), smooth trimmed harmonic interpolation
+  // avoids importing uncorrelated donor noise; otherwise search same-photo donors with interior bounds.
+  if (ringSpread <= 4) {
     prior = harmonicSolveLinear(data, alpha, width, height, true);
   } else {
     const candidates: DonorCandidate[] = [];
@@ -1091,7 +1135,9 @@ export function runDeviceDonorInpaint(
   if (unmixed) return { width, height, roi: { ...roi }, data: unmixed };
   if (!priorIsCleanDonor && ringSpread > 28) {
     const exemplar = exemplarInpaint(data, alpha, width, height, maskBox);
-    if (exemplar) return { width, height, roi: { ...roi }, data: exemplar };
+    if (exemplar && exemplarPassesBoundaryCheck(data, alpha, prior, exemplar, maskPts, width, height, ringSpread)) {
+      return { width, height, roi: { ...roi }, data: exemplar };
+    }
   }
   return { width, height, roi: { ...roi }, data: prior };
 }
