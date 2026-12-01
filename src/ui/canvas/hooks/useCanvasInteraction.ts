@@ -12,8 +12,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type PointerEvent,
-  type WheelEvent,
 } from 'react';
+import { pinchWheelFactor, useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
 import { preloadSelectionOutline } from '@/ui/canvas/overlay/useSelectionOutline';
 import type { SelectionCombineMode } from '@/model/Selection';
 import {
@@ -240,6 +240,7 @@ import {
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
+import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import type { StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
@@ -1690,7 +1691,6 @@ export interface CanvasInteractionResult {
   readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
   readonly onPointerMove: (event: PointerEvent<HTMLElement>) => void;
   readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
-  readonly onWheel: (event: WheelEvent<HTMLElement>) => void;
   readonly clearHealEdgeReadout: () => void;
   readonly healEdgeReadoutRef: MutableRefObject<HTMLDivElement | null>;
   readonly clearPointerCursor: () => void;
@@ -7441,19 +7441,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTool, applyCoverage, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
-  const onWheel = (event: WheelEvent<HTMLElement>) => {
-    if (!document) {
-      return;
-    }
-
+  const setWheelTarget = useNativeWheelRef((event) => {
+    const workspace = containerRef.current;
+    const zoomsPhoto = document && workspace && isCanvasToolTarget({ target: event.target, currentTarget: workspace });
+    if (!zoomsPhoto && !event.ctrlKey) return;
     event.preventDefault();
+    if (!zoomsPhoto || (event.ctrlKey && event.deltaY === 0)) return;
     zoomRegionGesture?.cancel();
     const point = getLocalPoint(event.clientX, event.clientY);
-    const factor = Math.exp(-event.deltaY * 0.0015);
-    const nextZoom = viewport.zoom * factor;
+    const factor = event.ctrlKey ? pinchWheelFactor(event.deltaY) : Math.exp(-event.deltaY * 0.0015);
+    // More wheel events can arrive before React commits the new viewport.
+    const nextZoom = useEditorStore.getState().viewport.zoom * factor;
     zoomAtPoint(point.x, point.y, nextZoom);
-    showZoomReadout(nextZoom);
-  };
+    showZoomReadout(useEditorStore.getState().viewport.zoom);
+  });
+  useEffect(() => {
+    setWheelTarget(containerRef.current);
+    return () => setWheelTarget(null);
+  }, [containerRef, setWheelTarget]);
 
   const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
@@ -7553,7 +7558,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
-    onWheel,
     updateCropPreviewRect,
   };
 }

@@ -302,7 +302,6 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               onPointerDown={viewport.handlePanPointerDown}
               onPointerMove={viewport.handlePointerMove}
               onPointerUp={viewport.handlePointerUp}
-              onWheel={viewport.handleStageWheel}
               ref={viewport.stageRef}
               role="region"
               aria-label={COPY.head}
@@ -337,7 +336,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               onPointerDown={viewport.handlePanPointerDown}
               onPointerMove={viewport.handlePointerMove}
               onPointerUp={viewport.handlePointerUp}
-              onWheel={viewport.handleStageWheel}
+              ref={viewport.secondaryStageRef}
               role="region"
               aria-label={COPY.version}
               style={CHECKERBOARD_STYLE}
@@ -385,7 +384,6 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             onPointerDown={viewport.handlePanPointerDown}
             onPointerMove={viewport.handlePointerMove}
             onPointerUp={viewport.handlePointerUp}
-            onWheel={viewport.handleStageWheel}
             ref={viewport.stageRef}
             role="region"
             style={CHECKERBOARD_STYLE}

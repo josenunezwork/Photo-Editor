@@ -451,7 +451,6 @@ export function BatchTargetSplitCompareDialog({
                   onPointerDown={pannable ? viewport.handlePanPointerDown : viewport.handleSplitPointerDown}
                   onPointerMove={viewport.handlePointerMove}
                   onPointerUp={viewport.handlePointerUp}
-                  onWheel={viewport.handleStageWheel}
                   ref={viewport.stageRef}
                   role="region"
                   style={CHECKERBOARD_STYLE}
@@ -536,7 +535,6 @@ export function BatchTargetSplitCompareDialog({
                     onPointerDown={viewport.handlePanPointerDown}
                     onPointerMove={viewport.handlePointerMove}
                     onPointerUp={viewport.handlePointerUp}
-                    onWheel={viewport.handleStageWheel}
                     ref={viewport.stageRef}
                     role="region"
                     style={CHECKERBOARD_STYLE}
@@ -571,7 +569,7 @@ export function BatchTargetSplitCompareDialog({
                     onPointerDown={viewport.handlePanPointerDown}
                     onPointerMove={viewport.handlePointerMove}
                     onPointerUp={viewport.handlePointerUp}
-                    onWheel={viewport.handleStageWheel}
+                    ref={viewport.secondaryStageRef}
                     role="region"
                     style={CHECKERBOARD_STYLE}
                     tabIndex={0}
@@ -612,7 +610,6 @@ export function BatchTargetSplitCompareDialog({
                   onPointerDown={viewport.handlePanPointerDown}
                   onPointerMove={viewport.handlePointerMove}
                   onPointerUp={viewport.handlePointerUp}
-                  onWheel={viewport.handleStageWheel}
                   ref={viewport.stageRef}
                   role="region"
                   style={CHECKERBOARD_STYLE}
