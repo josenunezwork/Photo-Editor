@@ -13,6 +13,13 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batch-export-review-lazy/bat
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 
+vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({
+  installedLocalMethodCatalog: async () => null,
+}));
+vi.mock('@/lib/automation/generalImage/methodProtocol', () => ({
+  parseStoredGeneralImageMethodVersion: () => null,
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

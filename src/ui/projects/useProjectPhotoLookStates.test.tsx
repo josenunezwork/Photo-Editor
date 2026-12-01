@@ -8,6 +8,13 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
 
+vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({
+  installedLocalMethodCatalog: async () => null,
+}));
+vi.mock('@/lib/automation/generalImage/methodProtocol', () => ({
+  parseStoredGeneralImageMethodVersion: () => null,
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
