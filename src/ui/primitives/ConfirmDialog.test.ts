@@ -8,7 +8,7 @@ import {
   CONFIRM_DIALOG_BUSY_LABEL,
   ConfirmDialog,
 } from './ConfirmDialog';
-import { CONFIRMATION_FAILED } from './confirmDialogCopy';
+import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
 import { preventDialogDismissal } from './Dialog';
 
 afterEach(cleanup);
@@ -33,6 +33,20 @@ describe('ConfirmDialog accessibility contract', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect((await screen.findByRole('alert')).textContent).toBe(CONFIRMATION_FAILED);
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('shows an authored refusal with the recovery action available', async () => {
+    const guidance = 'Unlock the target and try again.';
+    const onOpenChange = vi.fn();
+    render(createElement(ConfirmDialog, {
+      body: 'Replace the item?', confirmLabel: 'Replace', open: true, title: 'Replace Item',
+      onConfirm: vi.fn().mockRejectedValue(new ConfirmDialogRefusal(guidance)), onOpenChange,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(guidance);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onOpenChange).toHaveBeenCalledOnce();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('prevents Escape from closing both pending and rejected confirmations', () => {
