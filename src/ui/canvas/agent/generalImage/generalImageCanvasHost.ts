@@ -1868,7 +1868,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             }
             const source = { width: fullWidth, height: fullHeight, data: native };
             if (programSteps) {
-              const { renderLayerProgramPublication } = await import('@/lib/automation/generalImage/layerProgramKeep');
+              const { renderNativeLayerProgramPublication } = await import('@/lib/automation/generalImage/layerProgramKeep');
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
               const rect = area?.plan.cropRect ?? { x: 0, y: 0, width: fullWidth, height: fullHeight };
               const programSource = area
@@ -1883,7 +1883,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 }
                 permission = cropped;
               }
-              programPublication = renderLayerProgramPublication(programSource, programSteps, permission);
+              programPublication = await renderNativeLayerProgramPublication(programSource, programSteps, signal, permission);
+              if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              if (!sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())) return Object.freeze({ status: 'stale' as const });
               if (activeCanonicalRegion) {
                 pixelLockVerdict = verifyDocumentPixelsAgainstCanonicalRegion({
                   canonicalRegion: activeCanonicalRegion, rect,
