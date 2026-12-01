@@ -1,3 +1,4 @@
+import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
   issueGeneralImageFrameKeep,
@@ -121,6 +122,7 @@ export function buildLayerProgramOperationRaster(
   return Object.freeze({
     steps: Object.freeze(programSteps.filter(step => step.kind !== 'adjust')),
     programSteps: Object.freeze(programSteps),
+    ...(execution.productInterior ? { productInterior: execution.productInterior } : {}),
     tone: Object.freeze([]),
     ...(adjustments.length > 0 ? { adjustments: Object.freeze(adjustments) } : {}),
   });
@@ -238,6 +240,7 @@ function* renderPublication(
   source: RgbaImage,
   steps: readonly GeneralImageRetainedLayerStep[],
   permission?: Uint8Array,
+  productInterior?: CompositeProductInterior,
 ) {
   const frame = steps.find(step => step.kind === 'frame')?.frame;
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
@@ -292,6 +295,12 @@ function* renderPublication(
       else layers.push(...patchLayers(yield* frameRaster(before), yield* frameRaster(current)));
     }
   }
+  if (productInterior) {
+    const restored = restoreCompositeProduct(source, current, productInterior);
+    if (hasAdjustment) layers.push(...patchLayers(current, restored));
+    else base = restored;
+    current = restored;
+  }
   return {
     base, layers,
     sourceAfter: postReframe ? preReframe : current,
@@ -302,8 +311,9 @@ function* renderPublication(
 /** Builds native raster resources and live adjustment layers in their original execution order. */
 export function renderLayerProgramPublication(
   source: RgbaImage, steps: readonly GeneralImageRetainedLayerStep[], permission?: Uint8Array,
+  productInterior?: CompositeProductInterior,
 ) {
-  const render = renderPublication(source, steps, permission);
+  const render = renderPublication(source, steps, permission, productInterior);
   let step = render.next();
   while (!step.done) {
     const { raster, output, frame } = step.value;
@@ -315,9 +325,10 @@ export function renderLayerProgramPublication(
 /** Re-run the on-device model when native pre-frame pixels differ from the admitted preview. */
 export async function renderNativeLayerProgramPublication(
   source: RgbaImage, steps: readonly GeneralImageRetainedLayerStep[], signal: AbortSignal, permission?: Uint8Array,
+  productInterior?: CompositeProductInterior,
 ): Promise<ReturnType<typeof renderLayerProgramPublication>> {
   signal.throwIfAborted();
-  const render = renderPublication(source, steps, permission);
+  const render = renderPublication(source, steps, permission, productInterior);
   let step = render.next();
   while (!step.done) {
     const { raster, output, frame } = step.value;

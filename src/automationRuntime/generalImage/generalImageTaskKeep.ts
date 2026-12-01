@@ -77,13 +77,20 @@ interface GeneralImageTaskKeepPorts<RequestToken> {
 
 const maskAsset = (assets: readonly GeneralImageAsset[]) => assets.find(asset => asset.role === 'mask') ?? null;
 
+interface RetainedCompositeKeep {
+  readonly candidate: GeneralImageCandidate;
+  readonly effectiveMask: GeneralImageAsset | null;
+  readonly localScope: ReturnType<GeneralImageTaskKeepPorts<unknown>['resolveLocalProgramKeep']>;
+}
+
 export function createGeneralImageTaskKeep<RequestToken>(
   canvas: GeneralImageCanvasPort,
   lifecycle: GeneralImageTaskLifecycle,
   ports: GeneralImageTaskKeepPorts<RequestToken>,
 ) {
-  return async function keep(review?: 'human'): Promise<GeneralImagePublication> {
+  return async function keep(review?: 'human', retained?: RetainedCompositeKeep): Promise<GeneralImagePublication> {
     const input = ports.input();
+    const candidateId = retained?.candidate.id ?? ports.view().selectedCandidateId;
     const deadlineDelivery = ports.deadlineDelivery();
     const stoppedResult = ports.view().phase === 'stopped' && ports.view().terminalReason === 'stopped' && !lifecycle.running;
     const delivered =
@@ -91,7 +98,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       || (deadlineDelivery !== null
         && !lifecycle.running
         && deadlineDelivery.taskId === ports.view().taskId
-        && deadlineDelivery.candidateId === ports.view().selectedCandidateId
+        && deadlineDelivery.candidateId === candidateId
         && (ports.view().terminalReason === 'deadline-accepted'
           || ports.view().terminalReason === 'deadline-minor'
           || ports.view().terminalReason === 'budget-minor'
@@ -100,22 +107,23 @@ export function createGeneralImageTaskKeep<RequestToken>(
     if (
       ports.stopped()
       || lifecycle.publicationUncertain
-      || ports.view().steps.some(step => step.taskId === ports.view().taskId && step.candidateId === ports.view().selectedCandidateId)
+      || ports.view().steps.some(step => step.taskId === ports.view().taskId && step.candidateId === candidateId)
       || ports.disposed()
       || ports.invalidReceipt()
       || lifecycle.keeping
       || lifecycle.transition !== null
       || input === null
       || !['ready', 'partial', 'unsupported', 'held', 'reviewing', 'planning', 'experimenting', 'stopped'].includes(ports.view().phase)
-      || ports.view().selectedCandidateId === null
+      || candidateId === null
+      || (retained !== undefined && review !== 'human')
       || lifecycle.abort === null
       || (!delivered && (lifecycle.abort.signal.aborted || ports.expired()))
     ) {
       return { status: 'invalid' };
     }
-    const candidate = ports.view().candidates.find(entry => entry.id === ports.view().selectedCandidateId);
+    const candidate = retained?.candidate ?? ports.view().candidates.find(entry => entry.id === candidateId);
     if (candidate?.localVariant && candidate.reviewRevision !== ports.view().intentRevision) return { status: 'invalid' };
-    const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === ports.view().intentRevision && !ports.hasPendingDirection();
+    const acceptedByModel = !retained && candidate?.review === 'accepted' && candidate.reviewRevision === ports.view().intentRevision && !ports.hasPendingDirection();
     const acceptedByHuman = review === 'human' && !ports.hasPendingDirection() && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
     if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) {
       return { status: 'invalid' };
@@ -153,7 +161,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
         || ports.view().step !== keepStep
         || ports.view().intentRevision !== keepRevision
         || ports.hasPendingDirection()
-        || ports.view().selectedCandidateId !== candidate.id
+        || (!retained && ports.view().selectedCandidateId !== candidate.id)
         || (!delivered && (lifecycle.abort?.signal.aborted || ports.expired()))
       ) {
         return { status: 'invalid' };
@@ -284,6 +292,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       try {
         if (ports.disposed() || keepEpoch !== lifecycle.epoch || signal.aborted) return { status: 'cancelled' };
         const isLayerProgramKeep = frameKeep?.operationRaster?.programSteps !== undefined;
+        const effectiveMask = retained ? retained.effectiveMask : ports.candidateEffectiveMasks.get(candidate.id) ?? null;
         const candidateIsAreaEdit =
           (frameKeep === null || isLayerProgramKeep)
           && Boolean(
@@ -291,11 +300,11 @@ export function createGeneralImageTaskKeep<RequestToken>(
               || candidate.canonicalRegionKey
               || input.areaEdit
               || input.canonicalRegionKey
-              || ports.candidateEffectiveMasks.get(candidate.id)
+              || effectiveMask
               || maskAsset(input.assets),
           );
-        const activeWholePhoto = ports.clickScope.currentWholePhotoScope();
-        const keepEffectiveMask = candidateIsAreaEdit ? ports.candidateEffectiveMasks.get(candidate.id) ?? null : null;
+        const activeWholePhoto = retained ? null : ports.clickScope.currentWholePhotoScope();
+        const keepEffectiveMask = candidateIsAreaEdit ? effectiveMask : null;
         const keepUserMask = maskAsset(input.assets);
         const keepAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(
           candidate.areaOrigin ?? (keepEffectiveMask !== null && keepEffectiveMask === keepUserMask ? input.areaOrigin : undefined),
@@ -322,7 +331,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
           : null;
         const localProgramKeep =
           activeWholePhotoFlag === null && !candidateIsAreaEdit && !candidateIsWholePhotoEngineRegion
-            ? ports.resolveLocalProgramKeep(candidate.id, { hasEffectiveMask: candidateIsAreaEdit || candidateIsWholePhotoEngineRegion })
+            ? retained ? retained.localScope : ports.resolveLocalProgramKeep(candidate.id, { hasEffectiveMask: candidateIsAreaEdit || candidateIsWholePhotoEngineRegion })
             : null;
         if (candidateIsWholePhotoEngineRegion && activeWholePhotoFlag === null) {
           result = Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
