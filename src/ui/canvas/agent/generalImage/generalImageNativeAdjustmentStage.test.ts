@@ -13,6 +13,7 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
+import { captureNativeStageAddedState } from './generalImageNativeAdjustmentStage';
 
 const original = new Uint8Array([10, 20, 30, 1, 40, 50, 60, 255, 70, 80, 90, 255]);
 const current = new Uint8Array([10, 20, 30, 1, 80, 70, 60, 255, 70, 80, 90, 255]);
@@ -227,5 +228,38 @@ describe('checked editable native adjustment staging', () => {
     expect(await h.port.stageComposition!(legacy)).toBeNull(); expect(h.bridge.createMask).toHaveBeenCalledTimes(installs);
     await h.port.releaseComposition!(native!.stagedId);
     expect(await h.port.stageComposition!(legacy)).not.toBeNull();
+  });
+});
+
+describe('captureNativeStageAddedState GPU mask check', () => {
+  // 3 x 2 mask; coverage rows are bottom-up as uploaded, the GPU check reads top-down bytes.
+  const coverage = () => new Float32Array([0, 0.5, 1, 0.2, Number.POSITIVE_INFINITY, -1]);
+  const layer = { ...createRasterLayer({ id: 'masked', name: 'Masked', width: 3, height: 2 }), hasMask: true };
+  const compositor = {
+    captureLayerResourceWitness: vi.fn(() => Object.freeze({})),
+    layerResourceWitnessMatches: vi.fn(() => true),
+  } as unknown as Parameters<typeof captureNativeStageAddedState>[0];
+
+  it('checks every mask byte on the GPU, flipped to top-down rows, without a tile readback', () => {
+    const seen: Uint8Array[] = [];
+    const bridge = {
+      layerMaskMatchesAlpha8: vi.fn((_id: string, _w: number, _h: number, alpha8: Uint8Array) => { seen.push(alpha8.slice()); return true; }),
+      captureDrawableTiles: vi.fn(() => { throw new Error('tile readback is the slow path'); }),
+    } as unknown as LayerResourceBridge;
+    const verified = captureNativeStageAddedState(compositor, bridge, [{ kind: 'added', layer, pixels: null, mask: coverage() }]);
+    expect(verified?.()).toBe(true);
+    expect(bridge.layerMaskMatchesAlpha8).toHaveBeenCalledWith('masked', 3, 2, expect.any(Uint8Array));
+    expect([...seen[0]!]).toEqual([51, 255, 0, 0, 128, 255]);
+    expect(bridge.captureDrawableTiles).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on a GPU mismatch and on coverage that has no exact byte', () => {
+    const refusing = { layerMaskMatchesAlpha8: vi.fn(() => false) } as unknown as LayerResourceBridge;
+    expect(captureNativeStageAddedState(compositor, refusing, [{ kind: 'added', layer, pixels: null, mask: coverage() }])).toBeNull();
+    const accepting = { layerMaskMatchesAlpha8: vi.fn(() => true) } as unknown as LayerResourceBridge;
+    const nan = coverage();
+    nan[3] = Number.NaN;
+    expect(captureNativeStageAddedState(compositor, accepting, [{ kind: 'added', layer, pixels: null, mask: nan }])).toBeNull();
+    expect(accepting.layerMaskMatchesAlpha8).not.toHaveBeenCalled();
   });
 });
