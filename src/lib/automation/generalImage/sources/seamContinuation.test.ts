@@ -17,7 +17,7 @@ const layer = {
 } as const;
 const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: false, inpaintLamaAvailable: false });
 
-type Pattern = 'straight' | 'angled' | 'mismatched' | 'highlight' | 'flat' | 'long';
+type Pattern = 'straight' | 'vertical' | 'angled' | 'mismatched' | 'highlight' | 'flat' | 'long';
 
 function fixture(pattern: Pattern, width = 79, height = 61, handle = false) {
   const truth = { width, height, data: new Uint8Array(width * height * 4) };
@@ -26,10 +26,12 @@ function fixture(pattern: Pattern, width = 79, height = 61, handle = false) {
   const protectedPixels = new Uint8Array(alpha.length);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const u = (x + 0.5) * 79 / width - 0.5, v = (y + 0.5) * 61 / height - 0.5;
+      const transpose = pattern === 'vertical';
+      const u = transpose ? (y + 0.5) * 79 / height - 0.5 : (x + 0.5) * 79 / width - 0.5;
+      const v = transpose ? (x + 0.5) * 61 / width - 0.5 : (y + 0.5) * 61 / height - 0.5;
       const start = pattern === 'long' ? 9 : 29, end = pattern === 'long' ? 69 : 49;
       const position = 30.5 + (pattern === 'angled' ? 0.35 * (u - 39) : pattern === 'mismatched' && u >= end ? 6 : 0);
-      const f = Math.max(0, Math.min(1, (v - position) * height / 61 + 0.5));
+      const f = Math.max(0, Math.min(1, (v - position) * (transpose ? width : height) / 61 + 0.5));
       const low = [72, 85, 97], high = [137, 150, 162], label = [209, 44, 100, 255];
       const i = y * width + x;
       const hardware = handle && u >= 29 && u < 33 && v >= 33 && v < 37;
@@ -74,10 +76,10 @@ const localSource: RunSourceFn = (source, crop, alpha, band) => {
 };
 
 describe('single witnessed seam continuation', () => {
-  it.each(['straight', 'angled'] as const)('restores the %s edge across an opaque label at preview and native Keep', async (pattern) => {
+  it.each(['straight', 'vertical', 'angled'] as const)('restores the %s edge across an opaque label at preview and native Keep', async (pattern) => {
     const { marked, truth, matte } = fixture(pattern);
     const native = fixture(pattern, 239, 183);
-    expect(fitSeamContinuation({ ...marked, roi: matte.roi }, matte.alpha)).not.toBeNull();
+    expect(fitSeamContinuation({ ...marked, roi: matte.roi }, matte.alpha)?.transposed).toBe(pattern === 'vertical');
     const input = { layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals, sharePreviews: false };
     const result = await runLayerCompetition(input);
     const winner = result!.winner;
@@ -101,6 +103,19 @@ describe('single witnessed seam continuation', () => {
     const { matte } = fixture('straight');
     const open = { ...matte, edge: 'open' } as const;
     expect(layerSourceVerificationMatte({ fill: 'continue-seam' }, open)).toBe(open);
+  });
+
+  it('never publishes through fractional coverage next to a qualified seam', async () => {
+    const { marked, matte } = fixture('straight');
+    const uncertain = 36 * marked.width + 40;
+    matte.alpha[uncertain] = 128;
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals, sharePreviews: false,
+    });
+    expect(result?.winner.proposal.sourceKind).toBe('fill:continue-seam');
+    expect(result?.winner.alpha[uncertain]).toBe(0);
+    expect(result?.winner.raster.data.subarray(uncertain * 4, uncertain * 4 + 4))
+      .toEqual(marked.data.subarray(uncertain * 4, uncertain * 4 + 4));
   });
 
   it.each(['mismatched', 'highlight', 'flat', 'long'] as const)('keeps the existing route for a %s control', async pattern => {
@@ -178,6 +193,7 @@ describe('single witnessed seam continuation', () => {
         return localSource(source, ...args);
       },
       propose: () => { throw new Error('The structural fix must not need a model turn.'); },
+      review: () => { throw new Error('Preview sharing is off.'); },
       onDraftArrived: draft,
       userPermissionMask: { alpha: allowed, size: workingSource },
       writePermissionMask: { alpha: nativeAllowed, size: native.marked },
