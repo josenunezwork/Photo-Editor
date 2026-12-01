@@ -22,7 +22,9 @@ vi.stubGlobal(
 );
 
 vi.mock('@/ui/canvas/CanvasView', () => ({
-  CanvasView: () => <div id="canvas-workspace" tabIndex={-1} />,
+  CanvasView: () => useEditorStore(state => state.hubOpen)
+    ? <section id="project-hub" tabIndex={-1} />
+    : <section id="canvas-workspace" tabIndex={-1} />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useOptionalCanvasActions: () => null,
@@ -169,6 +171,34 @@ describe('AppShell skip links', () => {
     expect(target).not.toBeNull();
     expect(target).toBe(document.querySelector('[data-essential-focus-dock="true"]'));
     expect(document.querySelectorAll('#editor-panel-dock')).toHaveLength(1);
+  });
+
+  it('points the first skip link to the live Hub landmark while the editor is covered', async () => {
+    await renderShell();
+    act(() => {
+      useEditorStore.setState({ hubOpen: true });
+    });
+
+    const link = screen.getAllByRole('link')[0];
+    expect(link.textContent?.trim()).toBe('Skip to Project Hub');
+    expect(link.getAttribute('href')).toBe('#project-hub');
+    const hub = document.querySelector<HTMLElement>('#project-hub');
+    hub?.focus();
+    expect(document.activeElement).toBe(hub);
+  });
+
+  it('hides the portaled canvas actions while the Hub owns the stage', async () => {
+    await renderShell();
+    const actions = document.querySelector<HTMLElement>('#contextual-action-bar-portal');
+    expect(actions?.hidden).toBe(false);
+    act(() => {
+      useEditorStore.setState({ hubOpen: true });
+    });
+    expect(actions?.hidden).toBe(true);
+    act(() => {
+      useEditorStore.setState({ hubOpen: false });
+    });
+    expect(actions?.hidden).toBe(false);
   });
 
   it('renders no dangling link when its target is unmounted', async () => {
