@@ -1,4 +1,4 @@
-**Verdict.** Reference tone and backdrop matching works end to end on development photos and publishes an editable Curves adjustment. Broader landing proof depends on the removal and catalogue identity runs. A transparent bottle still shows a visible colour boundary at 1:1.
+**Verdict.** Reference tone and backdrop matching works end to end on development photos and publishes an editable Curves adjustment. The 30 saved-look and 30 role-program outputs are byte-identical to main. The 52-case removal identity comparison is in progress. A transparent bottle still shows a visible colour boundary at 1:1.
 
 ## Pre-mortem
 
@@ -36,10 +36,13 @@ The controlled diagnostic on 421539a7d used fixed light drifts on twelve real or
 
 Chromium at 1440 × 900 used the saved S40 photos and a fixed planner turn. Mouse Draft left History empty, mouse Keep installed one 3836 × 5754 History command, and keyboard Undo restored the document and original bytes. A 256 × 256 native WebGL crop changed 19,281 pixels; the maximum GPU/CPU byte difference was zero and 46,255 zero-mask pixels received zero writes. The fixture showed the full result, and the native photo strips exposed the transparent-glass defect. Early browser starts met port contention and import startup timeouts. A first GPU proof attempted mask upload before creating the compositor resource and was corrected before repeating the browser proof.
 
-- Typecheck exited 0 on 90a66911a.
+- Typecheck exited 0 on 90a66911a. The six edited test files printed `Test Files 6 passed (6)` and `Tests 120 passed (120)` on that revision.
 - Touched files printed `Test Files 9 passed (9)` and `Tests 200 passed (200)`. Follow-up integration printed `Test Files 5 passed (5)` and `Tests 112 passed (112)`. Final anchor tests printed `Test Files 1 passed (1)` and `Tests 6 passed (6)`.
 - Worker and runtime folders printed `Test Files 1 failed | 184 passed (185)` and `Tests 1 failed | 2411 passed (2412)`. The separate main snapshot reproduces the identical packed remove-mark headroom of 1479 characters against the 1500-character guard.
+- The full library folder attempt printed `Test Files 9 failed | 181 passed (190)` and `Tests 37 failed | 1739 passed | 1 todo (1777)` during implementation and concurrent load. The two slow corpus files accounted for five timeouts.
 - The library folder retry printed `Test Files 4 failed | 184 passed (188)` and `Tests 8 failed | 1766 passed | 1 todo (1775)` with a worker RPC timeout. The retry excluded two slow corpus files exercised by the original attempt. Main reproduces the layerProgramTypes runtime-export and methodLocalCatalog stale-hash failures. The remaining failures involved timeouts and deadline receipts in brandMarks and methodLocalRunner.
+
+The offline E15 catalogue check rendered the ten explicitly named development lockers three times on main and candidate. All 30 saved-look PNGs and 30 role-program PNGs matched their SHA-256 digest, with zero provider use in either arm.
 
 ## Decisions
 
