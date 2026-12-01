@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
@@ -9,6 +9,7 @@ import { parseArgs } from './args';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import { hash } from './identity';
 import { runCatalogue } from './run';
+import * as stages from './stages';
 
 function corners(width: number, height: number) {
   const data = new Uint8Array(width * height * 4).fill(255);
@@ -124,11 +125,118 @@ it('shows identical native coordinates before branding and after export on a ret
     expect(refreshed).not.toContain('Before branding, full size, ' + row.sourceImage);
     expect(refreshed).toContain('Before, full size, ' + row.sourceImage);
     expect(refreshed).toContain('After, full size, ' + row.sourceImage);
+    expect(thumbnails(refreshed, 'png')).toHaveLength(1);
     expect(hash(await readFile(exported))).toBe(output.sha256);
+
+    // A legacy journal may supply inspection coordinates even after its before image is absent.
+    await unlink(premark);
+    expect((await runCatalogue(parseArgs([...args, '--resume']), () => {}))?.rows[0]).toEqual(row);
+    const legacy = await readFile(join(out, 'triage.html'), 'utf8');
+    expect(legacy).toContain('href="./' + output.path + '"');
+    expect(legacy).not.toContain('Before branding');
+    expect(thumbnails(legacy, 'png')[0]?.rgba).toEqual(details[1]!.rgba);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }, 45_000);
+
+it('opens the held small output and reports each size from the CPU catalogue', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/batch-triage-variants-'));
+  const fixtures = resolve('scripts/catalogue/fixtures');
+  const listings = join(root, 'listings.json'), spec = join(root, 'spec.json'), out = join(root, 'out');
+  // Exercise the real CPU pipeline and inject a single-size graphics failure after sizing.
+  const sizeOutputs = stages.sizeOutputs;
+  const sizing = vi.spyOn(stages, 'sizeOutputs').mockImplementation(async (...args) => (await sizeOutputs(...args)).map(output =>
+    output.size === 'unavailable' ? { ...output, source: '', evidence: { reason: 'resample-work-or-memory-limit' } } : output));
+  try {
+    const input = JSON.parse(await readFile(join(fixtures, 'listings.json'), 'utf8')) as { listings: { id: string }[] };
+    await writeFile(listings, JSON.stringify({ listings: input.listings.filter(row => row.id === 'SKU-002') }));
+    await writeFile(spec, JSON.stringify({
+      version: 1, background: '#ffffff', format: 'png', quality: 95, filename: '{sku}-{size}.{ext}',
+      sizes: [{ name: 'shop', width: 256, height: 256 }, { name: 'small', width: 48, height: 48 },
+        { name: 'unavailable', width: 64, height: 64 }],
+      framing: { rule: 'centre', margin: 0.15 }, blockingQc: [],
+      mark: { file: join(fixtures, 'shop-mark.png'), anchor: 'bottom-right', opacity: 75,
+        mode: 'relative', widthFraction: 0.25, insetFraction: 0.04, minHeightPx: 16 },
+    }));
+    const manifest = await runCatalogue(parseArgs([
+      '--assets', fixtures, '--listings', listings, '--spec', spec, '--out', out, '--local-only', '--on-error', 'report-and-continue',
+    ]), () => {});
+    const row = manifest!.rows[0]!;
+    expect(row).toMatchObject({ status: 'held', approvedForRelease: false, complete: true });
+    expect(sizing).toHaveBeenCalledTimes(1);
+    expect(row.outputs.map(output => output.size)).toEqual(['shop', 'small']);
+    expect(row.exceptions.filter(entry => entry.blocking).map(entry => entry.reason))
+      .toEqual(['placement-out-of-bounds', 'size-withheld:unavailable']);
+    const [shop, small] = row.outputs;
+    expect(hash(await readFile(join(fixtures, row.sourceImage)))).toBe(row.sourceSha256);
+    for (const output of row.outputs) expect(hash(await readFile(join(out, output.path)))).toBe(output.sha256);
+    expect([row.sourceSha256, shop!.sha256, small!.sha256]).toEqual([
+      '35e5bb920edadda8684c1d5df51bca21b05dfcb3d7377364cf48da844a3f04c3',
+      '98196c060900ecdb837bba3c0f9dc179540c38c614c44a35c6c0c86ea264fa4a',
+      '5936092296b2bbbc1fe0415bedf878d38c6f07f83ecfac393d77b12003de7e12',
+    ]);
+
+    const html = await readFile(join(out, 'triage.html'), 'utf8');
+    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
+    expect(triage.rows[0].after).toBe('./' + small!.path);
+    expect(html).toContain('href="./' + shop!.path + '"');
+    expect(html).toContain('href="./' + small!.path + '"');
+    expect(html).toContain('small · 48 × 48 px</a> <span class="variant-status">Held</span><ul><li>placement-out-of-bounds</li>');
+    expect(html).toContain('unavailable · 64 × 64 px</strong> <span class="variant-status">Held · No candidate</span><ul><li>size-withheld:unavailable · resample-work-or-memory-limit</li>');
+    expect(triage.rows[0].variants).toMatchObject([
+      { size: 'shop', path: './' + shop!.path, sha256: shop!.sha256, issues: [] },
+      { size: 'small', path: './' + small!.path, sha256: small!.sha256, issues: [{ blocking: true, reason: 'placement-out-of-bounds' }] },
+      { size: 'unavailable', issues: [{ blocking: true, reason: 'size-withheld:unavailable', evidenceReason: 'resample-work-or-memory-limit' }] },
+    ]);
+    expect(triage.rows[0].variants[2]).not.toHaveProperty('path');
+    expect(thumbnails(html)).toHaveLength(2);
+  } finally {
+    sizing.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 45_000);
+
+it('links the first verified held artifact and renders only available review details', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/batch-triage-review-'));
+  try {
+    const bytes = corners(24, 24);
+    const paths = ['source.png', 'prepared.png', 'wrong.png', 'small # "&\'.png', 'before.png']
+      .map(name => join(root, name));
+    for (const path of paths) await writeFile(path, bytes);
+    const [before, prepared, wrong, small, beforeMark] = paths;
+    const dimensions = { width: 24, height: 24 };
+    const detail = { box: { x: 0, y: 0, width: 12, height: 12 }, size: dimensions,
+      before: { path: beforeMark!, sha256: hash(bytes) } };
+    const issues = [{ stage: 'mark', reason: 'Clearance < 4 px', blocking: true }];
+    const candidate = (path: string, sha256 = hash(bytes)) => ({ path, sha256, detail });
+    await writeBatchTriage(root, 'Triage', [{ photo: 'Escaped output', before, status: 'review', stage: 'mark', action: 'Checked',
+      reasons: issues.map(issue => issue.reason), severity: [1], variants: [
+        { size: 'prepared', dimensions, issues: [], candidate: candidate(prepared!) },
+        { size: 'missing', dimensions, issues, candidate: candidate(join(root, 'missing.png')) },
+        { size: 'wrong', dimensions, issues, candidate: candidate(wrong!, '0'.repeat(64)) },
+        { size: 'small', dimensions, issues, candidate: candidate(small!) },
+      ] }]);
+    const html = await readFile(join(root, 'triage.html'), 'utf8');
+    const { rows: [row] } = JSON.parse(await readFile(join(root, 'triage.json'), 'utf8'));
+    expect(row.after).toBe('./small%20%23%20%22%26\'.png');
+    expect(row.variants.map((variant: { artifactStatus: string }) => variant.artifactStatus))
+      .toEqual(['verified', 'unavailable', 'digest-mismatch', 'verified']);
+    expect(html).toContain('href="./small%20%23%20%22%26&#39;.png"');
+    expect(html).toContain('Clearance &lt; 4 px');
+    expect(html).toContain('Candidate unavailable');
+    expect(html).toContain('SHA-256 mismatch');
+    expect(html).not.toMatch(/href="\.\/(?:wrong|missing)\.png"/u);
+    expect(html).toContain('Branding detail for small');
+    expect(html).not.toContain('Branding detail for prepared');
+    expect(thumbnails(html)).toHaveLength(2);
+    expect(thumbnails(html, 'png').map(({ width, height }) => [width, height])).toEqual([[12, 12], [12, 12]]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('publishes an offline, escaped contact sheet ordered by status and measured severity', async () => {
   await mkdir('.tmp', { recursive: true });

@@ -2,7 +2,7 @@
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -21,6 +21,12 @@ vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({
 vi.mock('@/lib/automation/generalImage/methodProtocol', () => ({
   parseStoredGeneralImageMethodVersion: () => null,
 }));
+
+beforeEach(() => {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
+});
 
 afterEach(() => {
   cleanup();
@@ -90,7 +96,10 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
   await waitFor(() => expect(listItems).toHaveBeenCalledExactlyOnceWith(job.id));
   await act(async () => resolveLedger({ items, corruptCount: 0 }));
   expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 2));
-  await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(1) }));
+  expect(screen.queryByText(COPY.unchangedPhotos(1))).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(1) })).toBeNull();
+  await user.click(scope);
+  await user.click(await screen.findByRole('option', { name: COPY.scopeOption(scopes.kept, 1) }));
   expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
   if (capturedKept) {
     act(() => useAutomationJobsStore.setState({ jobs: [] }));

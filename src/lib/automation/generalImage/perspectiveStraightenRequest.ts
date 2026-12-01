@@ -16,12 +16,14 @@ export const PERSPECTIVE_STRAIGHTEN_COPY = {
   unavailable: 'I couldn’t find enough tilted vertical lines that agree. I left the photo as it was.',
   outputUnavailable: 'I couldn’t make a clean perspective crop at that size. I left the photo as it was.',
   scope: 'Perspective straightening crops the whole photo. Clear the selection or ask for it on its own.',
+  plannerRequired: 'This combination needs the image engine’s planner. Start with a model allowance to draft both edits.',
 };
 
 const ALIGN = /^(?:straighten|align|level|make|set)\b/u;
 const VERTICALS = /\b(?:verticals|vertical (?:lines|(?:(?:shelf|door|wall) )?edges)|leaning (?:walls|shelves|doors|buildings)|(?:walls|shelves|doors|buildings)\b.*\b(?:upright|plumb|vertical|stand straight))\b/u;
 const FIX = /^(?:straighten|fix|correct|adjust|reduce|undo)\s+(?:(?:the|this|that|vertical|camera|wide-angle|(?:photo|image)'s)\s+)*(?:keyston(?:e|ing)|perspective)\b/u;
 const ANOTHER_ACTION = /\b(?:and|then|also|but|before|after)\s+(?:please\s+)?(?:(?:slightly|gently)\s+)?(?:crop|extend|fill|frame|resize|upscale|remove|add|replace|paint|retouch|brighten|darken|change|recolou?r|keep|straighten|rotate|make|fix|adjust|correct|raise|increase|reduce|lower|lift)\b/u;
+const COORDINATED_TARGET = /\b(walls?|shelf|shelves|doors?|buildings?|windows?|edges?|lines?|left|right) and (?=(?:the )?(?:walls?|shelf|shelves|doors?|buildings?|windows?|edges?|lines?|left|right)\b)/gu;
 const EXCLUDED = /\b(?:without cropping|no cropping|no crop|do not crop|don[’']t crop|keep (?:the )?(?:frame|framing|dimensions|size)|fill (?:the )?(?:corners|edges))\b|\d+\s*(?:°|(?:degrees?|px|pixels?)\b)/u;
 const PROTECTED = /\b(?:except|only|protect|preserv(?:e|ing))\b|\b(?:without|do not|don't)\s+(?:chang|touch|mov|distort|remov)\w*\b|\b(?:keep(?:ing)?|leav(?:e|ing))\b.*\bunchanged\b/u;
 const COMPOUND_SEPARATOR = /,\s*(?:and (?:then )?|then )?|[;.!?]\s+|\s+(?:and (?:then |also )?|then )(?=(?:please\s+)?(?:(?:slightly|gently)\s+)?(?:straighten|align|level|make|set|fix|correct|adjust|reduce|undo|crop|brighten|darken|raise|increase|lower|lift)\b)/u;
@@ -39,6 +41,9 @@ const OUTPUT_CROP = /^crop(?: (?:it|(?:the |this )?(?:photo|image)))? to (\d{1,5
 
 const explicitPerspective = (text: string) => (ALIGN.test(text) && VERTICALS.test(text)) || FIX.test(text);
 const blocked = (text: string) => EXCLUDED.test(text) || PROTECTED.test(text) || CONSTRAINT.test(text) || ANOTHER_ACTION.test(text);
+// After separating supported edits, an unexplained connector can hide an unsupported action inside the geometry clause.
+const geometryScopeBlocked = (text: string) => blocked(text)
+  || /\b(?:and|then|also|plus|as well as|followed by)\b/u.test(text.replace(COORDINATED_TARGET, '$1 '));
 
 export function readPerspectiveStraightenRequest(text: string): 'crop' | 'full-view' | 'full-view-choice' | 'unsupported-scope' | PerspectiveCompoundRequest | null {
   const normalized = stripConversationalEdgesV1(text);
@@ -57,16 +62,16 @@ export function readPerspectiveStraightenRequest(text: string): 'crop' | 'full-v
       geometry = geometry.slice(0, suffix.index).trimEnd();
     }
     geometry = geometry.replace(TILT_REASON, reason => blocked(reason) ? reason : '');
-    if (!full || !explicitPerspective(geometry) || /[;,.!?]/u.test(geometry) || blocked(geometry)
+    if (!full || !explicitPerspective(geometry) || /[;,.!?]/u.test(geometry) || geometryScopeBlocked(geometry)
       || FULL_VIEW_EXTRA_ACTION.test(geometry)) return 'unsupported-scope';
     return padding && !fixed ? 'full-view' : 'full-view-choice';
   }
   if (clauses.length === 1) {
-    return /[;,.!?]/u.test(edit) || blocked(words) ? 'unsupported-scope' : 'crop';
+    return /[;,.!?]/u.test(edit) || blocked(words) || geometryScopeBlocked(edit) ? 'unsupported-scope' : 'crop';
   }
   if (clauses.length !== 2 || geometryIndex < 0) return 'unsupported-scope';
   const geometry = clauses[geometryIndex]!;
-  if (blocked(geometry)) return 'unsupported-scope';
+  if (geometryScopeBlocked(geometry)) return 'unsupported-scope';
   const second = clauses[1 - geometryIndex]!;
   if (WHOLE_PHOTO_TONE.test(second)) return { kind: 'tone', position: geometryIndex === 0 ? 'post' : 'pre' };
   const crop = geometryIndex === 0 ? OUTPUT_CROP.exec(second) : null;

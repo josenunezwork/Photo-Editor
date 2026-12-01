@@ -86,7 +86,7 @@ export async function planLocalGeometry(
     }
     if (perspective === 'full-view-choice') return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice };
     if (typeof perspective === 'object') {
-      return input.maxModelCostMicros > 0 ? null : { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope };
+      return input.maxModelCostMicros > 0 ? null : { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.plannerRequired };
     }
     if (input.requireInitialPlan && perspective === 'crop') return null;
     const bytes = decodeGeneralImagePixels(source);

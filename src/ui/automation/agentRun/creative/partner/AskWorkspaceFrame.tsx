@@ -70,6 +70,8 @@ export interface AskWorkspaceFrameProps {
   readonly composer: ReactNode;
   /** The task owns the whole available body height and its persistent action bar. */
   readonly taskWorkspaceActive?: boolean;
+  /** The Ask experience can share editor chords when it has no preview or set under review. */
+  readonly shareDocumentShortcuts?: boolean;
   /** Ask's review keys. React bubbles them here from the draft bar too, which is portalled over the photo. */
   readonly onKeyDown?: KeyboardEventHandler<HTMLElement>;
   readonly onKeyUp?: KeyboardEventHandler<HTMLElement>;
@@ -107,10 +109,11 @@ export interface AskWorkspaceFrameProps {
  * the band CP1 §3 says scrolls independently, so at that height it gives its floor
  * back first and the header, the one decision and the composer stay put.
  */
-export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer, taskWorkspaceActive = false, onKeyDown, onKeyUp }: AskWorkspaceFrameProps) {
+export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer, taskWorkspaceActive = false, shareDocumentShortcuts = false, onKeyDown, onKeyUp }: AskWorkspaceFrameProps) {
   const hidden = presentation === 'sheet-peek' || presentation === 'editor-panels';
   return <section role="region" aria-labelledby={titleId} hidden={hidden} data-ask-experience="true" data-ask-presentation={presentation}
-    data-automation-workspace-host="true" data-ask-document-shortcuts={presentation === 'column' && !taskWorkspaceActive ? 'true' : undefined}
+    data-automation-workspace-host="true"
+    data-ask-document-shortcuts={presentation === 'column' && !taskWorkspaceActive && shareDocumentShortcuts ? 'true' : undefined}
     onKeyDown={onKeyDown} onKeyUp={onKeyUp} className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
     {/* The title row keeps a 44 px floor: More Options opens inside the composer band, and without the floor it squeezes the header to nothing. */}
     <div className="min-h-11 shrink overflow-y-auto overscroll-contain" data-ask-header-band="true">{header}</div>

@@ -294,12 +294,16 @@ describe('perspective request routing', () => {
     'Fix the keystone without cropping and preserving the label. Add transparent padding.',
     'Fix the keystone without cropping and crop with no blank corners.',
     'Straighten the verticals and blur the background. Keep the full photo and allow transparent padding.',
+    'Fix the perspective and defocus the backdrop. Keep the full photo and add transparent padding.',
     'Correct the perspective by 2°.',
     'Straighten these verticals. Remove the logo.',
     'Straighten only the vertical lines in the cabinet.',
     'Fix the perspective while preserving the label.',
     'Straighten the leaning shelves without touching the neighboring products.',
     'Lift shadows, then fix the perspective, the shelves and remove the sign that is leaning.',
+    'Fix the perspective and blur the background, and brighten the photo.',
+    'Correct the keystoning and defocus the backdrop.',
+    'Straighten the verticals and soften the background, then lift shadows.',
   ])('refuses an unsupported scope for %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBe('unsupported-scope'));
 
   it.each([

@@ -2159,6 +2159,81 @@ describe('runLayerProgramFlow', () => {
       .toEqual(new Uint8Array([95, 95, 95, 255]));
   });
 
+  it.each(['terminal', 'deferred'] as const)('reuses scoped removal contenders for a %s alternative', async variant => {
+    const size = { width: 80, height: 80 };
+    const nativeSize = { width: 160, height: 160 };
+    const source = paintBox(makeSolidRaster(80, 80, 180, 180, 180), 25, 25, 57, 55, 225, 24, 30);
+    const native = paintBox(makeSolidRaster(160, 160, 180, 180, 180), 50, 50, 114, 110, 225, 24, 30);
+    const mark = makeBoxMask(80, 80, 25, 25, 55, 55);
+    const permission = makeBoxMask(80, 80, 0, 0, 54, 80);
+    const atlas: PartAtlas = {
+      ...makeAtlas(80, 80, { mark }, {}),
+      nativeSize,
+      getMask: (ref, grid, roi) => {
+        const output = grid === 'working' ? size : nativeSize;
+        const mask = 'part' in ref && ref.part === 'whole-photo' ? new Uint8Array(80 * 80).fill(255) : mark;
+        return projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
+      },
+      getMarkCore: (_ref, grid, roi) => {
+        const output = grid === 'working' ? size : nativeSize;
+        return projectWriteScope(mark, size, output, roi ?? { x: 0, y: 0, ...output });
+      },
+    };
+    const params = { left: 3125, top: 3125, right: 6875, bottom: 6875 };
+    const program: LayerProgram = {
+      programId: 'scoped-removal', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], reframe: null, attempts: [],
+      intent: [{ id: 'intent', layerId: 'mark', say: 'Remove the printed mark.' }],
+      pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params }, detail: 'none' }],
+      post: variant === 'deferred' ? [{ id: 'tone', kind: 'adjust', where: { part: 'whole-photo' },
+        node: { type: 'exposure', params: { exposure: 0, blackLevel: 0 } } }] : [],
+    };
+    const run = vi.fn<RunSourceFn>((candidate, crop) => {
+      const value = 'op' in candidate ? 180 : 170;
+      return { ...crop, data: crop.data.map((_value, i) => i % 4 === 3 ? 255 : value) };
+    });
+    const rank = vi.fn(async ({ candidates }: CandidateRankInput) => {
+      const winner = candidates.find(candidate => candidate.sourceKind === 'op:remove-mark')!.label;
+      return { winner, ranking: [winner, ...candidates.filter(candidate => candidate.label !== winner).map(candidate => candidate.label)],
+        rejected: [], reason: 'Matches the surrounding surface.', defectBox: null };
+    });
+    const onLocalVariants = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onLocalVariants']>>();
+    const onDeferredLocalVariant = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDeferredLocalVariant']>>();
+    const result = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      goal: 'Remove the printed mark.', workingSource: source, nativeSource: native, atlas,
+      scene: { ...baseScene, native: nativeSize, working: size, markRemoval: true, parts: [] },
+      writePermissionMask: { size, alpha: permission }, runSource: run, rankLayerCandidates: rank,
+      onLocalVariants, onDeferredLocalVariant, groundQuery: okGroundQuery, propose: async () => null,
+      review: async () => ({ state: 'clean', doubts: [] }), pace: 'until-complete',
+      sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      competitionConfig: { maxCandidates: 2, planCandidatesByLayerId: { mark: [{ inpaint: 'lama' }] } },
+    });
+    expect(rank).toHaveBeenCalledOnce();
+    expect(result.status).toBe('completed');
+    if (result.status !== 'completed') throw new Error(result.status);
+    const alternative = variant === 'terminal' ? onLocalVariants.mock.calls[0]?.[1][0]
+      : await onDeferredLocalVariant.mock.calls[0]?.[1](() => true);
+    expect.soft(run.mock.calls.map(([candidate]) => 'op' in candidate ? candidate.op : candidate)).toEqual(['remove-mark', { inpaint: 'lama' }]);
+    expect(run.mock.calls.map(([, , alpha]) => alpha.filter(Boolean).length)).toEqual([870, 870]);
+    expect.soft(result.execution.traces[0]?.fromCache).toBe(true);
+    if (!alternative) throw new Error('Expected a replayable alternative.');
+    for (const [draft, value] of [[result.execution, 180], [alternative.execution, 170]] as const) {
+      expect(draft.traces[0]?.fromCache).toBe(true);
+      const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(draft).programSteps!).after;
+      expect(Buffer.from(draft.raster.data).equals(paintBox(source, 25, 25, 54, 55, value, value, value).data)).toBe(true);
+      const center = (80 * native.width + 80) * 4;
+      expect(kept.data.slice(center, center + 4)).toEqual(Uint8Array.of(value, value, value, 255));
+      let outsideChanges = 0;
+      for (let y = 0; y < native.height; y++) for (let x = 0; x < native.width; x++) {
+        if (x >= 50 && x < 108 && y >= 50 && y < 110) continue;
+        const p = (y * native.width + x) * 4;
+        if (kept.data.subarray(p, p + 4).some((channel, c) => channel !== native.data[p + c])) outsideChanges++;
+      }
+      expect(outsideChanges).toBe(0);
+    }
+  });
+
   it('competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false', async () => {
     const w = 96;
     const h = 80;

@@ -157,7 +157,11 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
         {dimensionsAvailable ? <DraftNumberInput
           disabled={deepColor} disabledTooltip={COPY.deepNative} label={EXPORT_FLOW_COPY.longEdge}
           max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
-          onCommit={(value) => { if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: value / Math.max(source.width, source.height) }); }}
+          onCommit={(value) => {
+            if (!deepColor && source.width && source.height) {
+              onEdit({ type: 'scale', scale: value / Math.max(source.width, source.height), repeatLongEdge: Math.round(value) });
+            }
+          }}
         /> : null}
         <div className="grid grid-cols-2 gap-1">
           {dimensionsAvailable ? <>

@@ -4,13 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
+import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { AskExperience } from './AskExperience';
+import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
-import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
+import type { AskBeforeImage, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
 let workspace: HTMLDivElement;
+const initialEditor = useEditorStore.getState();
 const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 1 }];
 
 function beforeImage(): AskBeforeImage {
@@ -33,7 +35,62 @@ beforeEach(() => {
   workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
   act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
 });
-afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
+afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState(initialEditor)); });
+
+function EditorKeymap() {
+  useGlobalKeymap(null, {
+    toggleCommandPalette: vi.fn(),
+    toggleShortcuts: vi.fn(),
+    openNewDocument: vi.fn(),
+    openNewLayer: vi.fn(),
+    openExport: vi.fn(),
+    openMergeDown: vi.fn(),
+    copyEditorHandoffPack: vi.fn(),
+  });
+  return null;
+}
+
+describe('editor commands during Ask review', () => {
+  it.each(['photo draft', 'progressive preview', 'set review'] as const)('protects the underlying document from column controls during %s', async review => {
+    const editor = useEditorStore.getState();
+    const source = createBlankDocument(9, 5, 'Photo');
+    act(() => {
+      editor.setDocument(source);
+      editor.setLayerName(source.activeLayerId!, 'Renamed');
+      useEditorStore.setState({ hubOpen: false });
+    });
+    const before = useEditorStore.getState();
+    expect(before.history.undoStack).toHaveLength(1);
+    const idle = creativeAssignmentViewFixtureV1();
+    const draft = review === 'photo draft' ? await creativeAssignmentCheckedViewFixtureV1() : idle;
+    const progressive = review === 'progressive preview'
+      ? { displayId: 'display-1', branchId: 'branch-1', graphDigest: 'draft' } : null;
+    const ask = (reviewing: boolean) => <>
+      <EditorKeymap />
+      <AskExperience {...props(reviewing ? draft : idle, {
+        progressive: reviewing ? progressive : null,
+        setReviewOpen: reviewing && review === 'set review',
+      })} />
+    </>;
+    const rendered = render(ask(true));
+    if (review !== 'set review') expect(bar()).not.toBeNull();
+    const control = screen.getByText(ASK_COPY.moreOptions);
+    control.focus();
+    expect(document.activeElement).toBe(control);
+
+    const unclaimed = ['z', 'j', 'i', 't'].map(key => fireEvent.keyDown(control, { key, metaKey: true }));
+    expect(unclaimed).toEqual([true, true, true, true]);
+    const after = useEditorStore.getState();
+    expect(after.document).toBe(before.document);
+    expect(after.history).toBe(before.history);
+    expect(after.activeTool).toBe(before.activeTool);
+
+    rendered.rerender(ask(false));
+    expect(document.activeElement).toBe(control);
+    expect(fireEvent.keyDown(control, { key: 'z', ctrlKey: true })).toBe(false);
+    expect(useEditorStore.getState().document?.layers[0]?.name).toBe(source.layers[0]?.name);
+  });
+});
 
 describe('Ask review keys', () => {
   it('K keeps the draft on the photo from the bar or the panel, and never from the text box', async () => {

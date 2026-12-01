@@ -12,7 +12,7 @@ import {
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
-import { registerProjectDetailEscapeLayer } from './projectDetailEscape';
+import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 
 const SIZE_OPTIONS = [
   { value: 'any', label: COPY.anySize }, { value: 'under-500', label: COPY.under500 },
@@ -76,16 +76,13 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
   useEffect(() => {
     if (!expanded) return;
-    return registerProjectDetailEscapeLayer(1, () => {
+    return registerProjectDetailEscapeLayer(2, () => {
       const button = disclosureRef.current;
-      if (button) {
-        const { ownerDocument } = button;
-        if (ownerDocument.getElementById(disclosureId)?.contains(ownerDocument.activeElement)) button.focus();
-      }
+      if (button && isProjectDetailDisclosureFocused(button)) button.focus();
       onExpandedChange(false);
       return true;
-    });
-  }, [disclosureId, expanded, onExpandedChange]);
+    }, () => disclosureRef.current);
+  }, [expanded, onExpandedChange]);
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (

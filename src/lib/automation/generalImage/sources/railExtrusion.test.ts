@@ -133,9 +133,8 @@ it('scores and caches the permitted rail matte while retaining the full witness 
     sharePreviews: false, writeLimit: () => limit,
   });
   expect(result?.winner.proposal.sourceKind).toBe('fill:extrude-rail');
-  expect(result?.winner.structuralFitScope).toBeDefined();
-  expect(result!.winner.structuralFitScope!.matte.alpha).toEqual(allowed);
-  expect(result!.winner.structuralFitScope!.limit).toBe(limit);
+  expect(result?.winner.writeScope.matte.alpha).toEqual(allowed);
+  expect(result?.winner.writeScope.limit).toBe(limit);
   expect(result!.winner.nativeReplay).toMatchObject({ kind: 'rail', excluded: matte.alpha });
   expect(result?.winner.alpha).toEqual(permit);
   expect(exteriorWrites(marked, result!.winner.raster, permit)).toBe(0);

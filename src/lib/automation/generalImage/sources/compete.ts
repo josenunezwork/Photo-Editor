@@ -119,13 +119,15 @@ export interface ProposedLayerCandidate {
   readonly rationale: string;
 }
 
+type CandidateWriteScope = Readonly<{ matte: ResolvedMatte; limit: Uint8Array | undefined }>;
+
 export interface RenderedLayerCandidate {
   readonly proposal: ProposedLayerCandidate;
   readonly raster: Raster;
   readonly crop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: CompositedLayerSource['nativeReplay'];
-  readonly structuralFitScope?: Readonly<{ matte: ResolvedMatte; limit: Uint8Array | undefined }>;
+  readonly writeScope: CandidateWriteScope;
   readonly preserveCoverage?: true;
   readonly score: CandidateMeasuredScore;
 }
@@ -424,6 +426,7 @@ export interface RunLayerCompetitionInput {
   readonly targetsPerson?: boolean;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
+  readonly localRemovalScope?: (source: Source) => CandidateWriteScope | undefined;
   /** Development replay opts in and supplies the retained patch's scoped native source check. */
   readonly smoothSurface?: {
     readonly confirmNative: (candidate: RenderedLayerCandidate) => boolean;
@@ -438,6 +441,7 @@ type CandidateRender =
       composited: CompositedLayerSource;
       matte: ResolvedMatte;
       limit: Uint8Array | undefined;
+      localRemoval: boolean;
       targetLab: RecolorTarget['lab'] | undefined;
     }
   | { refused: RefusedLayerCandidate }
@@ -466,14 +470,19 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
       try {
         const settings = physicalRecolorSettings(proposal.source, swatch, Boolean(input.matte.edge));
         const scope = settings && stage && physicalRecolorWriteScope(input.layer, stage.atlas, settings.protectHardware);
-        const limit = input.writeLimit?.(proposal.source);
-        let matte = input.matte;
+        const removal = input.localRemovalScope?.(proposal.source);
+        const limit = removal ? removal.limit : input.writeLimit?.(proposal.source);
+        let matte = removal?.matte ?? input.matte;
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
         const structural = 'fill' in proposal.source && isStructuralRemovalFill(proposal.source.fill);
-        if ((settings || structural) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        if (!removal && (settings || structural) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        if (removal && limit && !matte.alpha.some(Boolean)) {
+          throw new SourceUnavailableError(proposal.sourceKind, 'The mark has no writable pixels.');
+        }
         const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail,
           undefined, input.structuralExclusion ?? input.matte.alpha);
-        results[index] = { proposal, composited, matte, limit, targetLab: settings ? swatch?.lab : undefined };
+        results[index] = { proposal, composited, matte, limit, localRemoval: Boolean(removal),
+          targetLab: settings ? swatch?.lab : undefined };
       } catch (error) {
         if (error instanceof SourceUnavailableError) {
           results[index] = { refused: Object.freeze({
@@ -501,8 +510,9 @@ async function competeStructuralFill(
   const source = { fill } as const;
   const sourceKind = describeSourceKind(source);
   if (!input.matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
-  const limit = input.writeLimit?.(source);
-  const matte = limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte;
+  const removal = input.localRemovalScope?.(source);
+  const limit = removal ? removal.limit : input.writeLimit?.(source);
+  const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
@@ -540,7 +550,7 @@ async function competeStructuralFill(
         : 'Reconstruct the moulding from matching cross-sections on both sides of the mark.',
     }),
     raster, crop: composited.patch, alpha, nativeReplay, score,
-    structuralFitScope: { matte, limit },
+    writeScope: { matte, limit },
   });
 }
 
@@ -577,6 +587,7 @@ async function recoverSmoothSurface(
     }),
     raster: composited.raster, crop: composited.patch, alpha: composited.alpha,
     nativeReplay: { kind: 'smooth-surface' as const, witness }, preserveCoverage: true,
+    writeScope: { matte, limit },
     score,
   });
   smoothSurface.evidence?.('native-check');
@@ -616,7 +627,7 @@ export async function runLayerCompetition(
       continue;
     }
     let { proposal, composited } = result;
-    const { matte, limit, targetLab } = result;
+    const { matte, limit, localRemoval, targetLab } = result;
     const boundedFill = phaseConflict && proposal.sourceKind === 'fill:match-ring';
     if (boundedFill) {
       const crop = sliceCrop(input.baseRaster, input.matte.roi);
@@ -632,8 +643,8 @@ export async function runLayerCompetition(
       composited = await renderLayerSource(proposal.source, crop, fillMatte, undefined, () => fill.crop, input.baseRaster, 'none');
       if (input.signal?.aborted) return null;
     }
-    const raster = limit && !boundedFill
-      ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit)
+    const raster = !boundedFill && (limit || localRemoval)
+      ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit, localRemoval)
       : composited.raster;
     const score = scoreLayerCandidate({
       kind,
@@ -654,8 +665,7 @@ export async function runLayerCompetition(
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,
-      ...(composited.nativeReplay?.kind === 'seam' || composited.nativeReplay?.kind === 'rail'
-        ? { structuralFitScope: { matte, limit } } : {}),
+      writeScope: { matte, limit },
       ...(boundedFill ? { preserveCoverage: true as const } : {}),
       score,
     }));

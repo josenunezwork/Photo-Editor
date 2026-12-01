@@ -562,6 +562,78 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('opens a local alternative after steering a retained resize into removal and tone', async () => {
+    const size = { width: 96, height: 96 };
+    const mark = makeBoxMask(96, 96, 32, 32, 56, 56);
+    const data = new Uint8Array(mark.length * 4);
+    mark.forEach((value, pixel) => data.set(value ? [225, 24, 30, 255] : [180, 180, 180, 255], pixel * 4));
+    const asset = { ...encodeGeneralImagePixels(96, 96, data)!, id: 'source', role: 'source' as const, name: 'Marked panel' };
+    const binding = { documentId: 'doc', revision: 1, generation: 1 };
+    const scene: LayerProgramWireScene = {
+      native: size, working: size, backdrop: 'plain', subject: { x: 0, y: 0, ...size }, tilt: null, corners: [], logoReference: false, upscale: false,
+      markRemoval: true, inpaintDonorAvailable: true,
+      parts: [
+        { id: 'mark', pick: 1, kind: 'mark', label: 'Mark', reliable: true,
+          box: { left: 3333, top: 3333, right: 5833, bottom: 5833 } },
+        { id: 'whole-photo', kind: 'backdrop', label: 'Whole photo', reliable: true,
+          box: { left: 0, top: 0, right: 10_000, bottom: 10_000 } },
+      ],
+    };
+    const atlas: PartAtlas = { workingSize: size, nativeSize: size,
+      getMask: ref => 'part' in ref && ref.part === 'whole-photo' ? new Uint8Array(mark.length).fill(255) : mark,
+      isReliable: () => true, listPicks: () => [1], listParts: () => ['mark', 'whole-photo'] };
+    const source = vi.fn<RunSourceFn>((method, crop) => {
+      const level = 'op' in method ? 180 : 172;
+      return { ...crop, data: crop.data.map((_value, i) => i % 4 === 3 ? 255 : level) };
+    });
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, request.role === 'critic'
+      ? request.layerProgram?.review?.candidateLabels
+        ? { kind: 'layer-program-rank', decision: { winner: 'A', ranking: ['A', 'B'], reason: 'Closer to the surround.', defectBox: null } }
+        : { kind: 'layer-program-review', findings: [], summary: 'The mark is gone and the tone is brighter.' }
+      : { kind: 'layer-program-diff', keepReframe: true, reframe: null, queries: [], removeLayerIds: [], upsertPre: [],
+        upsertPost: [
+          { id: 'remove', kind: 'patch', where: { pick: 1 }, source: { op: 'remove-mark',
+            params: { left: 3333, top: 3333, right: 5833, bottom: 5833 } }, detail: 'none' },
+          { id: 'tone', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.2, blackLevel: 0 } } },
+        ],
+        intent: [{ id: 'rm', layerId: 'remove', say: 'Remove the printed mark.' }, { id: 'bright', layerId: 'tone', say: 'Brighten the photo.' }],
+        summary: 'Remove the mark and brighten.' }));
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published', historyEntryId: 'keep', layerId: 'patch', form: 'overlay', binding, sourceKey: 'kept',
+    }));
+    const worker = { status: async () => ({ ...candidateFixtureStatus, imageService: null }), propose,
+      experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish },
+      { includeLocalVariants: true, layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }), runSource: source } });
+    onTestFinished(() => controller.dispose());
+    await controller.start({ goal: 'Resize to 64 × 64', assets: [asset], binding, sourceKey: 'marked',
+      sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000 });
+    const resized = controller.getSnapshot().candidates[0];
+    expect(resized).toMatchObject({ resize: true, pixels: { width: 64, height: 64 } });
+    expect(propose).not.toHaveBeenCalled();
+    await controller.correct('Also remove the printed mark and brighten the photo.');
+    const before = controller.getSnapshot();
+    const winner = before.candidates.find(candidate => candidate.id === before.selectedCandidateId)!;
+    expect(winner).toMatchObject({ resize: true, frame: resized?.frame });
+    expect(before.localAlternatives, before.summary).toEqual({ winnerId: winner.id, loading: false });
+    const sourceCalls = source.mock.calls.length;
+    const modelCalls = propose.mock.calls.length;
+    await controller.openLocalAlternatives!(winner.id);
+    const alternative = controller.getSnapshot().candidates.find(candidate => candidate.localVariant)!;
+    expect(alternative).toMatchObject({ resize: true, frame: winner.frame });
+    expect(alternative?.pixels.rgbaBase64).not.toBe(winner.pixels.rgbaBase64);
+    expect(propose).toHaveBeenCalledTimes(modelCalls);
+    expect(source).toHaveBeenCalledTimes(sourceCalls);
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    controller.selectCandidate(alternative.id);
+    await expect(controller.keep('human')).resolves.toMatchObject({ historyEntryId: 'keep' });
+    expect(publish).toHaveBeenCalledOnce();
+    const steps = publish.mock.calls[0]![0].frameKeep?.operationRaster?.programSteps;
+    expect(steps?.map(step => step.kind)).toEqual(['frame', 'masked-patch', 'adjust']);
+    expect(steps?.[0]).toMatchObject({ frame: { resizeSource: size } });
+  });
+
   it('shows the measured margin on a keepable draft when the visible subject is smaller than its matte', async () => {
     const size = { width: 64, height: 64 };
     const mask = makeBoxMask(64, 64, 28, 28, 36, 36);
