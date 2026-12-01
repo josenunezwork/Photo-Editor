@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c5f0d44a1f6fd45da3283ff36bc567f6448b5bf5",
-  "editorRevision": "c5f0d44a1f6fd45da3283ff36bc567f6448b5bf5",
+  "qualifiedBase": "50552d03aff0991eea6ffd6fe0f7a7a181725f6e",
+  "editorRevision": "50552d03aff0991eea6ffd6fe0f7a7a181725f6e",
   "files": [
     {
       "path": "index.html",
@@ -9726,8 +9726,8 @@
     },
     {
       "path": "src/lib/shell/menuEffectPreview.ts",
-      "sha256": "fbd5561aee0e4eb7cae6e20cd776adbdd8f91bc928c04d1e78ce0f8328e76385",
-      "bytes": 7501
+      "sha256": "fa305a94ec99264ae55cc84e3365f9939cf76c6fc337c11ad6fb64060828bc34",
+      "bytes": 8204
     },
     {
       "path": "src/lib/shell/menuEffectPreviewCopy.ts",
@@ -16241,8 +16241,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog.tsx",
-      "sha256": "64f7d810c1eef3a5c8023cb544bf157bb3e45e7f7be44a609277d9177d988c95",
-      "bytes": 22706
+      "sha256": "fb4e36db493846a23c33bc343f3a24af0b8360023d835b184c0f03e75795be1a",
+      "bytes": 22883
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/marketplaceBatchCopy.ts",
@@ -16261,8 +16261,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/openDocumentSource.ts",
-      "sha256": "4aac4162f27b0cb69027a7dac20c59c4a34fbceb561c5ff4e0b178b4b33bc716",
-      "bytes": 1901
+      "sha256": "955f8af9ac1c96364886a6b0db13862d683eac30e69e7aea8ebd3add9ba1b612",
+      "bytes": 1851
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts",
