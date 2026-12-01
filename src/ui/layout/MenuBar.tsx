@@ -3982,6 +3982,7 @@ export function MenuBar() {
     }
 
     const { scope, sourceExpectation, targets } = submission;
+    const documentId = sourceExpectation.document.deref()?.id;
 
     let completed = 0;
 
@@ -4014,10 +4015,13 @@ export function MenuBar() {
       saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
         quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
         fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
-        metadata: target.metadata, scope, bitDepth: target.bitDepth,
+        scope, bitDepth: target.bitDepth,
         ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
         size: target.squareSize !== undefined ? { kind: 'square', pixels: target.squareSize }
-          : target.scale === 1 ? { kind: 'full' } : { kind: 'long-edge', pixels: Math.max(target.width, target.height) } });
+          : target.scale === 1 ? { kind: 'full' } : { kind: 'long-edge', pixels: Math.max(target.width, target.height) } },
+      documentId !== undefined && target.metadata ? {
+        documentId, replacementEpoch: sourceExpectation.replacementEpoch, values: target.metadata,
+      } : undefined);
       completed += 1;
       controls.onProgress(completed, targets.length, null);
     }
