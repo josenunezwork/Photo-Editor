@@ -23,8 +23,9 @@ import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 import { readComparableViewLabels } from './comparableViews';
-import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
-import { presentationMarkReference, type ApprovedPresentationMark } from './presentationMarkProgram';
+import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, presentationMarkClearance, presentationMarkOverlapsSubject,
+  presentationMarkPlacement, PRESENTATION_MARK_CLEARANCE_PX, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
+import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
@@ -74,6 +75,9 @@ function identityFor(
     revision: REVISION,
     separationRevision,
     ...(spec.stages.separation === 'editor' && spec.mark ? { markQualification: 'encoded-footprint-v1' } : {}),
+    ...(spec.mark && (spec.mark.mode === 'relative'
+      || (spec.stages.separation === 'editor' && reviewsAspectVariantsSeparately(spec)))
+      ? { markClearance: 'artwork-alpha-v1' } : {}),
     sourceSha256,
     sourceError,
     specSha256,
@@ -386,9 +390,22 @@ async function processRow(
           }
           // Variant review defers mark fit from preflight for every row, even when this photo has no crop approval.
           const reviewFixedMark = reviewVariantsSeparately && markBinding && !markBinding.relative;
+          let checkedClearance: CheckedMarkClearance | undefined;
+          const inkClears = (placement: Rect, pad = 0) => {
+            if (!approvedMark) return false;
+            checkedClearance = checkPresentationMarkInkClearance(approvedMark, placement, renderedSize,
+              (x, y) => renderedSize.canvasAlpha[y * renderedSize.width + x]! > 0, pad) ?? undefined;
+            return checkedClearance !== undefined;
+          };
           const markBox = reviewFixedMark ? presentationMarkClearance(renderedSize, markBinding, markSize) : null;
-          const markBlocked = !relativePlan && (baselineMarkBlocked || Boolean(reviewFixedMark && (!markBox
-            || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox))));
+          let markBlocked = !relativePlan && baselineMarkBlocked;
+          if (reviewFixedMark && !markBlocked) {
+            markBlocked = !markBox;
+            if (markBox && presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, markBox)) {
+              const placement = presentationMarkPlacement(renderedSize, markBinding, markSize);
+              markBlocked = !placement || !inkClears(placement, PRESENTATION_MARK_CLEARANCE_PX);
+            }
+          }
           if (markBlocked && !baselineMarkBlocked && !cropReportedMarkClearance) {
             exception(row, cropAnchor ? 'qc' : 'framing', cropAnchor ? 'crop-anchor:mark-clearance' : 'mark-clearance',
               { size: renderedSize.name, markBox });
@@ -396,14 +413,15 @@ async function processRow(
 
           const applyMark = () => timed('mark', () => {
             if (!approvedMark || !markFile) throw new StageFailure('mark', 'missing-presentation-plan', { size: renderedSize.name });
-            return markFramedOutput(renderedSize, approvedMark, markFile, context);
+            return markFramedOutput(renderedSize, approvedMark, markFile, context, checkedClearance);
           });
           let marked: Awaited<ReturnType<typeof markFramedOutput>> | null = null;
           let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
           if (relativePlan) {
             const prepared = await prepareRelativeMark(row, relativePlan, box =>
               baselineMarkBlocked || cropReportedMarkClearance
-                || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
+                || (presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) && !inkClears(box))
+                ? 'mark-clearance' : null, applyMark);
             marked = prepared.output;
             markPolicy = prepared.evidence;
           } else if (row.presentationSpec.mark && markFile && !markBlocked) {
@@ -511,12 +529,18 @@ async function processRow(
           continue;
         }
         try {
-          const applyMark = () => timed('mark', () => markOutput(itemOutput, context));
+          let checkedClearance: CheckedMarkClearance | undefined;
+          const applyMark = () => timed('mark', () => markOutput(itemOutput, context, checkedClearance));
           const markMaster = context.packedMarkMaster;
           const fit = itemOutput.fit;
           const prepared = relativePlan ? await prepareRelativeMark(row, relativePlan, box => {
             if (!markMaster || !fit) return 'mark-clearance-unverified';
-            return packedMarkOverlapsSubject(markMaster, fit.transform, box) ? 'mark-clearance' : null;
+            if (!packedMarkOverlapsSubject(markMaster, fit.transform, box)) return null;
+            if (approvedMark) {
+              checkedClearance = checkPresentationMarkInkClearance(approvedMark, box, fit.transform.canvas,
+                packedMarkProductAt(markMaster, fit.transform, box)) ?? undefined;
+            }
+            return checkedClearance ? null : 'mark-clearance';
           }, applyMark) : null;
           const marked = prepared ? prepared.output ?? itemOutput : await applyMark();
           const final = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));

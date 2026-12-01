@@ -68,24 +68,30 @@ export type PresentationCropDecision = { readonly reference: string } & (
   | { readonly mode: 'independent'; readonly reason: Extract<AnchoredFramePlan, { reason: string }>['reason'] | 'subject-unverified' | 'source-resized' }
 );
 
+export const PRESENTATION_MARK_CLEARANCE_PX = 4;
+
 function padMarkBox(output: Size, { x, y, width, height }: Rect, pad: number): Rect {
   const left = Math.max(0, x - pad), top = Math.max(0, y - pad);
   return { x: left, y: top, width: Math.min(output.width, x + width + pad) - left,
     height: Math.min(output.height, y + height + pad) - top };
 }
 
-export function presentationMarkClearance(output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null, pad = 4): Rect | null {
-  if (mark.relative) {
-    const placement = relativeMarkVariant(mark, output.name)?.placement;
-    return placement ? padMarkBox(output, placement, pad) : null;
-  }
+export function presentationMarkPlacement(output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null): Rect | null {
+  if (mark.relative) return relativeMarkVariant(mark, output.name)?.placement ?? null;
   if (!markSize) return null;
   try {
-    return padMarkBox(output, markPlacement(output, markSize, mark.options), pad);
+    return markPlacement(output, markSize, mark.options);
   } catch (error) {
     if (error instanceof AssetHold) return null;
     throw error;
   }
+}
+
+export function presentationMarkClearance(
+  output: NamedOutput, mark: PresentationMarkBinding, markSize: Size | null, pad = PRESENTATION_MARK_CLEARANCE_PX,
+): Rect | null {
+  const placement = presentationMarkPlacement(output, mark, markSize);
+  return placement && padMarkBox(output, placement, pad);
 }
 
 export function planPresentationCropVariants(input: {
@@ -150,6 +156,28 @@ export function packedMarkOverlapsSubject(
     }
   }
   return false;
+}
+
+export type MarkProductAt = (x: number, y: number) => boolean;
+
+export function packedMarkProductAt(
+  master: Size & { readonly alpha: Float32Array }, transform: LayoutTransform, box: Rect,
+): MarkProductAt {
+  const x = resampleAxisWeights(box.width, master.width, transform.scale, transform.translateX - box.x);
+  const y = resampleAxisWeights(box.height, master.height, transform.scale, transform.translateY - box.y);
+  return (px, py) => {
+    const dx = px - box.x, dy = py - box.y;
+    const left = x.start[dx]!, right = left + x.count[dx]!;
+    const top = y.start[dy]!, bottom = top + y.count[dy]!;
+    // Match the rectangle check's conservative definition of coverage: any
+    // positive tent contributor owns the pixel, even if its colour rounds away.
+    for (let sy = top; sy < bottom; sy++) {
+      for (let sx = left; sx < right; sx++) {
+        if (master.alpha[sy * master.width + sx]! > 0) return true;
+      }
+    }
+    return false;
+  };
 }
 
 export async function runPresentationFrame<T>(input: {
