@@ -222,9 +222,9 @@ describe('neutral overlay grounding', () => {
     expect(scene.getPart('overlay')).toBeNull();
   });
 
-  it('does not let a planner-supplied pigment overrule the requested pigment', async () => {
+  it.each(['white caption', 'red caption'])('does not let %s overrule the requested pigment', async noun => {
     const { scene, segmentText } = sceneFor(photo(gray).raster);
-    const result = await groundLayerProgramQueries(program('white caption', grayGoal),
+    const result = await groundLayerProgramQueries(program(noun, grayGoal),
       createSceneModelQueryResolver(scene), new AbortController().signal, grayGoal);
     expect(result.doubts[0]?.note).toBe(COPY.groundingCaptionLocation);
     expect(segmentText).not.toHaveBeenCalled();

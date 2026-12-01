@@ -15,23 +15,26 @@ const MAX_ACHROMATIC_CHROMA = 8;
 const OVERLAY_NOUN = /^(?:(?:promo(?:tional)?|overlay)\s+(?:text|letters|lettering|words)|(?:text\s+)?overlays?|(?:overlay\s+)?captions?|watermarks?)$/i;
 const ACHROMATIC_COLOUR = '(black|gr[ae]y|white)';
 const CAPTION_NOUN = '(?:(?:(?:promo(?:tional)?|overlay)\\s+)?(?:text|letters|lettering|words|caption)|(?:text\\s+)?overlay|watermark|(?:ordering\\s+)?note)';
-const CAPTION_QUERY = new RegExp(`^(?:${ACHROMATIC_COLOUR}\\s+)?${CAPTION_NOUN}$`, 'i');
+const CAPTION_QUERY = new RegExp(`^${CAPTION_NOUN}$`, 'i');
+const QUALIFIED_CAPTION_QUERY = new RegExp(`^([\\p{L} -]+?)\\s+${CAPTION_NOUN}$`, 'iu');
 const CAPTION_REMOVAL = new RegExp(`^(?:(?:can|could|would) you\\s+)?(?:please\\s+)?(?:remove|erase|delete|clear)\\s+(?:the\\s+)?${ACHROMATIC_COLOUR}\\s+${CAPTION_NOUN}(?:[.!?]|$)`, 'i');
 
 export type AchromaticCaptionColour = 'black' | 'gray' | 'white';
 
-function inkColour(token: string): AchromaticCaptionColour {
+function inkColour(token: string): string {
   const lower = token.toLowerCase();
-  return lower === 'grey' ? 'gray' : lower as AchromaticCaptionColour;
+  return lower === 'grey' ? 'gray' : lower;
 }
 
 /** The person's request supplies the ink colour, even if the plan uses an unqualified noun. */
 export function explicitAchromaticCaption(noun: string, goal?: string): { colour: AchromaticCaptionColour; matches: boolean } | null {
-  const query = CAPTION_QUERY.exec(noun.trim());
   const removal = CAPTION_REMOVAL.exec(goal?.trim() ?? '');
-  if (!query || !removal) return null;
-  const colour = inkColour(removal[1]!);
-  return { colour, matches: !query[1] || inkColour(query[1]) === colour };
+  if (!removal) return null;
+  const colour = inkColour(removal[1]!) as AchromaticCaptionColour;
+  const query = noun.trim();
+  if (CAPTION_QUERY.test(query)) return { colour, matches: true };
+  const qualifier = QUALIFIED_CAPTION_QUERY.exec(query)?.[1];
+  return qualifier ? { colour, matches: inkColour(qualifier) === colour } : null;
 }
 
 export function isNeutralOverlayQuery(noun: string, goal?: string): boolean {
