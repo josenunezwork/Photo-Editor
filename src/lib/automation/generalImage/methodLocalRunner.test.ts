@@ -10,6 +10,7 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, learnBrandMarks } from './methodBrandMarks';
+import * as brandMarks from './methodBrandMarks';
 import { finishLocalMethodReview, measureLocalProjectReferenceTone, runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import {
   assessCapabilitySubjectMatte,
@@ -514,7 +515,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(detachedUnlearned.status).toBe('needs-check');
     expect(detachedUnlearned.receipt.failures).toEqual(['more-than-one-product']);
 
-    // 3. replace: removes old mark and places supplied PNG mark as editable logo layer; invisible mark is refused.
+    // 3. replace: removes old mark and places supplied PNG mark as an editable logo layer.
     const shopRgba = new Uint8Array(40 * 16 * 4);
     for (let i = 0; i < 40 * 16; i++) shopRgba.set([24, 48, 96, 255], i * 4);
     const shopMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: shopRgba, corner: 'bottom-left', size: 0.2, inset: 0.025 });
@@ -530,12 +531,112 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     for (let i = 0; i < 40 * 16; i++) whiteRgba.set([255, 255, 255, 255], i * 4);
     const invisibleMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: whiteRgba, corner: 'bottom-right', size: 0.2 });
     const invisibleMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'replace' as const, mark: invisibleMark }, maxEnlargement: 1.25 } };
-    expect((await runLocalMethod(invisibleMethod, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-not-visible']);
+    const invisible = await runLocalMethod(invisibleMethod, { ...s1, markEvidence });
+    expect(invisible).toMatchObject({ status: 'checks-passed', receipt: {
+      failures: [], replacementLogoVisibility: { lowContrastFraction: 1 },
+    }, candidate: { logo: expect.any(Object) } });
 
     // 4. collision: when target canvas is too small for the kept mark to leave room without >25% squeeze, refuses mark-overlap.
     const tinyTarget = { ...keepMethod, artifact: { ...keepMethod.artifact, targetProfile: { ...keepMethod.artifact.targetProfile, width: 110, height: 80 } } };
     expect((await runLocalMethod(tinyTarget, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-overlap']);
   });
+
+  it.each([
+    { background: '#ffffff', icon: [40, 60, 80, 255], wordmark: [251, 252, 253, 255] },
+    { background: '#181818', icon: [210, 220, 230, 150], wordmark: [35, 35, 35, 150] },
+  ])('advises when a replacement icon reads but its wordmark disappears on $background paper', async ({ background, icon, wordmark }) => {
+    const photo = studioProductWithCornerMark({ productBox: { x: 44, y: 24, w: 152, h: 168 } });
+    const set = learnBrandMarks([photo,
+      studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] } }),
+      studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] } }),
+    ]);
+    const source = { ...photo, markEvidence: await buildLocalMethodMarkEvidence(photo, set) };
+    const method = await whiteMethod();
+    Object.assign(method.artifact.targetProfile, { width: 240, height: 240, background });
+    const width = 48, height = 16;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 3; y < 13; y++) for (let x = 2; x < 46; x++) {
+      if (x < 13) rgba.set(icon, (y * width + x) * 4);
+      else if (x >= 18 && x % 6 < 4) rgba.set(wordmark, (y * width + x) * 4);
+    }
+    const mark = await encodeReplacementMarkPng({ width, height, rgba, corner: 'bottom-left', size: 0.2, inset: 0.025 });
+    const result = await runLocalMethod({ ...method, artifact: {
+      ...method.artifact, logos: { policy: 'replace', mark }, maxEnlargement: 1.25,
+    } }, source);
+    expect(result).toMatchObject({ status: 'checks-passed', receipt: {
+      failures: [], derived: { markAction: 'replaced' }, replacementLogoVisibility: { lowContrastFraction: 20 / 31 },
+    } });
+  });
+
+  it('measures replacement artwork on the review and native rasters without changing its pixels or neighbouring product', async () => {
+    const source = studioProductWithCornerMark({ width: 800, height: 800, withMark: false,
+      productBox: { x: 130, y: 74, w: 500, h: 650, rgb: [40, 60, 80] },
+    });
+    for (let y = 706; y < 724; y++) for (let x = 630; x < 646; x++) {
+      source.rgba.set([40, 60, 80, 255], (y * source.width + x) * 4);
+    }
+    const set = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
+      productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+    })));
+    source.markEvidence = await buildLocalMethodMarkEvidence(source, set);
+    const base = await whiteMethod();
+    const width = 96, height = 32;
+    const checks = base.artifact.checks as Parameters<typeof finishLocalMethodReview>[2];
+    const measure = vi.spyOn(brandMarks, 'measureReplacementLogoVisibility');
+    const variations = ['missing-wordmark', 'knockout', 'antialias', 'single-colour', 'gradient'] as const;
+    try {
+      for (const variant of variations) {
+        const rgba = new Uint8Array(width * height * 4);
+        for (let y = 2; y < 30; y++) for (let x = 3; x < 93; x++) {
+          const icon = x < 26;
+          const glyph = x >= 32 && (x % 10 < 7) && y >= 7 && y < 25;
+          if (variant === 'knockout' ? glyph || (icon && y > 9 && y < 22 && x > 9 && x < 20) : !icon && !glyph) continue;
+          const value = variant === 'missing-wordmark' && !icon ? 252 : variant === 'gradient' ? Math.round(32 + 223 * x / 92) : 40;
+          const alpha = variant === 'antialias' && (y === 2 || y === 29 || (glyph && x % 10 === 0)) ? 48 : 255;
+          rgba.set([value, value, value, alpha], (y * width + x) * 4);
+        }
+        const mark = await encodeReplacementMarkPng({ width, height, rgba, size: 0.12, inset: 0.02 });
+        const method = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25,
+          targetProfile: { ...base.artifact.targetProfile, width: 800, height: 800 },
+          logos: { policy: 'replace', mark },
+        } };
+        const review = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+        const direct = await runLocalMethod(method, source);
+        if (review.status !== 'review-draft' || direct.status !== 'checks-passed') {
+          throw new Error(`${variant}: ${[...review.receipt.failures, ...direct.receipt.failures].join(', ')}`);
+        }
+        const full = await finishLocalMethodReview(review.candidate, review.receipt, checks, {});
+        if (full.status !== 'checks-passed') throw new Error(full.receipt.failures.join(', '));
+        const assetDigest = await sha256Bytes(rgba);
+        for (const result of [review, direct, full]) {
+          expect(result.receipt.replacementLogoVisibility !== undefined, variant).toBe(variant === 'missing-wordmark');
+          expect(result.receipt.logoDigest).toBe(assetDigest);
+          expect(result.candidate.logo?.rgba).toEqual(rgba);
+          expect(result.receipt.planDigest).toBe(direct.receipt.planDigest);
+        }
+        expect(full.receipt.outputPixelDigest).toBe(direct.receipt.outputPixelDigest);
+      }
+      expect(measure).toHaveBeenCalledTimes(15);
+      expect(measure.mock.results.filter(result => result.value).map(result => result.value.lowContrastFraction))
+        .toEqual([expect.closeTo(0.54, 1), expect.closeTo(0.54, 1), expect.closeTo(0.54, 1)]);
+      for (const [logo, paper, composite, canvasWidth] of measure.mock.calls) {
+        const { box, rgba } = logo;
+        let changedInside = 0, changedOutside = 0;
+        for (let p = 0; p < paper.length; p += 4) {
+          if (paper[p] === composite[p] && paper[p + 1] === composite[p + 1]
+            && paper[p + 2] === composite[p + 2] && paper[p + 3] === composite[p + 3]) continue;
+          const x = (p / 4) % canvasWidth - box.x;
+          const y = Math.floor(p / 4 / canvasWidth) - box.y;
+          if (x >= 0 && x < box.width && y >= 0 && y < box.height && rgba[(y * box.width + x) * 4 + 3]) changedInside++;
+          else changedOutside++;
+        }
+        expect(changedInside).toBeGreaterThan(0);
+        expect(changedOutside).toBe(0);
+      }
+    } finally {
+      measure.mockRestore();
+    }
+  }, 60_000);
 
   it('fits a verified corner logo to a smaller frame and holds a frame that cannot retain it', async () => {
     const source = studioProductWithCornerMark();

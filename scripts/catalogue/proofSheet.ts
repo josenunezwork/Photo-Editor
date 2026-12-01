@@ -47,7 +47,7 @@ const htmlPath = (path: string) => path.split(sep).map(encodeURIComponent).join(
 const byThresholdDistance = (a: MethodRunRow, b: MethodRunRow) =>
   (a.thresholdDistance ?? Infinity) - (b.thresholdDistance ?? Infinity) || a.source.localeCompare(b.source);
 
-/** Build one card per held photo, using the original if execution stopped before rendering a draft. */
+/** Build one card per exception, using the original if execution stopped before rendering a draft. */
 export function methodContactSheet(
   rows: readonly MethodRunRow[],
   report: { readonly groups: readonly MethodExceptionGroup[]; readonly exceptions: readonly MethodRunException[] },
@@ -65,16 +65,20 @@ export function methodContactSheet(
       const original = row.originalUnchanged === true && row.sourceSha256 && inside(input, source) && /\.(png|jpe?g|webp)$/iu.test(source);
       const originalHref = original ? htmlPath(relative(out, source)) : null;
       const href = draft ? htmlPath(draft.path) : originalHref;
-      const label = draft ? 'Draft' : 'Original';
+      const label = draft ? exception.advisory ? 'Result' : 'Draft' : 'Original';
       const name = escapeHtml(row.source);
       const image = href
         ? `<a href="${href}"><img loading="lazy" src="${href}" alt="${label} for ${name}"></a>`
         : '<div class="unavailable">Preview unavailable</div>';
-      const measurement = exception.value === null ? '' : `<p>${escapeHtml(exception.check)}: ${exception.value}</p>`;
+      const measurement = exception.value === null ? '' : exception.advisory
+        ? `<p>${Math.round(exception.value * 100)}% of the logo has very low contrast.</p>`
+        : `<p>${escapeHtml(exception.check)}: ${exception.value}</p>`;
       const originalLink = draft && originalHref ? `<a href="${originalHref}" aria-label="Open original for ${name}">Open original</a>` : '';
-      return `<figure>${image}<figcaption><strong>${name}</strong><p>${escapeHtml(exception.failures.join('; ') || exception.reason)}</p>${measurement}${originalLink}</figcaption></figure>`;
+      const reason = exception.advisory ? '' : `<p>${escapeHtml(exception.failures.join('; ') || exception.reason)}</p>`;
+      return `<figure>${image}<figcaption><strong>${name}</strong>${reason}${measurement}${originalLink}</figcaption></figure>`;
     });
-    return `<section><h2>${escapeHtml(group.reason)} (${group.count})</h2><p>${escapeHtml(advice)}</p><div class="photos">${cards.join('')}</div></section>`;
+    const title = group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.reason;
+    return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice)}</p><div class="photos">${cards.join('')}</div></section>`;
   });
   return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
     + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' file:">'

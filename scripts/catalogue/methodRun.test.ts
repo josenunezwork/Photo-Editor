@@ -28,6 +28,7 @@ import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramR
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 
 const roots: string[] = [];
@@ -1028,7 +1029,7 @@ it('writes a receipt and readable error instead of leaving a missing output dire
   expect(receipt.rows.every(r => r.status === 'needs-check' && r.failures.includes('mark-check-failed'))).toBe(true);
 });
 
-it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the CLI', async () => {
+it('keeps asymmetric replacement-logo insets and reports low contrast without withholding CLI output', async () => {
   const root = await mkdtemp(join(tmpdir(), 'local-method-insets-'));
   roots.push(root);
   const input = join(root, 'in'), out = join(root, 'out');
@@ -1059,7 +1060,9 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   }
 
   const logoRgba = new Uint8Array(80 * 20 * 4);
-  for (let i = 0; i < 80 * 20; i++) logoRgba.set([20, 42, 74, 255], i * 4);
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 80; x++) {
+    logoRgba.set(x < 56 ? [252, 252, 252, 255] : [20, 42, 74, 255], (y * 80 + x) * 4);
+  }
   const mark = await methodBrandMarksModule.encodeReplacementMarkPng({
     width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
   });
@@ -1076,11 +1079,22 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
     },
   };
   const receipt = await runMethodFiles({ method, input, out, jobs: 1, execute: executeMethodWork, brandMarks: 'auto' });
-  expect(receipt).toMatchObject({ count: 3, written: 3, needsCheck: 0 });
+  expect(receipt).toMatchObject({ count: 3, written: 3, needsCheck: 0, providerRequests: 0 });
+  const exceptions = JSON.parse(await readFile(join(out, 'exceptions.json'), 'utf8'));
+  expect(exceptions.count).toBe(3);
+  for (const exception of exceptions.exceptions) {
+    expect(exception).toMatchObject({ reason: METHOD_LOGO_VISIBILITY_REASON, advisory: true, failures: [] });
+    expect(exception.value).toBeCloseTo(0.7, 1);
+  }
+  const sheet = await readFile(join(out, 'needs-check.html'), 'utf8');
+  expect(sheet).toContain('Result for locker-1.png');
+  expect(sheet).toContain(METHOD_EXCEPTION_ACTION_TEXT['review-logo-contrast']);
   const outPng = await decodeRgba8Png(await readFile(join(out, '0001-locker-1.png-result.png')));
   // At 1000x1000, 23% width = 230x58, insetX = 15 -> x=755..984, insetY = 21 -> y=921..978.
   const insideLogo = (950 * 1000 + 980) * 4;
   expect(Array.from(outPng.data.slice(insideLogo, insideLogo + 3))).toEqual([20, 42, 74]);
+  const faintLogo = (950 * 1000 + 800) * 4;
+  expect(outPng.data.slice(faintLogo, faintLogo + 3)).toEqual(Uint8Array.of(252, 252, 252));
   const rightMargin = (950 * 1000 + 990) * 4;
   expect(Array.from(outPng.data.slice(rightMargin, rightMargin + 3))).toEqual([255, 255, 255]);
   const bottomMargin = (985 * 1000 + 900) * 4;
@@ -1109,7 +1123,7 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   expect(held?.failedInputs).toHaveLength(3);
   expect(held?.failedInputs.every(row => row.reason.includes('subject-fill'))).toBe(true);
   expect(await readdir(heldOut)).toEqual(['set-summary.json']);
-});
+}, 60_000);
 
 // The parity check starts separate sandboxes for serial, parallel, and resumed runs.
 it('executes saved capabilities (including photo-and-set-summary) through the Node sandbox in runMethodFiles', async () => {

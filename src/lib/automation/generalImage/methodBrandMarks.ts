@@ -127,6 +127,45 @@ export interface PhotoBrandMarkAnalysis {
   readonly overlayText: OverlayTextFinding | null;
 }
 
+export interface ReplacementLogoVisibilityAdvisory {
+  readonly lowContrastFraction: number;
+}
+
+/** Measures placed ink on the rendered paper using the exact composite delivered by the runner. */
+export function measureReplacementLogoVisibility(
+  logo: { readonly box: BrandMarkBox; readonly rgba: Uint8Array },
+  paper: Uint8Array,
+  composite: Uint8Array,
+  canvasWidth: number,
+  background: readonly [number, number, number],
+): ReplacementLogoVisibilityAdvisory | undefined {
+  const { x, y, width, height } = logo.box;
+  let artwork = 0;
+  let stablePaper = 0;
+  let lowContrast = 0;
+  for (let row = 0; row < height; row++) {
+    for (let col = 0; col < width; col++) {
+      const alpha = logo.rgba[(row * width + col) * 4 + 3]!;
+      if (alpha === 0) continue;
+      // Weight the ink interiors more than resampled antialiasing at the edges.
+      const weight = alpha * alpha;
+      artwork += weight;
+      const p = ((y + row) * canvasWidth + x + col) * 4;
+      if (paper[p + 3] !== 255
+        || Math.abs(paper[p]! - background[0]) > 4
+        || Math.abs(paper[p + 1]! - background[1]) > 4
+        || Math.abs(paper[p + 2]! - background[2]) > 4) continue;
+      stablePaper += weight;
+      if (Math.abs(composite[p]! - paper[p]!) <= 8
+        && Math.abs(composite[p + 1]! - paper[p + 1]!) <= 8
+        && Math.abs(composite[p + 2]! - paper[p + 2]!) <= 8) lowContrast += weight;
+    }
+  }
+  // Small accents and gradient tails can blend into the paper without hiding a material part of the mark.
+  if (artwork === 0 || stablePaper < artwork * 0.95 || lowContrast < artwork * 0.15) return undefined;
+  return { lowContrastFraction: lowContrast / artwork };
+}
+
 const CORNERS: readonly BrandMarkCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 /**
