@@ -248,10 +248,17 @@ function workerSourcesForStage(
         if (targetPeople.length > 1) {
           throw new SourceUnavailableError('op:ground-composite', 'Ground-composite requires a single grounded subject.');
         }
-        const targetPerson = targetPeople[0];
-        let fullSubject = resolvePart(targetPerson?.name ?? 'product');
+        const protectedSubject = stage?.compositeSubject;
+        const subjectRef = targetPeople[0] ? { part: targetPeople[0].name } : protectedSubject;
+        const subjectId = subjectRef && ('part' in subjectRef ? subjectRef.part : stage?.atlas.getPartMeta?.(subjectRef)?.id);
+        const targetPerson = targetPeople[0] ?? personParts.find(part => part.name === subjectId);
+        let fullSubject = resolvePart('product');
+        if (stage && subjectRef !== undefined) {
+          const nativeSubject = subjectRef && stage.grid === 'native-roi' ? stage.atlas.getNativeSilhouette?.(subjectRef) : null;
+          fullSubject = nativeSubject ?? (subjectRef && stage.atlas.getMask(subjectRef, stage.grid));
+        }
         let fullFloor = resolvePart('floor');
-        if (!fullSubject && !targetPerson) {
+        if (!fullSubject && subjectRef === undefined) {
           const groundedSubject = numberedGrounded.find(({ part }) =>
             part.kind === 'product' || part.kind === 'product-subpart' || part.kind === 'custom',
           );
@@ -311,9 +318,12 @@ function workerSourcesForStage(
             'Ground-composite requires both grounded subject and floor plane masks.',
           );
         }
-        const permittedSubject = ctxWin.embedMask(req.alpha);
-        for (let i = 0; i < subjectAlpha.length; i++) {
-          subjectAlpha[i] = Math.min(subjectAlpha[i]!, permittedSubject[i]!);
+        // A protected subject can anchor the floor shadow from outside the writable matte.
+        if (protectedSubject === undefined || targetPeople.length > 0) {
+          const permittedSubject = ctxWin.embedMask(req.alpha);
+          for (let i = 0; i < subjectAlpha.length; i++) {
+            subjectAlpha[i] = Math.min(subjectAlpha[i]!, permittedSubject[i]!);
+          }
         }
         // The targeted person is eligible for subject treatment. Every person is excluded from the floor.
         for (const personPart of personParts) {
