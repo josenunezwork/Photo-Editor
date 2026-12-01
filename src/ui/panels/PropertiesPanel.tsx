@@ -61,6 +61,7 @@ import {
 } from '@/engine/ops/registry';
 import type {
   AdjustmentNode,
+  AdjustmentOpType,
   AdjustmentParamValue,
 } from '@/model/AdjustmentNode';
 import { LAYER_STYLE_PRESETS, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
@@ -143,6 +144,7 @@ import {
   type LayerAlignTarget,
   type LayerAnchor,
 } from '@/state/editorStore';
+import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -212,6 +214,9 @@ import {
 } from './properties/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
 import { countNoun } from '@/lib/shell/copyFormat';
+
+/** Effects whose panel opens like a Photoshop adjustment dialog, so Escape cancels a fresh one. */
+const CANCELABLE_ON_ESCAPE: ReadonlySet<AdjustmentOpType> = new Set<AdjustmentOpType>(['levels', 'curves', 'hue-saturation']);
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Shared inspector primitives           — Constants and disclosure/popover helpers centralize panel chrome without owning editor state.
@@ -1259,6 +1264,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}
               className="focus-ring border-b border-border p-2"
               data-effect-editor={selectedNode.id}
+              onKeyDown={(event) => {
+                // Escape on a Levels, Curves or Hue-Saturation that was just added and never touched
+                // cancels it like a dialog's Cancel: the node and its History step both go.
+                if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing
+                  || !CANCELABLE_ON_ESCAPE.has(selectedNode.type)) return;
+                const owner = useEditorStore.getState();
+                if (untouchedTopEffectId(owner.document, selectedNode.type) !== selectedNode.id
+                  || !owner.discardJustAddedEffect(activeLayer.id, selectedNode.id)) return;
+                event.preventDefault();
+                event.stopPropagation();
+              }}
               role="region"
               tabIndex={-1}
             >

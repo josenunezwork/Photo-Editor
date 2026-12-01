@@ -6,6 +6,7 @@ import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 
 /**
  * Count cap on open document tabs.
@@ -171,9 +172,28 @@ export function estimateDocumentSessionBytes(session: EditorDocumentSession): nu
     return 0;
   }
 
-  const bytes = session.history.estimatedMemoryBytes + estimateDocumentRetainedBytes(document);
+  const bytes = session.history.estimatedMemoryBytes + estimateDocumentRetainedBytes(document)
+    - historyBilledLiveSelectionBytes(session.history, document);
 
-  return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
+  return Number.isSafeInteger(bytes) ? Math.max(0, bytes) : Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * The live selection mask is reachable from the document and, once a command
+ * produced it, from that command's Redo endpoint too. History bills it in its
+ * retained-buffer union and the document estimate bills it again; this is the
+ * overlap to subtract when the two are summed, so one mask is charged once.
+ */
+export function historyBilledLiveSelectionBytes(
+  history: Pick<EditorDocumentSession['history'], 'undoStack' | 'redoStack'>,
+  document: Document,
+): number {
+  const selection = document.selection;
+  if (!selection) return 0;
+  return Math.min(
+    selection.data.byteLength,
+    historyRetainedBufferBytes(history.undoStack, history.redoStack, selection.data.buffer),
+  );
 }
 
 export function documentTabsMemoryBytes(tabs: readonly DocumentTabSession[], excludingId?: string): number {

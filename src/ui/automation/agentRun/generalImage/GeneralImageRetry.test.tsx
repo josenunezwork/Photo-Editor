@@ -23,6 +23,7 @@ it('requires nonempty text and completed composition; busy blocks text and chip 
   fireEvent.compositionEnd(input); fireEvent.click(submit);
   expect(onCorrection).toHaveBeenCalledExactlyOnceWith('Keep the texture.');
   rendered.rerender(<GeneralImageRetry busy onCorrection={onCorrection} />);
+  expect(input).toHaveProperty('readOnly', true);
   fireEvent.submit(input.closest('form')!); fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label }));
   expect(onCorrection).toHaveBeenCalledTimes(1);
 });

@@ -16,17 +16,18 @@ export function projectMethodImportBusy(projectId: string): boolean {
   return importGuards.get(projectId)?.() ?? false;
 }
 
-let pending: string | null = null;
+let pending: { readonly projectId: string; readonly repeatGoal?: string } | null = null;
 const listeners = new Set<() => void>();
 
-export function requestProjectMethods(projectId: string): void {
-  pending = projectId;
+export function requestProjectMethods(projectId: string, repeatGoal?: string): void {
+  pending = { projectId, repeatGoal };
   for (const listener of listeners) listener();
 }
-export function takeProjectMethodsRequest(projectId: string): boolean {
-  if (pending !== projectId) return false;
+export function takeProjectMethodsRequest(projectId: string): { readonly repeatGoal?: string } | null {
+  if (pending?.projectId !== projectId) return null;
+  const request = pending;
   pending = null;
-  return true;
+  return request;
 }
 /**
  * Keeping a result borrows the photo in a transient tab, which can remount the project page. The open flow, and the
@@ -40,6 +41,7 @@ export interface ProjectMethodNewPhotoScope {
 export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'checks';
 
 export interface OpenProjectMethodsFlow {
+  readonly repeatGoal?: string;
   readonly reviewJobId: string | null;
   readonly reviewSection?: ProjectMethodReviewSection;
   readonly newPhotos?: ProjectMethodNewPhotoScope;

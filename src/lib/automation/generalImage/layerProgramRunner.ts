@@ -5,7 +5,15 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import {
+  generalImageFrameMarginPixels,
+  generalImageFramePreviewSize,
+  layerPhotoReframeSize,
+  layerPhotoReframeUsesWorkingGrid,
+  parseGeneralImageFrameTransform,
+  planGeneralImageExpansion,
+  type GeneralImageRetainedFrame,
+} from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
@@ -16,6 +24,9 @@ import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, ex
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
+import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
+import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
@@ -90,6 +101,7 @@ export interface RetainedProgramPatchLayer {
   readonly alpha: Uint8Array;
   readonly markWrites?: Uint8Array;
   readonly preserveAlpha?: true;
+  readonly preserveCoverage?: true;
   readonly band: Uint8Array;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
@@ -133,11 +145,13 @@ export interface LayerProgramRunnerDeps {
   readonly workingSource: Raster;
   /** Native-resolution source raster used for `target === 'native-keep'`; defaults to `workingSource`. */
   readonly nativeSource?: Raster;
+  readonly catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA;
   /** Local geometry executors can supply a source-bound reframe with a retained native recipe. */
   readonly executeReframe?: (
     source: Raster,
     reframe: ReframeSpec,
   ) => Promise<Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>>;
+  readonly upscaleReframe?: GeneralImageUpscaler;
   readonly retainedReframe?: (reframe: ReframeSpec) => GeneralImageRetainedFrame | undefined;
   /** Optional post-reframe atlas when `program.reframe !== null` and `program.post.length > 0`. */
   readonly postAtlas?: PartAtlas | ((reframed: Raster, target: RenderTarget) => PartAtlas);
@@ -264,6 +278,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly atlas: PartAtlas;
   readonly cache: LayerRenderCache;
   readonly target: RenderTarget;
+  readonly cacheOnly?: boolean;
 }
 
 function canonicalJson(value: unknown): string {
@@ -318,17 +333,19 @@ export function computeLayerHash(layer: Layer, matteDigest: string, target: Rend
   });
 }
 
-/** Stable cache key hash for one `ReframeSpec`, optional subject matte digest, and target grid. */
+/** Stable cache key for the resolved reframe, subject matte and preview grid choice. */
 export function computeReframeHash(
   reframe: ReframeSpec,
   subjectMatteDigest: string | null,
   target: RenderTarget,
+  workingGrid = false,
 ): string {
   return canonicalJson({
     v: 1,
     target,
     reframe,
     subjectMatteDigest,
+    ...(workingGrid ? { workingGrid } : {}),
   });
 }
 
@@ -341,8 +358,9 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
-  const copyEntry = ({ raster, patch, patchAlpha, nativeReplay }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+  const copyEntry = ({ raster, reframe, patch, patchAlpha, nativeReplay }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
     raster: copyRaster(raster),
+    ...(reframe ? { reframe } : {}),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
     ...(nativeReplay ? { nativeReplay: copyLayerEdgeReplay(nativeReplay) } : {}),
@@ -457,16 +475,12 @@ function planLayerSubjectFrame(
   reframe: Extract<ReframeSpec, { kind: 'frame' }>,
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
+  native: Size,
 ) {
   const sourceSize: Size = { width: source.width, height: source.height };
-  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
-    ? { width: reframe.width, height: reframe.height }
-    : reframe.square
-      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
-      : sourceSize;
-  const outputSize = target === 'preview'
-    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-    : requestedSize;
+  const requestedSize = layerPhotoReframeSize(reframe, native);
+  const outputSize = layerPhotoReframeOutput(reframe, sourceSize, requestedSize, target);
+  if (!outputSize) throw new Error('Could not plan subject frame for requested dimensions.');
 
   const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
   const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
@@ -541,6 +555,27 @@ function planLayerSubjectFrame(
   };
 }
 
+function layerPhotoReframeOutput(
+  reframe: Extract<ReframeSpec, { kind: 'frame' | 'straighten' }>, source: Size, requested: Size, target: RenderTarget,
+): Size | null {
+  const preview = generalImageFramePreviewSize(requested);
+  if (!preview) return null;
+  if (target === 'native-keep') return requested;
+  return layerPhotoReframeUsesWorkingGrid(reframe, source) ? source : preview;
+}
+
+function planLayerStraightenFrame(
+  source: Size, reframe: Extract<ReframeSpec, { kind: 'straighten' }>, target: RenderTarget, native: Size,
+): GeneralImageRetainedFrame | null {
+  const requestedSize = layerPhotoReframeSize(reframe, native);
+  const output = layerPhotoReframeOutput(reframe, source, requestedSize, target);
+  if (!output) return null;
+  const transform = planGeneralImageFrame(source, output,
+    { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
+    null, target === 'native-keep');
+  return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+}
+
 export function planLayerFrameExpansion(
   source: Size,
   native: Size,
@@ -568,7 +603,7 @@ function upscaleFrameSize(reframe: Extract<ReframeSpec, { kind: 'upscale' }>, na
   };
 }
 
-function planLayerReframeFrame(
+export function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
   subjectMatte: ResolvedMatte | null,
@@ -594,24 +629,10 @@ function planLayerReframeFrame(
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
   if (reframe.kind === 'straighten') {
-    const requestedSize: Size = {
-      width: reframe.width > 0 ? reframe.width : sourceSize.width,
-      height: reframe.height > 0 ? reframe.height : sourceSize.height,
-    };
-    const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-      : requestedSize;
-    const transform = planGeneralImageFrame(
-      sourceSize,
-      outputSize,
-      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
-      null,
-      target === 'native-keep',
-    );
-    return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+    return planLayerStraightenFrame(sourceSize, reframe, target, native);
   }
   return reframe.expand ? planLayerFrameExpansion(sourceSize, native, reframe, target)
-    : planLayerSubjectFrame(source, reframe, subjectMatte, target).frame;
+    : planLayerSubjectFrame(source, reframe, subjectMatte, target, native).frame;
 }
 
 function isGenerativePatch(layer: Layer): layer is Extract<Layer, { kind: 'patch' }> & { source: Extract<Source, { generative: unknown }> } {
@@ -743,28 +764,13 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'straighten') {
-    const requestedSize: Size = {
-      width: reframe.width > 0 ? reframe.width : sourceSize.width,
-      height: reframe.height > 0 ? reframe.height : sourceSize.height,
-    };
-    const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-      : requestedSize;
-    const rotation = reframe.rotationDegrees ?? 0;
-    const transform = planGeneralImageFrame(
-      sourceSize,
-      outputSize,
-      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation },
-      null,
-      target === 'native-keep',
-    );
-    if (!transform) {
-      throw new Error('Could not plan straighten transform for requested dimensions.');
-    }
-    const data = renderGeneralImageFrame(source, outputSize, transform, null);
+    const frame = planLayerStraightenFrame(sourceSize, reframe, target, native);
+    if (!frame) throw new Error('Could not plan straighten transform for requested dimensions.');
+    const { output } = frame.transform;
+    const data = renderGeneralImageFrame(source, output, frame.transform, null);
     return {
-      raster: { width: outputSize.width, height: outputSize.height, data },
-      frame: Object.freeze({ transform, requestedSize, subjectMask: null }),
+      raster: { ...output, data },
+      frame,
     };
   }
 
@@ -775,7 +781,7 @@ export function applyLayerReframe(
     const data = renderGeneralImageFrameExtension(source, output, frame.transform, frame.localRaster?.padding ?? null);
     return { raster: { ...output, data }, frame };
   }
-  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target);
+  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target, native);
   const data = resampleFramingRgba(source, layout, paddingRgb);
   return { raster: { ...layout.canvas, data }, frame };
 }
@@ -892,6 +898,9 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
  */
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
+  if (program.reframe?.kind === 'upscale' && (input.userPermissionMask || input.writePermissionMask)) {
+    throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
+  }
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
@@ -942,6 +951,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     for (const layer of layers) {
       if (isStale()) return false;
+      if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'upscale') {
+        throw new SourceUnavailableError('op:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
+      }
 
       const generative = isGenerativePatch(layer);
       const studioShadow = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow';
@@ -980,6 +992,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const layerName = intentEntry?.say ?? layer.id;
       const markTarget = measuredCollar ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
       const preserveAlpha = removalSource || Boolean(markTarget) || measuredCollar;
+      const replayCoverage = {
+        ...(preserveAlpha ? { preserveAlpha: true as const, preserveCoverage: true as const } : {}),
+      };
       const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
@@ -1024,7 +1039,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           : nativeWriteLimit;
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
-      const layerHash = computeLayerHash(layer, matteDigest, target);
+      const hash = computeLayerHash(layer, matteDigest, target);
+      const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
+        : 'op' in layer.source && layer.source.op === 'cutout-background';
+      const layerHash = input.catalogueRevision && revisionSensitive
+        ? `${hash}:${input.catalogueRevision}` : hash;
 
       if (layer.kind === 'adjust') {
         retainedAdjustments.push(Object.freeze({
@@ -1056,7 +1075,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeReplay: cached.nativeReplay,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
-            ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
+            ...replayCoverage,
             ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
             ...(excludeDetailMask ? { excludeDetailMask } : {}),
             band: effectiveMatte.band.slice(),
@@ -1083,6 +1102,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         continue;
       }
 
+      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft pixels are no longer cached.');
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;
@@ -1095,14 +1115,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else {
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
         let composited: CompositedLayerSource;
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
-            raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where,
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
@@ -1129,7 +1149,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeReplay,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
-          ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
+          ...replayCoverage,
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),
           band: effectiveMatte.band.slice(),
@@ -1208,32 +1228,46 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
-    const resolvedReframe = program.reframe.kind === 'upscale'
-      ? { ...program.reframe, ...upscaleFrameSize(program.reframe, atlas.nativeSize) }
-      : program.reframe;
-    const reframeHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target);
+    const spec = program.reframe;
+    const expansion = spec.kind === 'frame' && spec.expand;
+    const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
+      : expansion ? spec : { ...spec, ...layerPhotoReframeSize(spec, atlas.nativeSize) };
+    const workingGrid = target === 'preview' && spec.kind !== 'upscale' && !expansion
+      && layerPhotoReframeUsesWorkingGrid(spec, preReframe);
+    const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
+    const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid);
+    const reframeHash = model ? `${baseHash}:model` : baseHash;
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
+      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
+      if (input.cacheOnly) throw new SourceUnavailableError('cache', 'Draft framing is no longer cached.');
       cacheMisses += 1;
       let reframed: Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>;
       if (retained) {
         const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
         const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
         reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
+      } else if (model && !input.executeReframe) {
+        const frame = planLayerReframeFrame(preReframe, program.reframe, null, target, atlas.nativeSize);
+        if (!frame?.requestedSize) throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.size);
+        const raster = await renderLayerUpscaleRaster(preReframe, frame.requestedSize, model, signal ?? new AbortController().signal);
+        retainLayerUpscale(frame, preReframe, raster, model);
+        reframed = { raster, frame };
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
           : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       }
       reframeFrame = reframed.frame;
-      if (!input.executeReframe && !retained && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });
+      if (!input.executeReframe && !retained && !isStale()) {
+        cache.set(parentDigest, reframeHash, { raster: reframed.raster, ...(model && reframeFrame ? { reframe: reframeFrame } : {}) });
+      }
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }

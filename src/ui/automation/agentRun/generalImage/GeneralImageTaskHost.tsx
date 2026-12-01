@@ -11,7 +11,6 @@ import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalIma
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { readGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import {
   createLocalStorageProgramMemoryStore,
   type ProgramMemoryStore,
@@ -27,6 +26,8 @@ import { COLLECTION_COPY } from './collection/collectionCopy';
 import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 const projectProgramMemories = new Map<string, ProgramMemoryStore>();
@@ -141,6 +142,13 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
     {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    onRepeatInProject={handoff ? undefined : (id, goal) => {
+      requestProjectMethods(id, goal);
+      const library = useLibraryStore.getState();
+      library.setHubSection('projects');
+      library.selectHubProject(id);
+      useEditorStore.getState().setHubOpen(true);
+    }}
     autoStartLocalUpscale={autoStartLocalUpscale && !handoff}
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}
@@ -159,12 +167,11 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     captureCurrentPhoto={async (selection, signal, localUpscale) => {
       if (!actions?.generalImage) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
-      const candidateCount = readGeneralImageCandidateCount();
       const providerTarget = workerStatus?.imageService
-        ? { ...workerStatus.imageService, candidateCount }
+        ? { ...workerStatus.imageService, candidateCount: 1 as const }
         : workerStatus
-          ? { provider: 'python', candidateCount }
-          : { candidateCount };
+          ? { provider: 'python', candidateCount: 1 as const }
+          : { candidateCount: 1 as const };
       const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
       const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
       return actions.generalImage.capture(signal, {
@@ -191,6 +198,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
         programMemoryForProject: memoryForProject,
+        includeLocalVariants: !handoff,
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
