@@ -292,5 +292,67 @@
       }
     ],
     "implementationCommit": "bd0e7a5f6a9ed7bafa02021a2e6ff59f43431210"
+  },
+  "verification": {
+    "node": "24.20.0",
+    "isolatedPythonNumpy": "1.26.4",
+    "typecheck": "passed",
+    "scriptTypecheck": "passed",
+    "appTypecheckAtHead": "passed",
+    "finalRouteVitest": {
+      "filesPassed": 2,
+      "testsPassed": 3,
+      "testsSkipped": 40
+    },
+    "runtimeVitest": {
+      "filesPassed": 38,
+      "testsPassed": 531
+    },
+    "generalImageUiVitest": {
+      "filesPassed": 89,
+      "testsPassed": 795
+    },
+    "workerVitest": {
+      "filesPassed": 143,
+      "filesFailed": 3,
+      "testsPassed": 1863,
+      "testsFailed": 11,
+      "failuresReproducedAtBase": 9,
+      "targetedCandidateRerunPassed": 3
+    },
+    "finalLibraryAndAskHostVitest": {
+      "filesPassed": 179,
+      "filesFailed": 4,
+      "filesSkipped": 1,
+      "testsPassed": 1799,
+      "testsFailed": 7,
+      "testsSkipped": 6,
+      "testsTodo": 1,
+      "failuresReproducedAtBase": 7,
+      "excludedPreviouslyRunFile": "methodLocalMarginText.catalogue.test.ts"
+    },
+    "catalogueDigestParity": {
+      "savedLookMatched": 30,
+      "roleProgramMatched": 30,
+      "testsPassed": 2,
+      "testsSkipped": 2,
+      "isolatedTimeoutMs": 900000,
+      "providerCalls": 0
+    },
+    "plannerSchemaBytes": {
+      "ordinary": 40250,
+      "perspective": 40628,
+      "added": 378,
+      "headroomTo55KiB": 15692
+    },
+    "workerPacking": {
+      "testsPassed": 10,
+      "testsFailed": 1,
+      "testsSkipped": 10,
+      "removalHeadroomCharacters": 1479,
+      "requiredHeadroomCharacters": 1500,
+      "sameFailureAtBase": true,
+      "addedPythonCharacters": 0
+    }
   }
 }
