@@ -265,10 +265,15 @@ export function createGeneralImageTaskController(
     && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks
     && (view.taskId === null || retirements.get(view.taskId)?.settled.result !== false);
 
-  const serviceAvailability = () =>
+  const serviceAvailability = (regional = false) =>
     generalImageServiceAvailability({
       runtimeReady: status?.runtime === 'ready',
-      priceCeiling: status?.imageService?.maxCostMicrosPerCall ?? null,
+      priceCeiling: status?.imageService
+        ? Math.min(status.imageService.maxCostMicrosPerCall, regional ? Math.max(1, Math.min(
+          (input?.maxImageCostMicros ?? 0) - spend.state.taskImageCeilings,
+          spend.state.assignmentAllowance - spend.state.assignmentReserved,
+        )) : Infinity)
+        : null,
       providerBlocked: spend.state.imageServiceBlocked !== null,
       assignmentAllowance: spend.state.assignmentAllowance,
       assignmentReserved: spend.state.assignmentReserved,
@@ -279,7 +284,7 @@ export function createGeneralImageTaskController(
       turnPaidImageCalls: spend.state.turnPaidImageCalls,
       turnPaidImageCallLimit: spend.state.turnPaidImageCallLimit,
     });
-  const imageServiceCapacity = () => !isLocalFrameTask() && serviceAvailability() === 'available';
+  const imageServiceCapacity = (regional = false) => !isLocalFrameTask() && serviceAvailability(regional) === 'available';
 
   const currentIncumbent = () => {
     if (view.incumbentCandidateId === null || pendingDirection !== null) return null;
@@ -862,6 +867,7 @@ export function createGeneralImageTaskController(
         canonicalRegion: _oldRegion,
         areaEdit: _oldAreaEdit,
         areaOrigin: _oldAreaOrigin,
+        approvedImageReferences: _oldReferenceApprovals,
         nativeSourceSize: previousNativeSize,
         ...restInput
       } = input;
@@ -886,6 +892,7 @@ export function createGeneralImageTaskController(
         maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
       });
+      taskApprovedReferences = [];
       lifecycle.currentSourceKey = capture.sourceKey;
       if (direction !== null && direction.trim().length > 0) {
         userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
@@ -981,6 +988,7 @@ export function createGeneralImageTaskController(
     session: () => layerProgramSession,
     saveSession: session => { layerProgramSession = session; },
     now,
+    remainingTaskMs: () => Math.max(0, deadline - now()),
     disposed: () => disposed,
     stopping: () => stopTeardown,
     hasPendingDirection: () => pendingDirection !== null,
