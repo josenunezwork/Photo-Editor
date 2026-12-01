@@ -30,6 +30,14 @@ describe('subject recolour of a named part', () => {
     const product = prepareSubjectRecolor(readSubjectRecolor('Recolor the mailbox dark green')!, sample, whole, signal, false)!;
     expect(product.alpha8.every(value => value > 0)).toBe(true);
   });
+
+  it('keeps an adjacent same-colour surface outside the exact mark during a deep recolour', () => {
+    const request = readSubjectRecolor('recolour the cap navy')!;
+    const cap = Uint8Array.from({ length: 64 }, (_, i) => i % 8 < 4 ? 255 : 0);
+    const result = prepareSubjectRecolor(request, sample, cap, signal, true)!;
+    expect(result.operation.kind).toBe('recolor');
+    expect(result.alpha8).toEqual(cap);
+  });
 });
 
 // The draft is the mapped native node drawn through the region mask. These mirror the shaders the
@@ -174,5 +182,14 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     const lumaAt = (y: number) => luma709(pixel(rendered, (inset + 16 + y) * size + size / 2));
     expect(lumaAt(0)).toBeGreaterThan(lumaAt(1) + 4);
     expect(lumaAt(1)).toBeGreaterThan(lumaAt(3) + 4);
+  });
+
+  it('recolours a nearly white tip with paint on opposing diagonals', () => {
+    const tipX = 32, tipY = 24;
+    const built = build((x, y) => x === tipX && y >= tipY - 2 && y <= tipY
+      || y === tipY && x >= tipX && x <= tipX + 2 ? [254, 255, 250] : [215, 190, 156]);
+    const { prepared } = recolour('recolour the product navy', built);
+    expect(prepared.operation.kind).toBe('recolor');
+    expect(prepared.alpha8[(tipY + inset) * size + tipX + inset]).toBe(255);
   });
 });

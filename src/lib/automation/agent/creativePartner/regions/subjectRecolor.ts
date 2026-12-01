@@ -117,9 +117,12 @@ function mainSubjectCoverage(subject: Uint8Array, width: number, height: number)
 function enclosedByFinish(mask: Uint8Array, width: number, height: number, pixel: number, radius: number): boolean {
   const x = pixel % width, y = Math.floor(pixel / width);
   if (x < radius || x + radius >= width || y < radius || y + radius >= height) return false;
+  const stride = radius * width;
   const across = mask[pixel - radius]! >= 128 && mask[pixel + radius]! >= 128;
-  const down = mask[pixel - radius * width]! >= 128 && mask[pixel + radius * width]! >= 128;
-  if (!across && !down) return false;
+  const down = mask[pixel - stride]! >= 128 && mask[pixel + stride]! >= 128;
+  const diagonal = mask[pixel - stride - radius]! >= 128 && mask[pixel + stride + radius]! >= 128
+    || mask[pixel - stride + radius]! >= 128 && mask[pixel + stride - radius]! >= 128;
+  if (!across && !down && !diagonal) return false;
   let coverage = 0;
   for (let row = y - radius; row <= y + radius; row++) {
     for (let col = x - radius; col <= x + radius; col++) coverage += mask[row * width + col]!;

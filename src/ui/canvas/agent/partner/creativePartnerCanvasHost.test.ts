@@ -303,7 +303,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const inSubject = (i: number) => i % width >= 10 && i % width < 30 && i >= 5 * width && i < 25 * width;
     const handle = (i: number) => i % width >= 23 && i % width < 26 && i >= 12 * width && i < 18 * width;
     const detachedMark = (i: number) => i % width >= 2 && i % width < 7 && i >= width && i < 5 * width;
-    const touchingPaint = (i: number) => i % width === 30 && i >= 5 * width && i < 25 * width;
+    const touchingPaint = (i: number) => i % width >= 30 && i % width < 34 && i >= 5 * width && i < 25 * width;
     const alpha = Uint8Array.from({ length: width * height }, (_, i) => inSubject(i) || detachedMark(i) ? 255 : 0);
     const data = new Uint8Array(width * height * 4);
     for (let i = 0; i < alpha.length; i++) {
@@ -337,7 +337,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(admitted.alpha8[15 * width + 24]).toBe(0);
     expect(admitted.alpha8[3 * width + 4]).toBe(0);
     const keepAlpha = await admitted.forKeep?.(new AbortController().signal) ?? admitted.alpha8;
-    for (const i of [15 * width + 24, 3 * width + 4, 15 * width + 30]) {
+    for (const i of [15 * width + 24, 3 * width + 4, 15 * width + 33]) {
       expect(admitted.alpha8[i]).toBe(0);
       expect(keepAlpha[i]).toBe(0);
     }
