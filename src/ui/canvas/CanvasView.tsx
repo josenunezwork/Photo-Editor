@@ -1699,8 +1699,8 @@ export function CanvasView() {
   // project requests it (the dynamic import of `@/ui/projects/CullMode` below).
   // Non-null ⇒ overlay is open.
   const cullRequest = useLibraryStore((state) => state.cullRequest);
-  // Drives the IMP8 Project Hub — the full-bleed landing surface rendered as a
-  // sibling of the always-mounted canvas. `document === null ⇒ hubOpen === true`
+  // The Hub and the always-mounted canvas workspace share the stage.
+  // `document === null ⇒ hubOpen === true`
   // (the store enforces the invariant); document-opening paths leave it and the
   // last-tab close returns to it.
   const hubOpen = useEditorStore((state) => state.hubOpen);
@@ -3188,6 +3188,12 @@ export function CanvasView() {
   useLayoutEffect(() => {
     syncCanvasStageSize();
   }, [canvasGeneration, hubOpen, showPanels, syncCanvasStageSize, zenMode]);
+
+  useLayoutEffect(() => {
+    // Keep the WebGL backing store and drafts mounted while retiring their DOM controls.
+    if (containerRef.current) containerRef.current.inert = hubOpen;
+    if (hubOpen) setLayerPicker(null);
+  }, [hubOpen, setLayerPicker]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -5040,6 +5046,8 @@ export function CanvasView() {
   }, [beginInlineTextEdit, guideWorkflowEditIsActive]);
 
   const commitInlineTextEdit = useCallback((): InlineTextEditSettlement => {
+    // Composition can queue a commit before the Hub takes over the stage.
+    if (useEditorStore.getState().hubOpen) return { kind: 'retained', status: 'hub-open' };
     if (inlineTextComposingRef.current) {
       inlineTextCommitQueuedRef.current = true;
       return { kind: 'queued-for-composition' };
@@ -10256,11 +10264,25 @@ export function CanvasView() {
       ) : null}
       <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
     </EditorNotice>
+    <input
+      accept={OPEN_FILE_INPUT_ACCEPT}
+      className="hidden"
+      multiple
+      onChange={(event) => {
+        const mode = filePickerModeRef.current;
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = '';
+
+        void openPickedFiles(files, mode);
+      }}
+      ref={fileInputRef}
+      type="file"
+    />
     <section
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
       aria-label="Canvas workspace"
-      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
+      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
       data-effect-comparison-mode={comparisonMode}
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
@@ -10314,15 +10336,8 @@ export function CanvasView() {
       {CreativePartnerRegionOverlay && creativePartnerRegionReview ? <div className="pointer-events-none absolute inset-0 z-[14]" data-creative-partner-region-overlay="true"><CreativePartnerRegionOverlay
         alpha8={null} width={creativePartnerRegionReview.getView().width} height={creativePartnerRegionReview.getView().height}
         controller={creativePartnerRegionReview} viewport={viewport} onNavigationGesture={navigateCreativePartnerRegion} /></div> : null}
-      {/*
-        The section's description. The Project Hub renders inside this same
-        described section, where rulers, guides and the Move tool do not exist,
-        so the text is conditional while the element is not: the `<p>` and its
-        id stay mounted so `aria-describedby` never dangles, and an empty
-        description simply contributes nothing to the accessible description.
-      */}
       <p className="sr-only" id="canvas-guide-instructions">
-        {hubOpen ? '' : CANVAS_GUIDE_INSTRUCTIONS}
+        {CANVAS_GUIDE_INSTRUCTIONS}
       </p>
       <div aria-live="polite" className="sr-only">
         {guideMoveAnnouncement}
@@ -10478,7 +10493,7 @@ export function CanvasView() {
           setLayerPicker(null);
         }}
         openerRef={containerRef}
-        picker={document ? layerPicker : null}
+        picker={document && !hubOpen ? layerPicker : null}
       />
       {transientDocumentPreviewState && document ? (() => {
         const previewDoc = transientDocumentPreviewRef.current?.previewDocument ?? document;
@@ -10691,20 +10706,6 @@ export function CanvasView() {
       {showPerfHud && !perfHudUnavailable ? (
         PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
       ) : null}
-      <input
-        accept={OPEN_FILE_INPUT_ACCEPT}
-        className="hidden"
-        multiple
-        onChange={(event) => {
-          const mode = filePickerModeRef.current;
-          const files = Array.from(event.currentTarget.files ?? []);
-          event.currentTarget.value = '';
-
-          void openPickedFiles(files, mode);
-        }}
-        ref={fileInputRef}
-        type="file"
-      />
       {document && showRulers ? (
         <RulerOverlay
           canvasHeight={canvasSize.height}
@@ -10713,53 +10714,6 @@ export function CanvasView() {
           horizontalTicks={horizontalRulerTicks}
           verticalTicks={verticalRulerTicks}
         />
-      ) : null}
-      {hubOpen ? (
-        <ProjectHub
-          activeTabId={activeDocumentTabId}
-          continueTabs={documentTabSummaries}
-          documentTabsBusy={documentTabsBusy}
-          hasLiveDocument={document !== null}
-          newMeta={emptyNewMeta}
-          onActivateTab={async (tabId) => {
-            if (tabOperationBusyRef.current || !documentTabsRef.current.some((tab) => tab.id === tabId)) return false;
-            await switchDocumentTab(tabId);
-            return activeDocumentTabIdRef.current === tabId && documentTabsRef.current.some((tab) => tab.id === tabId);
-          }}
-          onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
-          onCreateSample={() => void createSampleInTab()}
-          onImportFolder={() => void openFolderPicker()}
-          onOpenFilePicker={openFilePicker}
-          onOpenNewDocumentSetup={openNewDocumentSetup}
-          onOpenRecent={(entry) => void openRecentEntry(entry)}
-          onReviewRecovery={recoveryReview.review}
-          recoveryReviewOpen={recoveryReview.open}
-          recoveryNotice={recoveryReview.startupNotice}
-          onOpenSampleTour={(item) => void openSampleTour(item)}
-          onPasteImage={() => void pasteImageFromClipboard()}
-          openMeta={emptyOpenMeta}
-          pasteMeta={emptyPasteMeta}
-          projectsSlot={<Suspense fallback={<ProjectsLoading />}><ProjectsSection /></Suspense>}
-          quickCanvasRequest={QUICK_CANVAS_REQUEST}
-          recentAssets={recentAssets}
-          recentPreview={recentPreview}
-          sampleMeta={emptySampleMeta}
-          sampleTourItems={sampleTourItems}
-        />
-      ) : null}
-      {/* Immersive cull lightbox — a full-bleed sibling of ProjectHub inside the
-          always-mounted #canvas-workspace, gated on the same hub-open tier so it
-          fully covers the workspace. Propless; reads its target off the store. */}
-      {hubOpen && cullRequest ? (
-        cullModeUnavailable ? (
-          <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
-            <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
-              Cull is unavailable offline until it has been opened once.
-              <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
-              <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
-            </div>
-          </div>
-        ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
       ) : null}
       {archiveImportResult && archiveImportResult.added > 0 ? (
         <Suspense fallback={null}><ProjectArchiveResultDialogLazy
@@ -11100,5 +11054,50 @@ export function CanvasView() {
         </div>
       </Dialog>
     </section>
+    {hubOpen ? (
+      <ProjectHub
+        activeTabId={activeDocumentTabId}
+        continueTabs={documentTabSummaries}
+        documentTabsBusy={documentTabsBusy}
+        hasLiveDocument={document !== null}
+        newMeta={emptyNewMeta}
+        onActivateTab={async (tabId) => {
+          if (tabOperationBusyRef.current || !documentTabsRef.current.some((tab) => tab.id === tabId)) return false;
+          await switchDocumentTab(tabId);
+          return activeDocumentTabIdRef.current === tabId && documentTabsRef.current.some((tab) => tab.id === tabId);
+        }}
+        onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
+        onCreateSample={() => void createSampleInTab()}
+        onImportFolder={() => void openFolderPicker()}
+        onOpenFilePicker={openFilePicker}
+        onOpenNewDocumentSetup={openNewDocumentSetup}
+        onOpenRecent={(entry) => void openRecentEntry(entry)}
+        onReviewRecovery={recoveryReview.review}
+        recoveryReviewOpen={recoveryReview.open}
+        recoveryNotice={recoveryReview.startupNotice}
+        onOpenSampleTour={(item) => void openSampleTour(item)}
+        onPasteImage={() => void pasteImageFromClipboard()}
+        openMeta={emptyOpenMeta}
+        pasteMeta={emptyPasteMeta}
+        projectsSlot={<Suspense fallback={<ProjectsLoading />}><ProjectsSection /></Suspense>}
+        quickCanvasRequest={QUICK_CANVAS_REQUEST}
+        recentAssets={recentAssets}
+        recentPreview={recentPreview}
+        sampleMeta={emptySampleMeta}
+        sampleTourItems={sampleTourItems}
+      />
+    ) : null}
+    {/* Cull shares the Hub's stage and reads its target from the store. */}
+    {hubOpen && cullRequest ? (
+      cullModeUnavailable ? (
+        <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
+          <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
+            Cull is unavailable offline until it has been opened once.
+            <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+            <button className="ml-2 rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
+          </div>
+        </div>
+      ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
+    ) : null}
   </>;
 }
