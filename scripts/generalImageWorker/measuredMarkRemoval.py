@@ -204,6 +204,41 @@ def _removal_has_periodic_vent_pattern(rgb, mask):
     return False
 
 
+def _removal_opaque_context_fill(rgb, opaque, mask, distance, near, far):
+    # A clipped target has no measured boundary on the missing side.
+    if mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any():
+        return None
+
+    labels, _ = ndimage.label(opaque & (near | far))
+    boundary = labels[distance == 1]
+    component = boundary[0]
+    if component == 0 or np.any(boundary != component):
+        return None
+
+    y, x = np.nonzero(labels == component)
+    target_y, target_x = np.nonzero(mask)
+    near_samples = near[y, x]
+
+    def sampled_on_both_sides(coords, target):
+        for side in (coords < target.min(), coords > target.max()):
+            if np.count_nonzero(side & near_samples) < 32 or np.count_nonzero(side & ~near_samples) < 32:
+                return False
+        return True
+
+    if not (sampled_on_both_sides(x, target_x) or sampled_on_both_sides(y, target_y)):
+        return None
+
+    # Fit the measured surface directly. Filtering or borrowing grain across the alpha edge
+    # would depend on hidden RGB, and a robust average alone could conceal a narrow visible seam.
+    design = np.column_stack((np.ones(x.size), x, y))
+    samples = rgb[y, x]
+    plane, _, rank, _ = np.linalg.lstsq(design, samples, rcond=None)
+    if rank != 3 or np.max(np.abs(design @ plane - samples)) > 4:
+        return None
+    predicted = plane[0] + target_x[:, None] * plane[1] + target_y[:, None] * plane[2]
+    return np.clip(np.rint(predicted), 0, 255).astype(np.uint8)
+
+
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -214,13 +249,21 @@ def edit(images, context):
     def finish(summary):
         return {"pixels": output, "summary": summary, "measurements": measurements}
 
-    if not np.any(mask) or np.any(source[..., 3][mask] != 255):
+    alpha = source[..., 3]
+    if not np.any(mask) or np.any(alpha[mask] != 255):
         return finish("The mark needs an opaque source region.")
     distance = ndimage.distance_transform_edt(~mask)
     near = (distance > 0) & (distance <= 12)
     far = (distance > 12) & (distance <= 24)
-    if near.sum() < 32 or far.sum() < 32 or np.any(source[..., 3][near | far] != 255):
+    if near.sum() < 32 or far.sum() < 32:
         return finish("There is too little opaque context around the mark.")
+    if np.any(alpha[near | far] != 255):
+        patched = _removal_opaque_context_fill(rgb, alpha == 255, mask, distance, near, far)
+        if patched is None:
+            return finish("There is too little opaque context around the mark.")
+        output[mask, :3] = patched
+        measurements.update(removalMethod=1, opaqueContextFill=1)
+        return finish("Matched the mark to its connected opaque surroundings.")
     samples = rgb[near | far]
     span = _uot_robust_rgb_span(samples)
     measurements["backdropSpan"] = span
