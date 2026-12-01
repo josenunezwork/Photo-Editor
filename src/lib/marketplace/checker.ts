@@ -292,7 +292,8 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
   }
 
   // Geometry.
-  const bbox = alphaBoundingBox(alpha, output);
+  // Approved placement uses the same thin-part contour as wholeProductBounds on rounded alpha8.
+  const bbox = alphaBoundingBox(alpha, output, input.expectedCentre ? 30.5 / 255 : 0.5);
   let alphaMass = 0;
   for (let i = 0; i < N; i += 1) alphaMass += alpha[i]!;
   const fillLongest = bbox ? Math.max(bbox.width / W, bbox.height / H) : 0;

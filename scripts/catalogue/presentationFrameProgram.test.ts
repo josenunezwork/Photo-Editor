@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { frameSubjectOnBackground, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
 import { decodeSource } from '../graphicsPack/decode';
 import { planPresentationCropVariants, runPresentationFrame } from './presentationFrameProgram';
 
@@ -76,6 +77,15 @@ it('uses the same native focal point and normalized scale on two ratios and send
     expect((size.height * approved.outputY - translateY) / scale).toBeCloseTo(height * approved.sourceY, 10);
     expect(scale / size.height).toBeCloseTo(approved.scale / squareish.height, 12);
     expect(result.evidence.alpha[Math.floor(placedBox.bottom - 3) * size.width + Math.round(translateX + 237 * scale)]).toBeGreaterThan(0.12);
+    const checked = checkMarketplaceImage({
+      output: result.raster, alpha: result.evidence.alpha, resampledSource: result.evidence.resampledSource,
+      profiles: [MARKETPLACE_PROFILES.shopify],
+      expectedCentre: {
+        x: (placedBox.left + placedBox.right) / (2 * size.width) - 0.5,
+        y: (placedBox.top + placedBox.bottom) / (2 * size.height) - 0.5,
+      },
+    });
+    expect(checked.verdicts[0]!.rules.find(rule => rule.rule === 'centre')?.verdict).toBe('pass');
     expect(result.continuation.cropAnchor).toEqual(plan);
     shared.push(plan.sharedScale);
   }
