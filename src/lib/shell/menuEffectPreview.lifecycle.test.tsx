@@ -8,6 +8,32 @@ import { useMenuEffectPreviewBindings } from './menuEffectPreview';
 
 afterEach(cleanup);
 
+it('dispatches each retained binding to its latest fallback', () => {
+  useEditorStore.getState().setDocument(createBlankDocument(12, 12));
+  const { result, rerender } = renderHook(() => useMenuEffectPreviewBindings(() => true));
+  const effect = { type: 'film-grain' } as const;
+  const auto = { auto: 'contrast' } as const;
+  const oldEffect = vi.fn();
+  const oldAuto = vi.fn();
+  const effectBinding = result.current(effect, 'Film Grain', oldEffect);
+  const autoBinding = result.current(auto, 'Auto Contrast', oldAuto);
+
+  rerender();
+  const latestEffect = vi.fn();
+  const latestAuto = vi.fn();
+  expect(result.current(effect, 'Film Grain', latestEffect)).toBe(effectBinding);
+  expect(result.current(auto, 'Auto Contrast', latestAuto)).toBe(autoBinding);
+
+  effectBinding.onSelect();
+  expect(oldEffect).not.toHaveBeenCalled();
+  expect(latestEffect).toHaveBeenCalledOnce();
+  expect(latestAuto).not.toHaveBeenCalled();
+  autoBinding.onSelect();
+  expect(oldAuto).not.toHaveBeenCalled();
+  expect(latestAuto).toHaveBeenCalledOnce();
+  expect(latestEffect).toHaveBeenCalledOnce();
+});
+
 it('retains prepared values across transport refreshes but replaces them after source changes', () => {
   useEditorStore.getState().setDocument(createBlankDocument(12, 12));
   const first = vi.fn(() => true);
