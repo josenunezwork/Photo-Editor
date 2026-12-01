@@ -66,6 +66,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
+import { beginDrawableDifference, drawableDifferenceFragmentShader, type PendingDrawableDifference } from './gl/drawableDifference';
 
 /** Opaque, read-only identity proof for one exact resident layer texture. */
 export interface LayerResourceResidencyWitnessV1 {
@@ -521,6 +522,8 @@ const paintCoverageFragmentShader = [
   'in vec2 vUv;',
   'uniform sampler2D uSource;',
   'uniform sampler2D uCoverage;',
+  'uniform vec2 uCoverageOrigin;',
+  'uniform int uSolidCoverage;',
   'uniform vec4 uColor;',
   'uniform float uOpacity;',
   'uniform int uMode;',
@@ -587,7 +590,8 @@ const paintCoverageFragmentShader = [
   // Exact texel lookup and zero-coverage early exit keep uncovered pixels inside a
   // scissored or whole-drawable pass bit-identical to the backup texture, so tightened
   // stroke undo tiles never miss bilinear coverage bleed or zero-alpha srcOver rounding.
-  '  float cov = texelFetch(uCoverage, ivec2(fragPx.x, texSize.y - 1 - fragPx.y), 0).r * clamp(uOpacity, 0.0, 1.0);',
+  '  ivec2 coveragePx = ivec2(fragPx.x, texSize.y - 1 - fragPx.y) - ivec2(uCoverageOrigin);',
+  '  float cov = (uSolidCoverage == 1 ? 1.0 : texelFetch(uCoverage, coveragePx, 0).r) * clamp(uOpacity, 0.0, 1.0);',
   '  if (cov <= 0.0) {',
   '    outColor = dst;',
   '    return;',
@@ -793,6 +797,7 @@ export class Compositor {
   private readonly adjustmentMixProgram: Program;
   private readonly histogramProgram: Program;
   private readonly paintCoverageProgram: Program;
+  private readonly drawableDifferenceProgram: Program;
   private readonly paintImageProgram: Program;
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
@@ -938,6 +943,7 @@ export class Compositor {
     this.adjustmentMixProgram = new Program(this.gl, fullscreenVertexShader, adjustmentMixFragmentShader);
     this.histogramProgram = new Program(this.gl, fullscreenVertexShader, histogramFragmentShader);
     this.paintCoverageProgram = new Program(this.gl, fullscreenVertexShader, paintCoverageFragmentShader);
+    this.drawableDifferenceProgram = new Program(this.gl, fullscreenVertexShader, drawableDifferenceFragmentShader);
     this.paintImageProgram = new Program(this.gl, fullscreenVertexShader, paintImageFragmentShader);
     this.replaceImageProgram = new Program(this.gl, fullscreenVertexShader, replaceImageFragmentShader);
     this.resampleProgram = new Program(this.gl, fullscreenVertexShader, resampleFragmentShader);
@@ -2562,6 +2568,7 @@ export class Compositor {
     this.adjustmentMixProgram.destroy();
     this.histogramProgram.destroy();
     this.paintCoverageProgram.destroy();
+    this.drawableDifferenceProgram.destroy();
     this.gpuPaint?.destroyPrograms();
     this.paintImageProgram.destroy();
     this.replaceImageProgram.destroy();
@@ -4359,6 +4366,8 @@ export class Compositor {
     coverageTexture.bind(1);
     this.paintCoverageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
+    this.paintCoverageProgram.setUniform('uCoverageOrigin', [0, 0]);
+    this.paintCoverageProgram.setUniform('uSolidCoverage', { kind: 'int', value: 0 });
     this.paintCoverageProgram.setUniform('uColor', color);
     this.paintCoverageProgram.setUniform('uOpacity', opacity);
     this.setPaintCoverageUniforms(kind, erase, effect);
@@ -4450,6 +4459,8 @@ export class Compositor {
         coverageTexture.bind(1);
         this.paintCoverageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
+        this.paintCoverageProgram.setUniform('uCoverageOrigin', [0, 0]);
+        this.paintCoverageProgram.setUniform('uSolidCoverage', { kind: 'int', value: 0 });
         this.paintCoverageProgram.setUniform('uColor', color);
         this.paintCoverageProgram.setUniform('uOpacity', opacity);
         this.setPaintCoverageUniforms(kind, erase, effect);
@@ -4460,6 +4471,101 @@ export class Compositor {
       }
     });
     this.bumpLayerSourceRevisionRegion(layerId, kind, { x: rx, y: ry, w: rw, h: rh });
+  }
+
+  /** A one-shot fill or erase samples a compact source-space mask or solid coverage. */
+  applySelectionCoverageToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    coverage: Uint8Array | null,
+    color: readonly [number, number, number, number],
+    erase: boolean,
+  ): boolean {
+    if (kind === 'layer') this.materializeLayerPreviewTexture(layerId);
+    const destination = this.drawableTexture(layerId, kind);
+    const backup = this.resources.getTexture(backupId);
+    if (!destination || !backup || destination.width !== width || destination.height !== height
+      || rect.x < 0 || rect.y < 0 || rect.w <= 0 || rect.h <= 0
+      || rect.x + rect.w > width || rect.y + rect.h > height
+      || (coverage && coverage.length !== rect.w * rect.h)) {
+      return false;
+    }
+    this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, rect);
+
+    const gl = this.gl;
+    const program = this.paintCoverageProgram;
+    this.withGlState(() => {
+      const target = new Framebuffer(gl, destination);
+      let coverageTexture: Texture | null = null;
+      let maskTemp: Framebuffer | null = null;
+      try {
+        if (coverage) {
+          coverageTexture = new Texture(gl, {
+            width: rect.w, height: rect.h, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE,
+          });
+          const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT) as number;
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+          try {
+            coverageTexture.uploadPixels(coverage);
+            this.assertNoGlError('uploading selection coverage');
+          } finally {
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, alignment);
+          }
+        }
+        // Mask edits round through the compositor's working format before
+        // reaching the RGBA8 mask. Keep both rounding steps.
+        if (kind === 'mask') maskTemp = this.pool.acquire(width, height);
+        (maskTemp ?? target).bind();
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(rect.x, height - rect.y - rect.h, rect.w, rect.h);
+        program.use();
+        backup.bind(0);
+        (coverageTexture ?? backup).bind(1);
+        program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
+        program.setUniform('uCoverageOrigin', [rect.x, rect.y]);
+        program.setUniform('uSolidCoverage', { kind: 'int', value: coverage ? 0 : 1 });
+        program.setUniform('uColor', color);
+        program.setUniform('uOpacity', 1);
+        this.setPaintCoverageUniforms(kind, erase);
+        program.setUniform('uBlendMode', { kind: 'int', value: 0 });
+        this.quad.drawFullscreen(program);
+        if (maskTemp) {
+          target.bind();
+          this.copyProgram.use();
+          maskTemp.texture.bind(0);
+          this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.quad.drawFullscreen(this.copyProgram);
+        }
+      } finally {
+        target.destroy();
+        coverageTexture?.destroy();
+        if (maskTemp) this.pool.release(maskTemp);
+      }
+    });
+    this.bumpLayerSourceRevisionRegion(layerId, kind, rect);
+    return true;
+  }
+
+  beginSelectionEditDifference(
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    rect: { x: number; y: number; w: number; h: number },
+  ): PendingDrawableDifference | null {
+    const before = this.resources.getTexture(backupId);
+    const after = this.drawableTexture(layerId, kind);
+    if (!before || !after || this.isContextLost()) return null;
+    try {
+      return this.withGlState(() =>
+        beginDrawableDifference(this.gl, this.quad, this.drawableDifferenceProgram, before, after, rect));
+    } catch {
+      return null;
+    }
   }
 
   applyImageToDrawable(
@@ -4829,6 +4935,16 @@ export class Compositor {
 
     const sourceSize = layerSourceSize(layer);
     return this.readback.readTextureSrgbAsync(texture, sourceSize.w, sourceSize.h, false, signal);
+  }
+
+  async readLayerRegionPixelsSrgbAsync(
+    layer: Layer,
+    rect: { x: number; y: number; w: number; h: number },
+  ): Promise<ReadbackPixels | null> {
+    if (this.disposed || this.isContextLost() || layer.type !== 'raster') return null;
+    const texture = this.resources.getTexture(layer.id);
+    const size = layerSourceSize(layer);
+    return texture ? this.readback.readTextureRegionSrgbAsync(texture, size.w, size.h, rect) : null;
   }
 
   /**

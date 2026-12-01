@@ -145,7 +145,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       {substitute && !substitute.retry ? <p className="text-[11px] text-secondary" role="status">{substitute.label}</p> : null}
       {fix?.help ? <p className="text-[11px] text-secondary" id={fixHelpId}>{fix.help}</p> : null}
       <div className="flex flex-wrap gap-2">
-        {substitute?.retry ? <button className={PRIMARY} disabled={busy} onClick={substitute.retry} type="button">{substitute.label}</button> : null}
+        {substitute?.retry ? <button className={`${PRIMARY} min-w-0 max-w-full whitespace-normal break-words`} disabled={busy} onClick={substitute.retry} type="button">{substitute.label}</button> : null}
         {fix ? <button aria-describedby={fix.help ? fixHelpId : undefined} className={substitute?.retry ? BUTTON : PRIMARY} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
         <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button>
       </div>

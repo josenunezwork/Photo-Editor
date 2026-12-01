@@ -112,16 +112,46 @@ export function bindHistoryRecipeMintWitnessPlanV1(witness: HistoryRecipeMintWit
   return witness;
 }
 
+function sameModelValue(left: unknown, right: unknown, depth = 0): boolean {
+  // Immutable document updates share all untouched fields, including selection data.
+  if (Object.is(left, right)) return true;
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (depth > 256) return false;
+
+  const prototype: unknown = Object.getPrototypeOf(left);
+  if (prototype !== Object.getPrototypeOf(right)) return false;
+
+  // Compare copied binary views without allocating a property or string per pixel.
+  if (ArrayBuffer.isView(left) || ArrayBuffer.isView(right)) {
+    if (!ArrayBuffer.isView(left) || !ArrayBuffer.isView(right) || left.byteLength !== right.byteLength) return false;
+    const leftBytes = new Uint8Array(left.buffer, left.byteOffset, left.byteLength);
+    const rightBytes = new Uint8Array(right.buffer, right.byteOffset, right.byteLength);
+    for (let index = 0; index < leftBytes.length; index += 1) {
+      if (leftBytes[index] !== rightBytes[index]) return false;
+    }
+    return true;
+  }
+
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+  } else if (prototype !== Object.prototype && prototype !== null) {
+    // Opaque model values such as embedded source Blobs require shared identity.
+    return false;
+  }
+
+  const leftFields = left as Record<string, unknown>;
+  const rightFields = right as Record<string, unknown>;
+  // The store owns the top-level revision. Treat missing optional fields like undefined.
+  const comparable = (key: string, value: unknown) => value !== undefined && (depth !== 0 || key !== 'revision');
+  const leftKeys = Object.keys(leftFields).filter(key => comparable(key, leftFields[key]));
+  const rightKeys = Object.keys(rightFields).filter(key => comparable(key, rightFields[key]));
+  return leftKeys.length === rightKeys.length && leftKeys.every(key =>
+    Object.prototype.propertyIsEnumerable.call(rightFields, key) && sameModelValue(leftFields[key], rightFields[key], depth + 1));
+}
+
 function committedSuccessorMatchesPlan(plan: Document, committed: Document): boolean {
   try {
-    const planValue = JSON.parse(JSON.stringify(plan)) as Record<string, unknown>;
-    const committedValue = JSON.parse(JSON.stringify(committed)) as Record<string, unknown>;
-    // The store owns exactly one change: revision +1. Every other persisted
-    // document field must be the executor-produced plan, which rejects a
-    // compound or unrelated successor without re-inferring a step subset.
-    delete planValue.revision;
-    delete committedValue.revision;
-    return JSON.stringify(planValue) === JSON.stringify(committedValue);
+    return sameModelValue(plan, committed);
   } catch { return false; }
 }
 

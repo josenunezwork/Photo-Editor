@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import { parseLayerProgram } from './layerProgramContract';
+import {
+  generalImageLayerProgramReplyAllowed,
+  parseGeneralImageLayerProgramReply,
+  parseLayerProgram,
+  type GeneralImageLayerProgramContext,
+} from './layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
-import type { PartAtlas, PixelRect, Raster } from './layerProgramTypes';
+import type { PartAtlas, PixelRect, Raster, ReframeSpec } from './layerProgramTypes';
 import { runSource } from './sources';
 
 const programFixture = {
@@ -71,7 +76,7 @@ function cropMask(mask: Uint8Array, stride: number, roi: PixelRect) {
   return result;
 }
 
-async function preview(working: Studio, native: Studio, fixture = programFixture, permission?: Uint8Array) {
+async function preview(working: Studio, native: Studio, fixture: unknown = programFixture, permission?: Uint8Array) {
   const program = parseLayerProgram(fixture);
   expect(program).not.toBeNull();
   return executeLayerProgram({
@@ -97,6 +102,46 @@ function checkLocks(shot: Studio, after: Raster, permission?: Uint8Array) {
 }
 
 describe('studio shadow planner program', () => {
+  it('rejects a studio shadow after a frame while rendering it on the source grid', async () => {
+    const shot = studio(101, 107);
+    const size = { width: 101, height: 107 };
+    const context: GeneralImageLayerProgramContext = {
+      mode: 'plan', refusedRungs: [], scene: {
+        native: size, working: size, backdrop: 'plain',
+        subject: { x: 21, y: 22, width: 60, height: 51 },
+        tilt: null, corners: [], logoReference: false, upscale: false,
+        parts: [{ id: 'backdrop', kind: 'backdrop', label: 'Studio backdrop', reliable: true,
+          box: { left: 0, top: 0, right: 10_000, bottom: 10_000 } }],
+      },
+    };
+    const { protect: _protect, ...shadow } = programFixture.pre[0]!;
+    const reframe: ReframeSpec = {
+      kind: 'frame', width: 120, height: 120, square: true, margin: 0.1, marginPixels: null, padding: 'auto',
+    };
+    const plan = {
+      kind: 'layer-program-plan', queries: [], pre: [], reframe, post: [shadow],
+      summary: 'Frame the product and add a studio shadow.',
+      intent: [{ id: 'contact', layerId: 'shadow', say: 'Ground the product.' }],
+    };
+    const admitted = (proposal: unknown) => {
+      const reply = parseGeneralImageLayerProgramReply(proposal);
+      expect(reply).not.toBeNull();
+      return generalImageLayerProgramReplyAllowed(reply!, context, false);
+    };
+    await expect(preview(shot, shot, { ...programFixture, pre: [], reframe, post: [shadow] }))
+      .rejects.toMatchObject({ sourceKind: 'op:studio-shadow' });
+
+    const unframed = await preview(shot, shot, { ...programFixture, pre: [], post: [shadow] });
+    expect(unframed.traces[0]?.changedPixels).toBeGreaterThan(0);
+    expect(admitted({ ...plan, reframe: null })).toBe(true);
+
+    const beforeFrame = await preview(shot, shot, { ...programFixture, pre: [shadow], reframe });
+    expect(beforeFrame.reframeFrame).not.toBeNull();
+    expect(beforeFrame.traces[0]?.changedPixels).toBeGreaterThan(0);
+    expect(admitted({ ...plan, pre: [shadow], post: [] })).toBe(true);
+    expect(admitted(plan)).toBe(false);
+  });
+
   it('composites through fractional product coverage once on both grids', async () => {
     const shot = studio(101, 107);
     const soft = 71 * shot.raster.width + 55;

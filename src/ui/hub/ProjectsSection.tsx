@@ -896,14 +896,8 @@ export function ProjectsSection() {
       data-hub-drop-open-tabs="true" onClick={landingInView.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
   ) : null;
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
-      <ProjectDeletionNotice />
-      {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
-        if (archivedSearchId) selectHubProject(null);
-        lifecycleViewRef.current = view;
-        setLifecycleView(view);
-      }} /> : null}
+  const importNotices = (
+    <>
       <ProjectImportResultNotice workflow={{ ...importResults, reports: shownImportResults }}
         extraAction={landingWithReport ? openDroppedInTabs : undefined} />
       {landingInView && !landingWithReport ? (
@@ -930,6 +924,18 @@ export function ProjectsSection() {
           ) : null}
         </section>
       ) : null}
+    </>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
+      <ProjectDeletionNotice />
+      {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
+        if (archivedSearchId) selectHubProject(null);
+        lifecycleViewRef.current = view;
+        setLifecycleView(view);
+      }} /> : null}
+      {!selectedProject ? importNotices : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={`${reviewedImportResult.id}-${importResultReview.mode ?? 'result'}`}
         result={reviewedImportResult} reports={shownImportResults} review={importResultReview}
         workflow={importResults} /> : null}
@@ -975,6 +981,7 @@ export function ProjectsSection() {
           <ProjectDetailLazy
             cardIngest={cardIngest}
             focusAfterCreation={creationFocusProject.current === selectedProject.id}
+            importNotice={importNotices}
             importResults={{ capture: captureImportResult, publish: publishImportResult }}
             initialCullQuery={cullEntry?.projectId === selectedProject.id ? cullEntry.query : undefined}
             onBack={() => { setCullEntry(null); selectHubProject(null); }}

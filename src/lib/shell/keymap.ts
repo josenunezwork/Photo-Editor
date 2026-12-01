@@ -4,6 +4,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ToolId } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -600,7 +601,8 @@ interface KeymapDialogs {
 }
 
 const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
-const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
+// Radix restores focus to the closed Select button after a pick. Let editor shortcuts work there.
+const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"]:not(button[aria-expanded="false"]), [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
 const EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR = '[data-editor-control-shortcuts]';
 /** The grid roles whose keyboard model owns row navigation. */
 const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';
@@ -609,9 +611,8 @@ const DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR = GRID_NAVIGATION_BOUNDARY_SELECTOR 
 const OVERLAY_SHORTCUT_BOUNDARY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /**
- * The automation workspace owns its own dialogs and native form navigation.
- * It is intentionally recognized before the editor's global keymap so an
- * automation-control shortcut can never mutate the active editor document.
+ * Automation owns its own keys by default, including during document isolation.
+ * The Ask column can share editor commands while it sits beside the live document.
  */
 export const AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-automation-workspace-host';
 export const CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-creative-studio-root';
@@ -637,6 +638,7 @@ function editorControlShortcutTarget(target: EventTarget | null): Element | null
 }
 
 type HistoryShortcutEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>;
+type EditorKeymapEvent = HistoryShortcutEvent & Pick<KeyboardEvent, 'defaultPrevented' | 'isComposing' | 'keyCode' | 'target'>;
 
 function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | 'redo' | null {
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
@@ -646,10 +648,31 @@ function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | 'redo' |
   return null;
 }
 
-export function shouldIgnoreGlobalEditorKeymapEvent(
-  event: HistoryShortcutEvent & Pick<KeyboardEvent, 'defaultPrevented' | 'isComposing' | 'keyCode' | 'target'>,
-): boolean {
-  if (isAutomationWorkspaceTarget(event.target)) return true;
+function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
+  const { target } = event;
+  if (!(event.metaKey || event.ctrlKey) || event.key === 'Escape' || event.defaultPrevented
+    || event.isComposing || event.keyCode === 229 || typeof Element === 'undefined' || !(target instanceof Element)) return false;
+
+  // An inner automation surface owns its keys even when it is displayed inside Ask.
+  const host = target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`);
+  if (!host?.hasAttribute('data-ask-document-shortcuts')
+    || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`)
+    || isEditableTarget(target) || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR + ', [role="textbox"]')) return false;
+
+  // A selection in an Ask reply still has the browser's text selection shortcuts.
+  const key = event.key.toLowerCase();
+  if (!event.shiftKey && !event.altKey && (key === 'a' || key === 'c' || key === 'x')
+    && target.ownerDocument.getSelection()?.isCollapsed === false) return false;
+
+  const editor = useEditorStore.getState();
+  const tabs = useDocumentTabsStore.getState();
+  return editor.document !== null && !editor.hubOpen && !editor.automationDocumentIsolationActive
+    && editor.automationIsolationQuarantine === null && editor.studioPublicationTransitionQuarantine === null
+    && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
+}
+
+export function shouldIgnoreGlobalEditorKeymapEvent(event: EditorKeymapEvent): boolean {
+  if (isAutomationWorkspaceTarget(event.target)) return !askSharesEditorCommand(event);
   const controlTarget = editorControlShortcutTarget(event.target);
   if (!controlTarget) return false;
 
@@ -804,8 +827,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // Automation owns its host and portaled dialog surfaces. In particular,
-      // Cmd/Ctrl+Z here must not undo the currently isolated editor document.
+      // Keep isolated and local shortcuts behind their automation boundary.
       if (shouldIgnoreGlobalEditorKeymapEvent(event)) {
         return;
       }

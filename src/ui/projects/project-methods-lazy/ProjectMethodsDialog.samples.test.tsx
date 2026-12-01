@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { encodeReplacementMarkPng, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LibraryProject } from '@/lib/library/types';
+import { shortenName } from '@/lib/shell/copyFormat';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { successorProjectMethod, type ProjectSampleTrial } from './projectMethodFlow';
@@ -347,7 +348,11 @@ it('carries the local check count into settings and updates the measured margin'
 it.each(['on-device', 'test-engine'])('keeps accepted comparisons on the checked substitute retry for a %s look', async model => {
   const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
   const blueLocker = '64-18-23364BLU_f';
-  const catalogue = { ...photos, documents: photos.documents.map(ref => ref.id === 'b' ? { ...ref, title: blueLocker } : ref) };
+  const hashName = '0123456789abcdef'.repeat(4);
+  const shortHashName = shortenName(hashName, 24);
+  const catalogue = { ...photos, documents: photos.documents.map(ref => ({
+    ...ref, title: ref.id === 'b' ? blueLocker : ref.id === 'd' ? hashName : ref.title,
+  })) };
   const reason = projectMethodReasonText(['overlay-text']);
   mocks.accept.mockResolvedValue(true);
   mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) =>
@@ -377,15 +382,17 @@ it.each(['on-device', 'test-engine'])('keeps accepted comparisons on the checked
     const firstComparison = document.querySelector('[data-project-method-sample="a"]');
     fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
     await screen.findByText(COPY.acceptedCount(2, 3));
-    expect(screen.queryByRole('button', { name: COPY.sampleSubstitute('Photo d') })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.sampleSubstitute(shortHashName) })).toBeNull();
     workers[0]!.finish(found);
     workers[0]!.finish(found);
     workers[0]!.finish({ subjectConfidence: 0, subjectRefusal: { reason: 'overlay-text', route: 'mark-evidence' } });
     await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
     workers.at(-1)!.finish(found);
     const refusedCard = document.querySelector<HTMLElement>('[data-project-method-sample="b"]')!;
-    fireEvent.click(await within(refusedCard).findByRole('button', { name: COPY.sampleSubstitute('Photo d') }));
-    await screen.findByText(COPY.sampleSubstituteUsed(blueLocker, 'Photo d'));
+    const substitute = await within(refusedCard).findByRole('button', { name: COPY.sampleSubstitute(shortHashName) });
+    expect(screen.queryByRole('button', { name: COPY.sampleSubstitute(hashName) })).toBeNull();
+    fireEvent.click(substitute);
+    await screen.findByText(COPY.sampleSubstituteUsed(blueLocker, shortHashName));
     await waitFor(() => expect(cards()).toEqual(['a', 'c', 'd']));
     expect(mocks.tryOnSamples.mock.calls[0]![1].provenance.model).toBe(model);
     expect(mocks.tryOnSamples.mock.calls[0]![3]).toEqual(['a', 'c', 'b']);

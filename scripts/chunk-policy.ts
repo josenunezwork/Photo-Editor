@@ -25,7 +25,11 @@ export interface ChunkPolicyModuleInfo {
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
 
-/** The unconditional automation host already fetches this static closure on every startup. */
+/**
+ * The automation host loads these shared modules at startup. Keeping its
+ * contracts here prevents Rollup from grouping them with an optional runner
+ * whose dependencies would then have to initialize before the editor opens.
+ */
 export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/AutomationBridge.tsx',
   'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
@@ -40,12 +44,14 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/core/fnv1a64.ts',
   'src/lib/automation/core/planningGoalSafety.ts',
   'src/lib/automation/core/sourceFileWitness.ts',
+  'src/lib/automation/generalImage/markedSpotHealContract.ts',
   'src/lib/automation/guards.ts',
   'src/lib/automation/project/aiTreatmentCanary.ts',
   'src/lib/automation/project/aiTreatmentPlan.ts',
   'src/lib/automation/project/aiTreatmentPlanningContract.ts',
   'src/lib/automation/project/jobs/adaptiveCanary.ts',
   'src/lib/automation/project/jobs/adaptiveResolver.ts',
+  'src/lib/automation/project/jobs/batchResultPreviews.ts',
   'src/lib/automation/project/jobs/coordinator.ts',
   'src/lib/automation/project/jobs/creativeSeriesRuntimeCopy.ts',
   'src/lib/automation/project/jobs/database.ts',
@@ -53,6 +59,8 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/jobs/projectBatchExecutor.ts',
   'src/lib/automation/project/jobs/projectBatchPlan.ts',
   'src/lib/automation/project/jobs/projectBatchReport.ts',
+  'src/lib/automation/project/jobs/projectBatchRetention.ts',
+  'src/lib/automation/project/jobs/projectMethodTypes.ts',
   'src/lib/automation/project/jobs/types.ts',
   'src/lib/automation/project/lookPresetSnapshots.ts',
   'src/lib/automation/project/projectBatchActionPolicy.ts',
@@ -73,7 +81,9 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/designerLoopTaskPacks.ts',
   'src/lib/automation/recipe/historyRecipeDigest.ts',
   'src/lib/automation/recipe/jobSheets.ts',
+  'src/lib/automation/recipe/layerProgramCommand.ts',
   'src/lib/automation/recipe/llmToolManifest.ts',
+  'src/lib/automation/recipe/localMethodCommand.ts',
   'src/lib/automation/recipe/mintedSteps.ts',
   'src/lib/automation/recipe/projectManagement.ts',
   'src/lib/automation/recipe/projectRecipeOutputCopy.ts',
@@ -97,7 +107,9 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/creativeCompanionActions.ts',
   'src/lib/library/libraryVersionActions.ts',
   'src/lib/library/projectDocuments.ts',
+  'src/lib/library/projectPhotoOpenLock.ts',
   'src/lib/library/projectStats.ts',
+  'src/lib/library/storageUsage.ts',
   'src/lib/library/thumbnailSizing.ts',
   'src/lib/shell/automationBlankDocument.ts',
   'src/state/automationJobsStore.ts',
@@ -105,6 +117,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/shared/automationMutationExecutor.ts',
   'src/ui/automation/shared/automationProjectCommands.ts',
   'src/ui/automation/shared/librarySummaries.ts',
+  'src/ui/projects/projectAskPhotoHistory.ts',
   'src/ui/projects/projectDocumentLinkage.ts',
 ] as const);
 

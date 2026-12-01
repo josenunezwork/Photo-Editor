@@ -48,10 +48,34 @@ describe('inspectInitialLocalSubmissionV1', () => {
     })).toEqual({ kind: 'subject-background' });
   });
 
+  // The reproduction's everyday wording: each stopped at a question, opened the engine, or darkened the white backdrop.
+  it.each(['make the mailbox navy blue', 'change the mailbox colour to navy', 'make the lockers navy', 'turn the mailbox navy',
+    'paint the mailbox navy', 'make the locker darker', 'make the product darker', 'darken the locker', 'darken the product', 'darken the subject'])(
+    'starts the on-device subject draft for "%s"', text => {
+      expect(inspectInitialLocalSubmissionV1({
+        text, document: createBlankDocument(1000, 1000, 'Shop photo'), photoStatistics: null,
+      })).toEqual({ kind: 'subject-background' });
+    });
+
+  it('does not infer a subject from comparative colour wording without a recolour draft', () => {
+    const result = inspectInitialLocalSubmissionV1({
+      text: 'a deeper, more saturated navy',
+      document: createBlankDocument(1000, 1000, 'Shop photo'),
+      photoStatistics: null,
+    });
+    expect(result.kind).not.toBe('subject-background');
+  });
+
   it.each(['remove the logo', 'remove the watermark', 'remove the red promotional text'])('reads the pixels before answering "%s"', text => {
     expect(inspectInitialLocalSubmissionV1({
       text, document: createBlankDocument(4000, 3000, 'Shop photo'), photoStatistics: null,
     })).toEqual({ kind: 'admit-first' });
+  });
+
+  it.each(['Remove this', 'erase the stamp here'])('reads the pixels before answering "%s" while an Ask area is marked', text => {
+    const document = createBlankDocument(1000, 1000, 'Shop photo');
+    expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null, markedArea: true })).toEqual({ kind: 'admit-first' });
+    expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null }).kind).not.toBe('admit-first');
   });
 
   it('defers layered documents and statistics-dependent auto-corrections to source admission', () => {

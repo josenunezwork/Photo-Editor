@@ -7,7 +7,7 @@ import { assertSpotExterior, makeSpotFixture, SPOT_FIXTURE_INK, SPOT_FIXTURE_POI
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
 import { spotHealDabRect } from '@/tools/paint/spotHeal';
 import { runAutomationLayerProgram } from './layerProgramAutomation';
-import type { MarkedHealPoint, SpotHealRect } from './operationRegistry';
+import type { MarkedHealPoint, SpotHealRect } from './markedSpotHealContract';
 
 function cliSource(raster: ReturnType<typeof makeSpotFixture>): AutomationLayerProgramSource {
   return {

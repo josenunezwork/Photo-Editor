@@ -74,6 +74,7 @@ const pane = () => document.querySelector<HTMLElement>('[data-project-detail]')!
 
 let paneWidth = PANE_WIDTH;
 let paneHeight = PANE_HEIGHT;
+let stickyHeight = 0;
 
 beforeAll(() => {
   Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get(this: Element) { return isPane(this) || isGrid(this) ? paneWidth : 0; } });
@@ -88,7 +89,8 @@ beforeAll(() => {
     set(this: Element, value: number) { scrollTops.set(this, Math.max(0, value)); } });
   Object.defineProperty(Element.prototype, 'getBoundingClientRect', { configurable: true, value(this: Element) {
     const top = isGrid(this) ? GRID_OFFSET - pane().scrollTop : 0;
-    return { top, bottom: top + (isPane(this) ? PANE_HEIGHT : 0), left: 0, right: PANE_WIDTH, width: PANE_WIDTH, height: 0, x: 0, y: top, toJSON: () => ({}) };
+    const height = isPane(this) ? paneHeight : this.hasAttribute('data-project-sticky-top') ? stickyHeight : 0;
+    return { top, bottom: top + height, left: 0, right: PANE_WIDTH, width: PANE_WIDTH, height, x: 0, y: top, toJSON: () => ({}) };
   } });
 });
 afterAll(() => {
@@ -104,6 +106,7 @@ beforeEach(() => {
   localStorage.clear();
   paneWidth = PANE_WIDTH;
   paneHeight = PANE_HEIGHT;
+  stickyHeight = 0;
   thumbnails.renders = 0;
   scrolled.mockReset();
   Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: ScrollIntoViewOptions | boolean) { scrolled(this, options); };
@@ -195,6 +198,16 @@ describe('project grid windowing with 2,000 photos', () => {
     scrollPaneTo(GRID_OFFSET + STRIDE * 50 + 40);
     scrollPaneTo(GRID_OFFSET + STRIDE * 50 + 80);
     expect(thumbnails.renders).toBe(before);
+  });
+
+  it('windows from the bottom of the sticky project header', () => {
+    stickyHeight = STRIDE * 2;
+    renderLargeProject();
+
+    scrollPaneTo(GRID_OFFSET + STRIDE * 10);
+
+    // Two rows are behind the header and two are kept mounted for overscan.
+    expect(mountedIds()[0]).toBe(`ref-${10 * COLUMNS + 1}`);
   });
 
   it('re-renders only the tiles whose selection changed when a photo is clicked', () => {

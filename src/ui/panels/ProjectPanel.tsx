@@ -9,6 +9,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
 import { useProjectBatchExportWorkflow } from '@/ui/projects/useProjectBatchExportWorkflow';
@@ -41,6 +42,8 @@ import {
   projectPhotoIsStale,
 } from '@/ui/projects/projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
+import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -286,14 +289,19 @@ export function ProjectPanel() {
       return;
     }
 
-    if (!actions.canAddDocumentTab) {
-      actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
-      return;
-    }
-
     setWorking(true);
 
     try {
+      const { tabs, activeTabId } = useDocumentTabsStore.getState();
+      const session = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
+      if (session) {
+        if (session.tabId !== activeTabId) await actions.switchDocumentTab(session.tabId);
+        return;
+      }
+      if (!actions.canAddDocumentTab) {
+        actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+        return;
+      }
       const guarded = await openProjectPhotoWithGuard({
         project,
         ref,
@@ -576,7 +584,7 @@ export function ProjectPanel() {
                         </div>
                       </div>
                       <Tooltip
-                        content={isPlaceholder ? 'This document is on another device' : 'Open in a new tab'}
+                        content={isPlaceholder ? 'This document is on another device' : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip}
                         side="left"
                       >
                         <button

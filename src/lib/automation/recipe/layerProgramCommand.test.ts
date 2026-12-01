@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseAutomationCommand } from './commands';
 import { parseCompileLayerProgramRequest, parseRunLayerProgramRequest } from './layerProgramCommand';
+
+// The command bridge starts before the optional image planner can load.
+vi.mock('@/lib/automation/generalImage/operationRegistry', () => {
+  throw new Error('The command bridge loaded the optional image planner');
+});
 
 const SOURCE_2X2 = {
   width: 2,
@@ -28,6 +33,17 @@ describe('layerProgramCommand parser', () => {
     });
     expect(run.errors).toEqual([]);
     expect(run.command?.command).toBe('run-layer-program');
+  });
+
+  it('admits a detached Spot Heal command without loading the image planner', () => {
+    const spotHeal = { kind: 'heal-spots', points: [{ x: 1, y: 0, radius: 1 }] };
+    const result = parseAutomationCommand({
+      command: 'run-layer-program',
+      payload: { spotHeal, source: SOURCE_2X2 },
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.command).toMatchObject({ command: 'run-layer-program', request: { spotHeal, source: SOURCE_2X2 } });
   });
 
   it('rejects ambiguous, unknown, or malformed layer program payloads fail-closed', () => {

@@ -3,6 +3,7 @@ export type ExactDataRecord = Readonly<Record<string, unknown>>;
 export interface ExactDataRecordShape {
   readonly required: readonly string[];
   readonly optional?: readonly string[];
+  readonly ignoreUnknownKeys?: boolean;
 }
 
 const OWN = Object.prototype.hasOwnProperty;
@@ -18,8 +19,8 @@ function isDataDescriptor(descriptor: PropertyDescriptor | undefined): descripto
 }
 
 /**
- * Wave-0 freeze: future parser implementations must validate exact own keys
- * without invoking caller-controlled getters. Lane E owns the implementation.
+ * Validate own keys without invoking caller-controlled getters. Opt-in wire extensions
+ * are checked as data properties and discarded before the parser sees them.
  */
 export function readExactDataRecord(value: unknown, shape: ExactDataRecordShape): ExactDataRecord | null {
   try {
@@ -29,13 +30,15 @@ export function readExactDataRecord(value: unknown, shape: ExactDataRecordShape)
     const required = shape.required;
     const optional = shape.optional ?? [];
     const names = Object.getOwnPropertyNames(value);
-    if (names.length < required.length || names.length > required.length + optional.length) return null;
+    if (names.length < required.length || (!shape.ignoreUnknownKeys && names.length > required.length + optional.length)) return null;
     const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (let index = 0; index < names.length; index += 1) {
       const key = names[index]!;
-      if (!contains(required, key) && !contains(optional, key)) return null;
+      const known = contains(required, key) || contains(optional, key);
+      if (!known && !shape.ignoreUnknownKeys) return null;
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!isDataDescriptor(descriptor)) return null;
+      if (!known) continue;
       define(result, key, { value: descriptor.value, enumerable: true, writable: false, configurable: false });
     }
     for (let index = 0; index < required.length; index += 1) if (!OWN.call(result, required[index]!)) return null;

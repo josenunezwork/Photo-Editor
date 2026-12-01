@@ -4022,14 +4022,15 @@ export function MenuBar() {
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
-      const { saveLastExportPreset } = await import('@/lib/export/quickPresets');
+      const { quickExportSizeForTarget, saveLastExportPreset } = await import('@/lib/export/quickPresets');
+      const repeatLongEdge = scope === 'document' ? target.repeatLongEdge
+        : target.scale === 1 ? undefined : Math.max(target.width, target.height);
       saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
         quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
         fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
         scope, bitDepth: target.bitDepth,
         ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
-        size: target.squareSize !== undefined ? { kind: 'square', pixels: target.squareSize }
-          : target.scale === 1 ? { kind: 'full' } : { kind: 'long-edge', pixels: Math.max(target.width, target.height) } },
+        size: quickExportSizeForTarget({ ...target, repeatLongEdge }) },
       documentId !== undefined && target.metadata ? {
         documentId, replacementEpoch: sourceExpectation.replacementEpoch, values: target.metadata,
       } : undefined);
@@ -4130,7 +4131,7 @@ export function MenuBar() {
         suggestions={contextualSuggestions}
         visible={contextualActionBarVisible}
       />
-      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
+      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app" data-editor-menu-bar="true">
         <button
           aria-current={hubOpen ? 'page' : undefined}
           aria-disabled={hubOpen}

@@ -69,6 +69,7 @@ describe('hardware tone', () => {
       anchors: [{ kind: 'backdrop', luminance: paper, neutralRgb: [1, 1, 1], canWb: true, canExp: true, pixels: 100 }],
     }));
     const plan = planAnchorToneMatch(samples);
+    expect(plan.eligibleComparablePairs).toBe(2);
     const corrected = frames.map(([id, , body]) => body * 2 ** plan.adjustments.get(id)!.exposureEv);
     expect(corrected.slice(0, 2)).toEqual([0.48, 0.48]);
     expect(corrected[2]).toBeCloseTo(0.22, 8);
@@ -99,6 +100,45 @@ describe('hardware tone', () => {
     expect(subjectOnly[4]).toBeGreaterThan(pixels[4]!);
     expect(subjectOnly.filter((_, i) => alpha[i >> 2] === 0 || i % 4 === 3))
       .toEqual(pixels.filter((_, i) => alpha[i >> 2] === 0 || i % 4 === 3));
+  });
+
+  it('counts shared hardware targets across paint colours and without a body measurement', () => {
+    const hardwareAnchor = (luminance: number, kind: 'hardware' | 'compact-hardware' = 'hardware'): AnchorToneSample['anchors'][number] => ({
+      kind, luminance, neutralRgb: [1, 1, 1], canWb: true, canExp: true, pixels: 300,
+    });
+    const red: AnchorToneSample = {
+      id: 'red-front', captureIdentity: 'red', productGroup: 'listing:locker', comparableView: 'front/matte',
+      frameKind: 'product', bodyRgb: [0.59, 0.1, 0.05], anchors: [hardwareAnchor(0.36), hardwareAnchor(0.36, 'compact-hardware')],
+    };
+    const blue: AnchorToneSample = {
+      ...red, id: 'blue-front', captureIdentity: 'blue', bodyRgb: [0.05, 0.1, 0.59],
+      anchors: [hardwareAnchor(0.48), hardwareAnchor(0.48, 'compact-hardware')],
+    };
+    const mixedPaint = planAnchorToneMatch([red, blue]);
+    expect(mixedPaint.adjustments.get(red.id)).toMatchObject({ identity: false, expSources: ['compact-hardware', 'hardware'] });
+    expect(mixedPaint.eligibleComparablePairs).toBe(1);
+    const chrome: AnchorToneSample = {
+      ...red, id: 'chrome-front', captureIdentity: 'chrome', bodyRgb: null, anchors: [hardwareAnchor(0.30, 'compact-hardware')],
+    };
+    const withoutBody = planAnchorToneMatch([red, chrome]);
+    expect(withoutBody.adjustments.get(chrome.id)).toMatchObject({ identity: false, expSources: ['compact-hardware'] });
+    expect(withoutBody.eligibleComparablePairs).toBe(1);
+
+    const plan = planAnchorToneMatch([
+      red, blue, chrome,
+      { ...blue, id: 'blue-duplicate' },
+      { ...blue, id: 'rear', captureIdentity: 'rear', comparableView: 'rear/matte' },
+      { ...blue, id: 'gloss', captureIdentity: 'gloss', comparableView: 'front/gloss' },
+      { ...blue, id: 'unlisted-view', captureIdentity: 'unknown', comparableView: null },
+      { ...blue, id: 'other-listing', captureIdentity: 'other', productGroup: 'listing:another' },
+      { ...blue, id: 'no-anchor', captureIdentity: 'none', anchors: [] },
+      { ...blue, id: 'unverified', captureIdentity: 'unverified', frameKind: 'unverified' },
+    ]);
+    expect(plan.eligibleComparablePairs).toBe(3);
+    expect(plan.adjustments.get('blue-duplicate')).toEqual({ ...plan.adjustments.get(blue.id), id: 'blue-duplicate' });
+    for (const id of ['rear', 'gloss', 'unlisted-view', 'other-listing', 'no-anchor', 'unverified']) {
+      expect(plan.adjustments.get(id)?.identity).toBe(true);
+    }
   });
 
   it('solves lighting across different painted bodies on clipped cutouts and leaves the exterior and alpha byte-identical', () => {

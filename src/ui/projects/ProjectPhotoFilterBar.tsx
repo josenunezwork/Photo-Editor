@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { Select } from '@/ui/primitives';
 import {
@@ -12,6 +12,7 @@ import {
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
+import { registerProjectDetailEscapeLayer } from './projectDetailEscape';
 
 const SIZE_OPTIONS = [
   { value: 'any', label: COPY.anySize }, { value: 'under-500', label: COPY.under500 },
@@ -64,6 +65,7 @@ interface ProjectPhotoFilterBarProps {
 export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly,
   titleInputRef, onChange, onClear, onExpandedChange, stackGridControls, children }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
+  const disclosureRef = useRef<HTMLButtonElement>(null);
   const advancedId = useId();
   const [advanced, setAdvanced] = useState(false);
   const dateHelpId = useId();
@@ -72,6 +74,18 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const count = projectPhotoShownCount(shown, total);
   const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
+  useEffect(() => {
+    if (!expanded) return;
+    return registerProjectDetailEscapeLayer(1, () => {
+      const button = disclosureRef.current;
+      if (button) {
+        const { ownerDocument } = button;
+        if (ownerDocument.getElementById(disclosureId)?.contains(ownerDocument.activeElement)) button.focus();
+      }
+      onExpandedChange(false);
+      return true;
+    });
+  }, [disclosureId, expanded, onExpandedChange]);
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
@@ -90,7 +104,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             placeholder={photosOnly ? COPY.photoTitlePlaceholder : COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
         </label>
         <button aria-controls={disclosureId} aria-expanded={expanded} className={BUTTON_CLASS}
-          data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} type="button">
+          data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
           <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
           {expanded ? <ChevronDown aria-hidden="true" className="h-3 w-3" /> : <ChevronRight aria-hidden="true" className="h-3 w-3" />}
         </button>

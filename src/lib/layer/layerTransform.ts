@@ -165,6 +165,62 @@ export function sourceToDocumentPoint(layer: RasterLayerGeometry, point: Point):
   return trySourceToDocumentPoint(layer, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
 }
 
+/**
+ * Prepares the source-to-document map for a scan of pixel centers. Keep the
+ * arithmetic in the same order as the point helpers: a rounded integer
+ * boundary changes which selection texel a source pixel receives.
+ */
+export function prepareSourceToDocumentPoint(layer: RasterLayerGeometry): (x: number, y: number, out: Point) => boolean {
+  const source = sourceSizeForGeometry(layer);
+  const width = Math.max(0, finiteOr(layer.size.w, 0));
+  const height = Math.max(0, finiteOr(layer.size.h, 0));
+  const quad = quadTransform(layer);
+
+  if (quad) {
+    return (x, y, out) => {
+      out.x = source.w > 0 ? x * width / source.w : 0;
+      out.y = source.h > 0 ? y * height / source.h : 0;
+      const mapped = applyHomography(quad.forward, out);
+      if (!mapped) return false;
+      out.x = mapped.x;
+      out.y = mapped.y;
+      return true;
+    };
+  }
+
+  const offsetX = finiteOr(layer.offset.x, 0);
+  const offsetY = finiteOr(layer.offset.y, 0);
+  const angle = finiteOr(layer.rotation, 0);
+  if (Math.abs(angle) <= 1e-12) {
+    return (x, y, out) => {
+      out.x = offsetX + (source.w > 0 ? x * width / source.w : 0);
+      out.y = offsetY + (source.h > 0 ? y * height / source.h : 0);
+      return true;
+    };
+  }
+
+  const center = layerRotationCenter(layer);
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  return (x, y, out) => {
+    const dx = (offsetX + (source.w > 0 ? x * width / source.w : 0)) - center.x;
+    const dy = (offsetY + (source.h > 0 ? y * height / source.h : 0)) - center.y;
+    out.x = center.x + cosine * dx - sine * dy;
+    out.y = center.y + sine * dx + cosine * dy;
+    return true;
+  };
+}
+
+/** Integer translation allows a source row to be copied directly from a document row. */
+export function integerSourceToDocumentOffset(layer: RasterLayerGeometry): Point | null {
+  const source = sourceSizeForGeometry(layer);
+  const { x, y } = layer.offset;
+  return !layer.quad && Math.abs(layer.rotation) <= 1e-12
+    && source.w === layer.size.w && source.h === layer.size.h
+    && Number.isInteger(x) && Number.isInteger(y)
+    ? layer.offset : null;
+}
+
 /** Maps a document point through inverse rotation and display scale to source pixels. */
 export function documentToSourcePoint(layer: RasterLayerGeometry, point: Point): Point {
   return tryDocumentToSourcePoint(layer, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };

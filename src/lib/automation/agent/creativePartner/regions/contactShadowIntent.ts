@@ -3,6 +3,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 
 type Shadow = Extract<CreativeAssignmentOperationValueV1, { kind: 'floor-shadow' }>;
 export type ContactShadowV1 = Shadow & Readonly<{ softnessPermille: number }>;
+export const DEFAULT_SHADOW_SOFTNESS_V1 = 1000;
 
 const PRODUCT = '(?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox))';
 const LOCATION = `(?:underneath(?: ${PRODUCT})?|(?:under|beneath) ${PRODUCT}|on the (?:floor|ground))`;
@@ -17,24 +18,32 @@ export function readContactShadowIntentV1(wording: string): ContactShadowV1 | nu
   if (!grounding && (!add || !(add[3] || add[4] || add[1] && add[2]))) return null;
   const modifier = grounding?.[1] ?? add?.[2] ?? '';
   const strengthPermille = /^(?:subtle|gentle|light)$/u.test(modifier) ? 300 : modifier === 'strong' ? 750 : 500;
-  return { kind: 'floor-shadow', softnessPermille: 1000, strengthPermille };
+  return { kind: 'floor-shadow', softnessPermille: DEFAULT_SHADOW_SOFTNESS_V1, strengthPermille };
 }
 
 export function isContactShadowV1(operation: CreativeAssignmentOperationValueV1 | null | undefined): operation is ContactShadowV1 {
   return operation?.kind === 'floor-shadow' && operation.softnessPermille !== undefined;
 }
 
-export function stepContactShadowV1(wording: string, current: ContactShadowV1, isLastChange: boolean): ContactShadowV1 | null {
+const SHADOW_STEP = /^(?:(?<small>a (?:bit|little|touch)) )?(?<direction>stronger|darker|deeper|more|softer|sharper|lighter|subtler|gentler|less)(?: (?:(?:contact|floor|ground|drop) )?(?<named>shadow))?$/u;
+const MAKE_SHADOW_STEP = /^make (?<named>(?:the |this |that )?(?:(?:contact|floor|ground|drop) )?shadow) (?:(?<small>a (?:bit|little|touch)|slightly) )?(?<direction>softer|sharper)$/u;
+const SOFTEN_SHADOW = /^(?<direction>soften|sharpen) (?<named>(?:the |this |that )?(?:(?:contact|floor|ground|drop) )?shadow)(?: (?<small>a (?:bit|little|touch)|slightly))?$/u;
+
+export function stepContactShadowV1(wording: string, current: Shadow, isLastChange: boolean): ContactShadowV1 | null {
   const text = stripConversationalEdgesV1(wording);
-  const match = /^(?:(a (?:bit|little|touch)) )?(stronger|darker|deeper|more|softer|sharper|lighter|subtler|gentler|less)(?: (?:(?:contact|floor|ground) )?(shadow))?$/u.exec(text);
-  if (!match || (!match[3] && !isLastChange)) return null;
-  const direction = match[2]!;
-  const small = Boolean(match[1]);
-  if (direction === 'softer' || direction === 'sharper') {
+  const match = SHADOW_STEP.exec(text)?.groups ?? MAKE_SHADOW_STEP.exec(text)?.groups ?? SOFTEN_SHADOW.exec(text)?.groups;
+  if (!match?.direction || (!match.named && !isLastChange)) return null;
+  const { direction, small } = match;
+  if (direction === 'softer' || direction === 'soften' || direction === 'sharper' || direction === 'sharpen') {
+    // Naming the shadow distinguishes edge softness from the draft's existing bare amount controls.
+    if (current.softnessPermille === undefined && !match.named) return null;
     const step = small ? 150 : 350;
-    const softnessPermille = Math.max(500, Math.min(2200, current.softnessPermille + (direction === 'softer' ? step : -step)));
+    const softer = direction === 'softer' || direction === 'soften';
+    const softnessPermille = Math.max(500, Math.min(2200,
+      (current.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1) + (softer ? step : -step)));
     return { kind: 'floor-shadow', strengthPermille: current.strengthPermille, softnessPermille };
   }
+  if (current.softnessPermille === undefined) return null;
   const more = /^(?:stronger|darker|deeper|more)$/u.test(direction);
   const step = small ? 75 : 180;
   return { kind: 'floor-shadow', softnessPermille: current.softnessPermille, strengthPermille: Math.max(100, Math.min(1000, current.strengthPermille + (more ? step : -step))) };
