@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { AskWorkspaceFrame } from '@/ui/automation/agentRun/creative/partner/AskWorkspaceFrame';
+import { useGlobalKeymap } from './keymap';
+
+const initialEditor = useEditorStore.getState();
+const initialTabs = useDocumentTabsStore.getState();
+const { undo, redo, setActiveTool, hubOpen, automationDocumentIsolationActive } = initialEditor;
+const { busy, transitioning, automationLease, automationIsolation } = initialTabs;
+
+beforeEach(() => {
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+});
+
+afterEach(() => {
+  cleanup();
+  window.getSelection()?.removeAllRanges();
+  useEditorStore.setState({ document: initialEditor.document, undo, redo, setActiveTool, hubOpen, automationDocumentIsolationActive });
+  useDocumentTabsStore.setState({ busy, transitioning, automationLease, automationIsolation });
+});
+
+function Keymap() {
+  useGlobalKeymap(null, {
+    toggleCommandPalette: vi.fn(),
+    toggleShortcuts: vi.fn(),
+    openNewDocument: vi.fn(),
+    openNewLayer: vi.fn(),
+    openExport: vi.fn(),
+    openMergeDown: vi.fn(),
+    copyEditorHandoffPack: vi.fn(),
+  });
+  return null;
+}
+
+function AskFrame({ sheet = false, task = false }: { sheet?: boolean; task?: boolean }) {
+  return <AskWorkspaceFrame
+    presentation={sheet ? 'sheet-review' : 'column'}
+    taskWorkspaceActive={task}
+    titleId="ask-title"
+    header={<><h2 id="ask-title">{ASK_COPY.title}</h2><button>{ASK_COPY.showPanels}</button></>}
+    body={<>
+      <p data-testid="reply">Warmer light on the mailbox.</p>
+      <div role="menu"><button role="menuitem">A look</button></div>
+      <div data-automation-workspace-host="true"><button>Jobs control</button></div>
+      <div data-creative-studio-root="true"><button>Studio control</button></div>
+      <button onKeyDown={event => event.preventDefault()}>Claims chord</button>
+    </>}
+    decision={null}
+    composer={<><textarea aria-label="Request" /><button>{ASK_AREA_COPY.pointTool}</button></>}
+  />;
+}
+
+describe('document chords from Ask controls', () => {
+  it.each([
+    [ASK_COPY.showPanels, { metaKey: true }],
+    [ASK_AREA_COPY.pointTool, { ctrlKey: true }],
+  ] as const)('routes Undo, Redo and Save from %s and leaves single keys to Ask', (name, modifier) => {
+    const undo = vi.fn(), redo = vi.fn(), setActiveTool = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo, redo, setActiveTool });
+    render(<><Keymap /><AskFrame /></>);
+    const button = screen.getByRole('button', { name });
+    button.focus();
+
+    expect(fireEvent.keyDown(button, { key: 'z', ...modifier })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'Z', shiftKey: true, ...modifier })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 's', ...modifier })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'b' })).toBe(true);
+    expect(undo).toHaveBeenCalledOnce();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(setActiveTool).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('leaves text, local controls, composition, and nested automation to their own handlers', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    render(<><Keymap /><AskFrame /></>);
+
+    for (const target of [
+      screen.getByRole('textbox', { name: 'Request' }),
+      screen.getByRole('menuitem'),
+      screen.getByRole('button', { name: 'Jobs control' }),
+      screen.getByRole('button', { name: 'Studio control' }),
+      screen.getByRole('button', { name: 'Claims chord' }),
+    ]) {
+      fireEvent.keyDown(target, { key: 'z', metaKey: true });
+    }
+    const button = screen.getByRole('button', { name: ASK_COPY.showPanels });
+    fireEvent.keyDown(button, { key: 'z', metaKey: true, isComposing: true });
+    fireEvent.keyDown(button, { key: 'z', metaKey: true, keyCode: 229 });
+
+    const range = document.createRange();
+    range.selectNodeContents(screen.getByTestId('reply'));
+    window.getSelection()?.addRange(range);
+    expect(fireEvent.keyDown(button, { key: 'c', metaKey: true })).toBe(true);
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it.each([{ sheet: true }, { task: true }])('keeps document chords inside %j', (props) => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    render(<><Keymap /><AskFrame {...props} /></>);
+    const button = screen.getByRole('button', { name: ASK_COPY.showPanels });
+    expect(fireEvent.keyDown(button, { key: 'z', metaKey: true })).toBe(true);
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it('keeps document chords fenced through isolation, tab transitions and automation leases', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo, automationDocumentIsolationActive: true });
+    render(<><Keymap /><AskFrame /></>);
+    const button = screen.getByRole('button', { name: ASK_COPY.showPanels });
+    const pressUndo = () => fireEvent.keyDown(button, { key: 'z', metaKey: true });
+    expect(pressUndo()).toBe(true);
+    useEditorStore.setState({ automationDocumentIsolationActive: false });
+    useDocumentTabsStore.setState({ transitioning: true });
+    expect(pressUndo()).toBe(true);
+    useDocumentTabsStore.setState({ transitioning: false, automationLease: { owner: 'engine' } });
+    expect(pressUndo()).toBe(true);
+    expect(undo).not.toHaveBeenCalled();
+
+    useDocumentTabsStore.setState({ automationLease: null });
+    expect(pressUndo()).toBe(false);
+    expect(undo).toHaveBeenCalledOnce();
+  });
+});

@@ -19,6 +19,7 @@ function bridgeRecorder() {
     flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
     copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(), replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
     applyCoverage: vi.fn<LayerResourceBridge['applyCoverage']>(), applyCoverageRegion: vi.fn(), applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+    applySelectionCoverage: vi.fn<NonNullable<LayerResourceBridge['applySelectionCoverage']>>(() => true),
     invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null), captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
   } satisfies LayerResourceBridge;
 }
@@ -95,6 +96,7 @@ describe('canvas keys while the Project Hub covers the editor', () => {
 
     expect(bridge.copyLayer).not.toHaveBeenCalled();
     expect(bridge.applyCoverage).not.toHaveBeenCalled();
+    expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(before.history);
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(event.defaultPrevented).toBe(false);
@@ -132,7 +134,7 @@ describe('canvas keys while the Project Hub covers the editor', () => {
       expect(press(tile, { key: 'Delete' }).defaultPrevented).toBe(false);
       expect(useEditorStore.getState().document).toBe(before.document);
       expect(useEditorStore.getState().history).toBe(before.history);
-      expect(bridge.applyCoverage).not.toHaveBeenCalled();
+      expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
       useEditorStore.getState().setHubOpen(false);
     });
 
@@ -142,7 +144,8 @@ describe('canvas keys while the Project Hub covers the editor', () => {
     expect(useEditorStore.getState().document).not.toBe(before.document);
 
     press(document.body, { key: 'Delete' });
-    expect(bridge.applyCoverage).toHaveBeenCalledTimes(1);
+    expect(bridge.applySelectionCoverage).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Delete Selected Pixels');
     unmount();
   });
 });

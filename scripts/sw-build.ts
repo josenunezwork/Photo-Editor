@@ -71,6 +71,10 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // The shell entries are added explicitly below; skip any stray copies so
     // they are never duplicated or double-sorted into the asset tail.
     if (!normalized || normalized === 'index.html') continue;
+    if (isInstallPrecachedImageDecodeAssetPath(normalized)) {
+      assets.add(`./${normalized}`);
+      continue;
+    }
     // Each filter below drops one reviewed first-use root from the install
     // manifest; the reason for each is the predicate's own JSDoc below, and the
     // policy they share is the banner above them. A root dropped here is still
@@ -413,6 +417,11 @@ export function isOnDemandAgentProviderAssetPath(path: string): boolean {
 export function isOnDemandWorkerAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('worker-lazy/');
+}
+
+/** First Open File needs the decode worker, its shared codec imports, and the exact PNG decoder in image-codecs. */
+export function isInstallPrecachedImageDecodeAssetPath(path: string): boolean {
+  return /^(?:worker-lazy\/codec-worker-(?:decode|pack)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path);
 }
 /**
  * Return a deterministic precache manifest source list for the standalone

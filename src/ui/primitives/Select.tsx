@@ -255,6 +255,14 @@ export function Select({
       aria-label={label}
       className={triggerClassName}
       disabled={disabled}
+      onKeyDown={(event) => {
+        // Skip Radix's closed typeahead so a tool key can bubble without also changing the value.
+        if (event.currentTarget.getAttribute('aria-expanded') === 'false'
+          && event.key.length === 1 && event.key !== ' '
+          && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+        }
+      }}
       onKeyDownCapture={previewEnabled ? recordKeyboardModality : undefined}
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
     >

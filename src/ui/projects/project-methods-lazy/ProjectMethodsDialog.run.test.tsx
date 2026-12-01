@@ -93,6 +93,24 @@ function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
 
+it('returns focus to the project when a section review has no connected opener', async () => {
+  const { project, method } = await catalogue();
+  const withReview = withArrivals(project, method.methodId, []);
+  function Host() {
+    const [open, setOpen] = useState(true);
+    return <TooltipProvider>
+      <button data-project-detail-back type="button">Projects</button>
+      {open ? <ProjectMethodsDialog actions={null} project={withReview} selectedIds={[]}
+        reviewJobId="previous-run" reviewSection="checks" onClose={() => setOpen(false)} /> : null}
+    </TooltipProvider>;
+  }
+
+  render(<Host />);
+  await screen.findByRole('dialog');
+  await userEvent.setup().keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Projects' })));
+});
+
 it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the Teach opener on %s', async returnLabel => {
   const { project, method } = await catalogue();
   const withReview = withArrivals(project, method.methodId, []);

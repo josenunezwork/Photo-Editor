@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
 
 const CANVAS_VIEW_PREFERENCES_KEY = 'gimpshop:canvasViewPreferences:v1';
+const COLOR_PREFERENCES_KEY = 'gimpshop:colorPreferences:v1';
 
 async function freshEditorStore() {
   vi.resetModules();
@@ -73,5 +75,81 @@ describe('persisted ruler and pixel-grid preferences', () => {
     });
     const { useEditorStore } = await freshEditorStore();
     expect(useEditorStore.getState()).toMatchObject({ showRulers: true, showPixelGrid: false });
+  });
+});
+
+describe('persisted foreground and background preferences', () => {
+  it('restores both explicit choices in a new store without restoring recent colors', async () => {
+    const { useEditorStore } = await freshEditorStore();
+    useEditorStore.getState().setForegroundColor('#FF2B55', true, 'preference');
+    useEditorStore.getState().setBackgroundColor('#155EEF', true, 'preference');
+    expect(useEditorStore.getState().recentColors).toEqual(['#155eef', '#ff2b55']);
+
+    const reloaded = (await freshEditorStore()).useEditorStore.getState();
+    expect(reloaded).toMatchObject({ foregroundColor: '#ff2b55', backgroundColor: '#155eef', recentColors: [] });
+  });
+
+  it('keeps working colors session-only and writes only the preference the person changed', async () => {
+    const { useEditorStore } = await freshEditorStore();
+    useEditorStore.getState().setBackgroundColor('#155eef', true, 'preference');
+    useEditorStore.getState().setBackgroundColor('#123456');
+    useEditorStore.getState().setForegroundColor('#654321', false);
+    useEditorStore.getState().setForegroundColor('#f25', true, 'preference');
+    expect(useEditorStore.getState().backgroundColor).toBe('#123456');
+    useEditorStore.getState().swapColors();
+    useEditorStore.getState().resetColors();
+
+    expect((await freshEditorStore()).useEditorStore.getState()).toMatchObject({
+      foregroundColor: '#ff2255', backgroundColor: '#155eef',
+    });
+  });
+
+  it('resets the device palette from Preferences even when a mask is the edit target', async () => {
+    const { useEditorStore } = await freshEditorStore();
+    const document = createBlankDocument(32, 32, 'Mask');
+    document.layers[0]!.hasMask = true;
+    useEditorStore.setState({ document, activeEditTarget: { kind: 'mask', layerId: document.activeLayerId! }, maskForegroundWhite: true });
+    const { history } = useEditorStore.getState();
+
+    useEditorStore.getState().setForegroundColor('#ff2b55', true, 'preference');
+    useEditorStore.getState().setBackgroundColor('#155eef', true, 'preference');
+    expect(useEditorStore.getState()).toMatchObject({ foregroundColor: '#ff2b55', backgroundColor: '#155eef', maskForegroundWhite: true });
+
+    useEditorStore.getState().resetColors('preference');
+    const reset = useEditorStore.getState();
+    expect(reset).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a', maskForegroundWhite: true });
+    expect(reset.document).toBe(document);
+    expect(reset.history).toBe(history);
+    expect((await freshEditorStore()).useEditorStore.getState()).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
+  });
+
+  it('validates each stored color independently and ignores invalid changes', async () => {
+    localStorage.setItem(COLOR_PREFERENCES_KEY, JSON.stringify({ foregroundColor: 123, backgroundColor: '#1AF' }));
+    const { useEditorStore } = await freshEditorStore();
+    const initial = { foregroundColor: '#f2f2f4', backgroundColor: '#11aaff' };
+    expect(useEditorStore.getState()).toMatchObject(initial);
+    useEditorStore.getState().setBackgroundColor('invalid', true, 'preference');
+    expect(useEditorStore.getState()).toMatchObject(initial);
+    expect((await freshEditorStore()).useEditorStore.getState()).toMatchObject(initial);
+  });
+
+  it('recovers from malformed storage and allows changes when storage is unavailable', async () => {
+    localStorage.setItem(COLOR_PREFERENCES_KEY, '{malformed');
+    const { useEditorStore } = await freshEditorStore();
+    expect(useEditorStore.getState()).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
+    useEditorStore.getState().setForegroundColor('#ff2b55', true, 'preference');
+    expect((await freshEditorStore()).useEditorStore.getState().foregroundColor).toBe('#ff2b55');
+
+    const read = vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('read unavailable'); });
+    const blockedStorage = (await freshEditorStore()).useEditorStore;
+    expect(blockedStorage.getState()).toMatchObject({ foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
+    expect(read).toHaveBeenCalledWith(COLOR_PREFERENCES_KEY);
+    read.mockRestore();
+
+    const write = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('write unavailable'); });
+    blockedStorage.getState().setBackgroundColor('#155eef', true, 'preference');
+    expect(blockedStorage.getState().backgroundColor).toBe('#155eef');
+    expect(write).toHaveBeenCalledWith(COLOR_PREFERENCES_KEY, JSON.stringify({ foregroundColor: '#ff2b55', backgroundColor: '#155eef' }));
+    expect((await freshEditorStore()).useEditorStore.getState().backgroundColor).toBe('#17171a');
   });
 });
