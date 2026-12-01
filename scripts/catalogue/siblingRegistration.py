@@ -198,13 +198,7 @@ def residual(donor, matrix, fit, check):
             "edgeP90": float(np.quantile(error[texture[valid]], .90))}
 
 
-def refine_registration(target, donor, matrix, mask, excluded):
-    fit, check = dense_evidence(target, mask, excluded)
-    if min(len(fit[0]), len(check[0])) < 100:
-        return None, {"reason": "insufficient-local-evidence"}
-    initial = residual(donor, matrix, fit, check)
-    if initial is None or initial['edgeP90'] > 60:
-        return None, {"reason": "initial-ring-mismatch", "initial": initial}
+def refine_registration(donor, matrix, fit, check, initial):
     x, y, _ = fit
     donor_values = sample(donor, project(matrix, x))
     valid = np.isfinite(donor_values)
@@ -229,7 +223,7 @@ def refine_registration(target, donor, matrix, mask, excluded):
     final = residual(donor, refined, fit, check)
     if final is None or final['edgeP90'] + final['median'] > initial['edgeP90'] + initial['median']:
         refined, final = matrix, initial
-    stats = {"initial": initial, "final": final, "fitSamples": len(x), "checkSamples": len(check[0]),
+    stats = {"final": final, "fitSamples": len(x), "checkSamples": len(check[0]),
              "retainedRefinement": refined is not matrix}
     if final['median'] > 8 or final['p90'] > 19 or final['edgeP90'] > 23:
         return None, {**stats, "reason": "refined-ring-mismatch"}

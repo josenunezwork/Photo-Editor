@@ -14,8 +14,9 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter
 
 from cohortMaskBatch import load
 from cohortText import child, digest, safe, write_json
-from siblingRegistration import (WORK_EDGE, Features, coordinates, correspondence, feature_homography, features,
-                                 luma, project, refine_registration, resize, sample, tone_fit, work_mask)
+from siblingRegistration import (WORK_EDGE, Features, coordinates, correspondence, dense_evidence,
+                                 feature_homography, features, luma, project, refine_registration,
+                                 residual, resize, sample, tone_fit, work_mask)
 
 SHORTLIST = 24
 DENSE_LIMIT = 5
@@ -75,6 +76,7 @@ def shortlist(target, donors, excluded):
 
 def match_candidates(target, donors, mask, excluded):
     coarse = shortlist(target, donors, excluded)
+    fit, check = dense_evidence(target.gray, mask, excluded)
     matches = []
     stats = []
     for donor in coarse:
@@ -82,16 +84,28 @@ def match_candidates(target, donors, mask, excluded):
         matrix, inliers = feature_homography(a, b, max(donor.gray.shape))
         item = {"donorSha256": donor.sha, "matches": len(a), "inliers": inliers}
         stats.append(item)
-        if matrix is not None:
-            matches.append((inliers, donor.path, donor, matrix, item))
-        else:
+        if matrix is None:
             item['reason'] = 'no-feature-homography'
-    matches.sort(key=lambda row: (-row[0], row[1]))
+            continue
+        item['featureFit'] = True
+        if min(len(fit[0]), len(check[0])) < 100:
+            item['reason'] = 'insufficient-local-evidence'
+            continue
+        initial = residual(donor.gray, matrix, fit, check)
+        item['initial'] = initial
+        if initial is None or initial['edgeP90'] > 60:
+            item['reason'] = 'initial-ring-mismatch'
+            continue
+        # Repeated hardware can have many keypoint matches while the nearby product is wrong.
+        matches.append((initial['edgeP90'] + initial['median'], donor.path, donor, matrix, item))
+    matches.sort(key=lambda row: row[:2])
     accepted = []
     for _, _, donor, matrix, item in matches[:DENSE_LIMIT]:
-        refined, metrics = refine_registration(target.gray, donor.gray, matrix, mask, excluded)
+        item['denseEntered'] = True
+        refined, metrics = refine_registration(donor.gray, matrix, fit, check, item['initial'])
         item.update(metrics)
         if refined is not None:
+            item['densePassed'] = True
             final = item['final']
             accepted.append((final['edgeP90'] + final['median'], donor.path, donor, refined, item))
     for *_, item in matches[DENSE_LIMIT:]:
@@ -247,6 +261,7 @@ def run(root, batch, listings, out, plan_sha):
         admitted, trials = match_candidates(target, donors, work_support, work_excluded)
         item['search'] = trials
         for _, path, donor, matrix, trial in admitted:
+            trial['nativeEntered'] = True
             photo, donor_profile = read_photo(root, by_path[path])
             try:
                 photo = convert_donor_profile(photo, donor_profile, profile)
