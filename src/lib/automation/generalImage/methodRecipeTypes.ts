@@ -1,4 +1,3 @@
-import type { BrandMarkPlacementKind } from './logoPlacement';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 
 export { GENERAL_IMAGE_METHOD_LOCAL_REVISION, GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from './methodLocalCatalog';
@@ -71,9 +70,7 @@ export interface GeneralImageMethodReplacementMark {
   readonly width: number;
   readonly height: number;
   readonly corner: GeneralImageMethodLogoCorner;
-  /** Omitted on saved looks whose historical size and placement are retained. */
-  readonly placement?: BrandMarkPlacementKind;
-  /** Width as a share of the short edge with canvas-anchor, or of the output width on older looks. */
+  /** Placed mark width as a share of the output width (`0.05..0.35`). */
   readonly size: number;
   /** Corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`, default `0.02`); used for both axes unless `insetX`/`insetY` override them. */
   readonly inset?: number;

@@ -1,5 +1,3 @@
-import type { BrandMarkFinding } from '@/lib/marketplace/brandMarks';
-import type { BrandMarkPlacementKind } from './logoPlacement';
 import type {
   AdjustmentNodeValue,
   DeriveChecksFn,
@@ -179,7 +177,6 @@ export interface RoleProgramReplacementAsset {
   readonly insetX: number;
   readonly insetY: number;
   readonly pngBase64?: string;
-  readonly placement?: BrandMarkPlacementKind;
 }
 
 export interface RoleProgramPolicies {
@@ -416,7 +413,6 @@ export interface LayerProgramCataloguePorts {
   readonly tier: RoleProgramRuntimeTier;
   readonly buildAtlas: (source: Raster, sourceSha256: string, options?: {
     readonly learnedMarkMask?: Uint8Array | null;
-    readonly learnedBrandMark?: BrandMarkFinding | null;
     readonly subjectMask?: Uint8Array | null;
     readonly strictSubject?: boolean;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;

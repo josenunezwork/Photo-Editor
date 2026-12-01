@@ -3,10 +3,9 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { Raster, Rgb } from './layerProgramTypes';
 import { bytesToBase64, encodeGeneralImagePng } from './pixels';
-import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram, digestRoleProgram } from './roleProgram';
+import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram } from './roleProgram';
 import { buildCataloguePartAtlas, createFallbackCataloguePorts, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
 import { planCatalogueOutlierEscalation } from './catalogueSetSummary';
-import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 
 function makeProductRaster(options: {
   readonly width: number;
@@ -318,74 +317,4 @@ describe('catalogueLayerRunner', () => {
     expect(pixel(155, 180)).toEqual([255, 255, 255]);
     expect(pixel(192, 180)).toEqual([255, 255, 255]);
   });
-
-  it('runs an explicit surface look at the measured slot and holds an otherwise identical photo without a mark', async () => {
-    const width = 24, height = 12;
-    const rgba = new Uint8Array(width * height * 4).fill(255);
-    for (let y = 2; y < 10; y++) for (let x = 2; x < 22; x++) rgba.set([12, 166, 36, 255], (y * width + x) * 4);
-    const png = await encodeGeneralImagePng(width, height, rgba);
-    const saved = await handBuiltMethodVersion({
-      name: 'Match original', request: 'Replace our corner brand mark', size: { width: 300, height: 300 },
-      background: '#ffffff', margin: 0.08, shadow: 'keep',
-      logos: { policy: 'replace', mark: {
-        width, height, pngBase64: bytesToBase64(png), sha256: await sha256Bytes(png),
-        corner: 'bottom-right', size: 0.2, inset: 0.04, placement: 'surface-quad',
-      } },
-    });
-    const template = compileMethodV6ToRoleProgram(saved.definition);
-    expect(await digestRoleProgram(template)).toMatch(/^[a-f0-9]{64}$/);
-    const options = { width: 300, height: 300, box: { x: 100, y: 45, w: 90, h: 190 } };
-    const marked = makeProductRaster({ ...options, cornerBadge: true });
-    const clean = makeProductRaster(options);
-    const measuredBox = { x: 185, y: 264, width: 103, height: 24 };
-    const measuredInk = new Uint8Array(measuredBox.width * measuredBox.height);
-    const broadMask = new Uint8Array(marked.width * marked.height);
-    const dusty = { ...marked, data: marked.data.slice() };
-    const dust = 270 * marked.width + 188;
-    dusty.data.set([20, 40, 120, 255], dust * 4);
-    for (let y = 0; y < measuredBox.height; y++) for (let x = 0; x < measuredBox.width; x++) {
-      const pixel = (y + measuredBox.y) * marked.width + x + measuredBox.x;
-      if (dusty.data[pixel * 4] === 255) continue;
-      measuredInk[y * measuredBox.width + x] = 255;
-      broadMask[pixel] = 255;
-    }
-    const atlas = buildCataloguePartAtlas(dusty, '0'.repeat(64), {
-      replacementAsset: template.replacementAsset,
-      preparedBrandMark: { width: 20, height: 8, data: new Uint8Array(20 * 8 * 4).fill(255) },
-      learnedMarkMask: broadMask,
-      learnedBrandMark: {
-        template: 'learned-badge', corner: 'bottom-right', box: measuredBox, ink: measuredInk,
-        templateBox: measuredBox, templatePatchRgba: dusty.data, templatePatchInk: measuredInk,
-        onPlainBackground: true, touchesProduct: false, hasUnexplainedInk: false, gapToProduct: 33,
-        confidence: 1, backgroundRgb: [255, 255, 255],
-      },
-    });
-    const erase = atlas.getMask({ part: 'learned-brand-marks' }, 'working')!;
-    expect(erase[dust]).toBe(0);
-    expect(erase[270 * marked.width + 260]).toBe(255);
-    expect(atlas.__detectedBrandMark?.corners[0]).toEqual({ x: 234, y: 264 });
-
-    const square = new Uint8Array(44 * 44 * 4);
-    for (let y = 2; y < 42; y++) for (let x = 2; x < 42; x++) square.set([12, 166, 36, 255], (y * 44 + x) * 4);
-    const squarePng = await encodeGeneralImagePng(44, 44, square);
-    const incompatible = { ...template, replacementAsset: {
-      ...template.replacementAsset!, width: 44, height: 44, pngBase64: bytesToBase64(squarePng), sha256: await sha256Bytes(squarePng),
-    } };
-    for (const target of ['preview', 'native-keep'] as const) {
-      const row = await runRoleProgramPhoto({ photoId: 'marked', source: marked, template, target });
-      expect(row.program.post[0]).toMatchObject({ source: { fit: 'native' } });
-      expect(row.verdict.state).toBe('clean');
-      const offset = (277 * 300 + 260) * 4;
-      expect(row.raster.data[offset + 1]).toBeGreaterThan(140);
-      const held = await runRoleProgramPhoto({ photoId: 'clean', source: clean, template, target });
-      expect(held.verdict.state).toBe('partial');
-      expect(held.verdict.doubts.map(d => d.note).join(' ')).toContain('brand-mark-slot');
-      expect(held.raster.data).toEqual(clean.data);
-      const mismatched = await runRoleProgramPhoto({ photoId: 'square-logo', source: marked, template: incompatible, target });
-      expect(mismatched.verdict.state).toBe('partial');
-      expect(mismatched.verdict.doubts.map(d => d.note)).toContain(BRAND_MARK_ASPECT_MISMATCH_COPY);
-      expect(mismatched.raster.data).toEqual(marked.data);
-    }
-  });
-
 });
