@@ -116,12 +116,15 @@ export async function preflight(
       if (!visible || !transparent) throw new Error('mark requires visible pixels and transparency');
       const reviewVariantsSeparately = hasAspectVariants(spec.sizes) && Object.keys(spec.framing.approvedCropAnchors ?? {}).length > 0;
       for (const size of spec.sizes) {
-        if (!reviewVariantsSeparately && (image.width + 2 * spec.mark.inset > size.width || image.height + 2 * spec.mark.inset > size.height)) {
+        if (spec.mark.mode !== 'relative' && !reviewVariantsSeparately
+          && (image.width + 2 * spec.mark.inset > size.width || image.height + 2 * spec.mark.inset > size.height)) {
           throw new Error('mark plus inset does not fit size ' + size.name);
         }
       }
       mark = { sha256: hash(bytes), raster: image };
-      rows.push({ stage: 'mark', status: 'ready', requirement: 'Supplied transparent PNG/JPEG decoder, native placement', remedy: 'None' });
+      rows.push({ stage: 'mark', status: 'ready',
+        requirement: spec.mark.mode === 'relative' ? 'Supplied transparent artwork, relative placement reviewed per size'
+          : 'Supplied transparent PNG/JPEG decoder, native placement', remedy: 'None' });
     } catch (error) {
       rows.push({
         stage: 'mark',
