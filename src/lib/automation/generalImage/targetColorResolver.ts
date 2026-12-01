@@ -14,7 +14,8 @@ export interface RecolorTarget {
 const PAINT_SWATCHES: Readonly<Record<string, string>> = {
   charcoal: '383a3e',
   'warm tan': 'd2b48c',
-  'navy blue': '203056',
+  navy: '203056',
+  gold: 'c39a48',
   'off white': 'f7f4ed',
   'warm white': 'f8f4ec',
   ivory: 'fffff0',
@@ -22,19 +23,20 @@ const PAINT_SWATCHES: Readonly<Record<string, string>> = {
 };
 
 // Screen previews of common RAL Classic paints. Physical RAL samples remain the colour reference.
-const RAL_CLASSIC_SWATCHES: Readonly<Record<string, string>> = {
-  '1001': 'c2b078', // Beige
-  '1013': 'eae6ca', // Oyster white
-  '3000': 'af2b1e', // Flame red
-  '5011': '232c3f', // Steel blue
-  '5015': '2271b3', // Sky blue
-  '6005': '2f4538', // Moss green
-  '7016': '383e42', // Anthracite grey
-  '7035': 'cbd0cc', // Light grey
-  '9001': 'fdf4e3', // Cream
-  '9005': '0e0e10', // Jet black
-  '9010': 'f4f4ed', // Pure white
-  '9016': 'f6f6f6', // Traffic white
+const RAL_CLASSIC_SWATCHES: Readonly<Record<string, readonly [hex: string, name: string]>> = {
+  '1001': ['c2b078', 'beige'],
+  '1013': ['eae6ca', 'oyster white'],
+  '3000': ['af2b1e', 'flame red'],
+  '5011': ['232c3f', 'steel blue'],
+  '5015': ['2271b3', 'sky blue'],
+  '6005': ['2f4538', 'moss green'],
+  '7015': ['51565c', 'slate grey'],
+  '7016': ['383e42', 'anthracite grey'],
+  '7035': ['cbd0cc', 'light grey'],
+  '9001': ['fdf4e3', 'cream'],
+  '9005': ['0e0e10', 'jet black'],
+  '9010': ['f4f4ed', 'pure white'],
+  '9016': ['f6f6f6', 'traffic white'],
 };
 
 function fromHex(hex: string): Rgb {
@@ -73,10 +75,11 @@ function fromLab(l: number, a: number, b: number): Rgb {
 function numericSwatch(text: string): Rgb | null {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/u.exec(text);
   if (hex) return fromHex(hex[1]!);
-  const ral = /^ral\s*-?\s*(\d{4})$/u.exec(text);
+  const ral = /^ral\s*-?\s*(\d{4})(?:\s+(.+))?$/u.exec(text);
   if (ral) {
     const swatch = RAL_CLASSIC_SWATCHES[ral[1]!];
-    return swatch ? fromHex(swatch) : null;
+    const name = ral[2]?.replace(/^\((.+)\)$/u, '$1').trim().replace(/[\s-]+/gu, ' ').replace(/\bgray\b/gu, 'grey');
+    return swatch && (!name || name === swatch[1]) ? fromHex(swatch[0]) : null;
   }
 
   const css = /^(rgb|lab|lch)\(\s*([^()]+)\s*\)$/u.exec(text);
@@ -95,16 +98,20 @@ function numericSwatch(text: string): Rgb | null {
   return fromLab(x, y * Math.cos(hue), y * Math.sin(hue));
 }
 
+function namedHex(words: string): string | undefined {
+  const paint = words === 'navy blue' ? 'navy' : words;
+  if (Object.hasOwn(PAINT_SWATCHES, paint)) return PAINT_SWATCHES[paint];
+  const css = words.replaceAll(' ', '');
+  return Object.hasOwn(CSS_NAMED_SWATCHES, css) ? CSS_NAMED_SWATCHES[css] : undefined;
+}
+
 function namedSwatch(text: string): Rgb | null {
   const words = text.replace(/[-\s]+/gu, ' ');
-  const known = Object.hasOwn(PAINT_SWATCHES, words) ? PAINT_SWATCHES[words] : undefined;
-  const key = words.replaceAll(' ', '');
-  const css = Object.hasOwn(CSS_NAMED_SWATCHES, key) ? CSS_NAMED_SWATCHES[key] : undefined;
-  if (known || css) return fromHex((known ?? css)!);
+  const known = namedHex(words);
+  if (known) return fromHex(known);
   const shade = /^(light|pale|dark|deep) (.+)$/u.exec(words);
   if (!shade) return null;
-  const base = shade[2]!;
-  const value = PAINT_SWATCHES[base] ?? (Object.hasOwn(CSS_NAMED_SWATCHES, base) ? CSS_NAMED_SWATCHES[base] : undefined);
+  const value = namedHex(shade[2]!);
   if (!value) return null;
   const light = shade[1] === 'light' || shade[1] === 'pale';
   const mix = light ? (shade[1] === 'pale' ? 0.42 : 0.23) : (shade[1] === 'deep' ? 0.74 : 0.63);
