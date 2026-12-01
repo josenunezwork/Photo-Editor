@@ -37,6 +37,36 @@ describe('delivery gate client', () => {
     await expect(client.evaluateDeliveryGate({ ...evaluation, source } as GeneralImageDeliveryGateEvaluateRequest, signal)).rejects.toThrow('Invalid');
     expect(request).toHaveBeenCalledTimes(2);
   });
+  it('retries a legacy prepare rejection only once and only when the request has an extension', async () => {
+    const invalid = new GeneralImageWorkerHttpError(400, 'invalid-request');
+    const request = vi.fn(async () => { throw invalid; });
+    const client = createGeneralImageDeliveryGateClient(request);
+    await expect(client.prepareDeliveryGate({ ...prep, layerProgram: true }, signal)).rejects.toBe(invalid);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith('delivery-gate/prepare', prep, signal);
+    request.mockClear();
+    await expect(client.prepareDeliveryGate(prep, signal)).rejects.toBe(invalid);
+    expect(request).toHaveBeenCalledOnce();
+  });
+  it.each([
+    new GeneralImageWorkerHttpError(400, null),
+    new GeneralImageWorkerHttpError(403, 'invalid-request'),
+    new GeneralImageWorkerHttpError(503, 'delivery-gate-unavailable'),
+    new Error('(400 invalid-request)'),
+  ])('does not retry preparation on %s', async error => {
+    const request = vi.fn(async () => { throw error; });
+    await expect(createGeneralImageDeliveryGateClient(request).prepareDeliveryGate({ ...prep, layerProgram: true }, signal)).rejects.toBe(error);
+    expect(request).toHaveBeenCalledOnce();
+  });
+  it('does not retry after Stop even if the legacy rejection arrives', async () => {
+    const abort = new AbortController();
+    const request = vi.fn(async () => {
+      abort.abort();
+      throw new GeneralImageWorkerHttpError(400, 'invalid-request');
+    });
+    await expect(createGeneralImageDeliveryGateClient(request).prepareDeliveryGate({ ...prep, layerProgram: true }, abort.signal)).rejects.toBe(abort.signal.reason);
+    expect(request).toHaveBeenCalledOnce();
+  });
   it('rejects malformed responses, propagates transport errors, and observes aborts', async () => {
     const request = vi.fn(async () => ({})); const client = createGeneralImageDeliveryGateClient(request);
     await expect(client.prepareDeliveryGate(prep, signal)).rejects.toThrow('invalid');

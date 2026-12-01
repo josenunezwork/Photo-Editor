@@ -366,6 +366,10 @@ export function selectionWashMask(
   return wash;
 }
 
+export function isAskMarkedArea(area: ActiveAskArea): boolean {
+  return area.source === 'ask';
+}
+
 /**
  * Resolves the live area for Ask and the image engine: an explicit Ask-marked area for the open
  * document revision wins first, followed by a partial editor selection that was not detached.

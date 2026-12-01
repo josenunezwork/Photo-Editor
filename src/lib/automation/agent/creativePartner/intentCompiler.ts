@@ -147,6 +147,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
   markRemovalReady?: boolean;
+  markRemovalInMarkedArea?: boolean;
   stepOffset?: number;
 }>;
 
@@ -1444,7 +1445,8 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : inherited ?? request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   if (isCompositeIntegrationRequestV1(wording)) return failure('unsupported');
-  if (request.attempt.origin === 'local' && singleClause && request.markRemovalReady && readMarkRemovalRequest(wording)?.supported) {
+  if (request.attempt.origin === 'local' && singleClause && request.markRemovalReady
+    && readMarkRemovalRequest(wording, { markedArea: request.markRemovalInMarkedArea === true })?.supported) {
     const operation = { kind: 'mark-removal', retouchPermille: MARK_REMOVAL_INITIAL_PERMILLE } as const;
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
@@ -2017,7 +2019,9 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });
   if (!scopeProbe || (route === 'model' && attempt.origin !== 'model')) return refuse('invalid-input');
-  const words = route === 'local'
+  const readyMarkedRemoval = route === 'local' && input.markRemovalReady && input.markRemovalInMarkedArea
+    && readMarkRemovalRequest(input.text, { markedArea: true })?.supported;
+  const words = readyMarkedRemoval ? [input.text.trim()] : route === 'local'
     ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
     : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {
