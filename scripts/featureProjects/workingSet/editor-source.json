@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ade0947a41dc7bca02c8ac03b8d9921b3bd7bcb9",
-  "editorRevision": "ade0947a41dc7bca02c8ac03b8d9921b3bd7bcb9",
+  "qualifiedBase": "7f3ac676fb72f8fb8b8c39806a7d15c61855df50",
+  "editorRevision": "7f3ac676fb72f8fb8b8c39806a7d15c61855df50",
   "files": [
     {
       "path": "index.html",
@@ -3781,8 +3781,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "1df95c13786f70ca4e52c0a07e58d71fbd87113842196975c81299808b16be7d",
-      "bytes": 165286
+      "sha256": "e1e88e14fbae758947a1a1f2a9e610727ec9dffa263a781b72dd158471e85680",
+      "bytes": 165893
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -12316,8 +12316,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerSelectionContext.ts",
-      "sha256": "3403db4e4ee6b318204552c0faa6644bd14443a00019cc0d1ae22bda8c5094df",
-      "bytes": 6395
+      "sha256": "80910d6813dac4bf52598a198fffd2942b22f10f349a311bff5221b142baf58a",
+      "bytes": 5987
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerSourceOpacity.ts",
@@ -12436,8 +12436,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "a30200d67d2554f4d3a657e4e9d021dbab24eed9ff03e1ec1ef84b0917c2cc34",
-      "bytes": 158424
+      "sha256": "afe620cc4cf9609b8ff1df62b29d2e8e0e1c11c37022595b280456917c433f7d",
+      "bytes": 158643
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
