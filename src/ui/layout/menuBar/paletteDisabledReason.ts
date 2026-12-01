@@ -1,4 +1,5 @@
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import type { Layer } from '@/model/Layer';
 
 /**
@@ -214,6 +215,10 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     return currentStateReason;
   }
 
+  if (title === 'Apply Layer Mask') {
+    return layerMaskApplyDisabledReason(activeLayer) ?? currentStateReason;
+  }
+
   if (title.includes('Layer Mask') || title.includes('Mask from Selection')) {
     if (!activeLayer) {
       return layerReason;
@@ -229,10 +234,6 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
 
     if (!activeLayer.hasMask) {
       return 'Add a layer mask first';
-    }
-
-    if (title === 'Apply Layer Mask' && activeLayer.type !== 'raster') {
-      return 'Select a raster layer with a mask first';
     }
 
     return currentStateReason;
