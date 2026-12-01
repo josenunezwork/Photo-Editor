@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties } from 'react';
 
 import { Dialog } from './Dialog';
-import { CONFIRMATION_FAILED } from './confirmDialogCopy';
+import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
 import { DIALOG_FOOTER_CLASS } from './dialogLayout';
 
 interface ConfirmDialogProps {
@@ -52,8 +52,8 @@ export function ConfirmDialog({
     try {
       await onConfirm();
       onOpenChange(false);
-    } catch {
-      setError(failureMessage);
+    } catch (error) {
+      setError(error instanceof ConfirmDialogRefusal ? error.message : failureMessage);
     } finally {
       setConfirming(false);
     }
