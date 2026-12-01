@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { useEditorStore } from '@/state/editorStore';
+
+interface Item { label: string; disabled?: boolean; children?: Item[]; onSelect?: () => void }
+const menus = new Map<string, Item[]>();
+vi.mock('@/ui/canvas/overlay/ContextualActionBarMount', () => ({ ContextualActionBarMount: () => null }));
+vi.mock('@/ui/primitives', async (original) => ({
+  ...(await original<typeof import('@/ui/primitives')>()),
+  Dropdown: ({ items, trigger }: { items: Item[]; trigger: { props: { children: string } } }) => {
+    menus.set(trigger.props.children, items);
+    return null;
+  },
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
+  useEditorCommandRegistry: () => ({ clearCommands: vi.fn(), registerCommands: vi.fn(() => ({ release: vi.fn() })) }),
+}));
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+import { MenuBar } from './MenuBar';
+
+function find(items: readonly Item[] | undefined, path: readonly string[]): Item {
+  const [head, ...rest] = path;
+  const item = items?.find((entry) => entry.label.replace(/[.…]+$/, '') === head);
+  if (!item) throw new Error('menu item missing: ' + head);
+  return rest.length ? find(item.children, rest) : item;
+}
+
+const store = () => useEditorStore.getState();
+const effects = () => store().document!.layers.find((layer) => layer.id === store().document!.activeLayerId)!.effects;
+
+beforeEach(() => {
+  store().newDocument(40, 30, 'white');
+  store().clearHistory();
+  useEditorStore.setState({ hubOpen: false, experienceMode: 'pro', selectedEffectId: null });
+});
+afterEach(() => { cleanup(); store().setDocument(null); menus.clear(); });
+
+describe('Image > Tone and Color menu items reuse an untouched effect like their shortcuts', () => {
+  it.each([['Tone', 'Levels', 'levels'], ['Tone', 'Curves', 'curves'], ['Color', 'Hue-Saturation', 'hue-saturation']] as const)(
+    '%s > %s picked three times leaves one %s effect and one History step',
+    (submenu, label, type) => {
+      render(<MenuBar />);
+      const pick = () => act(() => find(menus.get('Image'), [submenu, label]).onSelect!());
+
+      pick();
+      pick();
+      pick();
+
+      expect(effects().map((node) => node.type)).toEqual([type]);
+      expect(store().history.undoStack).toHaveLength(1);
+      expect(store().selectedEffectId).toBe(effects()[0]?.id);
+    },
+  );
+
+  it('adds a second Levels once the first has been adjusted', () => {
+    render(<MenuBar />);
+    act(() => find(menus.get('Image'), ['Tone', 'Levels']).onSelect!());
+    const first = effects()[0]!;
+    act(() => store().setEffectParam(store().document!.activeLayerId!, first.id, 'space', 'linear'));
+
+    act(() => find(menus.get('Image'), ['Tone', 'Levels']).onSelect!());
+
+    expect(effects().map((node) => node.type)).toEqual(['levels', 'levels']);
+    expect(store().selectedEffectId).toBe(effects()[1]?.id);
+  });
+});

@@ -1573,20 +1573,10 @@ it('shows the same guarded Undo when returning to a kept photo before its next s
   expect(onUndo).toHaveBeenCalledOnce();
 });
 
-it('keeps engine candidate count in More Options and out of the request composer', () => {
-  const mounted = render(<AskExperience {...props()} />);
-  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-  const group = within(options).getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel });
-  expect(group.closest('form')).toBeNull();
-  expect(group.querySelectorAll('button')).toHaveLength(2);
-  expect(options.open).toBe(false);
-  mounted.rerender(<AskExperience {...props({ view: noSource() })} />);
+it('offers engine setup without advertising a multi-image request', () => {
+  render(<AskExperience {...props()} />);
+  expect(screen.getByText(ASK_COPY.moreOptions)).toBeTruthy();
   expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
-  vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
-  try {
-    mounted.rerender(<AskExperience {...props()} />);
-    expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
-  } finally { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); }
 });
 
 it('mounts engine setup only while More Options is open', () => {

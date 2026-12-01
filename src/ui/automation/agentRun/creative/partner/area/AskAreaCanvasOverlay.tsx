@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
@@ -17,11 +17,15 @@ import {
   refuseAskAreaPointConfirm,
   setAskAreaFinding,
   setAskAreaToolMode,
+  selectionWashMask,
   setAskMarkedArea,
   useActiveAskArea,
+  type AskAreaWashMask,
 } from './askAreaState';
 
 const MAX_WASH_EDGE = 1536;
+/** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
+const SELECTION_WASH_EDGE = 1024;
 const DEFAULT_ASK_RGB: readonly [number, number, number] = [255, 122, 80];
 
 export function parseCssColorRgb(raw: string): readonly [number, number, number] {
@@ -136,14 +140,27 @@ export function AskAreaCanvasOverlay({
   }, [area.toolMode, composerRef]);
 
   const interactive = area.toolMode !== 'idle';
-  const displayedMask = liveBrushMask ?? (!draftPresent || interactive ? area.featheredMask : null);
+  const showsArea = active && !suppressed && host !== null && openDocument !== null && (!draftPresent || interactive);
+  // A selection's wash is built at display size so releasing a marquee or lasso never feathers the full photo.
+  const selectionWash = useMemo<AskAreaWashMask | null>(() => {
+    if (!showsArea || liveBrushMask || area.source !== 'selection' || !openDocument?.selection) return null;
+    return selectionWashMask(openDocument.selection, openDocument.width, openDocument.height, SELECTION_WASH_EDGE);
+  }, [area.source, liveBrushMask, openDocument, showsArea]);
+  const fullMask = liveBrushMask ?? (showsArea && area.source !== 'selection' ? area.featheredMask : null);
+  const documentWidth = openDocument?.width ?? 0;
+  const documentHeight = openDocument?.height ?? 0;
+  const fullWash = useMemo<AskAreaWashMask | null>(
+    () => (fullMask ? { data: fullMask, width: documentWidth, height: documentHeight } : null),
+    [documentHeight, documentWidth, fullMask],
+  );
+  const displayedMask = selectionWash ?? fullWash;
   const visible = active && !suppressed && host !== null && openDocument !== null
     && (interactive || (!draftPresent && displayedMask !== null));
 
   useEffect(() => {
     const element = canvasRef.current;
     if (!element || !visible || !openDocument || !displayedMask) return;
-    if (displayedMask.length !== openDocument.width * openDocument.height) return;
+    if (displayedMask.data.length !== displayedMask.width * displayedMask.height) return;
     let context: CanvasRenderingContext2D | null = null;
     try {
       context = element.getContext('2d');
@@ -162,8 +179,9 @@ export function AskAreaCanvasOverlay({
     const [askR, askG, askB] = readAskSignatureRgb();
     const image = context.createImageData(washW, washH);
     const pixels = image.data;
-    const docW = openDocument.width;
-    const docH = openDocument.height;
+    const docW = displayedMask.width;
+    const docH = displayedMask.height;
+    const maskData = displayedMask.data;
 
     for (let y = 0; y < washH; y += 1) {
       const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
@@ -171,7 +189,7 @@ export function AskAreaCanvasOverlay({
       const dstRow = y * washW;
       for (let x = 0; x < washW; x += 1) {
         const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
-        const w = displayedMask[srcRow + sx]!;
+        const w = maskData[srcRow + sx]!;
         if (w <= 0.002) continue;
         const idx = (dstRow + x) * 4;
         pixels[idx] = askR;

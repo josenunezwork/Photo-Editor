@@ -308,12 +308,47 @@ describe('AgentWorkspaceShell opening focus', () => {
     }
   });
 
-  it('focuses the Ask composer again when a second photo opens while Ask is already open', async () => {
+  it('leaves focus on the canvas when opening a photo shows Ask, so tool shortcuts keep working', async () => {
+    const photo = createBlankDocument(8, 8, 'Photo');
+    askComposerInitiallyReady.value = false;
+    const canvas = document.createElement('section');
+    canvas.id = 'canvas-workspace';
+    canvas.tabIndex = -1;
+    document.body.append(canvas);
+    canvas.focus();
+    useEditorStore.setState({ document: photo });
+    // `revealPhoto` opens Ask beside a newly opened photo without bumping focusRequest.
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', automatic: true, focusRequest: 0 });
+    const frames = controlAnimationFrames();
+    try {
+      renderShell();
+      frames.flush(3);
+      act(() => revealAskComposer.current?.());
+      await screen.findByRole('textbox', { name: 'Mock Ask composer' });
+      frames.flush(3);
+      expect(document.activeElement).toBe(canvas);
+
+      // Asking for Ask explicitly (its entry, shortcut or skip link) still moves focus to the composer.
+      act(() => useAgentWorkspaceStore.setState(state => ({ automatic: false, focusRequest: state.focusRequest + 1 })));
+      frames.flush(3);
+      const composer = screen.getByRole('textbox', { name: 'Mock Ask composer' });
+      await waitFor(() => expect(document.activeElement).toBe(composer));
+    } finally {
+      frames.restore();
+      canvas.remove();
+    }
+  });
+
+  it('does not move focus into Ask when a second photo opens while Ask is already open', async () => {
     const first = createBlankDocument(8, 8, 'First');
     const second = createBlankDocument(8, 8, 'Second');
     askComposerInitiallyReady.value = false;
     useEditorStore.setState({ document: first });
-    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', automatic: true, focusRequest: 0 });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', automatic: false, focusRequest: 1 });
+    const canvas = document.createElement('section');
+    canvas.id = 'canvas-workspace';
+    canvas.tabIndex = -1;
+    document.body.append(canvas);
     const frames = controlAnimationFrames();
     try {
       renderShell();
@@ -321,15 +356,16 @@ describe('AgentWorkspaceShell opening focus', () => {
       const firstComposer = screen.getByRole('textbox', { name: 'Mock Ask composer' });
       await waitFor(() => expect(document.activeElement).toBe(firstComposer));
 
-      // Opening a second photo remounts the per-document Ask host asynchronously without bumping focusRequest.
+      // The photo opener hands focus to the canvas; the per-document Ask host remounts without bumping focusRequest.
+      canvas.focus();
       act(() => useEditorStore.setState({ document: second }));
-      expect(screen.queryByRole('textbox', { name: 'Mock Ask composer' })).toBeNull();
       act(() => revealAskComposer.current?.());
-      const secondComposer = screen.getByRole('textbox', { name: 'Mock Ask composer' });
-      expect(secondComposer).not.toBe(firstComposer);
-      await waitFor(() => expect(document.activeElement).toBe(secondComposer));
+      await screen.findByRole('textbox', { name: 'Mock Ask composer' });
+      frames.flush(3);
+      expect(document.activeElement).toBe(canvas);
     } finally {
       frames.restore();
+      canvas.remove();
     }
   });
 });
@@ -918,7 +954,7 @@ describe('AgentWorkspaceShell — the post-edit marks seat (CR6c, north-star §1
   });
 });
 
-it('focuses the composer when a photo opens Ask automatically and on a later manual opening', async () => {
+it('keeps focus where it was when a photo opens Ask automatically, and focuses the composer on a manual opening', async () => {
   useAgentWorkspaceStore.setState({ automatic: true, surface: 'ask' });
   const opener = document.createElement('button');
   document.body.append(opener); opener.focus();
@@ -931,13 +967,13 @@ it('focuses the composer when a photo opens Ask automatically and on a later man
   try {
     renderShell();
     frames.flush(1);
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));
-    expect(openingFocus).toBe(true);
-    expect(document.activeElement?.hasAttribute('data-workspace-opening-focus')).toBe(false);
-    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    expect(openingFocus).toBe(false);
     act(() => useAgentWorkspaceStore.getState().openWorkspace());
     frames.flush(1);
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));
+    expect(openingFocus).toBe(true);
+    expect(document.activeElement?.hasAttribute('data-workspace-opening-focus')).toBe(false);
   } finally { frames.restore(); opener.remove(); document.removeEventListener('focusin', observeFocus); }
 });
 
