@@ -5595,6 +5595,7 @@ export function CanvasView() {
     return () => window.clearTimeout(timer);
   }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);
 
+  const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
     copyCompositeToClipboard,
     deepColorExportAvailable,
@@ -5609,6 +5610,7 @@ export function CanvasView() {
     compositeSnapshotIdentityMatches,
     compositorRef,
     consumedReviewedExportsRef,
+    hasInlineTextDraft,
     rememberRecentFile,
     reviewedExportSourceFitsBound,
     reviewedExportsRef,
