@@ -326,9 +326,9 @@ describe('source-bound subject proposals through the canvas host', () => {
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
+    const finish = kind === 'measured' ? '#0c1530' : 'forest green';
     const text = kind === 'compound' ? 'Recolor the blue locker forest green and darken the background, but keep the handles silver'
-      : kind === 'measured' ? 'Recolor the blue locker #0c1530, keeping the handles silver'
-      : 'Recolor the blue locker forest green, keeping the handles silver';
+      : `Recolor the blue locker ${finish}, keeping the handles silver`;
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
@@ -355,7 +355,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       ]);
     } else {
       expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
-      expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+      expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(finish) });
     }
     expect(f.adapter.keep).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
