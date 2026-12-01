@@ -46,7 +46,7 @@ export function buildScenePickFixture(
     register(`number-tag-${index + 1}`, 'Number tag', box, mode === 'point' ? sceneOverflowTags[0] : undefined));
   const atlas = sceneModel.toPartAtlas();
   const scene: LayerProgramWireScene = {
-    native: nativeSize, working: atlas.workingSize, backdrop: sceneModel.geometry.backdrop,
+    native: nativeSize, working: atlas.workingSize, backdrop: sceneModel.toOperationScene().backdrop,
     subject: null, tilt: null, corners: [], logoReference: false, upscale: false,
     parts: sceneModel.listNumberedParts().slice(0, 32).map(({ pick, part }) => ({
       pick, id: part.name, kind: part.kind, label: part.label, box: part.bounds.normalized, reliable: !part.unreliable,
