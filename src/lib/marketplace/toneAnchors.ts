@@ -111,24 +111,26 @@ function spread(points: readonly { rgb: ToneRgb; ev: number }[]) {
     evSpreadIqr: quantile(stops, 0.75) - quantile(stops, 0.25), referenceCount: points.length };
 }
 
-export function planAnchorToneMatch(samples: readonly AnchorToneSample[]) {
+export function planAnchorToneMatch(samples: readonly AnchorToneSample[], referenceId?: string) {
   const verified = samples.filter(sample => sample.frameKind === 'product');
   const measured = verified.map(sample => {
     const conflicts: Conflict[] = [];
     return { sample, conflicts, wb: illuminant(sample, conflicts) };
   });
   const whites = measured.flatMap(row => row.wb ? [row.wb.point] : []);
-  const whiteTarget = whites.length >= 2 ? meanOne(medianRgb(whites)) : IDENTITY;
+  const reference = measured.find(row => row.sample.id === referenceId);
+  const whiteTarget = referenceId === undefined
+    ? whites.length >= 2 ? meanOne(medianRgb(whites)) : IDENTITY
+    : reference?.wb?.point ?? null;
   const anchorY = (sample: AnchorToneSample, kind: 'hardware' | 'compact-hardware' | 'backdrop') =>
     sample.anchors.find(anchor => anchor.kind === kind && anchor.canExp)?.luminance;
-  const targets = {
-    backdrop: pairedTarget(verified.flatMap(sample => anchorY(sample, 'backdrop') ?? [])),
-    hardware: pairedTarget(verified.flatMap(sample => anchorY(sample, 'hardware') ?? [])),
-    'compact-hardware': pairedTarget(verified.flatMap(sample => anchorY(sample, 'compact-hardware') ?? [])),
-  };
+  const targetY = (kind: 'hardware' | 'compact-hardware' | 'backdrop') => referenceId === undefined
+    ? pairedTarget(verified.flatMap(sample => anchorY(sample, kind) ?? []))
+    : reference ? anchorY(reference.sample, kind) ?? null : null;
+  const targets = { backdrop: targetY('backdrop'), hardware: targetY('hardware'), 'compact-hardware': targetY('compact-hardware') };
 
   const rows = measured.map(({ sample, conflicts, wb }) => {
-    const enabled = wb !== null && whites.length >= 2;
+    const enabled = wb !== null && whiteTarget !== null && whites.length >= 2;
     const raw = enabled ? rgbMap(c => 1 + clamp(whiteTarget[c] / wb.point[c] - 1, 0.14)) : IDENTITY;
     const gains = rgbMap(c => raw[c] / luma(raw));
     const vote = (kind: 'hardware' | 'compact-hardware' | 'backdrop') => {

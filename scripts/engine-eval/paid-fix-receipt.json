@@ -1,0 +1,277 @@
+{
+  "reviewBase": "ff38032e0",
+  "identityBase": "40bf5141d",
+  "sourceRevision": "f95139b3d",
+  "releaseReady": false,
+  "liveImageProviderCalls": 0,
+  "chargedMicros": 0,
+  "baselineRegressionRuns": [
+    {
+      "testFiles": "3 failed (3)",
+      "tests": "5 failed | 92 skipped (97)",
+      "reproduced": [
+        "natural phrasing admission",
+        "dead scoring band",
+        "clean seam escalation",
+        "receipt metadata loss"
+      ]
+    },
+    {
+      "testFiles": "5 failed | 1 passed (6)",
+      "tests": "11 failed | 3 passed | 125 skipped (139)",
+      "reproduced": [
+        "Gemini low cap",
+        "five unsupported edge attacks",
+        "strong colour cast",
+        "letterbox",
+        "letter counter"
+      ],
+      "notes": [
+        "The original rescue fixture kept the pinhole. The simplified periodic and dark-spill fixtures did not reproduce the reviewed failure through carrier composition.",
+        "The initial OpenAI settlement regression fixture did not reserve against an assignment. The corrected case supplies the assignment."
+      ]
+    },
+    {
+      "testFiles": "2 failed (2)",
+      "tests": "2 failed | 27 skipped (29)",
+      "reproduced": [
+        "OpenAI 400 refusal settled 250000 micros",
+        "dark spill passed the one-pixel ramp check"
+      ]
+    }
+  ],
+  "paidNeighbours": {
+    "stubbedOpenAIReplies": 4,
+    "layerRunnerSourceCalls": 4,
+    "previewCells": 4,
+    "nativeKeepCells": 8,
+    "oddNativeGrid": {
+      "width": 1181,
+      "height": 1183
+    },
+    "failingCells": 0,
+    "unchangedTargets": 0
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "developmentPhoto": "stores/www.studioneat.com/adapter-d1-1.jpg",
+    "nativeGrid": {
+      "width": 4000,
+      "height": 4000
+    },
+    "stubbedReply": "clean source crop",
+    "layerRunnerSourceCalls": 1,
+    "recoveredPinholeCells": 1,
+    "recoveredFringeCells": 23,
+    "changedNativePixels": 32368,
+    "collateralNativePixels": 0,
+    "trimMask": 0,
+    "counterMask": 0
+  },
+  "typecheck": {
+    "appAndTests": "pass",
+    "scripts": "pass",
+    "revision": "fd0c225f6"
+  },
+  "identity": {
+    "candidate": "4b764462523677dff3f636df1b970d7742c4826e",
+    "allowChanged": [],
+    "status": "both-arms-timed-out",
+    "receiptWritten": false,
+    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "physicsRetry": "cancelled-before-slot"
+  },
+  "cleanTruth": {
+    "earlierGuard": {
+      "v1Cases": 52,
+      "v1Flagged": 13,
+      "v2Cases": 28,
+      "v2Flagged": 10
+    },
+    "narrowedGuard": {
+      "status": "cancelled-before-slot"
+    },
+    "savedCompositedReturns": [
+      {
+        "id": "T3-mailbox-text-02__r1",
+        "landmarksChecked": 1,
+        "landmarksCorrupted": 1
+      },
+      {
+        "id": "T3-mailbox-text-02__r2",
+        "landmarksChecked": 1,
+        "landmarksCorrupted": 1
+      }
+    ]
+  },
+  "catalogue": {
+    "testFiles": "1 passed (1)",
+    "tests": "4 passed (4)",
+    "savedLook": 30,
+    "roleProgram": 30
+  },
+  "focusedBeforeFollowup": {
+    "testFiles": "3 failed | 7 passed (10)",
+    "tests": "13 failed | 171 passed (184)",
+    "openAIAdapterTestsPassed": 25
+  },
+  "periodicRegistration": {
+    "anchors": 17132,
+    "withoutIndependentConstraint": {
+      "shiftX": -6,
+      "shiftY": 10,
+      "lossBefore": 4.8,
+      "lossAfter": 0
+    },
+    "withIndependentConstraint": {
+      "shiftX": 0,
+      "shiftY": 0,
+      "reRegistered": false
+    }
+  },
+  "measuredFlowProbes": {
+    "cleanRescues": 3,
+    "rankCallsForCleanRescues": 6,
+    "inventionRejectionsBeforeRanking": 1,
+    "oddNative": {
+      "width": 129,
+      "height": 131
+    },
+    "pinholeRecovered": true,
+    "protectedFringeBefore": 77,
+    "protectedFringeAfter": 77
+  },
+  "finalVerification": {
+    "focusedRerun": "cancelled-before-slot",
+    "fullPaidRuntimeAndWorkerFolders": "cancelled-before-slot",
+    "fullFolderQueueWaitMinutes": 60,
+    "didNotRunLiveOrHeldOut": true
+  },
+  "reconciliation": {
+    "mergedMain": "6e2ad64cc33d4298cc9c4d52fb4eed6ed51586ac",
+    "candidate": "22ce298d62e949cafefded3f6cb0c3bd079d52d9",
+    "runtime": {
+      "testFiles": "38 passed (38)",
+      "tests": "552 passed (552)"
+    },
+    "library": {
+      "testFiles": "2 failed | 173 passed (175)",
+      "tests": "2 failed | 1597 passed | 1 todo (1600)",
+      "knownFailures": [
+        "layerProgramTypes.test.ts",
+        "methodLocalCatalog.test.ts"
+      ]
+    },
+    "workerBeforeGeminiFixtureCorrection": {
+      "testFiles": "1 failed | 148 passed (149)",
+      "tests": "2 failed | 1887 passed (1889)",
+      "failedCases": [
+        "crop-only return guards, invented detail=false",
+        "crop-only return guards, invented detail=true"
+      ]
+    },
+    "workerAfterGeminiFixtureCorrection": {
+      "status": "cancelled-before-slot",
+      "queuedAttempts": 2,
+      "command": "npx vitest run scripts/generalImageWorker"
+    },
+    "catalogue": {
+      "testFiles": "32 passed (32)",
+      "tests": "214 passed (214)",
+      "savedLook": "30/30",
+      "roleProgram": "30/30"
+    },
+    "packing": {
+      "testFiles": "2 passed (2)",
+      "tests": "11 passed | 10 skipped (21)",
+      "minimumHeadroomCharacters": 1500
+    },
+    "typecheck": "passed",
+    "typecheckScripts": "passed",
+    "mutations": {
+      "speculativeInitialDispatch": {
+        "expectedFailures": 2,
+        "observedFailures": 2
+      },
+      "referenceCarry": {
+        "expectedFailures": 2,
+        "observedFailures": 2
+      },
+      "nativeKeep": {
+        "expectedFailures": 1,
+        "observedFailures": 1
+      }
+    },
+    "browserStub": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "paidOffAtSetup": true,
+      "sendsBeforeWholePhotoGrant": 0,
+      "holdsBeforeWholePhotoGrant": 0,
+      "sendsAfterWholePhotoGrant": 1,
+      "documentPublications": 0
+    },
+    "paidCalls": 0,
+    "heldOutPhotosOpened": 0
+  },
+  "verificationLane": {
+    "verdict": "FIX",
+    "mainBaseline": "47801a7bdea060814e9ea902375224078a490dc3",
+    "merge": "23cb7822f",
+    "testedSource": "f71bc56ee",
+    "node": "24.20.0",
+    "typecheck": "Passed after restoring the unknown-binding fixture. The read-only assignment error reproduced on the pinned main commit and current main has the equivalent correction at da9a8e7c7.",
+    "conflictMarkers": 0,
+    "paidCalls": 0,
+    "heldOutPhotosOpened": 0,
+    "defaultDispatch": {
+      "launcherTestsPassed": 30,
+      "mockCallsWithDefaults": 0,
+      "mockCallsWithExplicitAllowance": 1,
+      "mutation": "Changing the default allowance from null to 500000 produced a sent image request and failed the test. Restoring null passed the test."
+    },
+    "worker": {
+      "command": "npx vitest run scripts/generalImageWorker --maxWorkers=3 --minWorkers=1",
+      "source": "4ac1edcf1",
+      "python": "3.11.12",
+      "testFiles": "3 failed | 147 passed (150)",
+      "tests": "3 failed | 1900 passed (1903)",
+      "durationSeconds": 208.15,
+      "geminiFocusWindowTestsPassed": 12,
+      "isolatedClassifications": {
+        "localCritic.test.ts": "Load-sensitive duration assertion. Branch and main each passed 26 of 26 in isolation.",
+        "service.layerProgram.process.test.ts": "Load timeout. Branch and main each passed 36 of 36 in isolation.",
+        "workerPacking.test.ts": "Same on main. Each revision passed 3 of 4 and emitted remove-mark with 1479 characters of headroom against the 1500-character minimum.",
+        "service.layerSource.process.test.ts": "Initial Python selection lacked NumPy. With the installed Python 3.11, branch and main each passed 13 of 13 in isolation.",
+        "pythonPreludes.test.ts": "Initial Python selection lacked NumPy. With the installed Python 3.11, branch and main each passed 14 of 14 in isolation."
+      }
+    },
+    "packing": {
+      "testFiles": "1 failed | 1 passed (2)",
+      "tests": "1 failed | 10 passed | 10 skipped (21)",
+      "failedAssertion": "remove-mark had 1479 characters of headroom on the branch and on main, 21 below the minimum."
+    },
+    "library": {
+      "command": "npx vitest run src/lib/automation/generalImage",
+      "source": "4ac1edcf1",
+      "testFiles": "5 failed | 173 passed (178)",
+      "tests": "9 failed | 1614 passed | 1 todo (1624)",
+      "durationSeconds": 1757.02,
+      "isolatedClassifications": {
+        "layerProgramTypes.test.ts": "Same on main. Each revision had one passing case and one runtime-export assertion failure.",
+        "methodLocalCatalog.test.ts": "Same on main. Each revision had one passing case and one digest assertion failure, with actual digest 4fb25a81fb1b38441898dde3f60de904d06562e5aaccbbbc79abdcb3ec1f1dca.",
+        "methodLocalCapabilityParity.test.ts": "The 180-second test timeout reproduced on both revisions.",
+        "methodLocalRunner.test.ts": "The same two 60-second timeouts reproduced on both revisions in isolation, with 46 passes and one todo each. Two additional timeouts from the folder run passed in both isolated runs.",
+        "methodLocalMarginText.catalogue.test.ts": "Two 480-second timeouts in the folder run. The isolated branch run passed four of five tests with one 480-second timeout in the 99-locker parity case. The isolated main run started and was stopped at the lane time limit without a result."
+      }
+    },
+    "runtime": "The folder rerun did not acquire a shared test slot within the lane time limit. No current runtime total.",
+    "paidPreviewMutation": "The focused runtime preview test and deliberate failure probe did not acquire a shared test slot within the lane time limit.",
+    "remainingJobsStopped": true
+  }
+}

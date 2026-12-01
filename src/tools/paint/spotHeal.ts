@@ -149,6 +149,7 @@ export function findSpotHealSource(
   image: SpotHealImage,
   target: Readonly<{ x: number; y: number }>,
   options: SpotHealSearchOptions,
+  sourceAllowed?: (x: number, y: number, footprintRadius: number) => boolean,
 ): SpotHealSource | null {
   const radius = Math.max(1, Math.min(SPOT_HEAL_MAX_RADIUS, Math.round(options.radius)));
   const targetX = Math.round(target.x);
@@ -181,7 +182,9 @@ export function findSpotHealSource(
     return true;
   };
   const scoreCandidate = (candidateX: number, candidateY: number): number | null => {
-    if (!inBounds(candidateX, candidateY, image.width, image.height, sampleRadius) || !footprintIsOpaque(candidateX, candidateY)) return null;
+    if (!inBounds(candidateX, candidateY, image.width, image.height, sampleRadius)
+      || sourceAllowed?.(candidateX, candidateY, sampleRadius) === false
+      || !footprintIsOpaque(candidateX, candidateY)) return null;
     let sum = 0;
     let count = 0;
     let targetEnergy = 0;

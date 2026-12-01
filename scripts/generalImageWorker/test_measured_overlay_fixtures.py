@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 import measuredMarkRemoval as removal
+import unmixOverlayText as overlay_recovery
 from unmixOverlayText import recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
 
 
@@ -29,6 +30,10 @@ class MeasuredOverlayFixtureTests(unittest.TestCase):
         permission = np.zeros_like(source)
         permission[mask, 3] = 255
         with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
+                            _removal_has_mark=overlay_recovery._removal_has_mark,
+                            _removal_surface_faithful_fill=overlay_recovery._removal_surface_faithful_fill,
+                            _uot_robust_rgb_span=overlay_recovery._uot_robust_rgb_span,
+                            _removal_opaque_ink=overlay_recovery._removal_opaque_ink,
                             refine_overlay_residue=refine_overlay_residue), patch.object(
                                 removal, "recover_refused_overlay", wraps=recover_refused_overlay, create=True) as recover:
             result = removal.edit({"source": source, "mask": permission}, {"sourceAssetId": "source"})

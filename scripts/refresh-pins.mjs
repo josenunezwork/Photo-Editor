@@ -25,7 +25,12 @@ export function sourceRow(path, rawBytes, previous) {
   return row;
 }
 export function sourcePaths(previous, current, exists, configScripts = []) {
-  return [...new Set([...previous.filter(exists), ...current.filter(isSourceFile), ...configScripts])].sort();
+  const paths = new Set([...previous.filter(exists), ...current.filter(isSourceFile), ...configScripts]);
+  // The isolated marketplace child resolves its colour functions beside the cutout helper.
+  if (paths.has('scripts/generalImageWorker/marketplaceCutout.py')) {
+    paths.add('scripts/generalImageWorker/colorMath.py');
+  }
+  return [...paths].sort();
 }
 
 /** The working-set server copies the Vite config and must copy the scripts it loads as well. */

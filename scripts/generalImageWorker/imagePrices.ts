@@ -151,6 +151,19 @@ export function geminiImageCostBound(model: string, size: '1K' | '2K'): number |
   return Math.ceil(price.maxInput * 2 * price.input + GEMINI_IMAGE_MAX_OUTPUT_TOKENS * price.imageOutput + price.maxThought * price.textOutput + imageCost);
 }
 
+export const GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS = 2048;
+
+/** Low regional edits have two carrier images, no references or tools, and one bounded output. */
+export function geminiRegionalLowCostBound(model: string, width: number, height: number, textBytes: number): number | null {
+  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
+  const price = IMAGE_PRICES[model];
+  // Gemini documents 258 tokens per 768px tile and a combined output/thought limit.
+  // Count both images conservatively, round up edge tiles, and allow a second encoding and prompt framing.
+  const imageTokens = 2 * Math.ceil(width / 768) * Math.ceil(height / 768) * 258;
+  const inputTokens = 2 * (imageTokens + textBytes + 512);
+  return Math.ceil(inputTokens * price.input + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS * price.imageOutput + price.image1K);
+}
+
 function tokenCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }

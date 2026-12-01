@@ -36,7 +36,10 @@ describe('experimental single ORIGINAL native detail Gemini adapter', () => {
     expect((await ordinary.status(signal())).executionRevision).toBe('gemini-image-jpeg-v4');
     expect((await experimental.status(signal())).executionRevision).toBe(GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION);
     const baseline = await ordinary.imageEdit({ ...request, imageService: undefined }, signal()), result = await experimental.imageEdit(request, signal());
-    expect(result).toEqual(baseline);
+    expect(result).toEqual({ ...baseline, disclosure: result.disclosure });
+    expect(baseline.disclosure).toMatchObject({ scope: 'full-frame', referenceCount: 0 });
+    expect(result.disclosure).toMatchObject({ scope: 'full-frame', referenceCount: 1 });
+    expect(result.disclosure!.outboundBytes).toBeGreaterThan(baseline.disclosure!.outboundBytes);
     expect(result.measurements).toMatchObject({ carrierWidth: 1376, carrierHeight: 768, carrierSourceX: 88, carrierSourceY: 64, transportResampled: 0 });
     expect(bodies[1]).toEqual({ ...bodies[0], input: [...bodies[0]!.input, ...bodies[1]!.input.slice(4)] });
     expect(bodies[0]!.input).toHaveLength(4); expect(bodies[1]!.input).toHaveLength(6);

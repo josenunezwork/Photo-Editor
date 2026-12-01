@@ -66,6 +66,35 @@ describe('layerProgramContract', () => {
     expect(generalImageLayerProgramReplyAllowed(reply, { ...context, scene: { ...requestedScene, hasUserMask: true } }, false)).toBe(false);
   });
 
+  it('admits an offline studio reference match only with an attached photo', () => {
+    const scene = {
+      ...baseScene,
+      toneReference: true as const,
+      parts: [...baseScene.parts, { ...baseScene.parts[1]!, id: 'whole-photo', pick: 4 }],
+    };
+    const context = { ...planContext, scene };
+    const reply = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', queries: [], post: [], reframe: null,
+      summary: 'Match the attached studio photo.',
+      intent: [{ id: 'tone', layerId: 'match', say: 'Match the reference lighting and backdrop.' }],
+      pre: [{ id: 'match', kind: 'patch', where: { part: 'whole-photo' },
+        source: { op: 'match-reference-look', params: {} }, detail: 'none' }],
+    });
+    expect(reply).not.toBeNull();
+    expect(generalImageLayerProgramReplyAllowed(reply!, context, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed(reply!, planContext, false)).toBe(false);
+    if (reply?.kind !== 'layer-program-plan' || !reply.pre[0]) throw new Error('Expected the reference plan.');
+    const regional = { ...reply, pre: [{ ...reply.pre[0], where: { pick: 1 } }] };
+    expect(generalImageLayerProgramReplyAllowed(regional, context, false)).toBe(false);
+    const reframed = { ...reply, reframe: { kind: 'frame' as const, width: 1000, height: 1000,
+      square: true, margin: null, marginPixels: null, padding: 'auto' as const } };
+    expect(generalImageLayerProgramReplyAllowed(reframed, context, false)).toBe(false);
+    const schema = JSON.stringify(generalImageLayerProgramSchema(context, false, true));
+    expect(schema).toContain('match-reference-look');
+    expect(schema.length).toBeLessThan(55 * 1024);
+    expect(JSON.stringify(generalImageLayerProgramSchema(planContext, false, true))).not.toContain('match-reference-look');
+  });
+
   it.each([
     { op: 'remove-mark', params: { left: 2300, top: 2000, right: 2900, bottom: 3100 } },
     { inpaint: 'donor' }, { inpaint: 'lama' }, { fill: 'match-ring' },

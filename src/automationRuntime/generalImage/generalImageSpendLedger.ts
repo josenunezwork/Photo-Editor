@@ -258,6 +258,7 @@ export function createGeneralImageSpendLedger(
           chargedMicros: effectiveSpendCallChargedMicros(call),
           costStatus: call.costStatus ?? 'upper-bound',
           reservedMicros: call.reservedMicros,
+          ...(call.disclosure ? { disclosure: call.disclosure } : {}),
           ...(call.usage ? { usage: call.usage } : {}),
           ...(call.usageStatus ? { usageStatus: call.usageStatus } : {}),
           ...(call.upstreamFailure ? { upstreamFailure: call.upstreamFailure } : {}),
@@ -407,7 +408,8 @@ export function createGeneralImageSpendLedger(
     if (outcome.kind === 'receipt') {
       const receipt = outcome.receipt;
       const unverifiedLateAfterContinuation =
-        ports.view().taskId !== activeCall.taskId && receipt.costStatus === 'reported' && receipt.usage === undefined;
+        ports.view().taskId !== activeCall.taskId && receipt.costStatus === 'reported' && receipt.usage === undefined
+        && receipt.usageStatus !== 'no-charge-reported' && receipt.usageStatus !== 'not-billed-provider-docs';
       const effectiveCharge = unverifiedLateAfterContinuation
         ? Math.max(activeCall.reserved, receipt.chargedMicros)
         : receipt.chargedMicros;
@@ -996,9 +998,6 @@ export function createGeneralImageSpendLedger(
     startTask,
     startAssignment,
     viewFields,
-    reusePaidTurnSlot() {
-      state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
-    },
     dispose() {
       state.clearedReservationIds.clear();
       clearOpenImageCalls(true);

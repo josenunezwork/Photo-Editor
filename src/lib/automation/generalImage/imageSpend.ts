@@ -121,9 +121,11 @@ export function generalImageSpendCopy(receipt: GeneralImageImageReceipt): string
   const amount = generalImageSpendMoney(receipt.chargedMicros);
   const cost = receipt.usageStatus === 'not-billed-provider-docs'
     ? `${amount} — not billed (provider documentation).`
-    : receipt.usageStatus === 'estimated-failed-no-image'
-      ? `${amount} estimated; the image call failed with no image or usage.`
-      : receipt.costStatus === 'actual' || receipt.costStatus === 'reported'
+    : receipt.usageStatus === 'no-charge-reported'
+      ? 'The image call failed and the provider reported no usable charge.'
+      : receipt.usageStatus === 'estimated-failed-no-image'
+        ? `${amount} estimated; the image call failed with no image or usage.`
+        : receipt.costStatus === 'actual' || receipt.costStatus === 'reported'
         ? `${amount} spent.`
         : receipt.usageStatus === 'unavailable'
           ? `${amount} estimated; this service does not report usage.`

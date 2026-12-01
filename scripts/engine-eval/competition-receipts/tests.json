@@ -1,0 +1,47 @@
+{
+  "candidate": "c6d694cd8",
+  "baseline": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "node": "24.20.0",
+  "groups": {
+    "src/automationRuntime/generalImage": {
+      "files": 39,
+      "passed": 539,
+      "failed": 0,
+      "todo": 0
+    },
+    "scripts/generalImageWorker": {
+      "files": 146,
+      "passed": 1866,
+      "failed": 0,
+      "todo": 0
+    },
+    "src/lib/automation/generalImage": {
+      "files": 171,
+      "passed": 1581,
+      "failed": 2,
+      "todo": 1
+    },
+    "scripts/engine-eval": {
+      "files": 52,
+      "passed": 316,
+      "failed": 21,
+      "todo": 0
+    }
+  },
+  "candidateSummary": [
+    " Test Files  5 failed | 403 passed (408)",
+    "      Tests  23 failed | 4302 passed | 1 todo (4326)"
+  ],
+  "baselineSelectedFilesSummary": [
+    " Test Files  5 failed | 2 passed (7)",
+    "      Tests  23 failed | 191 passed (214)"
+  ],
+  "sameFailureNames": true,
+  "baselineFailuresByFile": {
+    "scripts/engine-eval/replayV3Live4Review.test.ts": 1,
+    "scripts/engine-eval/resume.test.ts": 19,
+    "scripts/engine-eval/score.test.ts": 1,
+    "src/lib/automation/generalImage/layerProgramTypes.test.ts": 1,
+    "src/lib/automation/generalImage/methodLocalCatalog.test.ts": 1
+  }
+}
