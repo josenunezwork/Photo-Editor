@@ -5,6 +5,8 @@ import { decodeSource } from '../graphicsPack/decode';
 import { CutoutChild } from '../marketplaceBatch/pythonChild';
 import { verifyHeadlessEditorAvailable } from './editorSession';
 import { batchInput } from './batchJournal';
+import { hash } from './identity';
+import type { ApprovedPresentationMark } from './presentationMarkProgram';
 import { CatalogueUsageError, type PresentationSpec } from './spec';
 import { builtinStages, type StageRegistry } from './stages';
 
@@ -16,7 +18,7 @@ export async function preflight(
   log: (line: string) => void,
   registry: StageRegistry = builtinStages,
   hardwareTone = false,
-): Promise<{ rows: PreflightRow[]; markFile: string | null; markSize: { width: number; height: number } | null }> {
+): Promise<{ rows: PreflightRow[]; markFile: string | null; mark: ApprovedPresentationMark | null }> {
   const rows: PreflightRow[] = [];
   const [major, minor] = process.versions.node.split('.').map(Number);
   rows.push({
@@ -99,12 +101,13 @@ export async function preflight(
   });
 
   let markFile: string | null = null;
-  let markSize: { width: number; height: number } | null = null;
+  let mark: ApprovedPresentationMark | null = null;
   if (spec.mark) {
     try {
       markFile = await batchInput(resolve(specFile, '..', spec.mark.file));
       if ((await stat(markFile)).size > 32 * 1024 ** 2) throw new Error('mark exceeds 32 MiB');
-      const image = await decodeSource(await readFile(markFile));
+      const bytes = await readFile(markFile);
+      const image = await decodeSource(bytes);
       let visible = false, transparent = false;
       for (let i = 3; i < image.data.length; i += 4) {
         visible ||= image.data[i]! > 0;
@@ -117,7 +120,7 @@ export async function preflight(
           throw new Error('mark plus inset does not fit size ' + size.name);
         }
       }
-      markSize = { width: image.width, height: image.height };
+      mark = { sha256: hash(bytes), raster: image };
       rows.push({ stage: 'mark', status: 'ready', requirement: 'Supplied transparent PNG/JPEG decoder, native placement', remedy: 'None' });
     } catch (error) {
       rows.push({
@@ -136,5 +139,5 @@ export async function preflight(
   if (rows.some(row => row.status === 'error')) {
     throw new CatalogueUsageError('Environment preflight failed; follow the remedies above. No output work started.');
   }
-  return { rows, markFile, markSize };
+  return { rows, markFile, mark };
 }
