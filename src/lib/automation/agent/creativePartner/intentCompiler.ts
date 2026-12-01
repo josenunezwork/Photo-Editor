@@ -12,6 +12,7 @@ import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
@@ -1321,10 +1322,12 @@ function readNamedExposureRequest(text: string): string | null {
     request = [verb, 'the', scene, amount].filter(Boolean).join(' ');
   }
   const match = NAMED_EXPOSURE_REQUEST.exec(request);
-  // An unqualified scene name may be new to Ask. Explicit parts and modifiers still use their own scope.
+  // Scene names can name the whole frame. A known subject or its parts need their own scope to preserve the backdrop.
   if (!match || /\b(?:only|without|except|excluding|while|with|by|in|on|from|less|more|down|up|or|and|but|stops?|ev)\b/u.test(match[2]!)
     || (comparison && /\bof\b/u.test(match[2]!))
     || /^(?:(?:whole|entire) )?(?:left|right|upper|lower|top|bottom|front|back|edges?|corners?)\b/u.test(match[2]!)) return null;
+  const target = match[2]!.split(' ');
+  if (!/^(?:room|scene|space)$/u.test(target.at(-1)!) && target.some(word => SUBJECT_NOUN_RE.test(word))) return null;
   return [match[1], 'it', match[3]].filter(Boolean).join(' ');
 }
 
@@ -1405,7 +1408,7 @@ function readShopOperation(wording: string, request: Pick<ProgramInput, 'program
     if (stepped) return stepped;
   }
   const activeShadow = findOperation(request.program, 'floor-shadow', whole);
-  if (isContactShadowV1(activeShadow)) {
+  if (activeShadow?.kind === 'floor-shadow') {
     const last = request.conversation?.lastChange;
     const wasLast = last ? creativeAssignmentFieldChangesV1(last.before, last.after).some(change => change.kind === 'floor-shadow') : false;
     const stepped = stepContactShadowV1(wording, activeShadow, wasLast);
@@ -1543,9 +1546,6 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.program, scope) };
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
-  // A semantic noun never supplies a mask. The region review owns that identity.
-  const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
-  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
   const cropIntent = readCropIntentV1(wording);
   if (cropIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -1555,6 +1555,9 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (!applied.operation || applied.support !== 'executable') return one({ operation: null, scope: wholeScope, support: applied.support });
     return one({ operation: applied.operation, scope: wholeScope, support: supportAt(request, applied.operation, wholeScope) });
   }
+  // A semantic noun never supplies a mask. The region review owns that identity.
+  const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
+  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
   const straightenIntent = readStraightenIntentV1(wording);
   if (straightenIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -1810,7 +1813,7 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
   if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
-    || (/\d{2}/u.test(text) && readCropIntentV1(text)?.kind === 'sized-square')
+    || readCropIntentV1(text)
     || readMarkRemovalRequest(text)?.supported) return [text.trim()];
   // “With marble” belongs to the replacement, so the engine receives the complete edit.
   const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,

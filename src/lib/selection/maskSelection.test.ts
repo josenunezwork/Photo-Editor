@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { sourceSelectionToDocument, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import { combineSelections, createSelectionFromMask } from '@/model/Selection';
 import { ensureSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -32,5 +33,40 @@ describe('mask readback selection preparation', () => {
       expect(actual.selection.data).toEqual(expected.data);
       expect(actual.summary).toEqual(ensureSelectionBlockSummary(expected));
     }
+  });
+});
+
+describe('raster readback selection preparation', () => {
+  it('matches the original luminosity formula exactly across the sRGB byte range after mapping', () => {
+    const width = 16;
+    const height = 16;
+    const data = Uint8Array.from({ length: width * height * 4 }, (_, i) => (i >> 2) + (i % 4) * 61);
+    const coverage = Float32Array.from({ length: width * height }, (_, i) => {
+      const [r, g, b, a] = data.subarray(i * 4, i * 4 + 4);
+      return (srgbToLinearChannel(r! / 255) * 0.2126 + srgbToLinearChannel(g! / 255) * 0.7152
+        + srgbToLinearChannel(b! / 255) * 0.0722) * (a! / 255);
+    });
+    const geometry: RasterLayerGeometry = {
+      offset: { x: -2, y: 1 }, rotation: 0.23, size: { w: 18, h: 10 }, sourceSize: { w: width, h: height },
+    };
+    const expected = sourceSelectionToDocument(createSelectionFromMask(width, height, coverage), geometry, { width, height });
+    const actual = buildMaskSelection({ channel: 'luminosity', pixels: { width, height, data }, geometry, width, height, current: null });
+    if (actual === 'empty' || !actual.selection) throw new Error('Expected luminosity coverage');
+    expect(actual.selection.data).toEqual(expected.data);
+    expect(actual.selection.bounds).toEqual(expected.bounds);
+  });
+
+  it('retains fractional native alpha, row order and bounds without quantizing to bytes', () => {
+    const coverage = Float32Array.of(0, 0.50390625, 0, 0.000000059604644775390625, 0, 0);
+    const data = new Uint8Array(coverage.byteLength);
+    const packed = new DataView(data.buffer);
+    coverage.forEach((value, i) => packed.setFloat32(i * 4, value, true));
+    const actual = buildMaskSelection({
+      channel: 'alpha', pixels: { width: 3, height: 2, data, packedAlpha: true },
+      geometry: nativeGeometry, width: 3, height: 2, current: null,
+    });
+    if (actual === 'empty' || !actual.selection) throw new Error('Expected native alpha coverage');
+    expect(actual.selection.data).toEqual(coverage);
+    expect(actual.selection.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
   });
 });

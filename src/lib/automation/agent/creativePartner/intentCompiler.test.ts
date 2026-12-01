@@ -28,11 +28,18 @@ function steer(previous: { brief: CreativeAssignmentBriefV1; graph: CreativeAssi
 }
 
 describe('bounded local assignment interpretation', () => {
-  it.each(['brighten the pottery studio', 'lighten the mezzanine a little', 'brighten the winter market', 'brighten the hall of mirrors'])(
+  it.each(['brighten the pottery studio', 'lighten the mezzanine a little', 'brighten the winter market', 'brighten the hall of mirrors', 'darken the locker room'])(
     'reads a plain exposure request about a named scene: %s', text => {
       const result = interpret(request(text));
       expect(result.graph.operations).toMatchObject([{ kind: 'exposure', scope: { kind: 'whole-photo' } }]);
       expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
+    },
+  );
+  // A product noun names the subject, never the scene: darkening the whole frame greys a white studio backdrop.
+  it.each(['darken the locker', 'darken the product', 'dim the mailboxes', 'brighten the locker', 'darken the locker doors'])(
+    'keeps a named product out of the whole-photo scene fallback: %s', text => {
+      const result = interpret(request(text));
+      expect(result.graph.operations.filter(op => op.scope.kind === 'whole-photo')).toEqual([]);
     },
   );
   it.each(['brighten the left side', 'brighten the hall excluding the display'])(

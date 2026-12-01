@@ -134,7 +134,9 @@ export const ASK_COPY = Object.freeze({
   activityUnavailable: 'No activity yet.',
   seriesUnavailable: 'No series yet.',
   decisionUnavailable: 'Your request and draft are saved. This review is not ready.',
-  clarification: (words: string) => words ? `How would you like to revise “${words}”?` : 'What change would you like to make to this photo?',
+  clarification: (words: string, onDraft = false) => !words ? 'What change would you like to make to this photo?'
+    : onDraft ? `How would you like to revise “${words}”?`
+    : `What change did you have in mind for “${words}”?`,
   constraintQuestion: (words: readonly string[]) => words.length > 0
     ? `Which direction should this draft follow? ${words.map(text => `“${text}”`).join(' or ')}`
     : 'Which requirement should this draft follow?',
@@ -298,7 +300,8 @@ export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurr
   if (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification') {
     const followUpHint = askUnavailableFollowUpHint(view);
     if (followUpHint !== null && view.decision?.kind !== 'clarification') return followUpHint;
-    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '');
+    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '',
+      view.currentDraft !== null);
   }
   if (view.refusal) return ASK_REFUSAL_COPY[view.refusal];
   if (!view.source && canAdmitCurrentPhoto) return ASK_COPY.readyToAdmit;

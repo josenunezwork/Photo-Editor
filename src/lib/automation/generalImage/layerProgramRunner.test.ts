@@ -997,6 +997,32 @@ it('admits a reframed selection pixel only when its full source footprint is sel
   expect(reframeLayerProgramPermission(permission, frame, output, true)?.alpha).toEqual(Uint8Array.of(0, 255));
 });
 
+it('keeps each grounded mark aligned with the mark core after a literal resize', () => {
+  const source = makePhoto(8, 8);
+  const output = { width: 4, height: 6 };
+  const { frame } = applyLayerPhotoResize(source, output, source)!;
+  const top = { x: 0, y: 0, width: 2, height: 2 };
+  const bottom = { x: 6, y: 6, width: 2, height: 2 };
+  const core = rectMask(source.width, source.height, top);
+  const bottomMask = rectMask(source.width, source.height, bottom);
+  for (let i = 0; i < core.length; i++) core[i] = Math.max(core[i]!, bottomMask[i]!);
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(source, { marks: { x: 0, y: 0, width: source.width, height: source.height } }),
+    getMarkCore: () => core,
+    getGroundedMarkTargets: () => [top, bottom].map((roi, index) => ({
+      id: `marks:${index}`, roi, alpha: new Uint8Array(roi.width * roi.height).fill(255),
+    })),
+  };
+  const reframed = reframeLayerProgramAtlas(atlas, frame, 'working');
+  const ref = { part: 'marks' } as const;
+  const targets = reframed.getGroundedMarkTargets?.(ref);
+  expect(targets).toEqual([
+    { id: 'marks:0', roi: { x: 0, y: 0, width: 1, height: 1 }, alpha: Uint8Array.of(255) },
+    { id: 'marks:1', roi: { x: 3, y: 4, width: 1, height: 2 }, alpha: Uint8Array.of(255, 255) },
+  ]);
+  for (const target of targets!) expect(target.alpha).toEqual(reframed.getMarkCore?.(ref, 'working', target.roi));
+});
+
 it('keeps reframed soft-edge and hard-edge bounds separate for named parts', () => {
   const source = { width: 4, height: 2 };
   const roi = { x: 0, y: 0, ...source };
