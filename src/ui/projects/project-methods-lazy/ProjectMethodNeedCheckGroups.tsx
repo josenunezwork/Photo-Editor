@@ -251,6 +251,13 @@ function isRowKeepSizeEligible(
   return Math.max(source.width / bandW, source.height / bandH) >= minFill;
 }
 
+export function focusProjectMethodResultCard(card: HTMLElement): void {
+  const details = card.closest<HTMLDetailsElement>('details');
+  if (details) details.open = true;
+  card.focus({ preventScroll: true });
+  card.scrollIntoView?.({ block: 'nearest' });
+}
+
 export function ProjectMethodNeedCheckGroups({
   jobId,
   project,
@@ -324,10 +331,7 @@ export function ProjectMethodNeedCheckGroups({
     if (!row) return;
     const card = document.getElementById(`${groupId}-photo-${row.ordinal}`);
     if (!card) return;
-    const details = card.closest<HTMLDetailsElement>('details');
-    if (details) details.open = true;
-    card.focus({ preventScroll: true });
-    card.scrollIntoView?.({ block: 'nearest' });
+    focusProjectMethodResultCard(card);
   }, [groupId, orderedChecks]);
   useLayoutEffect(() => {
     if (activeIndex < 0 && activeOrdinal === pointCutoutOrdinal && pointCutoutOrdinal !== null
