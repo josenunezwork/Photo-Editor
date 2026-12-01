@@ -29,10 +29,11 @@ const falseAccepts = [
 ] as const;
 
 function assertDevelopmentPath(path: string): void {
-  if (/holdout|heldout|qualification/i.test(path)) throw new Error('Use development receipts only.');
+  if (/(?:hold|held)[-_]?out|qualification/i.test(path)) throw new Error('Use development receipts only.');
 }
 
 async function developmentFile(root: string, relativePath: string): Promise<string> {
+  assertDevelopmentPath(relativePath);
   const path = resolve(root, relativePath);
   assertDevelopmentPath(path);
   const actual = await realpath(path);
@@ -42,6 +43,7 @@ async function developmentFile(root: string, relativePath: string): Promise<stri
 }
 
 async function developmentRoot(directory: string) {
+  assertDevelopmentPath(directory);
   assertDevelopmentPath(resolve(directory));
   const root = await realpath(directory);
   assertDevelopmentPath(root);
@@ -82,6 +84,11 @@ async function replay(id: string, native: boolean) {
   expect(result.fastFailed).toBe(false);
   return failed;
 }
+
+it('rejects a forbidden component before normalizing a replay path', async () => {
+  await expect(developmentFile('/tmp', 'holdout/../development.png')).rejects.toThrow('Use development receipts only.');
+  await expect(developmentRoot('/tmp/held-out/..')).rejects.toThrow('Use development receipts only.');
+});
 
 describe.skipIf(!archive)('saved development sweep background review', () => {
   it.each(falseAccepts)('finds $check in $id preview and native output', async ({ id, check }) => {

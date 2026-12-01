@@ -112,7 +112,7 @@ describe('runLayerProgramFlow', () => {
     const onDraftArrived = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>(
       async arrival => {
         expect(review).not.toHaveBeenCalled();
-        expect(arrival.verdict.doubts).toEqual([note]);
+        expect(arrival.verdict?.doubts).toEqual([note]);
         expect(arrival.measuredChecksPassed).toBe(true);
         expect(arrival.execution.raster.data).toEqual(rendered.raster.data);
       },
