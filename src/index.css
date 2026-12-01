@@ -302,6 +302,19 @@
 	  }
 
 	  /*
+	   * The canvas takes keyboard focus from "Skip to canvas" and from Esc in Ask's empty box. Its own outline sits under
+	   * the WebGL canvas and overlays, so the ring is a non-interactive layer above them.
+	   */
+	  #canvas-workspace:focus-visible::after {
+	    position: absolute;
+	    z-index: 40;
+	    inset: 0;
+	    pointer-events: none;
+	    box-shadow: inset 0 0 0 2px var(--accent-hover);
+	    content: '';
+	  }
+
+	  /*
 	   * Danger variant: a blue accent ring on a saturated-red destructive fill
 	   * reads as a color clash and is low-contrast. Use a bright inset ring
 	   * (legible on red) plus a danger-tinted outer halo so the destructive
