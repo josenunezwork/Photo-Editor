@@ -14,6 +14,10 @@ export function projectMethodReviewItemState(item: AutomationJobItem, keep = ite
       : item.status === 'running' ? 'running' : item.status === 'uncertain' ? 'uncertain' : 'pending';
 }
 
+export function projectMethodReviewItemUnfinished(state: string): boolean {
+  return state === 'pending' || state === 'running';
+}
+
 export function projectMethodReviewStopped(job: AutomationJobRecord, done: number, total: number): boolean {
   return !projectMethodReviewIsLive(job) && job.status !== 'succeeded' && (job.status !== 'cancelled' || done < total);
 }
