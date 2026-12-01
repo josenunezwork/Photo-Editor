@@ -188,7 +188,8 @@ export function GeneralImageLayerProgramPanel({
                       <span>{COPY.doubtLocationCue(index + 1)}</span>
                     </button>
                   ) : null}
-                  {hasDraft && onRepairDoubt && (verdict?.state === 'look' || verdict?.state === 'partial') ? (
+                  {doubt.groundedMarkTargetId === undefined && hasDraft && onRepairDoubt
+                    && (verdict?.state === 'look' || verdict?.state === 'partial') ? (
                     <button
                       type="button"
                       data-general-image-doubt-repair-button="true"

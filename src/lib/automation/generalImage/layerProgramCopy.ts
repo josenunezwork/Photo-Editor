@@ -42,6 +42,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
   markRemovalRepairRegressed: 'The repair left more of the removed mark visible than the current draft.',
+  groundedMarkUnedited: 'A requested mark is unchanged.',
   backgroundAlpha: 'An opaque patch remains where the background should be transparent.',
   backgroundFlatFill: 'A solid rectangle covers part of the transparent background.',
   backgroundResidue: 'Some of the original background is still visible here.',

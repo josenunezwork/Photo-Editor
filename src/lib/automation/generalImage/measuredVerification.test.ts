@@ -517,6 +517,81 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     }
   });
 
+  it('reports the independently grounded mark left untouched by a passing union score', () => {
+    const width = 64;
+    const height = 76;
+    const roi = { x: 0, y: 0, width, height };
+    const large = new Uint8Array(width * height);
+    const small = new Uint8Array(width * height);
+    const clean = solidRaster(width, height, [160, 160, 160]);
+    const before = { ...clean, data: clean.data.slice() };
+    const at = (x: number, y: number) => y * width + x;
+    for (let y = 5; y < 35; y++) {
+      for (let x = 5; x < 37; x++) {
+        if (x > 18 && x < 22 && y > 12 && y < 23) continue;
+        large[at(x, y)] = 255;
+        before.data.fill(90, 4 * at(x, y), 4 * at(x, y) + 3);
+      }
+    }
+    for (let y = 39; y < 44; y++) {
+      for (let x = 14; x < 23; x++) {
+        small[at(x, y)] = 255;
+        before.data.fill(y < 42 ? 157 : 159, 4 * at(x, y), 4 * at(x, y) + 3);
+      }
+      before.data.fill(157, 4 * at(23, y), 4 * at(23, y) + 3);
+      clean.data.fill(157, 4 * at(23, y), 4 * at(23, y) + 3);
+    }
+    const partial = { ...clean, data: clean.data.slice() };
+    small.forEach((value, i) => {
+      if (value) partial.data.set(before.data.subarray(i * 4, i * 4 + 4), i * 4);
+    });
+    const matte = {
+      roi, alpha: large.map((value, i) => Math.max(value, small[i]!)),
+      band: new Uint8Array(large.length), reliable: true,
+    };
+    const groundedMarkTargets = [{ id: 'sticker', roi, alpha: large }, { id: 'small-print', roi, alpha: small }];
+    const score = (after: Raster) => {
+      const input = { kind: 'removal' as const, before, after, matte, groundedMarkTargets };
+      return scoreLayerCandidate(input);
+    };
+    expect(score(partial)).toMatchObject({
+      passedHardChecks: true,
+      targetCoverage: [
+        { id: 'sticker', admittedPixels: 930, changedPixels: 930 },
+        { id: 'small-print', admittedPixels: 45, changedPixels: 0 },
+      ],
+    });
+    expect(score(clean)).toMatchObject({
+      passedHardChecks: true,
+      targetCoverage: [
+        { id: 'sticker', admittedPixels: 930, changedPixels: 930 },
+        { id: 'small-print', admittedPixels: 45, changedPixels: 45 },
+      ],
+    });
+    expect(score(before).passedHardChecks).toBe(false);
+    const legacy = scoreLayerCandidate({ kind: 'removal', before, after: partial, matte });
+    expect(legacy).not.toHaveProperty('targetCoverage');
+    expect(scoreLayerCandidate({ kind: 'removal', before, after: partial, matte, groundedMarkTargets: [groundedMarkTargets[0]!] }))
+      .toEqual(legacy);
+    expect(score(partial).compositeScore).toBe(legacy.compositeScore);
+
+    const clipped = scoreLayerCandidate({
+      kind: 'removal', before, after: partial, matte, groundedMarkTargets,
+      writeLimit: large,
+    });
+    expect(clipped).toEqual(legacy);
+    const duplicate = scoreLayerCandidate({
+      kind: 'removal', before, after: partial, matte,
+      groundedMarkTargets: [...groundedMarkTargets, { id: 'overlapping-detection', roi, alpha: large }],
+    });
+    expect(duplicate).toEqual(legacy);
+    for (const protectedPixel of [at(20, 17), at(23, 40)]) {
+      const unsafe = { ...partial, data: partial.data.slice() };
+      unsafe.data[protectedPixel * 4] = 200;
+      expect(score(unsafe)).toMatchObject({ passedHardChecks: false, outsideMatte: { violatedPixels: 1 } });
+    }
+  });
+
   it('scores layer competition candidates on seam discontinuity, added speckles, recolor fidelity, and composite grounding', () => {
     const before = solidRaster(64, 64, [180, 160, 130]);
     const matte = rectMatte(64, 64, 16, 16, 32, 32);

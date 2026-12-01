@@ -81,6 +81,20 @@ describe('GeneralImageLayerProgramPanel', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('locates a missed mark without offering a whole-layer retry', () => {
+    const doubt: Doubt = {
+      layerId: 'l-badge', groundedMarkTargetId: 'badge-2', primitive: 'edit-effect', about: 'what',
+      box: { left: 7800, top: 8200, right: 9400, bottom: 9600 },
+      from: 'measured', gating: false, note: COPY.groundedMarkUnedited,
+    };
+    const onFocus = vi.fn();
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts: [doubt] }}
+      onFocusDoubtBox={onFocus} onRepairDoubt={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: `${COPY.doubtLocationCue(1)}: ${doubt.note}` }));
+    expect(onFocus).toHaveBeenCalledWith(doubt.box, doubt);
+    expect(screen.queryByRole('button', { name: `${COPY.repairDoubtAction}: ${doubt.note}` })).toBeNull();
+  });
+
   it('renders zero-token steering controls and dispatches ProgramSteerEdit on slider changes', () => {
     const adjustProgram: LayerProgram = {
       ...sampleProgram,

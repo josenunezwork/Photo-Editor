@@ -11,6 +11,7 @@ import { limitChromaticMarkFringe } from './markCollarRepair';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
+  GroundedMarkTarget,
   MatteGrid,
   MatteWriteScope,
   PartAtlas,
@@ -714,6 +715,7 @@ class SceneModelImpl implements SceneModel {
     readonly metadata?: Readonly<Record<string, string | number | boolean>>;
     readonly nativeRoi?: SceneNativeRoiMask | null;
     readonly markCore?: Uint8Array;
+    readonly markTargets?: readonly GroundedMarkTarget[];
     readonly writeScope?: MatteWriteScope;
   }): ScenePart | null {
     const box = maskBoundingBox(options.alpha, this.workingSize.width, this.workingSize.height, 1);
@@ -742,6 +744,7 @@ class SceneModelImpl implements SceneModel {
       surface,
       mask,
       ...(options.markCore ? { markCore: options.markCore } : {}),
+      ...(options.markTargets ? { markTargets: options.markTargets } : {}),
       ...(options.writeScope ? { writeScope: options.writeScope } : {}),
       ...(options.parentName ? { parentName: options.parentName } : {}),
       ...(options.metadata ? { metadata: Object.freeze({ ...options.metadata }) } : {}),
@@ -779,6 +782,32 @@ class SceneModelImpl implements SceneModel {
 
   private groundedCore(part: ScenePart): Uint8Array | undefined {
     return part.markCore ?? (!part.mask.alreadyGrown && part.provenance !== 'derived' ? part.mask.resolveWorkingMask() : undefined);
+  }
+
+  private markTarget(id: PartId, core: Uint8Array): GroundedMarkTarget | null {
+    const { width, height } = this.workingSize;
+    const roi = maskBoundingBox(core, width, height, 128);
+    return roi ? { id, roi, alpha: projectWriteScope(core, this.workingSize, this.workingSize, roi) } : null;
+  }
+
+  private markTargetsForPart(part: ScenePart): readonly GroundedMarkTarget[] {
+    if (part.unreliable) return [];
+    // A glyph cluster stays one target even when its core has several disconnected islands.
+    const core = part.markCore ?? (/^(?:mark|logo|label|text)$/.test(part.kind) ? this.groundedCore(part) : undefined);
+    const own = !part.markTargets && core ? this.markTarget(part.name, core) : null;
+    const targets = part.markTargets ?? (own ? [own] : []);
+    const mask = part.mask.resolveWorkingMask();
+    return targets.map(target => {
+      const { roi } = target;
+      const alpha = limitWriteAlpha(target.alpha, projectWriteScope(mask, this.workingSize, this.workingSize, roi));
+      return { ...target, alpha: part.writeScope ? limitWriteAlpha(alpha, part.writeScope('working', roi)) : alpha };
+    });
+  }
+
+  private groupMarkTargets(parts: readonly ScenePart[]): readonly GroundedMarkTarget[] | undefined {
+    if (parts.length < 2) return undefined;
+    const groups = parts.map(part => this.markTargetsForPart(part));
+    return groups.every(group => group.length > 0) ? groups.flat() : undefined;
   }
 
   private mergeMarkCores(parts: readonly Pick<ScenePart, 'markCore'>[], mask: Uint8Array): Uint8Array | undefined {
@@ -1163,6 +1192,7 @@ class SceneModelImpl implements SceneModel {
           markCore: query.operation === 'invert' ? undefined
             : this.mergeMarkCores((query.operation === 'subtract' ? inputs.slice(0, 1) : inputs)
               .map(input => ({ markCore: this.groundedCore(input) })), derived),
+          markTargets: query.operation === 'union' ? this.groupMarkTargets(inputs) : undefined,
           writeScope: query.operation === 'invert' ? undefined : matteWriteScope(query.operation === 'union' || query.operation === 'intersect'
             ? (query.operation === 'union'
               ? { union: query.sourceParts.map(part => ({ part })) }
@@ -1680,6 +1710,7 @@ class SceneModelImpl implements SceneModel {
         { union: sourceParts.map(part => ({ part })) }, this.toPartAtlas(),
       )),
       markCore: this.mergeMarkCores(selected, alpha),
+      markTargets: this.groupMarkTargets(selected),
     });
     if (!bound) return null;
     // Alternate peers can confirm position without becoming available as edit targets.
@@ -1952,6 +1983,8 @@ class SceneModelImpl implements SceneModel {
             for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
           }
           const registered: ScenePart[] = [];
+          const markTargets = selected.length > 1 && selected.every(entry => !entry.raw.alreadyGrown)
+            ? selected.map((entry, index) => this.markTarget(`${id}:${index}`, entry.alpha)) : [];
           const primary = makePart({
             name: id,
             kind: withinPart ? 'product-subpart' : 'custom',
@@ -1964,6 +1997,7 @@ class SceneModelImpl implements SceneModel {
             markCore: this.mergeMarkCores(
               selected.map(entry => ({ markCore: entry.raw.alreadyGrown ? undefined : entry.alpha })), union,
             ),
+            markTargets: markTargets.length && markTargets.every(target => target !== null) ? markTargets : undefined,
             ...(withinPart ? { parentName: withinPart.name } : {}),
           });
           if (primary) registered.push(primary);
@@ -2163,6 +2197,7 @@ class SceneModelImpl implements SceneModel {
         name: id,
         kind: picked[0]!.part.kind,
         markCore: this.mergeMarkCores(picked.map(entry => ({ markCore: this.groundedCore(entry.part) })), union),
+        markTargets: this.groupMarkTargets(picked.map(entry => entry.part)),
         writeScope: this.combineWriteScopes(writeScope, matteWriteScope(
           { union: picked.map(entry => ({ part: entry.part.name })) }, this.toPartAtlas(),
         )),
@@ -2256,6 +2291,10 @@ class SceneModelImpl implements SceneModel {
         const core = grid === 'native-roi' && part.mask.nativeRoi
           ? nativeMarkMaskInRoi(part.mask.nativeRoi, crop) : projectWriteScope(grounded, workingSize, size, crop);
         return part.writeScope ? limitWriteAlpha(core, part.writeScope(grid, crop)) : core;
+      },
+      getGroundedMarkTargets: (ref: PartRef, includeSingle = false) => {
+        const part = this.resolvePartByRef(ref);
+        return part && (includeSingle || part.markTargets) ? this.markTargetsForPart(part) : [];
       },
       isReliable: (ref: PartRef): boolean => {
         if ('part' in ref && (ref.part === 'whole-photo' || ref.part === 'full-frame')) return true;
