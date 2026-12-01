@@ -1,5 +1,5 @@
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
-import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
@@ -1753,7 +1753,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     };
     const canvas = actions?.generalImage;
     const perspective = input.type === 'submit' && readPerspectiveStraightenRequest(input.text) !== null;
-    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || readLocalFrameRequest(input.text))
+    const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
+    const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
+    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || readLocalFrameRequest(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
       const attempt = new AbortController();
       localFrameAttempt.current = attempt;
@@ -1761,12 +1763,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         && (!expectedSession || sessionRef.current === expectedSession) && (!scopeSettled || scopeSettled());
       void (async () => {
         try {
-          const { prepareLocalPhotoFrame } = await import('@/lib/automation/generalImage/localFrameRunner');
+          const prepare = perspective || localResize ? null : (await import('@/lib/automation/generalImage/localFrameRunner')).prepareLocalPhotoFrame;
           if (!current()) return;
           const capture = await canvas.capture(attempt.signal, { selection: 'ignore', providerTarget: null });
           if (!current()) return;
           if (capture && !capture.canonicalRegionKey && !capture.selectionMask && !resolveActiveAskArea(upscaleSource).hasArea
-            && (perspective || prepareLocalPhotoFrame(input.text, capture.asset, upscaleSource))) {
+            && (perspective || localResize || prepare?.(input.text, capture.asset, upscaleSource))) {
             retireInitialRequest();
             setInstantUnserved(null);
             setFailure(null);
