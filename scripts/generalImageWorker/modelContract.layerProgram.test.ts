@@ -140,7 +140,7 @@ describe('modelContract LayerProgram integration', () => {
     expect(first.stableMetadata).toContain('"allowedLayerIds":["first"]');
     const text = first.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : []);
     expect(text[1]).toBe(first.stableMetadata);
-    expect(text[2]).toContain('Copy findings[].layerId verbatim from allowedLayerIds');
+    expect(text[2]).toContain('Copy findings[].l verbatim from allowedLayerIds');
     expect(text[2]).toContain('Review first.');
     expect(second.promptBlocks[1]).not.toEqual(first.promptBlocks[1]);
   });

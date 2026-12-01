@@ -692,23 +692,24 @@ describe('defect-only critic output and on-device repair hits', () => {
     const payload = buildReviewPromptPayload({ before: photo, after: photo, maxEdge: 24 }, [], []);
     expect(payload.instructions).toContain('Omit passed checks');
     const box = { left: 200, top: 100, right: 1500, bottom: 1400 };
-    const seam = { layerId: 'patch', primitive: 'seam', about: 'where', result: 'fail', box, note: 'Hard edge.' };
-    const prior = { ...seam, preExisting: false, matchesControl: false };
+    const prior = { layerId: 'patch', primitive: 'seam', about: 'where', result: 'fail', box, note: 'Hard edge.',
+      preExisting: false, matchesControl: false };
+    const seam = { l: 'patch', d: 'swf', b: [box.left, box.top, box.right, box.bottom], n: prior.note };
     const passed = { ...prior, box: null, result: 'pass', note: 'The check passed.' };
     const cases = Array.from({ length: 52 }, (_, index) => {
-      const defects = index % 4 === 0 ? [] : [{ ...seam, result: index % 4 === 1 ? 'unclear' : 'fail' }];
+      const defects = index % 4 === 0 ? [] : [{ ...seam, d: index % 4 === 1 ? 'swu' : 'swf' }];
       const full = [
         ...['protected-detail', 'surface', 'composition', 'intent', 'edit-effect'].map(primitive => ({ ...passed, primitive })),
-        ...defects.map(row => ({ ...prior, result: row.result })),
+        ...defects.map(row => ({ ...prior, result: row.d === 'swu' ? 'unclear' : 'fail' })),
       ];
       return { legacy: full, defects };
     });
     let before = 0;
     let after = 0;
     for (const { legacy, defects } of cases) {
-      const envelope = { kind: 'layer-program-review', summary: 'Edge review.' };
+      const envelope = { kind: 'layer-program-review' };
       const compact = { ...envelope, findings: defects };
-      const expanded = { ...envelope, findings: legacy };
+      const expanded = { ...envelope, findings: legacy, summary: 'Edge review.' };
       before += JSON.stringify(expanded).length;
       after += JSON.stringify(compact).length;
       const worker = parseGeneralImageLayerProgramReply(compact);
@@ -718,8 +719,9 @@ describe('defect-only critic output and on-device repair hits', () => {
     }
     expect(after).toBeLessThanOrEqual(before / 2);
     const rejected = [
-      { ...seam, result: 'pass' }, { ...seam, box: { ...box, top: box.bottom } },
+      { ...seam, d: 'swp' }, { ...seam, b: [10, 10, 5, 20] },
       { ...seam, detectorHits: [seam] }, { ...seam, preExisting: true },
+      { ...seam, b: [1, 2, 3, 4, 5] },
     ];
     for (const row of rejected) expect(parseReviewModelResponse({ findings: [row] }, ['patch'])).toBeNull();
     expect(parseReviewModelResponse({ findings: [seam] }, ['unknown'])).toBeNull();

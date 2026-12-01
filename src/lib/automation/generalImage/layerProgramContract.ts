@@ -379,7 +379,7 @@ export type GeneralImageLayerProgramReviewReply = Readonly<{
   findings: readonly ReviewModelFinding[];
   resolutions?: readonly FindingResolution[];
   groundingPicks?: readonly ReviewGroundingPick[];
-  summary: string;
+  summary?: string;
 }>;
 
 export type GeneralImageLayerProgramReply =
@@ -1383,8 +1383,8 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
       return Object.freeze({ kind: 'layer-program-point' as const, queryId: v.queryId, selectedPick, near, summary: v.summary });
     }
     case 'layer-program-review': {
-      const v = readExactDataRecord(value, { required: ['kind', 'findings', 'summary'], optional: ['groundingPicks', 'resolutions'] });
-      if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const v = readExactDataRecord(value, { required: ['kind', 'findings'], optional: ['groundingPicks', 'resolutions', 'summary'] });
+      if (!v || (v.summary !== undefined && !nonEmptyText(v.summary, LIMIT.maxSummaryChars))) return null;
       const findings = parseReviewModelResponse({ findings: v.findings });
       if (!findings) return null;
       let resolutions: FindingResolution[] | undefined;
@@ -1419,7 +1419,7 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
         findings,
         ...(groundingPicks ? { groundingPicks } : {}),
         ...(resolutions ? { resolutions } : {}),
-        summary: v.summary,
+        ...(typeof v.summary === 'string' ? { summary: v.summary } : {}),
       });
     }
     case 'layer-program-rank': {
@@ -2378,9 +2378,8 @@ export function generalImageLayerProgramSchema(
     const reviewProps: Record<string, unknown> = {
       kind: { type: 'string', enum: ['layer-program-review'] },
       findings: reviewDefectArraySchema(compactPrompt ? [] : allowedIds, Boolean(delta)),
-      summary: { type: 'string' },
     };
-    const requiredReviewFields = ['kind', 'findings', 'summary'];
+    const requiredReviewFields = ['kind', 'findings'];
     if (delta) {
       reviewProps.resolutions = {
         type: 'array', minItems: delta.openFindings.length, maxItems: delta.openFindings.length,

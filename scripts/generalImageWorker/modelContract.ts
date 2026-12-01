@@ -1,3 +1,4 @@
+import { DEFECT_ONLY_REVIEW_INSTRUCTIONS } from '@/lib/automation/generalImage/reviewContract';
 import { generalImageSkillCards } from '@/lib/automation/generalImage/operationSkillCards';
 import {
   generalImageLayerProgramReplyAllowed,
@@ -83,8 +84,6 @@ function imageVariantsPlanning(request: GeneralImageModelRequest) {
 
 /** Planners under-used admitted generative edits; image calls are cheap relative to the planner and critic, which this steer reflects. */
 const IMAGE_EDIT_PREFERENCE_GUIDANCE = ' When a named helper does exactly what the goal asks (a contact shadow, a recolour, product framing), call that helper first: it changes nothing else and is reviewed once. Use image-edit for content that does not exist yet (a scene, a removal over textured or complex surfaces, an extension) or for a localized defect a helper left. An admitted image-edit is a strong, inexpensive tool here: image calls are cheap relative to planner and critic turns. Write one complete prompt that states the requested result and what must stay unchanged, and use the task mask or a targetRegionId to bound it. Image allowance left unused at the deadline is wasted: when a localized defect survived an earlier Python experiment in this task (edge remnants, pale strips, unrecolored patches, seams, shading or blending), make the next experiment an image-edit bounded to that box with the task mask or a targetRegionId instead of another Python pass.';
-import { DEFECT_ONLY_REVIEW_INSTRUCTIONS } from '@/lib/automation/generalImage/reviewContract';
-
 const PLANNER_ROLE = 'You are a planner for a bounded image-editing task. Return the required JSON envelope only. When local code draws replacement content after an image-service failure, say plainly in the result summary that it is a local procedural fallback. Never present drawn shapes or synthetic texture as a photographic object. Each step is a new bounded task whose current source already includes every kept step. Every candidate is independently reviewed and the task loops on review findings until a candidate is accepted or the deadline, so make each candidate a focused step on the open findings that keeps progress already reviewed. Write existing result summaries, including the summary returned by a generated program, as one short person-facing sentence about what changed, in the past tense and second person where natural. Never call the image a candidate in that sentence. Retain partial outcomes and uncertainty; never claim a planned change already happened or imply that the person has kept it. Keep evidence and attempt bookkeeping in their existing fields.';
 /** One defect-to-tool table replaces the conflicting preference ladders; image-edit rows appear only while an image-edit is admitted now. */
 function defectRouting(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): string {
@@ -2124,7 +2123,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const instructions = lp.mode === 'review' && lp.review
       ? lp.review.candidateLabels
         ? `${lp.review.instructions}\nReturn a layer-program-rank proposal with that decision.`
-        : `${compactLayerProgramPrompt ? 'Copy findings[].layerId verbatim from allowedLayerIds in the request JSON. ' : ''}${lp.review.instructions}${lp.review.deltaReview ? `\n${DEFECT_ONLY_REVIEW_INSTRUCTIONS}` : ''}${reviewGroundingHint}`
+        : `${compactLayerProgramPrompt ? 'Copy findings[].l verbatim from allowedLayerIds in the request JSON. ' : ''}${lp.review.instructions}${lp.review.instructions.includes(DEFECT_ONLY_REVIEW_INSTRUCTIONS) ? '' : `\n${DEFECT_ONLY_REVIEW_INSTRUCTIONS}`}${reviewGroundingHint}`
       : lp.mode === 'point'
         ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) to seed segmentation and bound writes. Never invent a pick outside the list.`
         : lp.mode === 'repair'
