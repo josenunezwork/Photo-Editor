@@ -19,6 +19,53 @@ describe('General Image worker scheduling', () => {
     releaseThird();
   });
 
+  it('holds exclusive task work until all competing sources drain and preserves queue order', async () => {
+    const scheduler = new GeneralImageServiceScheduler({ layerSourceConcurrency: 2 });
+    const { signal } = new AbortController();
+    const first = await scheduler.acquireTask('task', signal, 'layer-source');
+    const second = await scheduler.acquireTask('task', signal, 'layer-source');
+    const exclusiveEntered = vi.fn();
+    const exclusive = scheduler.acquireTask('task', signal).then(release => {
+      exclusiveEntered();
+      return release;
+    });
+    const sourceEntered = vi.fn();
+    const source = scheduler.acquireTask('task', signal, 'layer-source').then(release => {
+      sourceEntered();
+      return release;
+    });
+
+    first();
+    const independent = await scheduler.acquireTask('independent', signal);
+    independent();
+    expect(scheduler.isTaskIdle('task')).toBe(false);
+    expect(exclusiveEntered).not.toHaveBeenCalled();
+    expect(sourceEntered).not.toHaveBeenCalled();
+
+    second();
+    const releaseExclusive = await exclusive;
+    expect(sourceEntered).not.toHaveBeenCalled();
+    releaseExclusive();
+    (await source)();
+    expect(scheduler.isTaskIdle('task')).toBe(true);
+  });
+
+  it('admits a queued layer source when its preceding exclusive waiter aborts', async () => {
+    const scheduler = new GeneralImageServiceScheduler({ layerSourceConcurrency: 2 });
+    const { signal } = new AbortController();
+    const first = await scheduler.acquireTask('task', signal, 'layer-source');
+    const controller = new AbortController();
+    const exclusive = scheduler.acquireTask('task', controller.signal);
+    const source = scheduler.acquireTask('task', signal, 'layer-source');
+
+    controller.abort();
+    await expect(exclusive).rejects.toMatchObject({ name: 'AbortError' });
+    (await source)();
+    expect(scheduler.isTaskIdle('task')).toBe(false);
+    first();
+    expect(scheduler.isTaskIdle('task')).toBe(true);
+  });
+
   it('releases an aborted pool waiter without occupying a model slot', async () => {
     const scheduler = new GeneralImageServiceScheduler();
     scheduler.setModelLimit(1);
