@@ -46,6 +46,52 @@ it('packs source, previous draft and repair once each at 1:1', async () => {
 });
 
 describe('generalImageTaskController LayerProgram integration', () => {
+  it('binds the single captured reference to an offline tone plan and stages editable Keep', async () => {
+    const size = { width: 240, height: 240 };
+    const asset = (role: 'source' | 'reference', paper: readonly [number, number, number]): GeneralImageAsset => {
+      const data = new Uint8Array(size.width * size.height * 4);
+      for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+        const paint = x >= 56 && x < 176 && y >= 54 && y < 182;
+        data.set(paint ? [40, 58, 83, 255] : [...paper, 255], (y * size.width + x) * 4);
+      }
+      return { id: role, name: role, role, ...encodeGeneralImagePixels(size.width, size.height, data)! };
+    };
+    const source = asset('source', [213, 215, 221]);
+    const reference = asset('reference', [238, 236, 234]);
+    const goal = 'Match the lighting and studio backdrop to this reference.';
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, request.role === 'critic'
+      ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
+      : {
+          kind: 'layer-program-plan', queries: [], intent: [{ id: 'tone', layerId: 'match', say: goal }],
+          pre: [{ id: 'match', kind: 'patch', where: { part: 'whole-photo' },
+            source: { op: 'match-reference-look', params: {} }, detail: 'none' }],
+          post: [], reframe: null, summary: goal,
+        }));
+    const imageEdit = vi.fn();
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published' }));
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
+      experiment: vi.fn(), imageEdit, cancel: vi.fn(async () => {}),
+    }, { capture: vi.fn(), publish });
+    onTestFinished(() => controller.dispose());
+    await controller.start({
+      goal, assets: [source, reference], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null,
+      sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    const request = propose.mock.calls[0]?.[0];
+    expect(request?.layerProgram?.scene.toneReference).toBe(true);
+    expect(request?.previews).toEqual([]);
+    expect(parseGeneralImageModelRequest(request)).not.toBeNull();
+    expect(imageEdit).not.toHaveBeenCalled();
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.candidates, snapshot.summary).toHaveLength(1);
+    expect(snapshot.candidates[0]?.pixels.rgbaBase64).not.toBe(source.rgbaBase64);
+    expect(publish).not.toHaveBeenCalled();
+    await controller.keep();
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish.mock.calls[0]?.[0].frameKeep).toBeDefined();
+  });
+
   it.each([false, true])('sends review evidence matched to the edit footprint (whole photo=%s)', async wholePhoto => {
     const edge = wholePhoto ? 1024 : 64;
     const source = makeSourceAsset(edge, edge);

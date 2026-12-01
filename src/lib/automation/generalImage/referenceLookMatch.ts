@@ -1,0 +1,136 @@
+import { defaultCurveMap } from '@/engine/ops/registry';
+import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { labelComponents } from '@/lib/marketplace/morphology';
+import { chooseMarketplaceCutout, estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { luma, meanOne, type ToneAnchor, type ToneRgb } from '@/lib/marketplace/toneAnchorEvidence';
+import { extractToneAnchors, planAnchorToneMatch, type ToneAnchorEvidence } from '@/lib/marketplace/toneAnchors';
+import { buildToneChannelLuts, planBackdropToneCorrection } from '@/lib/marketplace/toneMatch';
+import type { CurveControlPoint } from '@/model/AdjustmentNode';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import type { AdjustmentNodeValue, Raster } from './layerProgramTypes';
+import { localMethodWorkingSource } from './methodLocalSubject';
+
+const CHANNELS = ['red', 'green', 'blue'] as const;
+const CODES = Array.from({ length: 33 }, (_, i) => Math.round(i * 255 / 32));
+const identity = [1, 1, 1] as const;
+const rgb = (channel: (index: 0 | 1 | 2) => number): ToneRgb => [channel(0), channel(1), channel(2)];
+
+interface ReferenceLookMeasurement {
+  readonly grid: Raster;
+  readonly evidence: ToneAnchorEvidence;
+  readonly subject: Uint8Array;
+  readonly backdrop: Uint8Array | null;
+  readonly backdropRgb: ToneRgb | null;
+}
+
+export interface ReferenceLookAdjustment {
+  readonly name: string;
+  readonly node: AdjustmentNodeValue;
+  readonly mask: Uint8Array;
+  readonly size: Pick<Raster, 'width' | 'height'>;
+}
+
+function anchorRgb(anchor: ToneAnchor): ToneRgb {
+  return rgb(c => anchor.neutralRgb[c] * anchor.luminance / luma(anchor.neutralRgb));
+}
+
+function distance(source: ToneRgb, reference: ToneRgb): number {
+  return deltaE2000Lab(srgb8ToLab(...rgb(c => encodeLinear(source[c]))), srgb8ToLab(...rgb(c => encodeLinear(reference[c]))));
+}
+
+function backdropMask(grid: Raster, subject: Uint8Array, clean: Uint8Array): Uint8Array {
+  const { components, labels } = labelComponents(clean, grid.width, grid.height, 4);
+  const exterior = new Set(components.filter(part => part.touchesFrame).map(part => part.id));
+  return subject.map((coverage, i) => !coverage && exterior.has(labels[i]!) && grid.data[i * 4 + 3] === 255 ? 255 : 0);
+}
+
+export function measureReferenceLook(source: Raster): ReferenceLookMeasurement | null {
+  const grid = localMethodWorkingSource({ width: source.width, height: source.height, rgba: source.data }, 600);
+  const hasAlpha = grid.data.some((value, index) => index % 4 === 3 && value < 255);
+  const cutout = hasAlpha ? null : chooseMarketplaceCutout(grid, null);
+  const subject = hasAlpha ? Uint8Array.from({ length: grid.width * grid.height }, (_, i) => grid.data[i * 4 + 3]!) : cutout?.alpha;
+  if (!subject) return null;
+  const sweep = hasAlpha ? null : cutout?.sweep ?? estimateStudioSweepField(grid);
+  const border = sweep ? null : cutoutBorderStatistics(grid);
+  const clean = sweep?.cleanSweep ?? (border && Uint8Array.from(subject, (coverage, i) => Number(!coverage
+    && border.mean.every((level, channel) => Math.abs(level - grid.data[i * 4 + channel]!) <= 12))));
+  const backdrop = clean && backdropMask(grid, subject, clean);
+  let clipped = false;
+  const evidence = extractToneAnchors({
+    width: grid.width, height: grid.height, rgba: grid.data, subjectAlpha: subject,
+    ...(backdrop ? { backdrop: { uniformFraction: 1, cleanSweep: backdrop } } : {}),
+  }, diagnostic => { clipped = diagnostic.clippedSweep; });
+  if (evidence.frameKind !== 'product') return null;
+  const anchor = evidence.anchors.find(item => item.kind === 'backdrop');
+  return { grid, evidence, subject, backdrop, backdropRgb: anchor ? anchorRgb(anchor) : clipped ? identity : null };
+}
+
+function curves(map: (channel: 0 | 1 | 2, code: number) => number, anchor: ToneRgb): AdjustmentNodeValue {
+  const curves = defaultCurveMap();
+  for (const [index, channel] of CHANNELS.entries()) {
+    const c = index as 0 | 1 | 2;
+    const codes = [...new Set([...CODES, encodeLinear(anchor[c])])].sort((a, b) => a - b);
+    curves[channel] = codes.map((code): CurveControlPoint => ({ x: code / 255, y: map(c, code) / 255 }));
+  }
+  return { type: 'curves', params: { space: 'perceptual', curves } };
+}
+
+function subjectMask(sample: ReferenceLookMeasurement): Uint8Array {
+  const { grid, subject, evidence } = sample;
+  const mask = subject.slice();
+  for (const [left, top, right, bottom] of evidence.excludedRegions ?? []) {
+    for (let y = Math.floor(top * grid.height); y < Math.ceil(bottom * grid.height); y++) {
+      mask.fill(0, y * grid.width + Math.floor(left * grid.width), y * grid.width + Math.ceil(right * grid.width));
+    }
+  }
+  return mask;
+}
+
+function subjectTone(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement): ReferenceLookAdjustment | null {
+  const common = source.evidence.anchors.filter(anchor => reference.evidence.anchors.some(peer => peer.kind === anchor.kind));
+  const hardware = common.find(anchor => anchor.kind === 'compact-hardware' || anchor.kind === 'hardware');
+  const basis = hardware ?? common.find(anchor => anchor.kind === 'backdrop') ?? common.find(anchor => anchor.kind === 'glint');
+  if (!basis) return null;
+  const target = reference.evidence.anchors.find(anchor => anchor.kind === basis.kind)!;
+  const first = { ...source.evidence, anchors: [basis], id: 'source', productGroup: null };
+  const second = { ...reference.evidence, anchors: [target], id: 'reference', productGroup: null };
+  const correction = planAnchorToneMatch([first, second], second.id).adjustments.get(first.id)!;
+  if (correction.identity) return null;
+  const luts = buildToneChannelLuts(correction);
+  const anchor = anchorRgb(basis);
+  const toCode = (channel: 0 | 1 | 2, code: number) => luts[channel][code]!;
+  const after = rgb(c => SRGB8_TO_LINEAR[toCode(c, encodeLinear(anchor[c]))]!);
+  const targetRgb = anchorRgb(target);
+  // Specular highlights can vote for colour only because their brightness varies with the view.
+  const comparable = basis.canExp && target.canExp && correction.expSources.length > 0;
+  const perceptualPoint = (point: ToneRgb) => {
+    const neutral = meanOne(point);
+    return comparable ? point : rgb(c => neutral[c] * 0.45);
+  };
+  const error = (point: ToneRgb) => distance(perceptualPoint(point), perceptualPoint(targetRgb));
+  if (error(after) >= error(anchor)) return null;
+  return { name: COPY.referenceProductTone, node: curves(toCode, anchor), mask: subjectMask(source), size: source.grid };
+}
+
+function backdropTone(source: ReferenceLookMeasurement, reference: ReferenceLookMeasurement): ReferenceLookAdjustment | null {
+  const { backdrop, backdropRgb: from } = source;
+  const to = reference.backdropRgb;
+  if (!backdrop || !from || !to) return null;
+  const correction = planBackdropToneCorrection(from, {
+    targetLuminance: luma(to), targetNeutralPoint: meanOne(to), referenceCount: 1,
+  }, { matchWhiteBalance: from !== identity });
+  if (!correction || correction.identity) return null;
+  const gain = rgb(c => correction.wbGains[c] * 2 ** correction.exposureEv);
+  const toCode = (channel: 0 | 1 | 2, code: number) => encodeLinear(SRGB8_TO_LINEAR[code]! * gain[channel]);
+  const after = rgb(c => SRGB8_TO_LINEAR[toCode(c, encodeLinear(from[c]))]!);
+  if (distance(after, to) >= distance(from, to)) return null;
+  return { name: COPY.referenceBackdropTone, node: curves(toCode, from), mask: backdrop, size: source.grid };
+}
+
+export function planReferenceLookMatch(source: Raster, reference: Raster): readonly ReferenceLookAdjustment[] {
+  const from = measureReferenceLook(source), to = measureReferenceLook(reference);
+  if (!from || !to) return [];
+  return [subjectTone(from, to), backdropTone(from, to)].filter(tone => tone !== null);
+}

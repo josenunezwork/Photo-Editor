@@ -384,6 +384,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       return;
     }
     const reference = captured.assets.find(asset => asset.role === 'reference');
+    const toneReference = reference && captured.assets.filter(asset => asset.role === 'reference').length === 1 ? reference : null;
+    const readToneReference = toneReference ? () => {
+      const data = decodeGeneralImagePixels(toneReference);
+      return data ? { width: toneReference.width, height: toneReference.height, data } : null;
+    } : undefined;
     const userMask = maskAsset(captured.assets);
     const signal = ports.lifecycle.abort!.signal;
     const revision = ports.view().intentRevision;
@@ -773,6 +778,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     }
 
     const activeSession = session;
+    if (Boolean(activeSession.scene.toneReference) !== Boolean(toneReference)) {
+      const { toneReference: _previousReference, ...scene } = activeSession.scene;
+      activeSession.scene = Object.freeze(toneReference ? { ...scene, toneReference: true as const } : scene);
+    }
     const retainedReframe = (reframe: NonNullable<LayerProgram['reframe']>) =>
       reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
@@ -1555,6 +1564,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         workingSource: workingRaster,
         resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
         runSource: runSourceFn,
+        readToneReference,
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
@@ -1808,6 +1818,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         signal,
         resolveMatte: resolveMatteFn,
         runSource: runSourceFn,
+        readToneReference,
         groundQuery: groundQueryFn,
         review: reviewFn,
         deriveChecks: options.layerProgramHooks?.deriveChecks,

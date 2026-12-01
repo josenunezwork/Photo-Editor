@@ -1,0 +1,111 @@
+import { describe, expect, it, vi } from 'vitest';
+import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
+import { isCurveMap } from '@/engine/ops/registry';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import type { LayerProgram, PartAtlas, Raster, Rgb } from './layerProgramTypes';
+import { resolveMatte } from './matteExpr';
+import { measureReferenceLook, planReferenceLookMatch } from './referenceLookMatch';
+
+function photo(backdrop: Rgb, paint: Rgb, metal: Rgb, width = 300, height = 300): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const sx = x * 300 / width, sy = y * 300 / height;
+    const subject = sx >= 59 && sx < 241 && sy >= 59 && sy < 241;
+    const hardware = sx >= 121 && sx < 151 && sy >= 105 && sy < 143;
+    const highlight = sx < 130 || sx >= 141;
+    const rgb = hardware ? highlight ? metal : [48, 48, 48]
+      : subject ? paint : backdrop;
+    data.set([...rgb, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+}
+
+const source = photo([205, 209, 214], [36, 57, 91], [161, 171, 178]);
+const reference = photo([242, 241, 239], [172, 124, 86], [191, 188, 186]);
+const pixel = (photo: Raster, x: number, y: number) =>
+  Array.from(photo.data.subarray((y * photo.width + x) * 4, (y * photo.width + x) * 4 + 4)) as [number, number, number, number];
+const error = (a: Raster, b: Raster, x: number, y: number) => {
+  const [r, g, blue] = pixel(a, x, y), [br, bg, bb] = pixel(b, x, y);
+  return deltaE2000Lab(srgb8ToLab(r, g, blue), srgb8ToLab(br, bg, bb));
+};
+
+describe('reference look match', () => {
+  it('renders the planner source as two editable curves, protects a same-colour neighbour and retains native scope', async () => {
+    const native = photo([205, 209, 214], [36, 57, 91], [161, 171, 178], 603, 599);
+    const nativeProtected = [81, 83] as const;
+    const atlas: PartAtlas = {
+      workingSize: source, nativeSize: native, isReliable: () => true,
+      listPicks: () => [], listParts: () => ['whole-photo', 'keep'],
+      getMask: (ref, grid, roi) => {
+        const size = grid === 'working' ? source : native;
+        const box = roi ?? { x: 0, y: 0, ...size };
+        const mask = new Uint8Array(box.width * box.height);
+        if ('part' in ref && ref.part === 'whole-photo') return mask.fill(255);
+        for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) {
+          const sx = x + box.x, sy = y + box.y;
+          if ((sx >= 57 * size.width / 300 && sx < 73 * size.width / 300
+            && sy >= 80 * size.height / 300 && sy < 97 * size.height / 300)
+            || (grid === 'native-roi' && sx === nativeProtected[0] && sy === nativeProtected[1])) {
+            mask[y * box.width + x] = 255;
+          }
+        }
+        return mask;
+      },
+    };
+    const program: LayerProgram = {
+      programId: 'match', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [], post: [], reframe: null,
+      intent: [{ id: 'tone', layerId: 'match', say: 'Match the studio lighting.' }],
+      pre: [{ id: 'match', kind: 'patch', where: { part: 'whole-photo' }, protect: { part: 'keep' },
+        source: { op: 'match-reference-look', params: {} }, detail: 'none' }],
+    };
+    const permission = Uint8Array.from({ length: source.width * source.height }, (_, i) => i % source.width < 270 ? 255 : 0);
+    const readToneReference = vi.fn(() => reference);
+    const runSource = vi.fn(() => { throw new Error('Reference tone must not ask a worker for pixels.'); });
+    const cache = createLayerRenderCache();
+    const execute = (read = readToneReference) => executeLayerProgram({
+      program, atlas, cache, workingSource: source, target: 'preview', resolveMatte, runSource, readToneReference: read,
+      userPermissionMask: { size: source, alpha: permission },
+    });
+    const preview = await execute();
+    expect(readToneReference).toHaveBeenCalledTimes(1);
+    expect(runSource).not.toHaveBeenCalled();
+    expect(preview.retainedPatches).toHaveLength(0);
+    expect(preview.retainedAdjustments).toHaveLength(2);
+    expect(preview.retainedAdjustments.every(item => isCurveMap(item.node.params.curves))).toBe(true);
+    expect(error(preview.raster, reference, 20, 20)).toBeLessThan(error(source, reference, 20, 20));
+    expect(error(preview.raster, reference, 126, 115)).toBeLessThan(error(source, reference, 126, 115));
+    const [r, g, b] = pixel(preview.raster, 128, 175);
+    expect(r).toBeLessThan(g);
+    expect(g).toBeLessThan(b);
+
+    const retained = buildLayerProgramOperationRaster(preview);
+    const keep = renderLayerProgramPublication(native, retained.programSteps!);
+    expect(keep.base).toBe(native);
+    expect(keep.layers.map(layer => layer.kind)).toEqual(['adjust', 'adjust']);
+    expect([keep.after.width, keep.after.height]).toEqual([603, 599]);
+    expect(pixel(keep.after, ...nativeProtected)).toEqual(pixel(native, ...nativeProtected));
+    expect(pixel(keep.after, nativeProtected[0] - 3, nativeProtected[1])).not.toEqual(pixel(native, nativeProtected[0] - 3, nativeProtected[1]));
+    for (const [before, after] of [[source, preview.raster], [native, keep.after]] as const) {
+      const extraWrites = before.data.reduce((count, byte, index) => {
+        const x = (index >> 2) % before.width * 300 / before.width;
+        const y = Math.floor((index >> 2) / before.width) * 300 / before.height;
+        const protectedPixel = x >= 58 && x <= 72 && y >= 81 && y <= 96;
+        const outsideSelection = x >= 270;
+        return count + Number((index % 4 === 3 || protectedPixel || outsideSelection) && byte !== after.data[index]);
+      }, 0);
+      expect(extraWrites).toBe(0);
+    }
+    const other = await execute(vi.fn(() => photo([180, 182, 184], [172, 124, 86], [191, 188, 186])));
+    expect(other.outputDigest).not.toBe(preview.outputDigest);
+  });
+
+  it('keeps an already matching photo and ignores a neutral-looking paint swatch without comparable evidence', () => {
+    expect(planReferenceLookMatch(source, source)).toEqual([]);
+    const clipped = photo([255, 255, 255], [36, 57, 91], [161, 171, 178]);
+    const empty = photo([255, 255, 255], [36, 57, 91], [161, 171, 178]);
+    empty.data.fill(255);
+    expect(measureReferenceLook(empty)).toBeNull();
+    expect(planReferenceLookMatch(clipped, empty)).toEqual([]);
+  });
+});

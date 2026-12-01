@@ -71,15 +71,20 @@ export function buildLayerProgramOperationRaster(
       ...(patch.nativeProtection ? { nativeProtection: patch.nativeProtection } : {}),
     }),
   })]));
-  const adjusted = new Map(execution.retainedAdjustments.map(adj => [adj.layerId, Object.freeze({
-    id: adj.layerId,
-    name: adj.name,
-    node: adj.node,
-    roi: adj.roi,
-    mask: adj.mask.slice(),
-    maskSize: Object.freeze({ ...adj.maskSize }),
-    ...(adj.nativeWriteLimit ? { nativeWriteLimit: adj.nativeWriteLimit } : {}),
-  })]));
+  const adjusted = new Map<string, GeneralImageRetainedMaskedAdjustment[]>();
+  for (const adj of execution.retainedAdjustments) {
+    const group = adjusted.get(adj.layerId) ?? [];
+    group.push(Object.freeze({
+      id: adj.id ?? adj.layerId,
+      name: adj.name,
+      node: adj.node,
+      roi: adj.roi,
+      mask: adj.mask.slice(),
+      maskSize: Object.freeze({ ...adj.maskSize }),
+      ...(adj.nativeWriteLimit ? { nativeWriteLimit: adj.nativeWriteLimit } : {}),
+    }));
+    adjusted.set(adj.layerId, group);
+  }
 
   const programSteps: GeneralImageRetainedLayerStep[] = [];
   const adjustments: GeneralImageRetainedMaskedAdjustment[] = [];
@@ -90,18 +95,19 @@ export function buildLayerProgramOperationRaster(
     const traces = execution.traces.filter(trace => trace.section === section);
     const layerIds = traces.length > 0
       ? traces.map(trace => trace.layerId)
-      : [...execution.retainedPatches, ...execution.retainedAdjustments]
-          .filter(layer => layer.section === section).map(layer => layer.layerId);
+      : [...new Set([...execution.retainedPatches, ...execution.retainedAdjustments]
+          .filter(layer => layer.section === section).map(layer => layer.layerId))];
     for (const id of layerIds) {
       const patch = patches.get(id);
       if (patch) programSteps.push(patch);
-      const adj = adjusted.get(id);
-      if (!adj || !adj.mask.some(value => value !== 0)) continue;
-      programSteps.push(Object.freeze({ kind: 'adjust', adjustment: adj }));
-      const frame = section === 'pre' ? execution.reframeFrame : null;
-      const mask = frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
-      if (mask.some(value => value !== 0)) {
-        adjustments.push(Object.freeze({ ...adj, mask, maskSize: frame?.transform.output ?? adj.maskSize }));
+      for (const adj of adjusted.get(id) ?? []) {
+        if (!adj.mask?.some(value => value !== 0)) continue;
+        programSteps.push(Object.freeze({ kind: 'adjust', adjustment: adj }));
+        const frame = section === 'pre' ? execution.reframeFrame : null;
+        const mask = frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
+        if (mask.some(value => value !== 0)) {
+          adjustments.push(Object.freeze({ ...adj, mask, maskSize: frame?.transform.output ?? adj.maskSize }));
+        }
       }
     }
   }

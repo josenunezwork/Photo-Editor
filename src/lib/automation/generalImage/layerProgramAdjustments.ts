@@ -293,6 +293,13 @@ export function applyAdjustmentNodeToRaster(
   const curvesParam = node.params.curves as CurveMap | undefined;
   const levelsParam = node.params.levels as LevelsMap | undefined;
   const trcSpace = strParam(node, 'space', 'perceptual');
+  const curveTables = node.type === 'curves' && curvesParam
+    ? (['red', 'green', 'blue'] as const).map(channel => Float64Array.from(SRGB8_TO_LINEAR, lin => {
+        const input = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
+        const value = evaluateCurvePoints(curvesParam.value, input);
+        const output = evaluateCurvePoints(curvesParam[channel], value);
+        return trcSpace === 'linear' ? clamp01(output) : srgb01ToLinear(output);
+      })) : null;
 
   for (let ry = 0; ry < roi.height; ry += 1) {
     const matteRow = ry * roi.width;
@@ -411,16 +418,10 @@ export function applyAdjustmentNodeToRaster(
           break;
         }
         case 'curves': {
-          if (curvesParam) {
-            const mapOne = (lin: number, ch: 'red' | 'green' | 'blue'): number => {
-              const v0 = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
-              const v1 = evaluateCurvePoints(curvesParam.value, v0);
-              const v2 = evaluateCurvePoints(curvesParam[ch], v1);
-              return trcSpace === 'linear' ? clamp01(v2) : srgb01ToLinear(v2);
-            };
-            tR = mapOne(oR, 'red');
-            tG = mapOne(oG, 'green');
-            tB = mapOne(oB, 'blue');
+          if (curveTables) {
+            tR = curveTables[0]![source.data[dst]!]!;
+            tG = curveTables[1]![source.data[dst + 1]!]!;
+            tB = curveTables[2]![source.data[dst + 2]!]!;
           }
           break;
         }

@@ -36,7 +36,7 @@ import type {
 import {
   GENERAL_IMAGE_LOCAL_SKILL_VARIANTS,
   GENERAL_IMAGE_OPERATION_CORNERS,
-  GENERAL_IMAGE_OPERATIONS,
+  GENERAL_IMAGE_LAYER_OPERATIONS,
   GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
   type OperationCorner,
 } from './operationRegistry';
@@ -226,6 +226,7 @@ export interface LayerProgramWireScene {
   readonly tilt: number | null;
   readonly corners: readonly OperationCorner[];
   readonly logoReference: boolean;
+  readonly toneReference?: true;
   readonly upscale: boolean;
   readonly hasUserMask?: true;
   readonly markRemoval?: true;
@@ -394,7 +395,7 @@ const DOUBT_ABOUTS: readonly DoubtAbout[] = ['where', 'what', 'intent'];
 const DOUBT_ORIGINS: readonly DoubtOrigin[] = ['measured', 'review'];
 const ATTEMPT_OUTCOMES: readonly AttemptOutcome[] = ['applied', 'refused', 'superseded', 'cannot-meet'];
 const DETAIL_MODES: readonly DetailTransferMode[] = ['none', 'preserve-hf', 'match-grain'];
-const OPERATION_KINDS = Object.keys(GENERAL_IMAGE_OPERATIONS) as OperationKind[];
+const OPERATION_KINDS = Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS) as OperationKind[];
 
 const nonEmptyText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= max;
@@ -571,7 +572,7 @@ function validOperationParamValue(rule: OperationParamRule, val: unknown): boole
 }
 
 function parseOperationParams(op: OperationKind, raw: unknown): Readonly<Record<string, unknown>> | null {
-  const def = GENERAL_IMAGE_OPERATIONS[op];
+  const def = GENERAL_IMAGE_LAYER_OPERATIONS[op];
   const keys = Object.keys(def.parameters);
   const optionalRules = LAYER_PROGRAM_OPTIONAL_OP_PARAMS[op];
   const optionalKeys = optionalRules ? Object.keys(optionalRules) : [];
@@ -910,7 +911,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
   const v = readExactDataRecord(value, {
     required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale', 'parts'],
     optional: [
-      'hasUserMask', 'markRemoval', 'localSkills', 'localSkillSegmentation', 'semanticSegmentation',
+      'hasUserMask', 'markRemoval', 'localSkills', 'localSkillSegmentation', 'semanticSegmentation', 'toneReference',
       'inpaintDonorAvailable', 'inpaintLamaAvailable', 'generativeEditAvailable', 'qualifiedMethods',
     ],
   });
@@ -924,6 +925,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
   const rawCorners = readDenseDataArray(v.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
   if (!rawCorners || !rawCorners.every((c): c is OperationCorner => typeof c === 'string' && (GENERAL_IMAGE_OPERATION_CORNERS as readonly string[]).includes(c))) return null;
   if (typeof v.logoReference !== 'boolean' || typeof v.upscale !== 'boolean') return null;
+  if (v.toneReference !== undefined && v.toneReference !== true) return null;
   if (v.hasUserMask !== undefined && v.hasUserMask !== true) return null;
   if (v.markRemoval !== undefined && v.markRemoval !== true) return null;
   if (v.localSkills !== undefined && v.localSkills !== 'evaluation' && v.localSkills !== 'qualified') return null;
@@ -979,6 +981,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
     tilt: v.tilt as number | null,
     corners: Object.freeze([...rawCorners]),
     logoReference: v.logoReference,
+    ...(v.toneReference ? { toneReference: true as const } : {}),
     upscale: v.upscale,
     ...(v.hasUserMask ? { hasUserMask: true as const } : {}),
     ...(v.markRemoval ? { markRemoval: true as const } : {}),
@@ -1422,12 +1425,13 @@ function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext
     tilt: scene.tilt,
     corners: scene.corners,
     logoReference: source.op === 'replace-logo' ? scene.logoReference : false,
+    toneReference: scene.toneReference,
     upscale: scene.upscale,
     ...(scene.markRemoval ? { markRemoval: true as const } : {}),
     ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
     ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
   };
-  return GENERAL_IMAGE_OPERATIONS[source.op].available(opScene);
+  return GENERAL_IMAGE_LAYER_OPERATIONS[source.op].available(opScene);
 }
 
 function layersAdmitted(
@@ -1452,6 +1456,8 @@ function layersAdmitted(
       if (!(allowedAdjustOps as readonly string[]).includes(layer.node.type)) return false;
     } else {
       if (layer.over !== undefined && !seen.has(layer.over)) return false;
+      if ('op' in layer.source && layer.source.op === 'match-reference-look'
+        && (layer.detail !== 'none' || layer.over !== undefined)) return false;
       if ('part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')
         && ('inpaint' in layer.source || ('fill' in layer.source && layer.source.fill === 'match-ring')
           || ('op' in layer.source && layer.source.op === 'remove-mark'))) return false;
@@ -1463,6 +1469,7 @@ function layersAdmitted(
 }
 
 function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec | null): boolean {
+  if (reframe && post.some(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look')) return false;
   return !(reframe?.kind === 'frame' && reframe.expand && reframe.padding === 'transparent'
     && post.some(layer => layer.kind === 'patch' && 'generative' in layer.source));
 }
@@ -1888,6 +1895,7 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
     tilt: scene.tilt,
     corners: scene.corners,
     logoReference: scene.logoReference,
+    toneReference: scene.toneReference,
     upscale: scene.upscale,
     ...(scene.markRemoval ? { markRemoval: true as const } : {}),
     ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
@@ -1896,8 +1904,8 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
   for (const op of OPERATION_KINDS) {
     if (refusedRungs.includes(`source:op:${op}`)) continue;
     const perOpScene = op === 'replace-logo' ? opScene : { ...opScene, logoReference: false };
-    if (!GENERAL_IMAGE_OPERATIONS[op].available(perOpScene)) continue;
-    const paramDefs = GENERAL_IMAGE_OPERATIONS[op].parameters;
+    if (!GENERAL_IMAGE_LAYER_OPERATIONS[op].available(perOpScene)) continue;
+    const paramDefs = GENERAL_IMAGE_LAYER_OPERATIONS[op].parameters;
     variants.push({
       type: 'object',
       additionalProperties: false,

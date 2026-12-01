@@ -45,6 +45,29 @@ const planContext: GeneralImageLayerProgramContext = {
 };
 
 describe('layerProgramContract', () => {
+  it('admits an offline studio reference match only with an attached photo', () => {
+    const scene = {
+      ...baseScene,
+      toneReference: true as const,
+      parts: [...baseScene.parts, { ...baseScene.parts[1]!, id: 'whole-photo', pick: 4 }],
+    };
+    const context = { ...planContext, scene };
+    const reply = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', queries: [], post: [], reframe: null,
+      summary: 'Match the attached studio photo.',
+      intent: [{ id: 'tone', layerId: 'match', say: 'Match the reference lighting and backdrop.' }],
+      pre: [{ id: 'match', kind: 'patch', where: { part: 'whole-photo' },
+        source: { op: 'match-reference-look', params: {} }, detail: 'none' }],
+    });
+    expect(reply).not.toBeNull();
+    expect(generalImageLayerProgramReplyAllowed(reply!, context, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed(reply!, planContext, false)).toBe(false);
+    const schema = JSON.stringify(generalImageLayerProgramSchema(context, false, true));
+    expect(schema).toContain('match-reference-look');
+    expect(schema.length).toBeLessThan(55 * 1024);
+    expect(JSON.stringify(generalImageLayerProgramSchema(planContext, false, true))).not.toContain('match-reference-look');
+  });
+
   it.each([
     { op: 'remove-mark', params: { left: 2300, top: 2000, right: 2900, bottom: 3100 } },
     { inpaint: 'donor' }, { inpaint: 'lama' }, { fill: 'match-ring' },
