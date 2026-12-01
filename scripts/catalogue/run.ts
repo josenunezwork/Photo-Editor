@@ -11,19 +11,19 @@ import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
-import { canonical, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
+import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
+import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 import { approvalReason, effectiveComparableView, readComparableViewLabels, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
-import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
+import { bindPresentationMark, packedMarkOverlapsSubject, presentationMarkClearance, presentationMarkOverlapsSubject, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
 import { presentationMarkReference, type ApprovedPresentationMark } from './presentationMarkProgram';
 
 const REVISION = 'catalogue-prepare-v1';
@@ -73,6 +73,7 @@ function identityFor(
   const shared = {
     revision: REVISION,
     separationRevision,
+    ...(spec.mark?.mode === 'relative' ? { relativeMarkRevision: 'rendered-clearance-v2' } : {}),
     ...(spec.stages.separation === 'editor' && spec.mark ? {
       markQualification: spec.format === 'jpeg' ? 'encoded-product-protection-v1' : 'encoded-footprint-v1',
     } : {}),
@@ -237,10 +238,11 @@ function relativeMarkPlan(binding: PresentationMarkBinding | null, size: string)
 }
 
 async function prepareRelativeMark<T>(
-  row: ImageRow, plan: ReturnType<typeof relativeMarkPlan>,
+  plan: ReturnType<typeof relativeMarkPlan>,
   clearance: (box: Rect) => string | null, render: () => Promise<T>,
 ) {
-  let reviewReason = plan.placement ? clearance(plan.placement) : 'placement-out-of-bounds';
+  const markBox = relativeMarkClearance(plan);
+  let reviewReason = markBox ? clearance(markBox) : 'placement-out-of-bounds';
   let output: T | null = null;
   let visibility: unknown = null;
   if (!reviewReason) {
@@ -254,8 +256,15 @@ async function prepareRelativeMark<T>(
     }
   }
   const evidence = { ...plan, applied: output !== null, reviewReason, ...(visibility ? { visibility } : {}) };
-  if (reviewReason) exception(row, 'mark', reviewReason, { size: plan.name, markPolicy: evidence });
   return { output, evidence };
+}
+
+function reportRelativeMarkReview(
+  row: ImageRow, evidence: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'], clearanceReported = false,
+) {
+  const { name, reviewReason } = evidence;
+  if (!reviewReason || (clearanceReported && (reviewReason === 'mark-clearance' || reviewReason === 'placement-out-of-bounds'))) return;
+  exception(row, 'mark', reviewReason, { size: name, markPolicy: evidence });
 }
 
 async function processRow(
@@ -269,6 +278,7 @@ async function processRow(
   markBinding: PresentationMarkBinding | null,
   editorSession: CatalogueEditorSession | null,
   toneAdjustment: ImageToneAdjustment | null,
+  cpuCheckpoint: StageContext['cpuCheckpoint'],
 ): Promise<void> {
   if (isHardwareAdjustment(toneAdjustment)) {
     const { abstainReason, conflictFlags } = toneAdjustment;
@@ -315,6 +325,7 @@ async function processRow(
     editorRendered: null,
     markBinding,
     frameContinuation: null,
+    cpuCheckpoint,
     ...(baseline !== undefined ? {
       baseline,
       baselineMarkBoxes: Object.fromEntries(row.presentationSpec.sizes.map(size =>
@@ -384,7 +395,7 @@ async function processRow(
             }
           }
           const cropReportedMarkClearance = cropAnchor?.mode === 'independent' && cropAnchor.reason === 'mark-clearance';
-          if (cropAnchor?.mode === 'independent' && !(baselineMarkBlocked && cropReportedMarkClearance && !relativePlan)) {
+          if (cropAnchor?.mode === 'independent' && !(baselineMarkBlocked && cropReportedMarkClearance)) {
             exception(row, 'qc', 'crop-anchor:' + cropAnchor.reason, { size: renderedSize.name, cropAnchor });
           }
           // Variant review defers mark fit from preflight for every row, even when this photo has no crop approval.
@@ -404,11 +415,12 @@ async function processRow(
           let marked: Awaited<ReturnType<typeof markFramedOutput>> | null = null;
           let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
           if (relativePlan) {
-            const prepared = await prepareRelativeMark(row, relativePlan, box =>
-              baselineMarkBlocked || cropReportedMarkClearance
-                || presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
+            // Crop and baseline receipts describe rejected geometry. The retained frame has its own product matte.
+            const prepared = await prepareRelativeMark(relativePlan, box =>
+              presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) ? 'mark-clearance' : null, applyMark);
             marked = prepared.output;
             markPolicy = prepared.evidence;
+            reportRelativeMarkReview(row, markPolicy, baselineMarkBlocked || cropReportedMarkClearance);
           } else if (row.presentationSpec.mark && markFile && !markBlocked) {
             marked = await applyMark();
           }
@@ -531,10 +543,11 @@ async function processRow(
           const applyMark = () => timed('mark', () => markOutput(itemOutput, context));
           const markMaster = context.packedMarkMaster;
           const fit = itemOutput.fit;
-          const prepared = relativePlan ? await prepareRelativeMark(row, relativePlan, box => {
+          const prepared = relativePlan ? await prepareRelativeMark(relativePlan, box => {
             if (!markMaster || !fit) return 'mark-clearance-unverified';
             return packedMarkOverlapsSubject(markMaster, fit.transform, box) ? 'mark-clearance' : null;
           }, applyMark) : null;
+          if (prepared) reportRelativeMarkReview(row, prepared.evidence);
           const marked = prepared ? prepared.output ?? itemOutput : await applyMark();
           const final = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
           const path = join(candidateAttempt, item.filenames[index]!);
@@ -724,6 +737,9 @@ export async function runCatalogue(
     const snapshots: Record<string, Listing> = { ...saved.listingSnapshots };
     for (const listing of listings) snapshots[hash(canonical(listing))] = listing;
     const rows = new Map(saved.rows.filter(row => planned.some(item => item.id === row.imageId)).map(row => [row.imageId, row]));
+    const implementation = spec.stages.separation === 'marketplace-cpu' && !options.only.length
+      ? await cpuSeparationImplementation() : undefined;
+    const cpuCheckpoint = implementation ? { storage: new SeparationCheckpoints(root), implementation } : undefined;
     let skipped = 0;
     const durableSnapshots = new Set<string>();
 
@@ -931,7 +947,7 @@ export async function runCatalogue(
         }
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
-        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj);
+        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }

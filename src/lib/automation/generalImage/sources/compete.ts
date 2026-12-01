@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automation/generalImage/recolorLayer';
@@ -125,7 +125,7 @@ export interface RenderedLayerCandidate {
   readonly crop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: CompositedLayerSource['nativeReplay'];
-  readonly seamFitScope?: Readonly<{ matte: ResolvedMatte; limit: Uint8Array | undefined }>;
+  readonly structuralFitScope?: Readonly<{ matte: ResolvedMatte; limit: Uint8Array | undefined }>;
   readonly preserveCoverage?: true;
   readonly score: CandidateMeasuredScore;
 }
@@ -502,12 +502,11 @@ async function competeStructuralFill(
   const sourceKind = describeSourceKind(source);
   if (!input.matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
   const limit = input.writeLimit?.(source);
-  const matte = fill === 'continue-seam' && limit
-    ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte;
+  const matte = limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte;
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
-      input.structuralExclusion);
+      input.structuralExclusion ?? input.matte.alpha);
   } catch (error) {
     if (error instanceof SourceUnavailableError) return;
     throw error;
@@ -541,7 +540,7 @@ async function competeStructuralFill(
         : 'Reconstruct the moulding from matching cross-sections on both sides of the mark.',
     }),
     raster, crop: composited.patch, alpha, nativeReplay, score,
-    ...(nativeReplay.kind === 'seam' ? { seamFitScope: { matte, limit } } : {}),
+    structuralFitScope: { matte, limit },
   });
 }
 
@@ -655,7 +654,8 @@ export async function runLayerCompetition(
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,
-      ...(composited.nativeReplay?.kind === 'seam' ? { seamFitScope: { matte, limit } } : {}),
+      ...(composited.nativeReplay?.kind === 'seam' || composited.nativeReplay?.kind === 'rail'
+        ? { structuralFitScope: { matte, limit } } : {}),
       ...(boundedFill ? { preserveCoverage: true as const } : {}),
       score,
     }));
