@@ -4,6 +4,8 @@ import { isRemovalRequest } from './removalRequest';
 import { collectMatteRefs, mapMattePartRefs } from './matteExpr';
 import { planLayerFrameExpansion, reframeLayerProgramAtlas } from './layerProgramRunner';
 import type { LayerProgramPointCandidate } from './layerProgramContract';
+import type { SceneModel, ScenePart } from './sceneModelTypes';
+import type { GeneralImageGroundingAnswer, GeneralImageGroundingQuestion } from './types';
 import type {
   Doubt,
   Layer,
@@ -20,8 +22,19 @@ import type {
 
 export type GroundedQueryOutcome =
   | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true }>
-  | Readonly<{ kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; reason?: string; candidates: readonly LayerProgramPointCandidate[] }>
+  | Readonly<{
+      kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; reason?: string;
+      candidates: readonly LayerProgramPointCandidate[];
+      sceneChoices?: readonly SceneGroundingChoice[];
+      overflow?: true;
+    }>
   | Readonly<{ kind: 'missing'; id: PartId; query: PartQuery; noun: string; reason: string }>;
+
+/** A scene pick and the exact part it identified when grounding ran. */
+export interface SceneGroundingChoice {
+  readonly candidate: LayerProgramPointCandidate;
+  readonly part: ScenePart;
+}
 
 /** Optional request/layer context forwarded to `PartQueryResolver` for attribute confirmation. */
 export interface PartQueryResolutionContext {
@@ -29,6 +42,7 @@ export interface PartQueryResolutionContext {
   readonly goal?: string;
   readonly hasExternalWriteScope?: true;
   readonly nativeMarkRemoval?: true;
+  readonly mayAskPerson?: true;
 }
 
 /**
@@ -97,6 +111,7 @@ export async function groundLayerProgramQueries(
   signal: AbortSignal,
   goal?: GroundingGoal,
   reuseQuery?: (id: PartId, layers: readonly Layer[], framed: boolean) => boolean,
+  mayAskPerson = false,
 ): Promise<GroundingResult> {
   const resolvedIds: PartId[] = [];
   const missingIds: PartId[] = [];
@@ -139,6 +154,7 @@ export async function groundLayerProgramQueries(
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
       : await resolver(entry, signal, {
         intent, goal: layerGoal,
+        ...(mayAskPerson ? { mayAskPerson: true as const } : {}),
         ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
         ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
       });
@@ -183,27 +199,7 @@ export function applyPointDisambiguation(
   near: NormRect | null,
 ): LayerProgram {
   if (selectedPick !== null) {
-    const replaceRef = (ref: PartRef): PartRef => 'part' in ref && ref.part === queryId ? { pick: selectedPick } : ref;
-    const rewriteExpr = (expr: MatteExpr): MatteExpr => mapMattePartRefs(expr, replaceRef);
-    const rewriteLayer = (layer: Layer): Layer => Object.freeze({
-      ...layer,
-      where: rewriteExpr(layer.where),
-      ...(layer.protect ? { protect: rewriteExpr(layer.protect) } : {}),
-    });
-    return Object.freeze({
-      ...program,
-      queries: Object.freeze(program.queries.filter(q => q.id !== queryId).map(entry => {
-        const query = entry.query;
-        if (query.kind === 'find' && query.within) return { ...entry, query: { ...query, within: replaceRef(query.within) } };
-        if ('inside' in query) return { ...entry, query: { ...query, inside: replaceRef(query.inside) } };
-        return entry;
-      })),
-      pre: Object.freeze(program.pre.map(rewriteLayer)),
-      post: Object.freeze(program.post.map(rewriteLayer)),
-      reframe: program.reframe?.kind === 'frame' && program.reframe.subject
-        ? Object.freeze({ ...program.reframe, subject: rewriteExpr(program.reframe.subject) })
-        : program.reframe,
-    });
+    return applyGroundingReference(program, queryId, { pick: selectedPick });
   }
 
   if (near !== null) {
@@ -225,9 +221,34 @@ export function applyPointDisambiguation(
   return program;
 }
 
+export function applyGroundingReference(program: LayerProgram, queryId: PartId, selected: PartRef): LayerProgram {
+  const replaceRef = (ref: PartRef): PartRef => 'part' in ref && ref.part === queryId ? selected : ref;
+  const rewriteExpr = (expr: MatteExpr): MatteExpr => mapMattePartRefs(expr, replaceRef);
+  const rewriteLayer = (layer: Layer): Layer => Object.freeze({
+    ...layer,
+    where: rewriteExpr(layer.where),
+    ...(layer.protect ? { protect: rewriteExpr(layer.protect) } : {}),
+  });
+  return Object.freeze({
+    ...program,
+    queries: Object.freeze(program.queries.filter(q => q.id !== queryId).map(entry => {
+      const query = entry.query;
+      if (query.kind === 'find' && query.within) return { ...entry, query: { ...query, within: replaceRef(query.within) } };
+      if ('inside' in query) return { ...entry, query: { ...query, inside: replaceRef(query.inside) } };
+      return entry;
+    })),
+    pre: Object.freeze(program.pre.map(rewriteLayer)),
+    post: Object.freeze(program.post.map(rewriteLayer)),
+    reframe: program.reframe?.kind === 'frame' && program.reframe.subject
+      ? Object.freeze({ ...program.reframe, subject: rewriteExpr(program.reframe.subject) })
+      : program.reframe,
+  });
+}
+
 /** Builds a plain-language Ask grounding question with numbered pick buttons for an ambiguous query. */
 export function formatGroundingQuestion(
   outcome: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>,
+  candidates = outcome.candidates,
 ): Readonly<{
   text: string;
   options: readonly string[];
@@ -238,10 +259,10 @@ export function formatGroundingQuestion(
   const noun = outcome.noun || queryNoun(outcome.query);
   return Object.freeze({
     text: COPY.groundingPrompt(noun),
-    options: Object.freeze(outcome.candidates.slice(0, 4).map(c => COPY.groundingPickOption(c.pick, c.label))),
+    options: Object.freeze(candidates.slice(0, 4).map(c => COPY.groundingPickOption(c.pick, c.label))),
     queryId: outcome.id,
     noun,
-    picks: Object.freeze(outcome.candidates.slice(0, 4)),
+    picks: Object.freeze(candidates.slice(0, 4)),
   });
 }
 
@@ -251,14 +272,47 @@ export function parseGroundingAnswerPick(
   picks: readonly LayerProgramPointCandidate[],
 ): number | null {
   const trimmed = answerText.trim();
-  const numMatch = /^(\d{1,2})\b/.exec(trimmed);
-  if (numMatch) {
-    const pick = Number.parseInt(numMatch[1]!, 10);
+  if (/^[1-9]\d?$/.test(trimmed)) {
+    const pick = Number(trimmed);
     if (picks.some(p => p.pick === pick)) return pick;
   }
   const lower = trimmed.toLowerCase();
-  const byLabel = picks.find(p => p.label.toLowerCase() === lower || COPY.groundingPickOption(p.pick, p.label).toLowerCase() === lower);
-  return byLabel ? byLabel.pick : null;
+  const byLabel = picks.filter(p => p.label.toLowerCase() === lower || COPY.groundingPickOption(p.pick, p.label).toLowerCase() === lower);
+  return byLabel.length === 1 ? byLabel[0]!.pick : null;
+}
+
+export function isCurrentSceneGroundingChoice(scene: SceneModel | null, { part, candidate }: SceneGroundingChoice): boolean {
+  return !part.unreliable && scene?.getPartByPick(candidate.pick) === part && scene.getPart(part.name) === part;
+}
+
+export function resolveSceneGroundingAnswer(
+  scene: SceneModel | null,
+  question: GeneralImageGroundingQuestion,
+  choices: ReadonlyMap<number, SceneGroundingChoice>,
+  overflow: boolean,
+  text: string,
+  point: GeneralImageGroundingAnswer['point'],
+): PartRef | 'expired' | null {
+  if (!scene) return 'expired';
+  let choice: SceneGroundingChoice | undefined;
+  if (question.point) {
+    if (!point || !Number.isInteger(point.x) || !Number.isInteger(point.y)
+      || point.x < 0 || point.y < 0 || point.x >= 10_000 || point.y >= 10_000) return null;
+    const parts = [...choices.values()];
+    if (parts.some(part => !isCurrentSceneGroundingChoice(scene, part))) return 'expired';
+    const { width, height } = scene.source;
+    const index = Math.floor(point.y * height / 10_000) * width + Math.floor(point.x * width / 10_000);
+    const hits = parts.filter(({ part }) => (part.mask.resolveWorkingMask()[index] ?? 0) >= 128);
+    if (hits.length !== 1) return null;
+    [choice] = hits;
+  } else {
+    if (point) return null;
+    const pick = parseGroundingAnswerPick(text, question.picks);
+    choice = pick === null ? undefined : choices.get(pick);
+  }
+  if (!choice) return null;
+  if (!isCurrentSceneGroundingChoice(scene, choice)) return 'expired';
+  return overflow ? { part: choice.part.name } : { pick: choice.candidate.pick };
 }
 
 /** Returns a filtered copy of `program` omitting layers whose grounding queries went missing. */

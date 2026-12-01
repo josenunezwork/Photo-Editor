@@ -157,14 +157,14 @@ describe('compound perspective planning', () => {
   });
 
   it.each([
-    { text: 'Straighten the verticals but do not crop.', selected: false },
+    { text: 'Straighten the verticals but do not crop.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice },
     { text: goal, selected: true },
     { text: 'Straighten the verticals and brighten the photo while preserving the label.', selected: false },
     { text: 'Straighten the verticals and crop to 201 × 151 pixels, then crop to 151 × 201 pixels.', selected: false },
-  ])('refuses incompatible scope for $text (selection $selected)', async ({ text, selected }) => {
+  ])('refuses incompatible scope for $text (selection $selected)', async ({ text, selected, summary = PERSPECTIVE_STRAIGHTEN_COPY.scope }) => {
     const { controller, worker, publish, start, originalDoc, raster, sourceHash } = await fixture({ selected });
     await start(text);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope, candidates: [] });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary, candidates: [] });
     expect(worker.propose).not.toHaveBeenCalled();
     expect(worker.status).not.toHaveBeenCalled();
     expect(await controller.keep('human')).toMatchObject({ status: 'invalid' });
@@ -227,6 +227,17 @@ describe('compound perspective planning', () => {
     expect(controller.getSnapshot().candidates.map(draft => draft.id)).toEqual(draftIds);
     expect(controller.getSnapshot().layerProgram?.post).toMatchObject(toneReply.post);
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not substitute the old crop for an explicit full-view correction', async () => {
+    const { controller, worker, start } = await fixture();
+    await start(goal);
+    const draftIds = controller.getSnapshot().candidates.map(draft => draft.id);
+    expect(draftIds).toHaveLength(1);
+    await controller.correct('Straighten the verticals without cropping, with transparent padding.');
+    const diff = worker.propose.mock.calls.find(([request]) => request.layerProgram?.mode === 'diff')?.[0];
+    expect(diff?.layerProgram?.scene).not.toHaveProperty('perspective');
+    expect(controller.getSnapshot().candidates.map(draft => draft.id)).toEqual(draftIds);
   });
 
   it.each(['missing', 'regional', 'wrong-side'] as const)('refuses a reply with %s tone', async invalidTone => {

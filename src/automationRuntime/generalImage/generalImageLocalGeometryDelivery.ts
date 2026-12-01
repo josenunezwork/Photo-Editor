@@ -52,7 +52,10 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
     const size = frame.requestedSize ?? pixels;
     const perspective = program.reframe.kind === 'perspective';
     const resize = frame.resizeSource !== undefined;
-    const summary = perspective ? PERSPECTIVE_STRAIGHTEN_COPY.draft(size.width, size.height) : LOCAL_FRAME_COPY.draft(size.width, size.height);
+    const frameCopy = perspective
+      ? frame.perspectiveFullView ? PERSPECTIVE_STRAIGHTEN_COPY.fullViewDraft : PERSPECTIVE_STRAIGHTEN_COPY.draft
+      : LOCAL_FRAME_COPY.draft;
+    const summary = frameCopy(size.width, size.height);
     const reviewSummary = perspective ? summary : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
     const source = ports.input()?.assets.find(asset => asset.role === 'source') ?? null;

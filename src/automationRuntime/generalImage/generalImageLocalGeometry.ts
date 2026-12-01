@@ -1,9 +1,11 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { applyLayerPhotoResize, applyLayerReframe, createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { planFullViewPerspectiveFrame } from '@/lib/automation/generalImage/perspectiveStraighten';
 import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
@@ -79,19 +81,28 @@ export async function planLocalGeometry(
   if (perspective) {
     if (perspective === 'unsupported-scope' || input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey
       || input.canonicalRegion || input.selectedMethods?.length || input.originalReferenceSharing) {
-      return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope };
+      return { kind: 'perspective-refused', summary: perspective === 'full-view' || perspective === 'full-view-choice'
+        ? PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope : PERSPECTIVE_STRAIGHTEN_COPY.scope };
     }
-    if (perspective !== 'crop') {
+    if (perspective === 'full-view-choice') return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice };
+    if (typeof perspective === 'object') {
       return input.maxModelCostMicros > 0 ? null : { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.plannerRequired };
     }
-    if (input.requireInitialPlan) return null;
+    if (input.requireInitialPlan && perspective === 'crop') return null;
     const bytes = decodeGeneralImagePixels(source);
     if (!bytes || signal.aborted) return null;
     const program = await geometryProgram(bytes, input.goal, Object.freeze({ kind: 'perspective', width: 0, height: 0 }));
     if (signal.aborted) return null;
     try {
-      const { frame, raster } = applyLayerReframe({ width: source.width, height: source.height, data: bytes },
-        program.reframe, null, 'preview', input.nativeSourceSize ?? source);
+      const image = { width: source.width, height: source.height, data: bytes };
+      const native = input.nativeSourceSize ?? source;
+      const fullView = perspective === 'full-view' ? planFullViewPerspectiveFrame(image, native) : null;
+      if (fullView === 'canvas-limit') return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge };
+      if (perspective === 'full-view' && !fullView) return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unavailable };
+      const { frame, raster } = fullView
+        ? { frame: fullView, raster: { ...fullView.transform.output,
+          data: renderGeneralImageFrame(image, fullView.transform.output, fullView.transform, null) } }
+        : applyLayerReframe(image, program.reframe, null, 'preview', native);
       const pixels = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
       if (frame && pixels) {
         let opaquePixels = 0;

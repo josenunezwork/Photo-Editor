@@ -1,0 +1,189 @@
+{
+  "sourceCommit": "3de4b63da7739b8bcc0aa707c3eabc43826b3ba9",
+  "mergedMain": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
+  "implementationCommit": "b1d025a0d22f369584ccb2aae3caf257d481ac59",
+  "fullViewDevelopmentRooms": [
+    {
+      "id": "S30",
+      "relative": "smb/lockers/60-Business_Lockers2.jpg",
+      "source": {
+        "width": 1742,
+        "height": 1067
+      },
+      "kept": {
+        "width": 1755,
+        "height": 1079
+      },
+      "cropDigest": "f2c0f5cbe36b22ac6dcc553ed908fdb3a28907fcfa322a7767ce5b249c89ce87",
+      "cropMs": 5161,
+      "fullMs": 4725,
+      "nativeMs": 1936,
+      "previewTransparent": 32508,
+      "nativeTransparent": 34690
+    },
+    {
+      "id": "locker-room",
+      "relative": "smb/lockers/70-Locker-Room_v5.jpg",
+      "source": {
+        "width": 1000,
+        "height": 667
+      },
+      "kept": {
+        "width": 1004,
+        "height": 668
+      },
+      "cropDigest": "e8885d5b85087be498f7fe4467811b232eb1b9023d920f91520dcfefd71d92fb",
+      "cropMs": 1961,
+      "fullMs": 2379,
+      "nativeMs": 732,
+      "previewTransparent": 2711,
+      "nativeTransparent": 3671
+    }
+  ],
+  "cropIdentity": {
+    "base": "79c9d5706147df24a7c15e271f998ad7ca2b011e",
+    "renderedGridsCompared": 6,
+    "registeredGoalsOutsidePerspective": 12,
+    "rows": [
+      {
+        "id": "seven-rail",
+        "source": "ddee836937bc204d24876e5988290b211f4d831fa357e1ded980cd651dceb615",
+        "native": "ba0f9abdd7a11cce0a156f9aff30daac91e23df5030dc41772a4c5a5a4343cd5",
+        "preview": "e7eee894b346a75aca9558cb22601af646c07bd1a3af65d392ab2d05bb602af1",
+        "kept": "709af9294200235dde295f4ee1837a8ebef370ceb77df2b4b6b957ded5def23c"
+      },
+      {
+        "id": "60-Business_Lockers2.jpg",
+        "source": "aee84bdccf337011ed4fcd81bdfbf8a81de72f69805446c32c00934325470609",
+        "native": "aee84bdccf337011ed4fcd81bdfbf8a81de72f69805446c32c00934325470609",
+        "preview": "f2c0f5cbe36b22ac6dcc553ed908fdb3a28907fcfa322a7767ce5b249c89ce87",
+        "kept": "f2c0f5cbe36b22ac6dcc553ed908fdb3a28907fcfa322a7767ce5b249c89ce87"
+      },
+      {
+        "id": "70-Locker-Room_v5.jpg",
+        "source": "7f35836b0aeb28b4df5fe779aa218dcce899bcef481493fb177eb63dee13df09",
+        "native": "7f35836b0aeb28b4df5fe779aa218dcce899bcef481493fb177eb63dee13df09",
+        "preview": "e8885d5b85087be498f7fe4467811b232eb1b9023d920f91520dcfefd71d92fb",
+        "kept": "e8885d5b85087be498f7fe4467811b232eb1b9023d920f91520dcfefd71d92fb"
+      }
+    ]
+  },
+  "landing": {
+    "base": "79c9d5706147df24a7c15e271f998ad7ca2b011e",
+    "candidate": "b1d025a0d22f369584ccb2aae3caf257d481ac59",
+    "workerImage": "sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3",
+    "mode": "landing",
+    "removalCases": 94,
+    "retainedRequests": 14,
+    "v1Cases": 52,
+    "physicsV2Cases": 28,
+    "nativeKeep": "v2-native-3",
+    "unexpectedDifferences": [],
+    "allowedDifferences": [],
+    "wallSeconds": 402.934875167,
+    "rawReceiptSha256": "c209c5f1791849f17d866f8ff68a84006fbd90307dfe8dc931d321e805c1eb03"
+  },
+  "focused": {
+    "files": 5,
+    "passed": 175
+  },
+  "runtime": {
+    "files": 43,
+    "passed": 638
+  },
+  "workerPolicy": {
+    "fullAttempt": {
+      "files": 151,
+      "passingFiles": 141,
+      "tests": 1942,
+      "failures": 29,
+      "runnerErrors": 2
+    },
+    "isolatedRetryOfFailedFiles": {
+      "files": 10,
+      "passed": 178,
+      "maxWorkers": 1,
+      "testTimeoutMs": 180000
+    }
+  },
+  "packing": {
+    "files": 2,
+    "passed": 11,
+    "skippedByFilter": 14,
+    "addedWorkerCharacters": 0,
+    "minimumHeadroom": 1500
+  },
+  "typecheck": {
+    "node": "v26.12.1",
+    "exit": 0
+  },
+  "publicationGuardMutation": {
+    "changedSourceFile": "src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts",
+    "selectedControlCount": 1,
+    "mutatedOutcome": "published",
+    "unmutatedOutcome": "invalid"
+  },
+  "browser": {
+    "chromium": "149.0.7827.55",
+    "viewport": [
+      1440,
+      900
+    ],
+    "offOriginRequests": 0,
+    "pageErrors": 0,
+    "interactions": [
+      {
+        "mode": "full",
+        "draftMs": 2685,
+        "preview": {
+          "width": 1735,
+          "height": 1067,
+          "transparent": 32508
+        },
+        "before": [
+          1742,
+          1067,
+          0
+        ],
+        "after": [
+          1755,
+          1079,
+          1
+        ],
+        "undoRestored": true
+      },
+      {
+        "mode": "crop",
+        "draftMs": 1650,
+        "preview": {
+          "width": 1707,
+          "height": 1046,
+          "transparent": 0
+        },
+        "before": [
+          1742,
+          1067,
+          0
+        ],
+        "after": [
+          1707,
+          1046,
+          1
+        ],
+        "undoRestored": true
+      },
+      {
+        "mode": "fixed",
+        "clarificationMs": 1330
+      }
+    ],
+    "screenshotsSha256": {
+      "full-draft": "ff6ae1f7c56dc1a693ff2feee8eb1d8b29b3b616a35b1821ffb992bd0b4c80e6",
+      "full-keep": "34df8cb852264ef2ed400cde666e3e396943ab64fad5842170ea1e8de9ec0a76",
+      "crop-draft": "0ebe75521123f3e75216f0f01d6872a504bfc0718765c3b1e9005780892e4e65",
+      "crop-keep": "7fa81770a311f43c8413f85d17c19ca88a757502aface874a7fab5714d59635f",
+      "fixed": "4384e2378ba8ef8849c06adbbec7e8e35567d905e37a7aef159677ca53156218"
+    }
+  },
+  "paidCalls": 0
+}

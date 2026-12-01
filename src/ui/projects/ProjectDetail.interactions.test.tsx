@@ -86,6 +86,7 @@ async function chooseProjectOption(user: ReturnType<typeof userEvent.setup>, nam
 }
 
 const initialLibrary = useLibraryStore.getState();
+const initialJobs = useAutomationJobsStore.getState();
 const initialEditor = useEditorStore.getState();
 const initialAsk = useAgentWorkspaceStore.getState();
 const ingest = vi.mocked(ingestFilesToProject);
@@ -493,6 +494,7 @@ afterEach(() => {
   discardProjectNotesDraft('project-1');
   discardProjectNotesDraft('project-2');
   useLibraryStore.setState(initialLibrary);
+  useAutomationJobsStore.setState(initialJobs);
   useEditorStore.setState(initialEditor);
   useAgentWorkspaceStore.setState(initialAsk);
 });
@@ -1768,6 +1770,7 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
   const shown = project('export-proj', docs);
   const actions = { showToast: vi.fn() } as unknown as CanvasActions;
   useLibraryStore.setState({ projects: [shown] });
+  useAutomationJobsStore.setState({ hydrationState: 'ready' });
   renderDetail(shown, actions);
 
   await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos }));
@@ -1791,6 +1794,7 @@ it('defaults the header export to the visible picks', async () => {
   ];
   const shown = project('export-picks', docs);
   useLibraryStore.setState({ projects: [shown] });
+  useAutomationJobsStore.setState({ hydrationState: 'ready' });
   renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
 
   await user.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.filters }));

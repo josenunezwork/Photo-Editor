@@ -1,6 +1,6 @@
 import { applyHomography, homographyFromUnitSquare, invertHomography, type Homography, type QuadCorners } from '@/lib/homography';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { generalImagePerspectivePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import { generalImageFramePreviewSize, generalImagePerspectivePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 
 const MAX_DETECTION_SIDE = 640;
 const MAX_SLOPE = 0.36;
@@ -158,8 +158,20 @@ export interface PerspectiveCorrection {
   readonly afterDegrees: number;
 }
 
-/** Preserve horizontal depth cues in oblique rooms while removing vertical convergence. */
-export function measurePerspectiveCorrection(image: RgbaImage, native: Size): PerspectiveCorrection | null {
+function fullViewBounds(correction: Homography, size: Size, native: Size): { output: Size; quad: QuadCorners } | null {
+  const corrected = mapQuad(correction, rectangle(size.width / 2, size.height / 2));
+  if (!corrected) return null;
+  const scaleX = native.width / size.width, scaleY = native.height / size.height;
+  const xs = corrected.map(point => point.x * scaleX), ys = corrected.map(point => point.y * scaleY);
+  // Round outward on the native grid, then use those exact bounds for preview and Keep.
+  const left = Math.floor(Math.min(...xs)), right = Math.ceil(Math.max(...xs));
+  const top = Math.floor(Math.min(...ys)), bottom = Math.ceil(Math.max(...ys));
+  const output = { width: right - left, height: bottom - top };
+  const x0 = left / scaleX, x1 = right / scaleX, y0 = top / scaleY, y1 = bottom / scaleY;
+  return { output, quad: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] };
+}
+
+function measureCorrection(image: RgbaImage, native: Size, fullView: boolean): PerspectiveCorrection | 'canvas-limit' | null {
   const scale = Math.min(1, MAX_DETECTION_SIDE / Math.max(image.width, image.height));
   const size = { width: Math.round(image.width * scale), height: Math.round(image.height * scale) };
   const { width, height } = size;
@@ -184,16 +196,19 @@ export function measurePerspectiveCorrection(image: RgbaImage, native: Size): Pe
     else high = mid;
   }
   if (low < 0.65) return null;
-  const sourceQuad = mapQuad(inverse, rectangle(width * low / 2, height * low / 2));
+  const bounds = fullView ? fullViewBounds(correction, size, native) : null;
+  if (fullView && !bounds) return null;
+  if (bounds && !generalImageFramePreviewSize(bounds.output)) return 'canvas-limit';
+  const sourceQuad = mapQuad(inverse, bounds?.quad ?? rectangle(width * low / 2, height * low / 2));
   if (!sourceQuad) return null;
   const toImage = ({ x, y }: QuadCorners[number]) => ({ x: x + width / 2, y: y + height / 2 });
   const [tl, tr, br, bl] = sourceQuad;
   const solved = homographyFromUnitSquare([toImage(tl), toImage(tr), toImage(br), toImage(bl)]);
   if (!solved) return null;
 
-  const output = { width: Math.floor(native.width * low), height: Math.floor(native.height * low) };
+  const output = bounds?.output ?? { width: Math.floor(native.width * low), height: Math.floor(native.height * low) };
   const beforeAspect = (native.width / width) / (native.height / height);
-  const afterAspect = (output.width / width) / (output.height / height);
+  const afterAspect = fullView ? beforeAspect : (output.width / width) / (output.height / height);
   const before = Math.max(...lines.map(line => Math.abs(Math.atan(line.slope * beforeAspect))));
   const after = Math.max(...lines.map(({ slope, intercept }) => Math.abs(Math.atan(
     afterAspect * (slope - roll - convergence * intercept) / (1 + roll * slope - convergence * roll * intercept),
@@ -207,6 +222,26 @@ export function measurePerspectiveCorrection(image: RgbaImage, native: Size): Pe
     verticalLines: lines.length, horizontalLines: horizontals.length,
     beforeDegrees: before * 180 / Math.PI, afterDegrees: after * 180 / Math.PI,
   };
+}
+
+/** Preserve horizontal depth cues in oblique rooms while removing vertical convergence. */
+export function measurePerspectiveCorrection(image: RgbaImage, native: Size): PerspectiveCorrection | null {
+  const correction = measureCorrection(image, native, false);
+  return correction === 'canvas-limit' ? null : correction;
+}
+
+export function planFullViewPerspectiveFrame(source: RgbaImage, native: Size): GeneralImageRetainedFrame | 'canvas-limit' | null {
+  if (!generalImageFramePreviewSize(native)) return 'canvas-limit';
+  const correction = measureCorrection(source, native, true);
+  if (!correction || correction === 'canvas-limit') return correction;
+  const requestedSize = Object.freeze(correction.output);
+  const output = generalImagePerspectivePreviewSize(source, requestedSize);
+  const transform = output && parseGeneralImageFrameTransform({
+    source: { width: source.width, height: source.height }, output,
+    centerX: source.width / 2, centerY: source.height / 2, scale: 1, rotation: 0,
+    perspective: correction.inverse,
+  }, false, 'full-view');
+  return transform ? Object.freeze({ transform, requestedSize, subjectMask: null, perspectiveFullView: true }) : null;
 }
 
 export function planPerspectiveFrame(source: RgbaImage, native: Size, preview: boolean, crop?: Size): GeneralImageRetainedFrame | null {

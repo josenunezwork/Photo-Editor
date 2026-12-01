@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { perspectiveRoomFixture as grid } from '@/test/perspectiveRoomFixture';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import { applyHomography, invertHomography } from '@/lib/homography';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { parseGeneralImageFrameTransform } from './framing';
 import { renderGeneralImageFrame, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
@@ -8,7 +10,7 @@ import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 } from './deliveryGateTypes';
 import { encodeGeneralImagePixels } from './pixels';
 import { applyLayerReframe, createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import { evaluateProgramMeasuredChecks, REFRAME_LAYER_ID } from './measuredVerification';
-import { measurePerspectiveCorrection } from './perspectiveStraighten';
+import { measurePerspectiveCorrection, planFullViewPerspectiveFrame } from './perspectiveStraighten';
 import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from './perspectiveStraightenRequest';
 import type { LayerProgram, PartAtlas } from './layerProgramTypes';
 
@@ -18,7 +20,8 @@ function railCenters(raster: RgbaImage, row: number): number[] {
   const centers: number[] = [];
   let mass = 0, moment = 0;
   for (let col = 0; col < raster.width; col++) {
-    const contrast = Math.max(0, 145 - raster.data[(row * raster.width + col) * 4]!);
+    const offset = (row * raster.width + col) * 4;
+    const contrast = raster.data[offset + 3] === 255 ? Math.max(0, 145 - raster.data[offset]!) : 0;
     if (contrast > 0) {
       mass += contrast;
       moment += (col + 0.5) * contrast;
@@ -39,6 +42,99 @@ function maxMeasuredRailAngle(raster: RgbaImage): number {
 }
 
 describe('perspective straightening', () => {
+  it('keeps all four marked source edges inside the padded preview and native canvas', () => {
+    const markers = [
+      { x: 2, y: 170, rgb: [240, 35, 95] },
+      { x: 498, y: 184, rgb: [246, 80, 155] },
+      { x: 198, y: 2, rgb: [252, 165, 42] },
+      { x: 308, y: 358, rgb: [205, 80, 245] },
+    ];
+    const marked = (scale: number) => {
+      const raster = grid(scale);
+      for (const marker of markers) {
+        for (let y = Math.max(0, marker.y - 6) * scale; y < Math.min(360, marker.y + 6) * scale; y++) {
+          for (let x = Math.max(0, marker.x - 6) * scale; x < Math.min(500, marker.x + 6) * scale; x++) {
+            raster.data.set([...marker.rgb, 255], (y * raster.width + x) * 4);
+          }
+        }
+      }
+      return raster;
+    };
+    const source = marked(1), native = marked(2);
+    const frame = planFullViewPerspectiveFrame(source, native);
+    if (!frame || frame === 'canvas-limit' || !frame.requestedSize || !frame.transform.perspective) throw new Error('Expected a full-view transform.');
+    const forward = invertHomography(frame.transform.perspective)!;
+    const quad = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }].map(point => applyHomography(forward, point)!);
+    for (const mapped of quad) {
+      expect(Math.min(mapped.x, mapped.y)).toBeGreaterThanOrEqual(-1e-9);
+      expect(Math.max(mapped.x, mapped.y)).toBeLessThanOrEqual(1 + 1e-9);
+    }
+    for (const [input, size] of [[source, frame.transform.output], [native, frame.requestedSize]] as const) {
+      const data = renderGeneralImageFrame(input, size, frame.transform, null);
+      expect(maxMeasuredRailAngle({ ...size, data })).toBeLessThan(0.5);
+      expect([0, size.width - 1, size.width * (size.height - 1), size.width * size.height - 1]
+        .filter(index => data[index * 4 + 3] === 0).length).toBeGreaterThan(0);
+      // Pixels over one output pixel outside any projected edge have no in-bounds subsample.
+      const edges = quad.map(({ x, y }, i) => {
+        const next = quad[(i + 1) % 4]!;
+        const dx = (next.x - x) * size.width, dy = (next.y - y) * size.height;
+        return { x: x * size.width, y: y * size.height, dx, dy, margin: Math.hypot(dx, dy) };
+      });
+      let exterior = 0, changed = 0;
+      for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+        if (!edges.some(edge => edge.dx * (y + 0.5 - edge.y) - edge.dy * (x + 0.5 - edge.x) < -edge.margin)) continue;
+        exterior++;
+        const i = (y * size.width + x) * 4;
+        if (data[i] || data[i + 1] || data[i + 2] || data[i + 3]) changed++;
+      }
+      expect(exterior).toBeGreaterThan(0);
+      expect(changed).toBe(0);
+      for (const marker of markers) {
+        const mapped = applyHomography(forward, { x: marker.x / 500, y: marker.y / 360 })!;
+        const index = (Math.floor(mapped.y * size.height) * size.width + Math.floor(mapped.x * size.width)) * 4;
+        expect([...data.slice(index, index + 4)]).toEqual([...marker.rgb, 255]);
+      }
+      const strip = { y: size.height - 13, height: 13 };
+      expect(renderGeneralImageFrame(input, size, frame.transform, null, strip)).toEqual(data.slice(strip.y * size.width * 4));
+    }
+  });
+
+  it('checks native dimensions even when the fitted preview would be small', () => {
+    const source = grid();
+    expect(planFullViewPerspectiveFrame(source, { width: MAX_PROJECT_DIMENSION, height: 3000 })).toBe('canvas-limit');
+  });
+
+  it('keeps a tall supported room and refuses a thin strip with insufficient line evidence', () => {
+    const room = grid();
+    const portrait = (width: number) => {
+      const data = new Uint8Array(width * room.height * 4);
+      const x = Math.floor((room.width - width) / 2);
+      for (let y = 0; y < room.height; y++) {
+        const offset = (y * room.width + x) * 4;
+        data.set(room.data.subarray(offset, offset + width * 4), y * width * 4);
+      }
+      return { width, height: room.height, data };
+    };
+    const tall = portrait(280);
+    expect(planFullViewPerspectiveFrame(tall, tall)).toMatchObject({ perspectiveFullView: true });
+    const strip = portrait(60);
+    expect(planFullViewPerspectiveFrame(strip, strip)).toBeNull();
+  });
+
+  it('refuses slanted edges that do not agree on a vertical vanishing point', () => {
+    const width = 500, height = 360;
+    const slopes = [-0.12, 0.19, 0.06, -0.23, 0.23, -0.07, 0.09];
+    const data = new Uint8Array(width * height * 4).fill(255);
+    for (let y = 0; y < height; y++) {
+      for (const [i, slope] of slopes.entries()) {
+        const x = Math.round(55 + 65 * i + slope * (y - height / 2));
+        for (let col = x - 2; col <= x + 2; col++) data.set([25, 25, 25, 255], (y * width + col) * 4);
+      }
+    }
+    const source = { width, height, data };
+    expect(planFullViewPerspectiveFrame(source, source)).toBeNull();
+  });
+
   it('rectifies seven independently measured rails in preview and native pixels with no new transparent edge', () => {
     const source = grid();
     const native = grid(2);
@@ -68,6 +164,7 @@ describe('perspective straightening', () => {
     const blank = { ...alreadyPlumb, data: new Uint8Array(alreadyPlumb.data.length).fill(255) };
     for (const source of [blank, loneRail, alreadyPlumb]) {
       expect(measurePerspectiveCorrection(source, source)).toBeNull();
+      expect(planFullViewPerspectiveFrame(source, source)).toBeNull();
       expect(() => applyLayerReframe(source, REFRAME, null, 'preview')).toThrow(PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
     }
   });
@@ -77,6 +174,10 @@ describe('perspective straightening', () => {
     const raw = { source, output: source, centerX: 160, centerY: 120, scale: 1, rotation: 0 };
     expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0, 0, 1, 0, 0, -2, 1] }, false, true)).toBeNull();
     expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0.05, 0, 1, 0, 0, 0, 1] }, false, true)).toBeNull();
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0, 0, 1, 0, 0, -2, 1] }, false, 'full-view')).toBeNull();
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0, 0, 1, 0, 0, 2, 1] }, false, 'full-view')).toBeNull();
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [1, 0, 0.05, 0, 1, 0, 0, 0, 1] }, false, 'full-view')).toBeNull();
+    expect(parseGeneralImageFrameTransform({ ...raw, perspective: [2, 0, -0.5, 0, 2, -0.5, 0, 0, 1] }, false, 'full-view')).toBeNull();
   });
 
   it('aligns the identity check mask with the photometric crop without admitting it as an edit mask', () => {
@@ -154,6 +255,22 @@ describe('perspective straightening', () => {
 
 describe('perspective request routing', () => {
   it.each([
+    'Straighten the verticals without cropping, with transparent padding.',
+    'Fix the perspective and preserve the full field of view. You can enlarge the canvas if needed.',
+    'Make the walls upright; no crop. Transparent corners are fine.',
+    'Correct the keystoning. Add transparent padding and keep the entire image.',
+    'Straighten verticals while keeping the full field of view with transparent padding.',
+  ])('uses a full canvas only with explicit permission in %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBe('full-view'));
+
+  it.each([
+    'Fix the keystone without cropping.',
+    'Fix the perspective and keep the whole photo.',
+    'Straighten the perspective, without cropping',
+    'Straighten the verticals without cropping but keep the original framing. Transparent padding is fine.',
+    'Make the walls upright, keep the full field of view, keep the frame, and expand the canvas.',
+  ])('asks which framing the person wants for %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBe('full-view-choice'));
+
+  it.each([
     'Straighten the tilted verticals on the wooden lockers so the locker doors stand straight up.',
     'Correct the keystoning.',
     'Please fix the perspective on this interior.',
@@ -172,7 +289,12 @@ describe('perspective request routing', () => {
   ])('leaves the existing route for %s', goal => expect(readPerspectiveStraightenRequest(goal)).toBeNull());
 
   it.each([
-    'Fix the keystone without cropping.',
+    'Fix the keystone without cropping and remove the sign. Add transparent padding.',
+    'Fix the keystone only on the wall. Keep the full photo and enlarge the canvas.',
+    'Fix the keystone without cropping and preserving the label. Add transparent padding.',
+    'Fix the keystone without cropping and crop with no blank corners.',
+    'Straighten the verticals and blur the background. Keep the full photo and allow transparent padding.',
+    'Fix the perspective and defocus the backdrop. Keep the full photo and add transparent padding.',
     'Correct the perspective by 2°.',
     'Straighten these verticals. Remove the logo.',
     'Straighten only the vertical lines in the cabinet.',
