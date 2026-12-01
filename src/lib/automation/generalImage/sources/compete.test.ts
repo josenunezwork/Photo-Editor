@@ -6,6 +6,7 @@ import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTran
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 import {
   COMPETITION_KIND_CALIBRATION,
   classifyCompetitionKind,
@@ -277,6 +278,89 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(removalProps.map(p => p.sourceKind)).toContain('fill:match-ring');
   });
 
+  it('limits the fallback after a donor phase refusal to flat surfaces verified in both axes', async () => {
+    const width = 64, height = 43;
+    const roi = { x: 0, y: 0, width, height };
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const tone = x < 38 ? 205 : (y % 8 < 4 ? 90 : 145);
+        data.set([tone, tone, tone, 255], (y * width + x) * 4);
+      }
+    }
+    const alpha = new Uint8Array(width * height);
+    const ink = [205, 40, 35] as const;
+    for (let y = 9; y < 23; y++) {
+      for (const [left, right] of [[9, 21], [32, 51]] as const) {
+        for (let x = left; x < right; x++) {
+          const i = y * width + x;
+          alpha[i] = 255;
+          data.set(ink, i * 4);
+        }
+      }
+    }
+    const touching = 12 * width + 21;
+    const protectedPixel = 16 * width + 16;
+    const translucent = 17 * width + 14;
+    const crossing = 16 * width + 40;
+    data.set(ink, touching * 4);
+    data[translucent * 4 + 3] = 127;
+    const band = computeRing(alpha, width, height, 6);
+    const limit = alpha.slice();
+    limit[protectedPixel] = 0;
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+      source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const base = { width, height, data };
+    const phaseRefusal = vi.fn<RunSourceFn>((source, crop, coverage, ring, stage) => {
+      if ('inpaint' in source) throw new SourceUnavailableError('inpaint:donor', GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+      return runSource(source, crop, coverage, ring, stage);
+    });
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: base,
+      matte: { roi, alpha, band, reliable: true, edge: 'open' },
+      proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false }),
+      runSource: phaseRefusal, sharePreviews: false, writeLimit: () => limit, sandboxConcurrency: 3,
+    });
+    expect(phaseRefusal.mock.calls.filter(([source]) => 'inpaint' in source).length).toBeGreaterThan(0);
+    expect(result?.refused.map(item => item.reason)).toContain(GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+    const winner = result!.winner;
+    expect(winner.proposal.sourceKind).toBe('fill:match-ring');
+    expect(winner.preserveCoverage).toBe(true);
+    const recovered = 16 * width + 12;
+    expect(winner.raster.data.slice(recovered * 4, recovered * 4 + 4)).toEqual(new Uint8Array([205, 205, 205, 255]));
+    for (const pixel of [touching, protectedPixel, translucent, crossing]) {
+      expect(winner.alpha[pixel]).toBe(0);
+      expect(winner.raster.data.slice(pixel * 4, pixel * 4 + 4)).toEqual(data.slice(pixel * 4, pixel * 4 + 4));
+    }
+    expect(winner.nativeReplay).toBeUndefined();
+    const native = { width: 129, height: 87, data: new Uint8Array(129 * 87 * 4) };
+    const permission = new Uint8Array(native.width * native.height);
+    for (let y = 0; y < native.height; y++) {
+      for (let x = 0; x < native.width; x++) {
+        const input = Math.floor((y + 0.5) * height / native.height) * width + Math.floor((x + 0.5) * width / native.width);
+        const i = y * native.width + x;
+        native.data.set(data.subarray(input * 4, input * 4 + 4), i * 4);
+        permission[i] = limit[input]!;
+      }
+    }
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: { width, height }, roi, patch: winner.crop, workingSource: base,
+      mask: winner.alpha, band, detail: 'none', featherPx: 0,
+      preserveCoverage: winner.preserveCoverage, preserveAlpha: winner.preserveCoverage,
+    }, permission);
+    let changed = 0, outside = 0;
+    for (let i = 0; i < kept.data.length; i++) {
+      if (kept.data[i] === native.data[i]) continue;
+      changed++;
+      const pixel = Math.floor(i / 4);
+      const x = Math.floor((pixel % native.width + 0.5) * width / native.width);
+      const y = Math.floor((Math.floor(pixel / native.width) + 0.5) * height / native.height);
+      if (i % 4 === 3 || !permission[pixel] || !winner.alpha[y * width + x]) outside++;
+    }
+    expect(changed).toBeGreaterThan(0);
+    expect(outside).toBe(0);
+  });
+
   it('ranks donor above flat match-ring on periodic stripes at $0, skips unavailable candidates, and calls contact-sheet reviewer at most once', async () => {
     const { truth, marked, matte } = makePeriodicStripedRaster(120, 96);
     const layer: Extract<Layer, { kind: 'patch' }> = {
@@ -522,6 +606,16 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(hfCand.raster.data[speckOff + 2]!).toBeGreaterThan(noneCand.raster.data[speckOff + 2]! + 8);
     expect(hfSum).toBeGreaterThan(noneSum + 15);
     expect(res!.winner.proposal.detail).toBe('none');
+  });
+
+  it('runs a single floor contact candidate when variants differ only in product harmonization', () => {
+    const source = { op: 'ground-composite' as const, params: { harmonize: 0.1, contact: 0.65 } };
+    const proposals = proposeLayerCandidates({
+      id: 'contact', kind: 'patch', where: { part: 'floor' }, source, detail: 'none',
+    }, {
+      planCandidates: [{ ...source, params: { ...source.params, harmonize: 0.9 } }],
+    });
+    expect(proposals.map(proposal => proposal.id)).toEqual(['contact:baseline', 'contact:soft-contact']);
   });
 
   it('proposes competition candidates whose sources all survive parseSource wire round-trips', () => {

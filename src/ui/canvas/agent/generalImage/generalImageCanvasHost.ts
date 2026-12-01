@@ -1,3 +1,4 @@
+import { compositeProductPreviewCrop, getCompositeProductPreview, projectCompositePreviewMask, restoreCompositeProduct, type CompositeProductInterior } from '@/lib/automation/generalImage/compositeProductProtection';
 import { observeHistoryCommandUndo } from '@/state/history';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { isIdentityGeneralImageFrameTransform, sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
@@ -148,6 +149,7 @@ type ScaledCaptureRecord = {
 type CachedScaledChangePlan = PrecomputedWorkingChangePlan & {
   denseCandidate: Uint8Array | null;
   readonly rgbaBase64: string | null;
+  readonly product?: CompositeProductInterior;
   readonly previewRgba: Uint8Array;
   pngBytes: Uint8Array | null;
 };
@@ -294,7 +296,13 @@ export function renderGeneralImageAreaPreviewPatch(
     pixels.height,
   );
   if (composite.outsideFeatherMaxDelta !== 0) return null;
-  const rgba = composite.compositedCropRgba;
+  const size = area.plan.cropRect;
+  const product = compositeProductPreviewCrop(pixels, size, { x: 0, y: 0, width: size.width, height: size.height });
+  const rgba = product ? restoreCompositeProduct(
+    { width: size.width, height: size.height, data: area.cropOriginalRgba },
+    { width: size.width, height: size.height, data: composite.compositedCropRgba },
+    product,
+  ).data : composite.compositedCropRgba;
   if (overlay) {
     let eligible = true;
     for (let index = 0; index < rgba.length; index += 4) {
@@ -326,8 +334,9 @@ export function renderGeneralImageScaledPreview(
   const decoded = decodeGeneralImagePixels(pixels);
   if (!decoded) return null;
   const dense = denseAreaCandidateBytes(decoded, scaled.requestSourceRgba, form);
+  const product = getCompositeProductPreview(pixels);
   const cached = scaledChangePlans.get(binding);
-  if (cached && ((form === 'replacement' && cached.rgbaBase64 === pixels.rgbaBase64) || (cached.denseCandidate !== null && sameRgbaBytesFast(cached.denseCandidate, dense)))) {
+  if (cached && cached.product === product && ((form === 'replacement' && cached.rgbaBase64 === pixels.rgbaBase64) || (cached.denseCandidate !== null && sameRgbaBytesFast(cached.denseCandidate, dense)))) {
     return Object.freeze({
       plan: scaled.plan,
       previewRgba: cached.previewRgba,
@@ -353,6 +362,7 @@ export function renderGeneralImageScaledPreview(
     pixels.width,
     pixels.height,
     true,
+    product && projectCompositePreviewMask(product, { width: scaled.previewWidth, height: scaled.previewHeight }),
   );
   if (!rendered) return null;
   scaledChangePlans.set(
@@ -360,6 +370,7 @@ export function renderGeneralImageScaledPreview(
     {
       denseCandidate: dense.slice(),
       rgbaBase64: form === 'replacement' ? pixels.rgbaBase64 : null,
+      ...(product ? { product } : {}),
       previewRgba: rendered.previewRgba,
       pngBytes: null,
       changeWeights: rendered.changePlan.changeWeights,
@@ -388,7 +399,10 @@ export async function renderGeneralImageNativePreviewPngAsync(
   const original = await scaled.readOriginal(rect);
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
-  return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels, documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+  const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
+  const product = compositeProductPreviewCrop(pixels, size, rect);
+  return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
+    documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
 }
 
 /** The pair reads one native source region and applies the same reconstruction as Keep, with no History command. */
@@ -405,8 +419,10 @@ export async function renderGeneralImageInspectionPair(
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
   const before = await preparePixelsInWorker({ kind: 'png', width: rect.width, height: rect.height, rgba: original.slice() });
+  const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
+  const product = compositeProductPreviewCrop(pixels, size, rect);
   const after = await preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
-    documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+    documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
   return before && after && scaled.isCurrent() ? { before, after } : null;
 }
 
@@ -415,6 +431,7 @@ const pendingScaledPreviews = new WeakMap<GeneralImageSourceBinding, {
   height: number;
   rgbaBase64: string;
   encodePng: boolean;
+  product?: CompositeProductInterior;
   result: Promise<import('@/lib/automation/generalImage/pixelPreparation').ScaledPreviewPreparation | null>;
 }>();
 
@@ -427,17 +444,19 @@ export async function renderGeneralImageScaledPreviewAsync(
   if (!canPreparePixelsInWorker()) return renderGeneralImageScaledPreview(binding, pixels);
   const scaled = scaledCaptures.get(binding);
   if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight || !isValidGeneralImagePixels(pixels)) return null;
+  const product = getCompositeProductPreview(pixels);
   const cached = scaledChangePlans.get(binding);
-  if (cached && cached.rgbaBase64 === pixels.rgbaBase64) {
+  if (cached && cached.rgbaBase64 === pixels.rgbaBase64 && cached.product === product) {
     return { previewRgba: cached.previewRgba, width: scaled.previewWidth, height: scaled.previewHeight };
   }
   let pending = pendingScaledPreviews.get(binding);
-  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64) {
+  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64 || pending.product !== product) {
     const candidateSnapshot = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 };
     pending = {
       width: pixels.width,
       height: pixels.height,
       rgbaBase64: pixels.rgbaBase64,
+      ...(product ? { product } : {}),
       encodePng: false,
       result: preparePixelsInWorker({
         kind: 'scaled',
@@ -449,6 +468,7 @@ export async function renderGeneralImageScaledPreviewAsync(
         candidate: candidateSnapshot,
         requestWidth: pixels.width,
         requestHeight: pixels.height,
+        ...(product ? { protectedAlpha: projectCompositePreviewMask(product, { width: scaled.previewWidth, height: scaled.previewHeight }) } : {}),
       }),
     };
     pendingScaledPreviews.set(binding, pending);
@@ -458,6 +478,7 @@ export async function renderGeneralImageScaledPreviewAsync(
   scaledChangePlans.set(binding, {
     denseCandidate: null,
     rgbaBase64: pixels.rgbaBase64,
+    ...(product ? { product } : {}),
     previewRgba: rendered.previewRgba,
     pngBytes: rendered.pngBytes ?? null,
     changeWeights: rendered.changePlan.changeWeights,
@@ -482,20 +503,22 @@ export async function renderGeneralImageScaledPreviewPngAsync(
   }
   const scaled = scaledCaptures.get(binding);
   if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight || !isValidGeneralImagePixels(pixels)) return null;
+  const product = getCompositeProductPreview(pixels);
   const cached = scaledChangePlans.get(binding);
-  if (cached && cached.rgbaBase64 === pixels.rgbaBase64) {
+  if (cached && cached.rgbaBase64 === pixels.rgbaBase64 && cached.product === product) {
     if (cached.pngBytes) return cached.pngBytes;
     const pngBytes = await encodeGeneralImagePng(scaled.previewWidth, scaled.previewHeight, cached.previewRgba);
     cached.pngBytes = pngBytes;
     return pngBytes;
   }
   let pending = pendingScaledPreviews.get(binding);
-  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64 || !pending.encodePng) {
+  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64 || pending.product !== product || !pending.encodePng) {
     const candidateSnapshot = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 };
     pending = {
       width: pixels.width,
       height: pixels.height,
       rgbaBase64: pixels.rgbaBase64,
+      ...(product ? { product } : {}),
       encodePng: true,
       result: preparePixelsInWorker({
         kind: 'scaled',
@@ -507,6 +530,7 @@ export async function renderGeneralImageScaledPreviewPngAsync(
         candidate: candidateSnapshot,
         requestWidth: pixels.width,
         requestHeight: pixels.height,
+        ...(product ? { protectedAlpha: projectCompositePreviewMask(product, { width: scaled.previewWidth, height: scaled.previewHeight }) } : {}),
         encodePng: true,
       }),
     };
@@ -518,6 +542,7 @@ export async function renderGeneralImageScaledPreviewPngAsync(
   scaledChangePlans.set(binding, {
     denseCandidate: null,
     rgbaBase64: pixels.rgbaBase64,
+    ...(product ? { product } : {}),
     previewRgba: rendered.previewRgba,
     pngBytes,
     changeWeights: rendered.changePlan.changeWeights,
@@ -1177,6 +1202,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       return {
         alpha: projectWriteScope(canonicalRegion.alpha8, canonicalRegion, canonicalRegion, cropRect),
         size: { width: cropRect.width, height: cropRect.height },
+        nativeRect: cropRect,
       };
     },
     // ── 4. Source Capture ─────────────────────────────────────────────────────
@@ -1883,7 +1909,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 }
                 permission = cropped;
               }
-              programPublication = await renderNativeLayerProgramPublication(programSource, programSteps, signal, permission);
+              programPublication = await renderNativeLayerProgramPublication(programSource, programSteps, signal, permission,
+                frameKeep.operationRaster?.productInterior);
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
               if (!sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())) return Object.freeze({ status: 'stale' as const });
               if (activeCanonicalRegion) {
