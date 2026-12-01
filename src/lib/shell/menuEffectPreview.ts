@@ -115,13 +115,35 @@ export function menuEffectPreviewBinding(
   };
 }
 
+type HistogramMemo = { state: MenuPreviewState; value: HistogramData | null | undefined };
+
+// Build the retained callbacks outside the hook callback's scope so they cannot hold
+// its fallback argument and, through it, an older MenuBar render's menu and palette.
+function retainedMenuEffectPreviewBinding(
+  source: MenuEffectSource,
+  key: string,
+  label: string,
+  transport: { readonly current: (request: LookPresetPreviewRequest) => boolean },
+  fallbacks: ReadonlyMap<string, () => unknown>,
+  histogram: { current: HistogramMemo | null },
+) {
+  return menuEffectPreviewBinding(source, label, request => transport.current(request), () => fallbacks.get(key)?.(), current => {
+    if (!histogram.current?.value?.sampleCount || !samePreviewSource(current, histogram.current.state)) {
+      const layer = activeLayerOf(current.document);
+      histogram.current = { state: current, value: layer ? current.resourceBridge?.captureHistogram(layer) : null };
+    }
+    return histogram.current.value;
+  });
+}
+
 /** Keep an audition alive when canvas action metadata refreshes without a source edit. */
 export function useMenuEffectPreviewBindings(preview: (request: LookPresetPreviewRequest) => boolean) {
   const transport = useRef(preview);
   transport.current = preview;
   const cache = useRef(new Map<string, ReturnType<typeof menuEffectPreviewBinding>>());
+  const fallbacks = useRef(new Map<string, () => unknown>());
   const sourceState = useRef<ReturnType<typeof useEditorStore.getState> | null>(null);
-  const histogram = useRef<{ state: MenuPreviewState; value: HistogramData | null | undefined } | null>(null);
+  const histogram = useRef<HistogramMemo | null>(null);
   return useCallback((source: MenuEffectSource, label: string, fallback: () => unknown) => {
     const state = useEditorStore.getState();
     const before = sourceState.current;
@@ -131,15 +153,10 @@ export function useMenuEffectPreviewBindings(preview: (request: LookPresetPrevie
       sourceState.current = state;
     }
     const key = 'type' in source ? source.type : 'auto-' + source.auto;
+    fallbacks.current.set(key, fallback);
     let binding = cache.current.get(key);
     if (!binding) {
-      binding = menuEffectPreviewBinding(source, label, request => transport.current(request), fallback, current => {
-        if (!histogram.current?.value?.sampleCount || !samePreviewSource(current, histogram.current.state)) {
-          const layer = activeLayerOf(current.document);
-          histogram.current = { state: current, value: layer ? current.resourceBridge?.captureHistogram(layer) : null };
-        }
-        return histogram.current.value;
-      });
+      binding = retainedMenuEffectPreviewBinding(source, key, label, transport, fallbacks.current, histogram);
       cache.current.set(key, binding);
     }
     return binding;
