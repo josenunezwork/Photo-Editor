@@ -7,11 +7,13 @@ import {
 } from '../engine-eval/rehearseStructuredRemoval';
 import { continueCatalogueEdges } from './catalogueEdgeContinuation';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
+import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 
 export interface CohortSupport {
   readonly mask: Uint8Array;
   readonly protectedPixels?: Uint8Array;
+  readonly ink?: CohortInk;
 }
 
 type ContinuationMetrics = Omit<ReturnType<typeof continueCatalogueEdges>, 'raster'>;
@@ -23,7 +25,10 @@ type RailMetrics = ReturnType<typeof extrudeCatalogueCrossings>['metrics'] & {
 interface CatalogueRemovalOptions {
   readonly continueEdges?: boolean;
   readonly railExtrusion?: boolean;
+  readonly ghostSuppression?: boolean;
 }
+
+type GhostMetrics = ReturnType<typeof suppressCatalogueInkGhosts>['stats'];
 
 export async function groundCatalogueRemoval(item: RehearsalCase, directory: string, path: string,
   mode: RemovalGroundingMode = { kind: 'classical' }) {
@@ -39,6 +44,7 @@ export async function runCatalogueRemoval(
   let result: Raster | undefined;
   let reference: Raster | undefined;
   let railExtrusion: RailMetrics | undefined;
+  let ghostSuppression: { preview: GhostMetrics; native: GhostMetrics } | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
@@ -86,6 +92,7 @@ export async function runCatalogueRemoval(
       };
       result = replay(winner);
       if (atlases) {
+        let previewResult = winner.raster;
         for (const candidate of competition.candidates) {
           const full = candidate === winner ? result : replay(candidate);
           previewOutsideWrites += outsideWrites(working, candidate.raster, atlases.work);
@@ -102,6 +109,7 @@ export async function runCatalogueRemoval(
             throw new Error('Rail crossings wrote outside the supplied mask.');
           }
           reference = result;
+          previewResult = repair.preview;
           result = repair.result;
           railExtrusion = { ...repair.metrics, controlRoute: route, controlPassed: hardChecks };
         }
@@ -119,7 +127,18 @@ export async function runCatalogueRemoval(
             throw new Error('Edge continuation wrote outside the supplied mask.');
           }
           edgeContinuation = { preview: previewMetrics, native: nativeMetrics, seconds: (performance.now() - edgeStart) / 1000 };
+          previewResult = preview;
           result = repaired;
+        }
+        if (options.ghostSuppression && options.railExtrusion && support?.ink) {
+          const preview = suppressCatalogueInkGhosts(working, previewResult, atlases.work, support.ink, atlases.workProtected);
+          const nativeGhost = fullSize && previewResult === result ? preview
+            : suppressCatalogueInkGhosts(native, result, atlases.limit, support.ink, support.protectedPixels);
+          if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, nativeGhost.raster, atlases.limit)) {
+            throw new Error('Ink suppression wrote outside the supplied mask.');
+          }
+          ghostSuppression = { preview: preview.stats, native: nativeGhost.stats };
+          result = nativeGhost.raster;
         }
       }
     },
@@ -131,7 +150,8 @@ export async function runCatalogueRemoval(
   });
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
-    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, refusal: attempts.routed?.reason };
+    excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, ghostSuppression,
+    refusal: attempts.routed?.reason };
   return { result, reference, stats };
 }
 

@@ -7,6 +7,7 @@ import { readImageRgba, writePngRgba } from '../engine-eval/imageIo';
 import { developmentPath } from '../engine-eval/removalPhysicsBank';
 import { offlineWorker, startOfflineRunner, type RehearsalCase } from '../engine-eval/rehearseStructuredRemoval';
 import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from './cohortMaskEngine';
+import type { CohortInk } from './cohortGhostSuppression';
 
 const exec = promisify(execFile);
 const helper = fileURLToPath(new URL('./cohortMaskBatch.py', import.meta.url));
@@ -47,6 +48,7 @@ export type CatalogueMaskArm = 'main' | 'cohort';
 interface CatalogueReplayOptions {
   readonly compare?: 'edges' | 'rail';
   readonly railExtrusion?: boolean;
+  readonly ghostInkByCohort?: Readonly<Record<string, { readonly inkRgb: CohortInk['rgb']; readonly opacity: number }>>;
 }
 
 async function json<T>(path: string): Promise<T> {
@@ -68,9 +70,12 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
       const support = arm === 'cohort'
         ? unpackCohortSupport(await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png'))))
         : undefined;
-      const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support, undefined, {
+      const ink = support && row.cohort ? options.ghostInkByCohort?.[row.cohort] : undefined;
+      const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground,
+        support && ink ? { ...support, ink: { rgb: ink.inkRgb, opacity: ink.opacity } } : support, undefined, {
         continueEdges: options.compare === 'edges',
         railExtrusion: options.railExtrusion || options.compare === 'rail',
+        ghostSuppression: ink !== undefined,
       });
       sandbox.assertHealthy();
       if (attempt.result && options.compare && arm === 'cohort') {
@@ -90,7 +95,7 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
 }
 
 export async function removeCatalogueCohortMask(input: string, output: string, census: string, artwork: string, image: string,
-  railExtrusion = false,
+  railExtrusion = false, ghostSuppression = false,
 ) {
   const root = await developmentPath(input);
   const out = await developmentPath(output, true);
@@ -98,7 +103,9 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
   const imageId = await resolveLocalRemovalWorker(image);
   const args = ['--input', root, '--out', out];
   await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork]);
-  const { rows } = await json<{ rows: CatalogueMaskCase[] }>(join(out, 'mask-plan.json'));
+  const { rows, cohorts } = await json<{ rows: CatalogueMaskCase[]; cohorts: CatalogueReplayOptions['ghostInkByCohort'] }>(
+    join(out, 'mask-plan.json'),
+  );
   console.error(`Cohort support prepared for ${rows.filter(row => row.cohort && !row.reason).length} photos.`);
 
   const measurement = { imageId, maxPackedCharacters: 0 };
@@ -106,7 +113,9 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
     const baseline = arm === 'cohort'
       ? await json<Record<string, { accepted: boolean }>>(join(out, 'main-validation.json')) : {};
     const selected = rows.filter(row => row.case && (arm === 'main' || (row.cohort && !row.reason && !baseline[row.case.id]?.accepted)));
-    const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected, { railExtrusion });
+    const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected, {
+      railExtrusion, ghostInkByCohort: ghostSuppression ? cohorts : undefined,
+    });
     measurement.maxPackedCharacters = Math.max(measurement.maxPackedCharacters, maxPackedCharacters);
     await writeFile(await developmentPath(join(out, `${arm}-engine.json`), true), JSON.stringify(results) + '\n', { flag: 'wx' });
     await cohortMaskPython(['validate', ...args, '--arm', arm]);

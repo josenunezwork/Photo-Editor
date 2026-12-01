@@ -61,3 +61,11 @@ it('only admits rail extrusion with an explicitly enabled cohort mask worker', a
   await expect(execute(process.execPath, [...args, '--cohort-mask-engine', 'local-removal'], { env }))
     .rejects.toThrow('Cohort mask removal requires');
 });
+
+it('requires the rail and cohort opt-ins before ghost suppression', async () => {
+  const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', 'development-input',
+    '--out', 'new-output', '--remove-shared-overlay', '--ghost-suppression'];
+  await expect(execute(process.execPath, args, { env })).rejects.toThrow('--ghost-suppression requires --rail-extrusion');
+  await expect(execute(process.execPath, [...args, '--rail-extrusion'], { env }))
+    .rejects.toThrow('--rail-extrusion requires --cohort-mask-engine');
+}, 90_000);

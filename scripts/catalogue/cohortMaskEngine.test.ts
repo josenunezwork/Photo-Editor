@@ -40,10 +40,11 @@ it('compares the rail with the same cohort-mask winner without a second worker p
     const path = join(directory, 'source.png');
     await writePngRgba(path, source);
     const ground = await groundCatalogueRemoval(item, directory, path);
-    const support = { mask, protectedPixels };
+    const support = { mask, protectedPixels, ink: { rgb: [209, 74, 54] as const, opacity: 0.69 } };
     const control = await runCatalogueRemoval(item, directory, worker, ground, support);
     expect(fit).not.toHaveBeenCalled();
     const treatment = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, { railExtrusion: true });
+    expect(treatment.stats.ghostSuppression).toBeUndefined();
     expect(fit.mock.calls.length).toBeGreaterThan(0);
     expect(treatment.stats).toMatchObject({ substitutions: 1, route: control.stats.route,
       previewOutsideWrites: 0, nativeOutsideWrites: 0, workerCalls: control.stats.workerCalls,
@@ -53,8 +54,14 @@ it('compares the rail with the same cohort-mask winner without a second worker p
     expect(treatment.reference?.data).toEqual(control.result?.data);
     const limit = mask.map((value, i) => protectedPixels[i] ? 0 : value);
     expect(outsideWrites(source, treatment.result!, limit)).toBe(0);
+
+    const withGhost = await runCatalogueRemoval(item, directory, worker, ground, support, undefined,
+      { railExtrusion: true, ghostSuppression: true });
+    expect(withGhost.stats).toMatchObject({ workerCalls: treatment.stats.workerCalls,
+      ghostSuppression: { preview: { entered: 1 }, native: { entered: 1 } } });
+    expect(outsideWrites(treatment.result!, withGhost.result!, limit)).toBe(0);
   } finally {
     fit.mockRestore();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, 90_000);
