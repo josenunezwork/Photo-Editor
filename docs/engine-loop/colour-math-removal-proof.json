@@ -21,8 +21,10 @@
   },
   "notes": [
     "The first case of each archive process can count the 256 lookup entries prepared on import.",
-    "Retained cases after the first eight used a fresh 2048 MiB sandbox per case in both arms.",
-    "The last ten baseline physics-v2 receipts came from fresh sandboxes after the first baseline sandbox exited with code 137. Their matching candidate receipts came from the original completed candidate arm."
+    "The patched replay harness adds function counters only in the isolated Git archives. No runtime instrumentation was committed.",
+    "The first eight retained cases and the first 45 historical cases matched. Subsequent attempts encountered timeouts or sandbox exit 137.",
+    "The first baseline physics arm recorded 18 cases. Three more baseline cases matched in a fresh-sandbox retry against the original candidate's complete physics arm.",
+    "The remaining retries were stopped after workers stalled and the shared 4 GiB VM and test pool stayed saturated."
   ],
   "cases": [
     {
@@ -1464,5 +1466,33 @@
         "removalMethod": "inpaint:lama"
       }
     }
-  ]
+  ],
+  "pending": {
+    "retained": [
+      "L-mailbox-hard",
+      "R01-grey-grille-price-tag",
+      "R02-tan-grille-sticker",
+      "R03-blue-door-joins-stock-label",
+      "R04-wood-door-seam-price-tag",
+      "R12-see-through-inventory-caption"
+    ],
+    "v1": [
+      "diagonal-multi-surface-46",
+      "diagonal-multi-surface-47",
+      "diagonal-multi-surface-48",
+      "native-49",
+      "native-50",
+      "native-51",
+      "native-52"
+    ],
+    "physics-v2": [
+      "v2-r06-wood-panel-inventory-label",
+      "v2-r07-mailbox-vents-sale-mark",
+      "v2-r08-brushed-lock-parts-label",
+      "v2-r09-ribbed-metal-price-tag",
+      "v2-r10-white-margin-sticker",
+      "v2-r11-see-through-shop-caption",
+      "v2-r12-see-through-inventory-caption"
+    ]
+  }
 }
