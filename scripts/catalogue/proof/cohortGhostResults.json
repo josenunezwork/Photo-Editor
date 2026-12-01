@@ -1,0 +1,201 @@
+{
+  "codeRevision": "ee441daa28ad330f91cb47e6cd8e958f7896f167",
+  "mergedMain": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
+  "planRevision": "dcaead9012d81552bc729ef3399338a14eda8545",
+  "maskPlanSha256": "24e598db5e1818060f7b150ae2f64be84d2187d2386a13286c9045c04695ce4c",
+  "railCensusSha256": "fd7b4f5363bab95add9b45891ebe1460ad2341e3a03a359ea5b959a99634a03e",
+  "replayReceiptSha256": "e0882e3e279579a8cf4305799cde22e8d9ca1d74b610fd90054171022ff33f18",
+  "fixedDiagonal": {
+    "photos": 19,
+    "entered": 19,
+    "changed": 19,
+    "residualBefore": 2746,
+    "residualAfter": 0,
+    "medianBefore": 164,
+    "medianAfter": 0,
+    "over50Before": 14,
+    "over50After": 0,
+    "envelopeRejected": 2300,
+    "hueRejected": 444,
+    "sourceRejected": 36,
+    "corrected": 2792,
+    "medianMs": 44.37962499999958,
+    "medianCpuMs": 47.16
+  },
+  "fixedStacked": {
+    "photos": 24,
+    "entered": 24,
+    "changed": 2,
+    "residualBefore": 0,
+    "residualAfter": 0,
+    "medianBefore": 0,
+    "medianAfter": 0,
+    "over50Before": 0,
+    "over50After": 0,
+    "envelopeRejected": 249,
+    "hueRejected": 7,
+    "sourceRejected": 3,
+    "corrected": 7,
+    "medianMs": 25.265541000000667,
+    "medianCpuMs": 29.958
+  },
+  "fixedWithheld": {
+    "photos": 5,
+    "entered": 0,
+    "byteIdentical": 5
+  },
+  "delivered": {
+    "photos": 236,
+    "entered": 236,
+    "changed": 111,
+    "residualBefore": 15663,
+    "residualAfter": 1860,
+    "medianBefore": 1,
+    "medianAfter": 0,
+    "over50Before": 51,
+    "over50After": 6,
+    "envelopeRejected": 14437,
+    "hueRejected": 2694,
+    "sourceRejected": 1264,
+    "corrected": 17480,
+    "medianMs": 33.887541999996756,
+    "medianCpuMs": 33.742
+  },
+  "scope": {
+    "comparedPhotos": 241,
+    "exteriorWrites": 0,
+    "alphaWrites": 0
+  },
+  "plants": {
+    "photos": 20,
+    "entered": 20,
+    "changed": 19,
+    "beforeMae": 37.18795698924732,
+    "afterMae": 4.963978494623655,
+    "cleanTriggers": 0,
+    "warmTriggers": 0,
+    "positive": {
+      "entered": 20,
+      "affectedPhotos": 19,
+      "envelopeRejections": 303,
+      "hueRejections": 149
+    },
+    "clean": {
+      "entered": 20,
+      "affectedPhotos": 0,
+      "envelopeRejections": 292,
+      "hueRejections": 21
+    },
+    "warmAndGold": {
+      "entered": 20,
+      "affectedPhotos": 0,
+      "envelopeRejections": 0,
+      "hueRejections": 20
+    }
+  },
+  "native": {
+    "sourceSha256": "a29d8f0f4578f1486e3b64f45d6632f13327ac89b183e009157db9d8cbfd139f",
+    "size": [
+      4000,
+      4000
+    ],
+    "previewSize": [
+      1024,
+      1024
+    ],
+    "beforeMae": 25.098687408847837,
+    "afterMae": 5.529411764705882,
+    "preview": {
+      "entered": 1,
+      "ringSamples": 2268,
+      "ringP99": 3.08917236328125,
+      "threshold": 12,
+      "examined": 2146,
+      "sourceRejected": 0,
+      "envelopeRejected": 0,
+      "hueRejected": 2,
+      "residualBefore": 101,
+      "residualAfter": 0,
+      "corrected": 107,
+      "milliseconds": 1.9026250000024447,
+      "outside": 0,
+      "alpha": 0
+    },
+    "native": {
+      "entered": 1,
+      "ringSamples": 7628,
+      "ringP99": 3.08917236328125,
+      "threshold": 12,
+      "examined": 31992,
+      "sourceRejected": 0,
+      "envelopeRejected": 0,
+      "hueRejected": 0,
+      "residualBefore": 1688,
+      "residualAfter": 0,
+      "corrected": 1688,
+      "milliseconds": 24.99775000000227,
+      "outside": 0,
+      "alpha": 0
+    }
+  },
+  "localPilot": {
+    "id": "v2-catalogue-mask-0083",
+    "receiptSha256": "828aa23b38c454ae89a5c0ebc9709989bbbeaff8d5b1d85e872760068f94837e",
+    "route": "op:remove-mark",
+    "image": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
+    "approvedRasterSha256": "94624749418797a379ba45c962479456f0ca4d87547ed8ff9b34bc131385c2f2",
+    "workerCalls": 6,
+    "maxPackedCharacters": 20524,
+    "addedPackedCharacters": 0,
+    "ghost": {
+      "entered": 1,
+      "ringSamples": 46359,
+      "ringP99": 8.605729103088379,
+      "threshold": 12,
+      "examined": 83763,
+      "sourceRejected": 0,
+      "envelopeRejected": 417,
+      "hueRejected": 0,
+      "residualBefore": 377,
+      "residualAfter": 0,
+      "corrected": 377,
+      "milliseconds": 62.69883299999492
+    }
+  },
+  "landingIdentity": {
+    "base": "dcc4e36b6dc3197214671cfa0a4580aee613b409",
+    "candidate": "4d1b1f42ff0730684851a68f4c66d1f622663ba8",
+    "receiptSha256": "828bbcb9d9a1acc72be8cb47585f0df92986bdbe3e62c27860f67efe8e7f9c50",
+    "count": 94,
+    "unexpected": [],
+    "nativeKeep": "v2-native-3",
+    "wallSeconds": 413.520247791
+  },
+  "catalogueDigests": {
+    "savedLook": 30,
+    "roleProgram": 30,
+    "armSha256": "7e10d34a6ff98900734607cb7600d47736f6ec60ce21cd227acb416569ff12d3"
+  },
+  "verification": {
+    "applicationTypecheck": "passed",
+    "ghostAndIntegrationTests": 6,
+    "catalogueCliTests": 5,
+    "packingAndWireTests": 11,
+    "workerAndRuntimeFiles": 194,
+    "workerAndRuntimeTests": 2576,
+    "pythonUnittestTests": 10,
+    "browserViewport": [
+      1440,
+      900
+    ],
+    "reviewedCases": [
+      "0083",
+      "0688",
+      "0728",
+      "0156",
+      "0239"
+    ],
+    "reviewedNativeCrop": true
+  },
+  "paidCalls": 0
+}
