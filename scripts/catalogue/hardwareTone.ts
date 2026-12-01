@@ -18,7 +18,9 @@ export function measureHardwareTone(source: DecodedSource, matte = cutout(source
 
 export function renderHardwareTone(source: DecodedSource, matte: CutoutCandidate, measurement: Measurement, adjustment: AnchorToneAdjustment) {
   if (!measurement.subject || (adjustment.identity && (!adjustment.backdrop || adjustment.backdrop.identity))) return source.rgba;
-  const backdrop = adjustment.backdrop || adjustment.wbSource.includes('backdrop') || adjustment.expSources.includes('backdrop');
+  const backdrop = adjustment.independentBackdrop
+    ? adjustment.backdrop && !adjustment.backdrop.identity
+    : adjustment.wbSource.includes('backdrop') || adjustment.expSources.includes('backdrop');
   const cleanSweep = backdrop && !source.alphaInput
     ? matte.sweep?.cleanSweep ?? Uint8Array.from(matte.alpha, value => Number(value < 8))
     : undefined;

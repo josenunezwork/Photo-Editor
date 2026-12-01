@@ -67,6 +67,15 @@ describe('hardware tone', () => {
     expect(result[16]).toBeGreaterThan(pixels[16]!);
     expect(countNewClipping(pixels, result)).toBe(0);
     expect(result.filter((_, p) => p % 4 === 3)).toEqual(pixels.filter((_, p) => p % 4 === 3));
+
+    const lonePaper = planAnchorToneMatch(samples.map((row, i) => i === 0 ? row : { ...row, anchors: [] }));
+    const positive = lonePaper.adjustments.get('front-a')!;
+    expect(positive.identity).toBe(false);
+    expect(positive.backdrop).toBeUndefined();
+    const subjectOnly = applyAnchorTone(pixels, width, alpha, positive, sweep);
+    expect(subjectOnly[4]).toBeGreaterThan(pixels[4]!);
+    expect(subjectOnly.filter((_, i) => alpha[i >> 2] === 0 || i % 4 === 3))
+      .toEqual(pixels.filter((_, i) => alpha[i >> 2] === 0 || i % 4 === 3));
   });
 
   it('solves lighting across different painted bodies on clipped cutouts and leaves the exterior and alpha byte-identical', () => {

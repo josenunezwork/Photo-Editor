@@ -16,6 +16,7 @@ type Conflict = 'wb-anchor-disagreement' | 'hardware-albedo-mismatch-skipped' | 
 export interface AnchorToneAdjustment extends ImageToneAdjustment {
   readonly regional: true;
   readonly hardwareAnchors: true;
+  readonly independentBackdrop?: true;
   readonly expSources: readonly ExposureSource[];
   readonly wbSource: readonly ToneAnchorKind[];
   readonly exposureStatus: 'matched' | 'abstained';
@@ -237,6 +238,7 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
     const adjustment: AnchorToneAdjustment = {
       id: sample.id, regional: true, hardwareAnchors: true, exposureEv, wbGains,
       identity: exposureEv === 0 && wbGains.every(gain => gain === 1),
+      ...(row?.tagged ? { independentBackdrop: true } : {}),
       ...(backdrop ? { backdrop } : {}),
       expSources: [...votes.keys()], wbSource, exposureStatus: weight ? 'matched' : 'abstained',
       wbStatus: wbSource.length ? 'matched' : 'abstained', abstained,
@@ -280,7 +282,9 @@ export function applyAnchorTone(
   if (adjustment.identity && !paperMask) return rgba;
   const pixels = rgba.slice();
   // The source mask is applied before framing. Pixels in the clipped white margin have zero coverage.
-  const mask = !backdrop && cleanSweep ? Uint8Array.from(alpha, (coverage, i) => cleanSweep[i] ? rgba[i * 4 + 3]! : coverage) : alpha.slice();
+  const mask = !adjustment.independentBackdrop && !backdrop && cleanSweep
+    ? Uint8Array.from(alpha, (coverage, i) => cleanSweep[i] ? rgba[i * 4 + 3]! : coverage)
+    : alpha.slice();
   const height = alpha.length / width;
   for (const [left, top, right, bottom] of adjustment.excludedRegions) {
     const x0 = Math.floor(left * width), x1 = Math.ceil(right * width);
