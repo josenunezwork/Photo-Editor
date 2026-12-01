@@ -167,6 +167,74 @@ describe('command chords inside the Layers treegrid', () => {
   });
 });
 
+describe('command chords inside an editor control', () => {
+  it('allows document history without running the canvas shortcuts the control owns', () => {
+    const undo = vi.fn();
+    const redo = vi.fn();
+    const setActiveTool = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo, redo, setActiveTool });
+    const dialogs = makeDialogs();
+    render(<>
+      <Harness dialogs={dialogs} />
+      <div data-editor-control-shortcuts="true">
+        <button type="button">Editor control</button>
+        <svg><circle data-testid="point" tabIndex={0} /></svg>
+      </div>
+    </>);
+
+    const button = screen.getByRole('button', { name: 'Editor control' });
+    const point = screen.getByTestId('point');
+    fireEvent.keyDown(button, { key: 'z', metaKey: true });
+    fireEvent.keyDown(point, { key: 'Z', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(point, { key: 'b' });
+    fireEvent.keyDown(point, { key: 'k', metaKey: true });
+    fireEvent.keyDown(point, { key: 'z', metaKey: true, altKey: true });
+
+    expect(undo).toHaveBeenCalledOnce();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(setActiveTool).not.toHaveBeenCalled();
+    expect(dialogs.toggleCommandPalette).not.toHaveBeenCalled();
+  });
+
+  it('leaves text entry, modal surfaces, automation, and claimed or composing keys in control', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    render(<>
+      <Harness dialogs={makeDialogs()} />
+      <div data-editor-control-shortcuts="true">
+        <input aria-label="Numeric value" />
+        <div contentEditable aria-label="Editable content" />
+        <div role="dialog"><svg><circle data-testid="modal-point" tabIndex={0} /></svg></div>
+        <button type="button" onKeyDown={event => event.preventDefault()}>Claims Undo</button>
+        <button type="button">Composing</button>
+      </div>
+      <div data-automation-workspace-host="true">
+        <div data-editor-control-shortcuts="true"><button type="button">Automation control</button></div>
+      </div>
+    </>);
+
+    const editable = screen.getByLabelText('Editable content');
+    const composing = screen.getByRole('button', { name: 'Composing' });
+    // jsdom does not implement the browser's contenteditable reflection.
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    for (const target of [
+      screen.getByRole('textbox', { name: 'Numeric value' }),
+      editable,
+      screen.getByTestId('modal-point'),
+      screen.getByRole('button', { name: 'Claims Undo' }),
+      composing,
+    ]) {
+      const lookup = vi.spyOn(target, 'closest');
+      fireEvent.keyDown(target, { key: 'z', metaKey: true, isComposing: target === composing });
+      expect(lookup).toHaveBeenCalledWith('[data-editor-control-shortcuts]');
+      lookup.mockRestore();
+    }
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Automation control' }), { key: 'z', metaKey: true });
+
+    expect(undo).not.toHaveBeenCalled();
+  });
+});
+
 describe('command chords inside the History timeline', () => {
   it('routes editor command chords from a focused history entry and leaves bare keys to the timeline', () => {
     const undo = vi.fn();
