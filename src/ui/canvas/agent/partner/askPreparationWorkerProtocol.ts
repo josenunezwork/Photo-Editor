@@ -89,7 +89,7 @@ export type AskPreparationWorkerRequest =
   | AskPrepRecolorRequest
   | AskPrepSetTileAnalyzeRequest
   | AskPrepSetTileRenderRequest
-  | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest }>;
+  | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest; markedArea?: Uint8Array | null }>;
 
 export interface AskPrepPhotoStatisticsResponse {
   readonly id: number;
@@ -329,7 +329,7 @@ export async function executeAskPreparationRequest(
     }
     if (request.kind === 'mark-removal') {
       const { prepareMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');
-      const patch = prepareMarkRemovalPatch(request.source, request.target);
+      const patch = prepareMarkRemovalPatch(request.source, request.target, request.markedArea ?? null);
       const transfer: Transferable[] = patch ? [patch.rgba.buffer, patch.core.buffer].filter(buffer => buffer instanceof ArrayBuffer) : [];
       return { response: { id: request.id, ok: true, kind: request.kind, patch }, transfer };
     }

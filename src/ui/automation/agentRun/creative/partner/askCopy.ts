@@ -90,6 +90,7 @@ export const ASK_COPY = Object.freeze({
     ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
+  markedAreaRemovalDeclined: 'I couldn’t safely remove a mark in this area. Try brushing just over the mark and leaving the product clear.',
   matchNoPeers: (project: string | null) => project
     ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`
     : 'I couldn’t find comparable photos among the open photos. This photo stayed as it was.',
