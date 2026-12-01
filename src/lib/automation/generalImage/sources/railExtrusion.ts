@@ -1,10 +1,17 @@
+import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Raster, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
+import { tightBounds } from '@/lib/automation/generalImage/matteExpr';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import type { Size } from '@/lib/marketplace/types';
+import { SourceUnavailableError } from './types';
 
 export const MAX_RAIL_CROP_AREA = 256 * 256;
 export const MAX_RAIL_SPAN = 144;
 const MAX_SHIFT = 3;
 const FLANK_ROWS = 7;
+const WITNESS_PAD = 12;
+const WORKING_SCALE: Size = { width: 1, height: 1 };
 const MAX_AXIS_GRADIENT_RATIO = 0.35;
 
 export interface RailGeometry {
@@ -29,7 +36,7 @@ interface Flank {
   readonly anisotropic: boolean;
 }
 
-function surroundTangent(crop: RgbCrop, excluded: Uint8Array) {
+function surroundTangent(crop: RgbCrop, excluded: Uint8Array, scale: Size) {
   const { width, height, data } = crop;
   let x0 = width, y0 = height, x1 = 0, y1 = 0, inside = 0;
   for (let i = 0; i < excluded.length; i++) {
@@ -41,17 +48,18 @@ function surroundTangent(crop: RgbCrop, excluded: Uint8Array) {
     y1 = Math.max(y1, y);
     inside += Number(excluded[i] === 255);
   }
-  if (inside < 24) return null;
+  if (inside < 24 * scale.width * scale.height) return null;
+  const padX = Math.ceil(9 * scale.width), padY = Math.ceil(9 * scale.height);
   let xx = 0, yy = 0, xy = 0;
-  for (let y = Math.max(1, y0 - 9); y <= Math.min(height - 2, y1 + 9); y++) {
-    for (let x = Math.max(1, x0 - 9); x <= Math.min(width - 2, x1 + 9); x++) {
+  for (let y = Math.max(1, y0 - padY); y <= Math.min(height - 2, y1 + padY); y++) {
+    for (let x = Math.max(1, x0 - padX); x <= Math.min(width - 2, x1 + padX); x++) {
       const i = y * width + x;
       if (excluded[i] || excluded[i - 1] || excluded[i + 1] || excluded[i - width] || excluded[i + width]
         || data[4 * i + 3] !== 255 || data[4 * (i - 1) + 3] !== 255 || data[4 * (i + 1) + 3] !== 255
         || data[4 * (i - width) + 3] !== 255 || data[4 * (i + width) + 3] !== 255) continue;
       for (let c = 0; c < 3; c++) {
-        const dx = data[4 * (i + 1) + c]! - data[4 * (i - 1) + c]!;
-        const dy = data[4 * (i + width) + c]! - data[4 * (i - width) + c]!;
+        const dx = (data[4 * (i + 1) + c]! - data[4 * (i - 1) + c]!) * scale.width;
+        const dy = (data[4 * (i + width) + c]! - data[4 * (i - width) + c]!) * scale.height;
         xx += dx * dx;
         yy += dy * dy;
         xy += dx * dy;
@@ -63,11 +71,13 @@ function surroundTangent(crop: RgbCrop, excluded: Uint8Array) {
   return { tx: Math.cos(angle), ty: Math.sin(angle) };
 }
 
-function rectifiedGeometry(crop: RgbCrop, excluded: Uint8Array, tx: number, ty: number): RailGeometry | null {
+function rectifiedGeometry(
+  crop: RgbCrop, excluded: Uint8Array, tx: number, ty: number, grid: Pick<SamplingGrid, 'x' | 'y'>,
+): RailGeometry | null {
   let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
   for (let i = 0; i < excluded.length; i++) {
     if (!excluded[i]) continue;
-    const x = i % crop.width, y = Math.floor(i / crop.width);
+    const x = grid.x(i % crop.width), y = grid.y(Math.floor(i / crop.width));
     const u = tx * x + ty * y, v = -ty * x + tx * y;
     minU = Math.min(minU, u);
     maxU = Math.max(maxU, u);
@@ -237,12 +247,51 @@ function fitProfiles(
   return { ...geometry, leftProfile: left.profile, rightProfile: right.profile, spacing: grid.spacing, shift: bestShift };
 }
 
-export function fitRailExtrusion(crop: RgbCrop, excluded: Uint8Array, requireAnisotropy = true): RailExtrusion | null {
-  if (crop.width * crop.height > MAX_RAIL_CROP_AREA || excluded.length !== crop.width * crop.height) return null;
-  const tangent = surroundTangent(crop, excluded);
+export function fitRailExtrusion(
+  crop: RgbCrop, excluded: Uint8Array, requireAnisotropy = true, scale: Size = WORKING_SCALE,
+): RailExtrusion | null {
+  const area = crop.width * crop.height;
+  if (area > MAX_RAIL_CROP_AREA * scale.width * scale.height || excluded.length !== area) return null;
+  const tangent = surroundTangent(crop, excluded, scale);
   if (!tangent) return null;
-  const geometry = rectifiedGeometry(crop, excluded, tangent.tx, tangent.ty);
-  return geometry ? fitProfiles(crop, excluded, geometry, workingGrid, requireAnisotropy) : null;
+  // Fit lengths and flank offsets in working pixels, but read the flank colours from the native raster.
+  const density = Math.min(scale.width, scale.height);
+  const geometry = rectifiedGeometry(crop, excluded, tangent.tx, tangent.ty, scale === WORKING_SCALE ? workingGrid : {
+    x: x => x / scale.width, y: y => y / scale.height,
+  });
+  const grid: SamplingGrid = scale === WORKING_SCALE ? workingGrid : {
+    x: x => x * scale.width, y: y => y * scale.height,
+    spacing: density >= 4 ? 0.25 : density > 1 ? 0.5 : 1,
+  };
+  return geometry ? fitProfiles(crop, excluded, geometry, grid, requireAnisotropy) : null;
+}
+
+export function fillNativeRailExtrusion(
+  crop: RgbCrop, alpha: Uint8Array, excluded: Uint8Array, raster: Raster, scale: Size,
+): RgbCrop {
+  const bounds = tightBounds(excluded, crop.width, crop.height);
+  const padX = Math.ceil(WITNESS_PAD * scale.width), padY = Math.ceil(WITNESS_PAD * scale.height);
+  const markX = crop.roi.x + bounds.x, markY = crop.roi.y + bounds.y;
+  const x = Math.max(0, markX - padX), y = Math.max(0, markY - padY);
+  const width = Math.min(raster.width, markX + bounds.width + padX) - x;
+  const height = Math.min(raster.height, markY + bounds.height + padY) - y;
+  if (!bounds.width || width * height > MAX_RAIL_CROP_AREA * scale.width * scale.height) {
+    throw new SourceUnavailableError('fill:extrude-rail', COPY.railCrossSectionUnavailable);
+  }
+  // The native matte ROI has ring padding. The witness needs the same wider read context as the preview.
+  const witnessMask = new Uint8Array(width * height);
+  for (let row = 0; row < bounds.height; row++) {
+    const from = (bounds.y + row) * crop.width + bounds.x;
+    const to = (markY + row - y) * width + markX - x;
+    witnessMask.set(excluded.subarray(from, from + bounds.width), to);
+  }
+  const roi = { x, y, width, height };
+  const witness = { width, height, roi, data: sliceDestinationRoi(raster, roi) };
+  const rail = fitRailExtrusion(witness, witnessMask, true, scale);
+  if (!rail) throw new SourceUnavailableError('fill:extrude-rail', COPY.railCrossSectionUnavailable);
+  // Rebase the fit to the writable crop. The expanded context supplies samples only.
+  const offsetX = crop.roi.x - x, offsetY = crop.roi.y - y;
+  return renderRailExtrusion(crop, alpha, rail, x => (x + offsetX) / scale.width, y => (y + offsetY) / scale.height);
 }
 
 /** Confirm a proposed crossing using only the two clean flanks of its local window. */

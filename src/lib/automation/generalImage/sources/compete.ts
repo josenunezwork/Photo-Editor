@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automation/generalImage/recolorLayer';
@@ -512,12 +512,11 @@ async function competeStructuralFill(
   if (!input.matte.reliable || signal?.aborted || input.proposals.some(p => p.sourceKind === sourceKind)) return;
   const removal = input.localRemovalScope?.(source);
   const limit = removal ? removal.limit : input.writeLimit?.(source);
-  const matte = removal?.matte ?? (fill === 'continue-seam' && limit
-    ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
+  const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
-      input.structuralExclusion);
+      input.structuralExclusion ?? input.matte.alpha);
   } catch (error) {
     if (error instanceof SourceUnavailableError) return;
     throw error;

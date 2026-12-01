@@ -207,6 +207,57 @@ it('withdraws an in-flight brushed repair when the marked area is cleared', asyn
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
+  it.each(['Put it on white', 'Put it on a white backdrop', 'Place the lockers on white', 'Cut out the lockers'])(
+    'uses the confirmed subject for “%s” after a minor portrait asks for an area', async text => {
+      const width = 64, height = 64;
+      const f = fixture(width, height);
+      const person = (i: number) => i % width >= 44 && i % width < 52 && i >= 12 * width && i < 30 * width;
+      const product = (i: number) => i % width >= 8 && i % width < 37 && i >= 15 * width && i < 49 * width;
+      const alpha = Uint8Array.from({ length: width * height }, (_, i) => person(i) ? 255 : 0);
+      const data = new Uint8Array(width * height * 4);
+      for (let i = 0; i < alpha.length; i++) {
+        data.set(person(i) || product(i) ? [68, 91, 150, 255]
+          : i % width < 32 ? [141, 109, 53, 255] : [65, 40, 113, 255], i * 4);
+      }
+      f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
+        deepColorReadbackSupported: () => false } as unknown as Compositor;
+      subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait', faceGrid: { grid: new Float32Array(256 * 256) } });
+      let capability: SubjectBackgroundCapabilityV1 | undefined;
+      vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+        const region: CreativeAssignmentRegionV1 = { regionId: 'confirmed-background', acceptanceId: 'confirmed-acceptance',
+          source: attempt.source, referenceBranchId: 'source-branch', referenceFrameId: 'source-frame',
+          width, height, mapping: 'identity-v1', maskGeneration: 0, provenance: 'local-match', polarity: 'edit-inside',
+          maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)! };
+        capability = issueSubjectBackgroundCapabilityV1(attempt, [region])!;
+        return { code: 'accepted', region, capability };
+      });
+      f.adapter.getSubjectBackgroundCapability = () => capability;
+      const prepareMarkRemoval = vi.fn(async () => 'ready' as const);
+      f.adapter.prepareMarkRemoval = prepareMarkRemoval;
+      await f.session.admitSource(f.document);
+      const send = () => f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+      expect(send().code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().reply).toMatchObject({
+        kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject,
+      }));
+      expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height },
+        Float32Array.from(alpha, (_, i) => product(i) ? 1 : 0));
+      expect(send().code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{
+        kind: 'color-fill', opacityPermille: 1000, transparentPermille: text.startsWith('Cut out') ? 1000 : 0,
+        scope: { kind: 'region', regionId: 'confirmed-background' },
+      }]);
+      expect(prepareMarkRemoval).not.toHaveBeenCalled();
+      const [binding] = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]!;
+      const keepMask = await binding.forKeep!(new AbortController().signal);
+      for (const mask of [binding.alpha8, keepMask]) {
+        expect(mask).toEqual(Uint8Array.from(alpha, (_, i) => product(i) ? 0 : 255));
+      }
+    },
+  );
+
   it.each([
     'No, keep the lockers, not the woman',
     'The lockers are the product, put them on white instead',
@@ -452,6 +503,27 @@ describe('source-bound subject proposals through the canvas host', () => {
           })]);
           expect(steered.currentDraft?.graph.operations[0]).not.toEqual(initialOperation);
         });
+      }
+      if (kind === 'measured') {
+        const steer = async (text: string) => {
+          const context = f.session.client.getView().inputContext!;
+          expect(f.session.client.dispatch({ type: 'steer', text, context }).code).toBe('accepted');
+          await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+          return f.session.client.getView().currentDraft?.graph.operations[0];
+        };
+        const palette = await steer('navy instead');
+        expect(palette).toMatchObject({ kind: 'recolor', amountPermille: 1000 });
+        expect(palette).not.toEqual(initialOperation);
+        const softerPalette = await steer('much less');
+        expect(softerPalette).toEqual({ ...palette, amountPermille: 400 });
+        expect(await steer('undo that')).toEqual(palette);
+        expect(await steer('much less')).toEqual(softerPalette);
+        const newPalette = await steer('olive instead');
+        expect(newPalette).toMatchObject({ kind: 'recolor', amountPermille: 400, scope: palette?.scope });
+        expect(newPalette).not.toEqual(softerPalette);
+        expect(await steer('much less')).toEqual({ ...newPalette, amountPermille: 160 });
+        expect(await steer('undo that')).toEqual(newPalette);
+        expect(await steer('undo that')).toEqual(softerPalette);
       }
       const revisedDraft = f.session.client.getView();
       if (!revisedDraft.inputContext) throw new Error('A checked recolour draft must admit steering.');
@@ -1789,8 +1861,7 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(adopted[2]!.alpha8[20 * 60 + 2]).toBe(255);
   });
 
-  it('replaces non-white backgrounds with a masked color-fill and preserves gentle cleanup on near-white backdrops', async () => {
-    // 1. Teal background (rgb 40, 125, 130) with central subject -> solid white color-fill replacement.
+  it('replaces a non-white background with an editable solid or transparent fill', async () => {
     const colored = fixture(40, 30);
     const tealData = new Uint8Array(40 * 30 * 4);
     const subjectAlpha = new Uint8Array(40 * 30);
@@ -1853,46 +1924,73 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-fill', opacityPermille: 1000, transparentPermille: 1000 }),
     ]);
-
-    // 2. Already near-white background (rgb 242, 242, 240) -> gentle exposure + desaturation clean-up (ADR 0140).
-    const nearWhite = fixture(40, 30);
-    const whiteData = new Uint8Array(40 * 30 * 4);
-    for (let y = 0; y < 30; y++) {
-      for (let x = 0; x < 40; x++) {
-        const inside = x >= 12 && x < 28 && y >= 6 && y < 26;
-        whiteData.set(inside ? [190, 50, 50, 255] : [242, 242, 240, 255], (y * 40 + x) * 4);
-      }
-    }
-    nearWhite.environment.renderer = {
-      captureCompositeSample: () => ({ width: 40, height: 30, data: whiteData }),
-      deepColorReadbackSupported: () => false,
-    } as unknown as Compositor;
-    let whiteCap: SubjectBackgroundCapabilityV1 | undefined;
-    vi.mocked(nearWhite.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
-      const region = {
-        regionId: 'bg-clean',
-        acceptanceId: 'bg-clean-accept',
-        source: attempt.source,
-        referenceBranchId: 'b',
-        referenceFrameId: 'f',
-        width: 40,
-        height: 30,
-        mapping: 'identity-v1' as const,
-        maskGeneration: 0,
-        maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
-        provenance: 'local-match' as const,
-        polarity: 'edit-inside' as const,
-      };
-      whiteCap = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
-      return { code: 'accepted', region, capability: whiteCap! };
-    });
-    nearWhite.adapter.getSubjectBackgroundCapability = () => whiteCap;
-    await nearWhite.session.admitSource(nearWhite.document);
-    nearWhite.session.client.dispatch({ type: 'submit', text: 'make the background white', context: nearWhite.session.client.getView().inputContext });
-    await vi.waitFor(() => expect(nearWhite.session.client.getView().publicationReview).not.toBeNull());
-    expect(nearWhite.session.client.getView().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
-    expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background cleaner and whiter.' });
   });
+
+  it.each(['No, keep the bag, not the woman', 'The bag is the product, put it on white instead'])(
+    'keeps gentle cleanup on a light backdrop until the subject is corrected with “%s”', async correction => {
+      const nearWhite = fixture(40, 30);
+      const whiteData = new Uint8Array(40 * 30 * 4);
+      const subjectAlpha = new Uint8Array(40 * 30);
+      for (let y = 0; y < 30; y++) {
+        for (let x = 0; x < 40; x++) {
+          const inside = x >= 12 && x < 28 && y >= 6 && y < 26;
+          subjectAlpha[y * 40 + x] = inside ? 255 : 0;
+          whiteData.set(inside ? [190, 50, 50, 255] : [242, 242, 240, 255], (y * 40 + x) * 4);
+        }
+      }
+      nearWhite.environment.renderer = {
+        captureCompositeSample: () => ({ width: 40, height: 30, data: whiteData }),
+        deepColorReadbackSupported: () => false,
+      } as unknown as Compositor;
+      subjectCutout.compute.mockResolvedValue({ alpha: subjectAlpha, method: 'portrait' });
+      let whiteCap: SubjectBackgroundCapabilityV1 | undefined;
+      const whiteRegions: CreativeAssignmentRegionV1[] = [];
+      vi.mocked(nearWhite.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+        const region = {
+          regionId: `bg-clean-${whiteRegions.length}`,
+          acceptanceId: `bg-clean-accept-${whiteRegions.length}`,
+          source: attempt.source,
+          referenceBranchId: 'b',
+          referenceFrameId: 'f',
+          width: 40,
+          height: 30,
+          mapping: 'identity-v1' as const,
+          maskGeneration: 0,
+          maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+          provenance: 'local-match' as const,
+          polarity: 'edit-inside' as const,
+        };
+        whiteRegions.push(region);
+        whiteCap = issueSubjectBackgroundCapabilityV1(attempt, whiteRegions) ?? undefined;
+        return { code: 'accepted', region, capability: whiteCap! };
+      });
+      nearWhite.adapter.getSubjectBackgroundCapability = () => whiteCap;
+      await nearWhite.session.admitSource(nearWhite.document);
+      nearWhite.session.client.dispatch({ type: 'submit', text: 'make the background white', context: nearWhite.session.client.getView().inputContext });
+      await vi.waitFor(() => expect(nearWhite.session.client.getView().publicationReview).not.toBeNull());
+      expect(nearWhite.session.client.getView().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
+      expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background cleaner and whiter.' });
+      const steerCorrection = () => nearWhite.session.client.dispatch({ type: 'steer', text: correction,
+        context: nearWhite.session.client.getView().inputContext! });
+      expect(steerCorrection().code).toBe('accepted');
+      await vi.waitFor(() => expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'hint', reason: 'needs-area' }));
+      expect(nearWhite.session.client.getView().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
+
+      const width = 40, height = 30;
+      const pickedBag = Float32Array.from(subjectAlpha, (_, i) => i % width >= 2 && i % width < 10 && i >= 6 * width && i < 26 * width ? 1 : 0);
+      setAskMarkedArea({ documentId: nearWhite.document.id, revision: nearWhite.document.revision, width, height }, pickedBag);
+      expect(steerCorrection().code).toBe('accepted');
+      await vi.waitFor(() => expect(nearWhite.session.client.getView().execution).toBe('idle'));
+      expect(nearWhite.session.client.getView().currentDraft?.graph.operations).toMatchObject([{
+        kind: 'color-fill', opacityPermille: 1000, redByte: 255, greenByte: 255, blueByte: 255,
+        scope: { kind: 'region', regionId: 'bg-clean-1' },
+      }]);
+      const binding = vi.mocked(nearWhite.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
+      for (const mask of [binding.alpha8, await binding.forKeep!(new AbortController().signal)]) {
+        expect(mask).toEqual(Uint8Array.from(pickedBag, value => value === 1 ? 0 : 255));
+      }
+    },
+  );
 });
 
 describe('Ask one-gesture marked region drafts and follow-ups', () => {

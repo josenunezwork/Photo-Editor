@@ -6,7 +6,7 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import type { projectCardDocumentSummary } from './browserModel';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
-import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewStopped } from './projectMethodReviewModel';
+import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewStopped } from './projectMethodReviewModel';
 import type { OpenProjectMethodsFlow, ProjectMethodReviewSection } from './projectMethodsRequest';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 
@@ -19,6 +19,7 @@ export type ProjectWaitingDestination =
 export interface ProjectWaiting {
   readonly label: string;
   readonly compactLabel?: string;
+  readonly leftToProcess?: number;
   readonly destination: ProjectWaitingDestination;
   readonly reviewBatches?: readonly ProjectWaitingReviewBatch[];
 }
@@ -259,7 +260,7 @@ function readWaitingRun(
   const blockedByStaleLook = job.outcome?.kind === 'failed' && isStaleProjectLookOrRunError(job.outcome.error);
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const checkPhotoIds: string[] = [], settledPhotoIds: string[] = [], stalePhotoIds: string[] = [];
-  let done = 0, ready = 0;
+  let done = 0, ready = 0, unfinished = 0;
   for (const [ordinal, target] of targets.entries()) {
     const item = byOrdinal.get(ordinal);
     const ref = live ? undefined : refsById?.get(target.documentRefId);
@@ -291,24 +292,27 @@ function readWaitingRun(
       continue;
     }
     const state = projectMethodReviewItemState(item);
-    const settled = state !== 'pending' && state !== 'running';
+    const settled = !projectMethodReviewItemUnfinished(state);
     const staleLook = projectMethodItemHasStaleLook(item);
     if (settled) {
       done++;
       if (!staleLook) settledPhotoIds.push(target.documentRefId);
     }
     if (newerResults?.has(target.documentRefId)) continue;
+    if (!settled) unfinished++;
     if (state === 'changed') ready++;
     else if (state !== 'kept' && state !== 'undone' && !staleLook
-      && !(blockedByStaleLook && !settled)) checkPhotoIds.push(target.documentRefId);
+      && (settled || job.status === 'succeeded')) checkPhotoIds.push(target.documentRefId);
   }
   const result = (waiting: ProjectWaiting | null) => ({ waiting, checkPhotoIds, settledPhotoIds, stalePhotoIds });
   const review = (section: ProjectMethodReviewSection, label: string): ProjectWaiting => ({
     label, destination: { kind: 'review', jobId: job.id, section },
   });
   if (live) return result(review('progress', COPY.preparing(done, targets.length)));
-  if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready) });
-  if (!blockedByStaleLook && projectMethodReviewStopped(job, done, targets.length)) return result(review('stopped', COPY.stopped(done, targets.length)));
+  const stopped = !blockedByStaleLook && projectMethodReviewStopped(job, done, targets.length);
+  const pendingNote = stopped && unfinished > 0 ? { leftToProcess: unfinished } : {};
+  if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), ...pendingNote });
+  if (stopped) return result({ ...review('stopped', COPY.stopped(done, targets.length)), ...pendingNote });
   const checkCount = checkPhotoIds.length + stalePhotoIds.length;
   if (checkCount) return result(review('checks', COPY.checks(checkCount)));
   if (blockedByStaleLook || items.some(projectMethodItemHasStaleLook)) {

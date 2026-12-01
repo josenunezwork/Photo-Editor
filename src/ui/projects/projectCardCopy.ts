@@ -13,6 +13,7 @@ export const PROJECT_CARD_COPY = {
   ready: (count: number) => `${count} ready to keep`,
   cardReady: (count: number) => `${count} ready`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
+  leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {
     const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} a check`;
@@ -45,7 +46,7 @@ export const PROJECT_CARD_COPY = {
   duplicateAction: 'Duplicate Project',
   duplicateTitle: 'Duplicate Project',
   duplicatePending: (name: string) => `Creating a local copy of “${name}”…`,
-  duplicateSemantics: 'The copy shares photos and saved versions with this project. It keeps your notes and brief. Cloud backup stays off.',
+  duplicateSemantics: 'The copy shares photos and saved versions with this project. It keeps your notes and brief. Saved looks and pending review, including unkept drafts and photos that need a check, stay in the original project. Cloud backup stays off.',
   duplicateSourceTiming: 'The copy uses available project data when duplication runs; unfinished imports may be excluded.',
   duplicateCreated: (source: string, name: string, count: number) => `Created “${name}” from “${source}” with ${countNoun(count, 'document')}.`,
   duplicateUnavailable: (name: string) => `“${name}” is unavailable. This request did not create a copy.`,

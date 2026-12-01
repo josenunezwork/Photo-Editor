@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { adaptResolveMatteForRunner, runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import * as railExtrusion from './railExtrusion';
 import type { LayerProgram, PartAtlas, Raster, ResolvedMatte, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -99,6 +100,11 @@ it('rejects a perpendicular corner with a bilateral profile that would otherwise
 it.each(['terminated', 'flat'] as const)('declines a %s profile', pattern => {
   const { marked, matte } = fixture(0, 151, 137, pattern);
   expect(railExtrusion.fitRailExtrusion({ ...marked, roi: matte.roi }, matte.alpha)).toBeNull();
+  const native = fixture(0, 607, 549, pattern);
+  expect(() => railExtrusion.fillNativeRailExtrusion(
+    { ...native.marked, roi: native.matte.roi }, native.matte.alpha, native.matte.alpha, native.marked,
+    { width: native.marked.width / marked.width, height: native.marked.height / marked.height },
+  )).toThrow(expect.objectContaining({ sourceKind: 'fill:extrude-rail' }));
 });
 
 it('preserves a passing draft that already continues the moulding', async () => {
@@ -117,9 +123,32 @@ it('preserves a passing draft that already continues the moulding', async () => 
   }
 });
 
-it('keeps protected and partially permitted neighbours unchanged through Ask and native publication', async () => {
-  const working = fixture(0.13);
-  const native = fixture(0.13, 457, 411);
+it('scores and caches the permitted rail matte while retaining the full witness exclusion', async () => {
+  const { marked, matte, truth } = fixture(0);
+  const limit = matte.alpha.map((_value, i) => i % marked.width < 90 ? 255 : 128);
+  const allowed = matte.alpha.map((value, i) => Math.min(value, limit[i]!));
+  const permit = allowed.map(value => value === 255 ? 255 : 0);
+  const result = await runLayerCompetition({
+    layer, intent: 'Remove the label.', baseRaster: marked, matte, runSource: localSource, proposals,
+    sharePreviews: false, writeLimit: () => limit,
+  });
+  expect(result?.winner.proposal.sourceKind).toBe('fill:extrude-rail');
+  expect(result?.winner.writeScope.matte.alpha).toEqual(allowed);
+  expect(result?.winner.writeScope.limit).toBe(limit);
+  expect(result!.winner.nativeReplay).toMatchObject({ kind: 'rail', excluded: matte.alpha });
+  expect(result?.winner.alpha).toEqual(permit);
+  expect(exteriorWrites(marked, result!.winner.raster, permit)).toBe(0);
+  expect(truthError(result!.winner.raster, truth, permit)).toBeLessThan(4);
+});
+
+it.each([
+  { angle: Math.PI / 2, width: 114, height: 103, nativeWidth: 457, nativeHeight: 411 },
+  { angle: 0.13, width: 151, height: 137, nativeWidth: 607, nativeHeight: 549 },
+])('keeps touching neighbours unchanged in preview, retained Keep and cold replay at angle $angle', async ({
+  angle, width, height, nativeWidth, nativeHeight,
+}) => {
+  const working = fixture(angle, width, height);
+  const native = fixture(angle, nativeWidth, nativeHeight);
   const masks = ({ marked, truth, matte }: ReturnType<typeof fixture>) => {
     const protect = new Uint8Array(matte.alpha.length);
     const permission = new Uint8Array(matte.alpha.length);
@@ -178,7 +207,9 @@ it('keeps protected and partially permitted neighbours unchanged through Ask and
   expect(draft).toHaveBeenCalledOnce();
   if (result.status !== 'completed') throw new Error(`Draft did not complete: ${result.status}`);
   expect(result.program.pre[0]).toMatchObject({ source: { fill: 'extrude-rail' } });
-  expect(parseLayerProgram(result.program)).toEqual(result.program);
+  expect(result.execution.traces[0]?.fromCache).toBe(true);
+  const saved = parseLayerProgram(JSON.parse(JSON.stringify(result.program)));
+  expect(saved).toEqual(result.program);
   const permit = (grid: ReturnType<typeof fixture>, scope: ReturnType<typeof masks>) =>
     grid.matte.alpha.map((value, index) => scope.permission[index] === 255 && !scope.protect[index] ? value : 0);
   const workingPermit = permit(working, workMasks);
@@ -190,6 +221,16 @@ it('keeps protected and partially permitted neighbours unchanged through Ask and
   const kept = renderLayerProgramPublication(native.marked, steps, nativeMasks.permission).after;
   expect(exteriorWrites(native.marked, kept, nativePermit)).toBe(0);
   expect(truthError(kept, native.truth, nativePermit)).toBeLessThan(7);
+  const cold = await executeLayerProgram({
+    program: saved!, cache: createLayerRenderCache(), target: 'native-keep',
+    workingSource: working.marked, nativeSource: native.marked, atlas,
+    resolveMatte: adaptResolveMatteForRunner(), runSource: localSource,
+    writePermissionMask: { alpha: nativeMasks.permission, size: native.marked },
+  });
+  expect(cold.traces[0]?.fromCache).toBe(false);
+  expect(cold.traces[0]!.changedPixels).toBeGreaterThan(0);
+  expect(exteriorWrites(native.marked, cold.raster, nativePermit)).toBe(0);
+  expect(truthError(cold.raster, native.truth, nativePermit)).toBeLessThan(7);
 });
 
 it('samples fresh native flanks when Keep has texture that the preview grid lost', () => {

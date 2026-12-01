@@ -7,7 +7,7 @@ import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { create } from 'zustand';
@@ -3333,7 +3333,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     label: string,
     layerId: string,
     buildNext: (document: Document) => Document,
-    options?: DocumentMutationOptions,
+    options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean },
     onResourceEntry?: () => void,
   ) => {
     flushPendingRasterCommit();
@@ -3360,7 +3360,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const candidate = buildNext(sourceDocument);
     const candidateLayer = findLayerById(candidate.layers, layerId);
     if (candidate === sourceDocument || !candidateLayer?.text || textContentEquivalent(layer.text, candidateLayer.text)) return true;
-    const plan = source.resourceBridge ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers) : { kind: 'legacy-source' as const, layer: candidateLayer };
+    const plan = source.resourceBridge && !options?.preserveTextSourceSize
+      ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers)
+      : { kind: 'legacy-source' as const, layer: candidateLayer };
     if (get().document !== sourceDocument || get().history !== source.history || get().resourceBridge !== source.resourceBridge
       || get().documentReplacementEpoch !== source.documentReplacementEpoch
       || get().activeLayerId !== source.activeLayerId || get().selectedLayerIds !== source.selectedLayerIds
@@ -3412,7 +3414,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const runPointTextPlacement = (document: Document, layer: Layer, label: string,
     target: Readonly<{ x: number; y: number; w: number; h: number }>, operation: PointTextPlacementOperation): boolean => {
-    if (!layer.text || !get().resourceBridge || !pointTextGrowthEligibleV1(layer, layer.text, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
+    if (!layer.text || !get().resourceBridge || !pointTextPlacementEligibleV1(layer, layer.text, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
     const source = get();
     const bridge = source.resourceBridge;
     const methods = bridge && { copy: bridge.copyLayerChecked, restore: bridge.restoreLayerChecked,
@@ -6708,6 +6710,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
             : current
         )),
+        { preserveTextSourceSize: true },
       );
     },
     fitTextLayerToWidth: (layerId, target = 'canvas') => {
@@ -6755,6 +6758,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
             : current
         )),
+        { preserveTextSourceSize: true },
       );
     },
     fitTextLayerToBounds: (layerId, target = 'canvas') => {
@@ -6806,6 +6810,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
             : current
         )),
+        { preserveTextSourceSize: true },
       );
     },
     setTextContent: (layerId, partial) => {

@@ -1,5 +1,6 @@
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
+import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { measureTextInkBounds } from './text';
 import { fittedTextFontSize, fittedTextFontSizeForBounds } from './textSelection';
 
@@ -19,11 +20,17 @@ export type PointTextSourcePlan =
 
 /** Unsupported existing text keeps its established source-sized raster path. */
 export function pointTextGrowthEligibleV1(layer: Layer, text: TextContent, hasClippedDependents: boolean): boolean {
-  const size = layerSourceSize(layer);
   return layer.type === 'raster' && !layer.hasMask && !layer.clipToBelow && !hasClippedDependents
-    && !layer.quad && layer.rotation === 0 && layer.size.w === size.w && layer.size.h === size.h
+    && !layer.quad && Number.isFinite(layer.rotation) && [layer.size.w, layer.size.h].every(axis => Number.isFinite(axis) && axis > 0)
     && !layer.effects.some(effect => effect.enabled) && !layer.styles.some(style => style.enabled)
     && !layer.smartObject && !layer.vector && text.boxWidth === undefined && text.boxHeight === undefined;
+}
+
+/** Placement works directly in source pixels with only a document-space translation. */
+export function pointTextPlacementEligibleV1(layer: Layer, text: TextContent, hasClippedDependents: boolean): boolean {
+  const size = layerSourceSize(layer);
+  return layer.rotation === 0 && layer.size.w === size.w && layer.size.h === size.h
+    && pointTextGrowthEligibleV1(layer, text, hasClippedDependents);
 }
 
 /** The supplied bounds must include the renderer's antialiasing fringe. */
@@ -54,12 +61,28 @@ export function planPointTextSourceV1(
   const height = bottom - top;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
     || !Number.isSafeInteger(width * height * 8)) return { kind: 'refused', reason: 'invalid-size' };
+  const scaleX = layer.size.w / size.w;
+  const scaleY = layer.size.h / size.h;
+  const displaySize = { w: width * scaleX, h: height * scaleY };
+  const leftDisplay = left * scaleX;
+  const topDisplay = top * scaleY;
+  let offset = { x: layer.offset.x + leftDisplay, y: layer.offset.y + topDisplay };
+  if (layer.rotation !== 0) {
+    // The renderer rotates around the display center. Rotate the center's
+    // displacement so the old source and the new ink keep their draft positions.
+    const halfGrowth = { x: (displaySize.w - layer.size.w) / 2, y: (displaySize.h - layer.size.h) / 2 };
+    const centerShift = rotatePointAround({ x: leftDisplay + halfGrowth.x, y: topDisplay + halfGrowth.y }, { x: 0, y: 0 }, layer.rotation);
+    offset = { x: layer.offset.x + (centerShift.x - halfGrowth.x), y: layer.offset.y + (centerShift.y - halfGrowth.y) };
+  }
+  if (![displaySize.w, displaySize.h, offset.x, offset.y].every(Number.isFinite)) {
+    return { kind: 'refused', reason: 'invalid-size' };
+  }
   return {
     kind: 'grow',
     layer: {
       ...layer,
-      offset: { x: layer.offset.x + left, y: layer.offset.y + top },
-      size: { w: width, h: height },
+      offset,
+      size: displaySize,
       sourceSize: { w: width, h: height },
       text: { ...text, x: text.x - left, y: text.y - top },
     },
@@ -74,7 +97,7 @@ export function measurePointTextInkV1(text: TextContent, fringe = 1): PointTextI
 
 /** New point text starts at its anchor instead of retaining a document-sized transparent surround. */
 export function planNewPointTextLayerV1(layer: Layer): Layer {
-  if (!layer.text || !pointTextGrowthEligibleV1(layer, layer.text, false)) return layer;
+  if (!layer.text || !pointTextPlacementEligibleV1(layer, layer.text, false)) return layer;
   const seed = { ...layer, size: { w: 1, h: 1 }, sourceSize: { w: 1, h: 1 },
     offset: { x: layer.offset.x + layer.text.x, y: layer.offset.y + layer.text.y },
     text: { ...layer.text, x: 0, y: 0 } };

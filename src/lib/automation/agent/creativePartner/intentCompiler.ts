@@ -737,10 +737,22 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   const keepColourFocus = kind !== 'undo' && wordings.length === 1
     && rawChanges.some(c => c.kind === 'temperature' || c.kind === 'vibrance')
     && !/\b(?:bright|dark|light|dim|exposure|contrast|flat|pop|punch|vintage|retro|cinematic|filmic|moody|moodier|golden|sunset|winter|pastel|noir|key|soft|softer|natural|matte|fade)\b/iu.test(wordings[0]!);
-  const changes = keepColourFocus
-    ? rawChanges.filter(c => !(c.kind === 'brightness-contrast' && c.from === 0 && c.to <= 0))
-    : rawChanges.filter(c => kind === 'undo'
-      || (c.kind !== 'color-fill' || c.field === 'opacityPermille') && (c.kind !== 'recolor' || c.field === 'amountPermille'));
+  const changes = rawChanges.filter(change => {
+    if (kind === 'undo') return true;
+    if (change.kind === 'color-fill') return change.field === 'opacityPermille';
+    if (change.kind === 'recolor') return change.field === 'amountPermille';
+    return !(keepColourFocus && change.kind === 'brightness-contrast' && change.from === 0 && change.to <= 0);
+  });
+  if (kind !== 'undo') {
+    // A palette-only revision has no amount delta. Its strength is measured from the uncoloured photo.
+    for (const change of rawChanges) {
+      if (change.kind !== 'recolor' || changes.some(item => item.kind === 'recolor' && sameScope(item.scope, change.scope))) continue;
+      const operation = findOperation(after, 'recolor', change.scope);
+      if (operation?.kind === 'recolor') {
+        changes.push({ kind: 'recolor', scope: change.scope, field: 'amountPermille', from: 0, to: operation.amountPermille });
+      }
+    }
+  }
   const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
     operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.program, change.scope) }, scope: change.scope,
     support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',

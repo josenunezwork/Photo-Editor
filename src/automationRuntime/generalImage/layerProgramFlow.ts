@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
@@ -18,7 +18,7 @@ import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/reco
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
-import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
+import { warpRetainedFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   describeLayerProgramRejection,
@@ -603,7 +603,7 @@ export function measureLayerProgramExecution(input: Readonly<{
       resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal, recolorTargets.get(layer.id) ?? null),
     personMask,
     postPersonMask: postFrame && postSize && personMask
-      ? warpGeneralImageFrameMaskOnto(personMask, postFrame.crop?.transform ?? postFrame.transform, atlas.workingSize, postSize)
+      ? warpRetainedFrameMaskOnto(personMask, postFrame, atlas.workingSize, postSize)
       : null,
   });
   return { measured, mattes, postMattes };
@@ -1837,7 +1837,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const postAtlas = postFrame ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postBase) : atlas;
             const postPermission = postFrame ? reframeLayerProgramPermission(userPermissionMask, postFrame, postBase) : userPermissionMask;
             const postPersonMask = postFrame && effectivePersonMaskForCompete
-              ? warpGeneralImageFrameMaskOnto(effectivePersonMaskForCompete, postFrame.crop?.transform ?? postFrame.transform, atlas.workingSize, postBase)
+              ? warpRetainedFrameMaskOnto(effectivePersonMaskForCompete, postFrame, atlas.workingSize, postBase)
               : effectivePersonMaskForCompete;
             const postCompete = await runCompetitionSection('post', postBase, postAtlas, postPermission, postPersonMask, postFrame);
             if (postCompete.halted) return postCompete.halted;

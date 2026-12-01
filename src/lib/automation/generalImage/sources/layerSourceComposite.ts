@@ -1,4 +1,4 @@
-import { isStructuralRemovalFill } from '@/lib/automation/generalImage/layerProgramTypes';
+import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -7,6 +7,7 @@ import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImag
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { SourceUnavailableError } from './types';
+import { fillNativeRailExtrusion } from './railExtrusion';
 import { continueSeam } from './seamContinuation';
 import { backgroundLayerParameters } from './opSource';
 import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
@@ -191,12 +192,13 @@ export async function renderLayerSource(
     const rail = 'fill' in source && source.fill === 'extrude-rail';
     // An excluded part of the mark may still be dirty. Never learn its colour from a clipped selection.
     const excluded = rail ? structuralExclusion ?? matte.alpha : alpha;
-    if ('fill' in source && source.fill === 'continue-seam' && stage?.grid === 'native-roi') {
+    if (structural && stage?.grid === 'native-roi') {
       const { workingSize } = stage.atlas;
-      patch = continueSeam(crop, alpha, {
+      const scale = {
         width: Math.max(1, stage.raster.width / workingSize.width),
         height: Math.max(1, stage.raster.height / workingSize.height),
-      });
+      };
+      patch = rail ? fillNativeRailExtrusion(crop, alpha, excluded, stage.raster, scale) : continueSeam(crop, alpha, scale);
     } else {
       patch = await runSource(source, crop, excluded, matte.band, stage);
     }

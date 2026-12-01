@@ -91,5 +91,9 @@ export function ProjectWaitingNotice({ waiting, secondaryWaiting = null, onOpen,
       <span id={secondaryLabelId}>{secondaryWaiting.label}</span>
       <WaitingAction waiting={secondaryWaiting} labelId={secondaryLabelId} distinguishReview={distinguishReview} onOpen={onOpen} />
     </span> : null}
+    {waiting.leftToProcess ? <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden="true">·</span>
+      <span>{COPY.leftToProcess(waiting.leftToProcess)}</span>
+    </span> : null}
   </div>;
 }

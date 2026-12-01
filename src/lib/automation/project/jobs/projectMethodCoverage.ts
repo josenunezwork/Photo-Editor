@@ -3,7 +3,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from './database';
-import { PROJECT_METHOD_JOB_KIND, type ProjectMethodKeepJournal, type ProjectMethodTarget } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, projectMethodRunIsLive, type ProjectMethodKeepJournal, type ProjectMethodTarget } from './projectMethodTypes';
 import { projectMethodItemHasStaleLook } from './projectMethodStaleResult';
 import { isTerminalAutomationJob, type AutomationJobItem, type AutomationJobRecord } from './types';
 
@@ -313,7 +313,7 @@ export async function readProjectPhotoLookStates(
       || items.some((item, ordinal) => item.ordinal !== ordinal || item.documentRefId !== targets[ordinal]?.documentRefId)) {
       continue;
     }
-    const active = !isTerminalAutomationJob(job.status);
+    const active = projectMethodRunIsLive(job);
     const jobVersion = parseStoredVersion ? readJobLookVersion(job, parseStoredVersion) : null;
     const unkeptAllowed = !jobVersion?.version || !catalog
       || (jobVersion.version.definition.schema === 'general-image-method-v6'

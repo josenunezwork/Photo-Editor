@@ -10,6 +10,7 @@ import {
   type CreativeAssignmentEarlierKeepV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import {
   describeAlreadySatisfiedReplyV1,
   describeCreativeAssignmentFallbackHintV1,
@@ -77,6 +78,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
     return { kind: 'admit-first' };
   }
   const { document, photoStatistics } = input;
+  if (readSubjectCorrectionV1(words)?.replacement) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);
   if (compound.unboundProtection) return { kind: 'admit-first' };
   if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
