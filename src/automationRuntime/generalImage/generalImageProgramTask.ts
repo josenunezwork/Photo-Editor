@@ -72,6 +72,7 @@ import {
 import {
   GENERAL_IMAGE_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageApprovedReference,
   type GeneralImageAsset,
   type GeneralImageCandidate,
   type GeneralImageCanvasPort,
@@ -100,6 +101,7 @@ import {
 } from '@/lib/automation/generalImage/pixels';
 import {
   downsampleRgba8StraightAlpha,
+  imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
 import {
   isWholePhotoEngineRegionCoverage,
@@ -108,6 +110,7 @@ import {
   type GeneralImageAreaOrigin,
 } from '@/lib/automation/generalImage/editScope';
 import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { canAutoRetryPaidImageFailure } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createGeneralImageModelTurns, ModelAdmissionError } from './generalImageModelTurns';
 import {
@@ -237,6 +240,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly hasPendingDirection: () => boolean;
   readonly consumePendingDirection: (run: number) => boolean;
   readonly userDirections: () => readonly string[];
+  readonly approvedReferences: () => readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[];
   readonly live: (run: number) => boolean;
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial', cause?: GeneralImageModelRefusalCause | null) => void;
   readonly imageServiceCapacity: (regional?: boolean) => boolean;
@@ -353,6 +357,13 @@ function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
   return new Set([...program.pre, ...program.post]
     .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
     .map(layer => layer.id));
+}
+
+function explicitlyRequestsImageSynthesis(goal: string): boolean {
+  // Read only the person's instruction. A prompt or layer invented by the planner has no admission authority.
+  return /^\s*(?:please\s+)?(?:generate|synthesize|outpaint)\b/iu.test(goal)
+    || /^\s*(?:please\s+)?extend\b[^.!?]{0,48}\b(?:canvas|frame|edges?|borders?)\b/iu.test(goal)
+    || /^\s*(?:please\s+)?use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(goal);
 }
 
 function namesSelectedMethod(goal: string, name: string): boolean {
@@ -796,6 +807,12 @@ export function createGeneralImageProgramTask<RequestToken>(
     // ── 2. Source dispatch ────────────────────────────────────────────
     const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity(true);
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
+    const canDispatchInitialGenerative = status.imageService !== null && ports.imageServiceCapacity() && (
+      ports.clickScope.currentWholePhotoScope() !== null
+      || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
+      || userMask !== null || Boolean(captured.canonicalRegionKey)
+      || explicitlyRequestsImageSynthesis(steerDirection ?? ports.view().goal)
+    );
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
       if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
       if (source.width === nativeSize.width && source.height === nativeSize.height) return false;
@@ -810,6 +827,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
     }
     let lastGenerativePixelLock: import('@/lib/automation/generalImage/pixelLock').GeneralImagePixelLockSummary | null = null;
+    let lastGenerativeApprovedDigests: readonly string[] = [];
     const dispatchGenerativeSource = async (
       req: Readonly<{
         prompt: string;
@@ -822,16 +840,16 @@ export function createGeneralImageProgramTask<RequestToken>(
       frame: GeneralImageRetainedFrame | null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly } = req;
-      if (!cropOnly) throw new SourceUnavailableError('source:generative', 'A paid repair needs a measured local region.');
-      if (ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
+      if (cropOnly && ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
         throw new SourceUnavailableError('source:generative', 'There is too little time left to check this paid patch.');
       }
       const activeImageService = status?.imageService;
-      const serviceCeiling = Math.min(
-        activeImageService?.maxCostMicrosPerCall ?? 0,
+      const configuredCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
+      const serviceCeiling = cropOnly ? Math.min(
+        configuredCeiling,
         ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
-        (ports.input()?.maxImageCostMicros ?? 0) - ports.spend.state.taskImageCeilings,
-      );
+        captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
+      ) : configuredCeiling;
       if (!activeImageService || !ports.imageServiceCapacity(cropOnly) || serviceCeiling <= 0) {
         throw new SourceUnavailableError(
           'source:generative',
@@ -854,7 +872,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         generativeRegionRequiresGrant(originalAlpha)
         || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
       );
-      if (wholePhotoRequested) {
+      if (wholePhotoRequested && (cropOnly || ports.clickScope.currentWholePhotoScope() === null)) {
         throw new WholePhotoScopeRequiredError();
       }
       const scopeTransform = frame?.transform ?? (userMask ? {
@@ -872,9 +890,16 @@ export function createGeneralImageProgramTask<RequestToken>(
       for (let index = 0; index < stageAlpha.length; index += 1) maskRgba.fill(stageAlpha[index]!, index * 4, index * 4 + 4);
       const maskPixels = encodeGeneralImagePixels(stageSize.width, stageSize.height, maskRgba);
       if (!maskPixels) throw new Error('Could not encode generative layer mask.');
-      const serviceMask: GeneralImageAsset = {
-        id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels,
-      };
+      const serviceMask: GeneralImageAsset | null = wholePhotoRequested && !framedInput
+        ? null
+        : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
+      const approvedReferences = ports.approvedReferences();
+      const approvedRefsToSend =
+        !cropOnly && approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
+          ? approvedReferences
+          : [];
+      const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
+
       const attemptImageEditOnce = () => ports.spend.dispatchImageEdit(
         {
           version: GENERAL_IMAGE_PROTOCOL,
@@ -883,12 +908,16 @@ export function createGeneralImageProgramTask<RequestToken>(
           prompt,
           source,
           mask: serviceMask,
-          cropOnly,
-          quality: 'low',
+          ...(cropOnly ? { cropOnly, quality: 'low' as const } : {}),
           ...(framedInput ? { framedInput } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
           imageService: activeImageService,
+          ...(approvedRefsToSend.length === 1
+            ? { approvedReference: approvedRefsToSend[0], approvedReferenceDigests }
+            : approvedRefsToSend.length > 1
+              ? { approvedReferences: approvedRefsToSend, approvedReferenceDigests }
+              : {}),
         },
         {
           signal,
@@ -896,6 +925,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           begin: reservedMicros => ports.beginRequest('image-edit', { reservedMicros }),
           end: ports.endRequest,
           onDelivered: service => {
+            lastGenerativeApprovedDigests = approvedReferenceDigests;
             const sliceResultCrop = (fullPixels: GeneralImagePixels): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
               const decoded = decodeGeneralImagePixels(fullPixels);
               if (!decoded) throw new Error('Could not decode generative result.');
@@ -913,36 +943,82 @@ export function createGeneralImageProgramTask<RequestToken>(
               }
               return Object.freeze({ width: crop.width, height: crop.height, data: out, roi: crop.roi });
             };
-            const stageSource = frame
-              ? renderRetainedOperationFrame(workingRaster, stageSize, frame)
-              : workingRaster;
-            const stagePixels = frame ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data) : source;
-            if (!stagePixels) throw new Error('Could not encode the framed image.');
-            const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
-              inwardFeatherPx: 0,
-              mutate: true,
-            });
-            if (!locked.ok) throw new Error(locked.message);
-            lastGenerativePixelLock = buildGeneralImagePixelLockSummary(
-              stageSource.data,
-              locked.composite.pixels,
-              maskRgba,
-              stageSize.width,
-              stageSize.height,
-              locked.composite.inwardFeatherPx,
-            );
-            return sliceResultCrop(locked.pixels);
+            if (serviceMask) {
+              const stageSource = frame
+                ? renderRetainedOperationFrame(workingRaster, stageSize, frame)
+                : workingRaster;
+              const stagePixels = frame ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data) : source;
+              if (!stagePixels) throw new Error('Could not encode the framed image.');
+              const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
+                ...(cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
+                mutate: true,
+              });
+              if (!locked.ok) throw new Error(locked.message);
+              lastGenerativePixelLock = buildGeneralImagePixelLockSummary(
+                stageSource.data,
+                locked.composite.pixels,
+                maskRgba,
+                stageSize.width,
+                stageSize.height,
+                locked.composite.inwardFeatherPx,
+              );
+              return sliceResultCrop(locked.pixels);
+            }
+            return sliceResultCrop(service.pixels);
           },
         },
       );
 
       try {
         return await attemptImageEditOnce();
-      } catch (error) {
-        if (error instanceof GeneralImageImageServiceError) {
-          throw new SourceUnavailableError('source:generative', error.message || 'Paid image service refused the request.');
+      } catch (firstError) {
+        const classified = firstError instanceof GeneralImageImageServiceError ? firstError : null;
+        const budgetAllowsRetry =
+          status?.runtime === 'ready'
+          && ports.spend.state.imageServiceBlocked === null
+          && serviceCeiling > 0
+          && ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved >= serviceCeiling
+          && (ports.input()?.maxImageCostMicros ?? 0) - ports.spend.state.taskImageCeilings >= serviceCeiling
+          && ports.spend.state.taskImageCalls < GENERAL_IMAGE_LIMITS.maxExperiments;
+        const blockReason = classified?.receipt?.upstreamFailure?.blockReason?.toUpperCase() ?? '';
+        const isPolicyBlock =
+          blockReason.includes('SAFETY')
+          || blockReason.includes('PROHIBITED')
+          || blockReason.includes('BLOCKLIST')
+          || blockReason.includes('POLICY');
+        const canRetryTransient =
+          !cropOnly && classified !== null
+          && classified.dispatch === 'sent'
+          && !classified.imageProviderRefusal
+          && !classified.reason
+          && (classified.kind === 'unknown' || classified.kind === 'rate' || classified.kind === 'invalid')
+          && canAutoRetryPaidImageFailure(classified.receipt)
+          && !classified.receipt?.usage
+          && !isPolicyBlock
+          && (classified.receipt?.upstreamFailure?.httpStatus === undefined || classified.receipt.upstreamFailure.httpStatus >= 500)
+          && budgetAllowsRetry
+          && ports.live(runEpoch);
+        if (!canRetryTransient) {
+          if (classified !== null) {
+            throw new SourceUnavailableError(
+              'source:generative',
+              classified.message || 'Paid image service refused the request.',
+            );
+          }
+          throw firstError;
         }
-        throw error;
+        ports.journal('experiment', 'Retrying once automatically after a transient upstream failure.');
+        try {
+          return await attemptImageEditOnce();
+        } catch (retryError) {
+          if (retryError instanceof GeneralImageImageServiceError) {
+            throw new SourceUnavailableError(
+              'source:generative',
+              retryError.message || 'Paid image service refused the request.',
+            );
+          }
+          throw retryError;
+        }
       }
     };
 
@@ -1408,9 +1484,30 @@ export function createGeneralImageProgramTask<RequestToken>(
         }
       }
       const nextCandidates = [...newest, candidate];
+      const nextAttempts =
+        generative && lastGenerativeApprovedDigests.length > 0
+          ? Object.freeze([
+              ...ports.view().attempts,
+              Object.freeze({
+                sequence: ports.view().attempts.length + 1,
+                at: ports.now(),
+                kind: 'image-edit' as const,
+                requirementIds: Object.freeze(prog.intent.map(i => i.id)),
+                outcome: 'candidate' as const,
+                candidateId: candidate.id,
+                repeatOf: null,
+                changedPixels: candidate.measurement.changedPixels,
+                outsideMaskDelta: candidate.measurement.maxOutsideMaskDelta,
+                verdict: null,
+                note: summary,
+                approvedReferenceDigests: Object.freeze([...lastGenerativeApprovedDigests]),
+              }),
+            ])
+          : ports.view().attempts;
       drafts.set(pixels, { program: prog, verdict, groundedLayerIds: new Set(execution.traces.map(trace => trace.layerId)) });
       ports.set({
         candidates: Object.freeze(nextCandidates),
+        attempts: nextAttempts,
         selectedCandidateId: candidate.id,
         incumbentCandidateId: candidate.id,
         layerProgram: prog,
@@ -1674,6 +1771,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         pace: ports.view().pace,
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService(),
+        initialGenerativeAdmission: canDispatchInitialGenerative ? 'dispatch' : inferGenerativeRegion ? 'scope-check' : undefined,
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
@@ -1807,7 +1905,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             },
             maxModelCostMicros: captured.maxModelCostMicros,
             maxImageCostMicros: captured.maxImageCostMicros,
-            imageServicesAllowed: canUseImageService(),
+            imageServicesAllowed: canUseImageService() && !lpContext.refusedRungs.includes('source:generative'),
             ...(status!.imageService ? { imageService: status!.imageService } : {}),
             shareEvidence: captured.sharePreviews,
             planAllowed: false,

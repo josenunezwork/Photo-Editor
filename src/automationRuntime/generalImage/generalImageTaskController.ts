@@ -26,6 +26,7 @@ import {
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
 import {
   GENERAL_IMAGE_LIMITS,
+  type GeneralImageApprovedReference,
   type GeneralImageAsset,
   type GeneralImageCandidate,
   type GeneralImageCanvasPort,
@@ -160,6 +161,7 @@ export function createGeneralImageTaskController(
   const candidateDeliveryTargets = new Map<string, GeneralImageAsset>();
   let userDirections: readonly string[] = [];
   const paidImageCandidateIds = new Set<string>();
+  let taskApprovedReferences: readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
   let deadlineDelivery: Readonly<{ taskId: string; candidateId: string }> | null = null;
   let assignmentTasks = 0;
   const retirements = new Map<string, Readonly<{ promise: Promise<boolean>; settled: { result: boolean | null } }>>();
@@ -995,6 +997,7 @@ export function createGeneralImageTaskController(
       return live(run);
     },
     userDirections: () => userDirections,
+    approvedReferences: () => taskApprovedReferences,
     live,
     fail,
     imageServiceCapacity,
@@ -1197,6 +1200,7 @@ export function createGeneralImageTaskController(
           set({ phase: 'failed', terminalReason: 'internal', error: approved.error });
           return;
         }
+        taskApprovedReferences = approved.references;
         const nextTaskId = makeTaskId();
         const nextAssignmentId = input.assignmentId ?? makeTaskId();
         const reusingCurrentAssignment = input.assignmentId !== undefined && view.assignmentId === input.assignmentId;
