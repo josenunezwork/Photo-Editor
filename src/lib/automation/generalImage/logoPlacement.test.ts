@@ -172,6 +172,27 @@ describe('brand mark placement', () => {
     expect((dark + light) / 2).toBeCloseTo(190, 0);
   });
 
+  it('preserves bright highlight radiance on anti-aliased surface edges without premature pre-alpha clipping', () => {
+    const width = 96, height = 64;
+    const panel = { x: 4, y: 4, width: 88, height: 56 };
+    const source = flat(width, height, [40, 40, 40, 255]);
+    const allowed = new Uint8Array(width * height);
+    for (let y = panel.y; y < panel.y + panel.height; y++) for (let x = panel.x; x < panel.x + panel.width; x++) {
+      allowed[y * width + x] = 255;
+      // Bright specular band on the right creates shade > 2 over dark panel mean.
+      const lumaVal = x > 56 ? 0.5 : 0.03;
+      source.data.fill(encodeLinear(lumaVal), (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+    const asset = flat(24, 16, [220, 220, 220, 128]);
+    const out = paintBrandMark(source, asset, { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+      allowed, surface: { finish: 'print', panel },
+    })!;
+    // At x = 75 (deep in highlight, shade > 2.5, bg = 0.5, alpha ≈ 0.5),
+    // unclipped linear radiance 0.5*0.5 + 0.72*2.5*0.5 saturates at 255, whereas pre-clamping caps near 225.
+    const highlightSample = out.data[(32 * width + 75) * 4]!;
+    expect(highlightSample).toBeGreaterThan(245);
+  });
+
   it('keeps a horizontal wordmark level when its trademark is the only right-edge ink', () => {
     const box = { x: 5, y: 10, width: 100, height: 45 };
     const ink = new Uint8Array(box.width * box.height);

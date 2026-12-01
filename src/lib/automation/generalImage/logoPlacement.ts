@@ -4,7 +4,6 @@ import { squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import type { BrandMarkBox, BrandMarkCorner } from '@/lib/marketplace/brandMarks';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import { boxBlurSeparable } from '@/lib/pixelOps/dehaze';
 import type { Point } from '@/model/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
@@ -442,62 +441,97 @@ function surfaceMean(source: RgbaImage, x: number, y: number, radius: number, ou
   if (count) for (let c = 0; c < 3; c++) out[c] /= count;
 }
 
+function sampleMarkBilinear(asset: RgbaImage, x: number, y: number, sum: Float64Array): void {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  for (let dy = 0; dy <= 1; dy++) {
+    const yy = iy + dy;
+    if (yy < 0 || yy >= asset.height) continue;
+    const wy = dy === 0 ? 1 - fy : fy;
+    const row = yy * asset.width;
+    for (let dx = 0; dx <= 1; dx++) {
+      const xx = ix + dx;
+      if (xx < 0 || xx >= asset.width) continue;
+      const p = (row + xx) * 4;
+      const alpha = asset.data[p + 3]! / 255;
+      if (alpha === 0) continue;
+      const weight = wy * (dx === 0 ? 1 - fx : fx) * alpha;
+      for (let c = 0; c < 3; c++) sum[c] += weight * SRGB8_TO_LINEAR[asset.data[p + c]!]!;
+      sum[3] += weight;
+    }
+  }
+}
+
+function gaussianBlurSeparable(field: Float32Array, width: number, height: number, sigma: number): Float32Array {
+  const radius = Math.max(1, Math.ceil(sigma * 3));
+  const kernel = new Float32Array(radius * 2 + 1);
+  let total = 0;
+  for (let d = -radius; d <= radius; d++) {
+    const w = Math.exp(-0.5 * (d / sigma) ** 2);
+    kernel[d + radius] = w;
+    total += w;
+  }
+  for (let i = 0; i < kernel.length; i++) kernel[i] = kernel[i]! / total;
+  const reflect = (i: number, limit: number) => {
+    let p = i;
+    while (p < 0 || p >= limit) p = p < 0 ? -p - 1 : limit * 2 - 1 - p;
+    return p;
+  };
+  const temp = new Float32Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      let acc = 0;
+      for (let d = -radius; d <= radius; d++) acc += field[row + reflect(x + d, width)]! * kernel[d + radius]!;
+      temp[row + x] = acc;
+    }
+  }
+  const out = new Float32Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let acc = 0;
+      for (let d = -radius; d <= radius; d++) acc += temp[reflect(y + d, height) * width + x]! * kernel[d + radius]!;
+      out[y * width + x] = acc;
+    }
+  }
+  return out;
+}
+
 type SurfaceFinish = 'print' | 'decal';
 
 function measureSurfaceLight(source: RgbaImage, box: BrandMarkBox, allowed: Uint8Array) {
   const { x, y, width, height } = box;
   const valid = new Float32Array(width * height);
   const observed = new Float32Array(valid.length);
+  let sum = 0, count = 0;
   for (let v = 0; v < height; v++) for (let u = 0; u < width; u++) {
     const i = v * width + u;
     const pixel = (y + v) * source.width + x + u;
     if (allowed[pixel] !== 255 || source.data[pixel * 4 + 3] !== 255) continue;
     valid[i] = 1;
-    observed[i] = linearPixelLuma(source, x + u, y + v);
+    const l = linearPixelLuma(source, x + u, y + v);
+    observed[i] = l;
+    sum += l;
+    count++;
   }
-  const radius = Math.max(2, Math.round(Math.min(width, height) / 14));
-  const blur = (field: Float32Array, r: number) => boxBlurSeparable(field, width, height, r);
-  // Prepare the guide before fitting shading. Otherwise dark, textured
-  // substrates multiply their fine residual by the ink-to-substrate brightness ratio.
-  const guide = blur(observed, 2);
-  const guideDensity = blur(valid, 2);
-  const square = new Float32Array(valid.length);
-  for (let i = 0; i < valid.length; i++) {
-    guide[i] = valid[i] ? guide[i]! / guideDensity[i]! : 0;
-    square[i] = guide[i]! ** 2;
-  }
-  const density = blur(valid, radius);
-  const mean = blur(guide, radius);
-  const variance = blur(square, radius);
+  // Smooth incident illumination across the panel without edge-locking onto
+  // underlying print or scratches, and isolate pixel-scale micro-grain separately.
+  const lightSigma = Math.max(2, Math.min(width, height) / 24);
+  const smooth = gaussianBlurSeparable(observed, width, height, lightSigma);
+  const density = gaussianBlurSeparable(valid, width, height, lightSigma);
+  const fine = gaussianBlurSeparable(observed, width, height, 1);
+  const fineDensity = gaussianBlurSeparable(valid, width, height, 1);
+  const grain = new Float32Array(valid.length);
   for (let i = 0; i < valid.length; i++) {
     if (!valid[i]) {
-      mean[i] = 0;
-      variance[i] = 0;
+      smooth[i] = 0;
       continue;
     }
-    // Self-guided linear model. Strong substrate edges keep their local light
-    // level, while quantization and fine texture are averaged into the residual.
-    const localMean = mean[i]! / density[i]!;
-    const localVariance = Math.max(0, variance[i]! / density[i]! - localMean ** 2);
-    const noise = 0.01 + 0.04 * localMean;
-    const gain = localVariance / (localVariance + noise ** 2);
-    variance[i] = gain;
-    mean[i] = (1 - gain) * localMean;
+    smooth[i] = smooth[i]! / Math.max(density[i]!, 1e-6);
+    const localFine = fine[i]! / Math.max(fineDensity[i]!, 1e-6);
+    grain[i] = clamp((observed[i]! - localFine) * 0.7, -0.12, 0.12);
   }
-  const gain = blur(variance, radius);
-  const offset = blur(mean, radius);
-  let sum = 0, count = 0;
-  for (let i = 0; i < valid.length; i++) {
-    if (!valid[i]) continue;
-    mean[i] = (gain[i]! * guide[i]! + offset[i]!) / density[i]!;
-    sum += observed[i]!;
-    count++;
-    // Residual beyond the local lighting band can include a hardware edge.
-    // Bound its amplitude relative to the substrate before adding it to the ink.
-    const limit = 0.01 + 0.05 * mean[i]!;
-    square[i] = clamp(observed[i]! - guide[i]!, -limit, limit);
-  }
-  return { smooth: mean, grain: square, reference: count ? sum / count : 0 };
+  return { smooth, grain, reference: count ? sum / count : 0 };
 }
 
 function markPolarity(asset: RgbaImage, background: number): number | null {
@@ -559,6 +593,13 @@ export function paintBrandMark(
   const whitePoint = (mean[0]! + mean[1]! + mean[2]!) / 3;
   const cast = Array.from(mean, channel => clamp((channel + 0.08) / (whitePoint + 0.08), 0.75, 1.25));
   const opacity = clamp(options.opacity ?? 1);
+  const [cTl, cTr, cBr, cBl] = corners;
+  const edgeSpan = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+  // Upscaled surface artwork uses strictly positive bilinear sampling to avoid
+  // cubic alpha ringing and 1-pixel halo expansion; downscaled artwork keeps 4x supersampling.
+  const upscaleBilinear = Boolean(surface)
+    && asset.width <= Math.min(edgeSpan(cTl, cTr), edgeSpan(cBl, cBr))
+    && asset.height <= Math.min(edgeSpan(cTl, cBl), edgeSpan(cTr, cBr));
   const data = options.inkLayer ? new Uint8Array(source.data.length) : new Uint8Array(source.data);
   let applied = false;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
@@ -573,17 +614,23 @@ export function paintBrandMark(
     if (w <= 0 || u < 0 || u > 1 || v < 0 || v > 1) continue;
 
     sum.fill(0);
-    const d = options.softness ?? 0.25;
-    for (let sy = -1; sy <= 1; sy += 2) for (let sx = -1; sx <= 1; sx += 2) {
-      const dx = px + d * sx, dy = py + d * sy;
-      const sw = inverse[6] * dx + inverse[7] * dy + inverse[8];
-      const su = (inverse[0] * dx + inverse[1] * dy + inverse[2]) / sw;
-      const sv = (inverse[3] * dx + inverse[4] * dy + inverse[5]) / sw;
-      if (sw <= 0 || su < 0 || su > 1 || sv < 0 || sv > 1) continue;
-      sampleMark(asset, su * asset.width - 0.5, sv * asset.height - 0.5, sum, sample);
+    let coverageSamples = 4;
+    if (upscaleBilinear) {
+      sampleMarkBilinear(asset, u * asset.width - 0.5, v * asset.height - 0.5, sum);
+      coverageSamples = 1;
+    } else {
+      const d = options.softness ?? 0.25;
+      for (let sy = -1; sy <= 1; sy += 2) for (let sx = -1; sx <= 1; sx += 2) {
+        const dx = px + d * sx, dy = py + d * sy;
+        const sw = inverse[6] * dx + inverse[7] * dy + inverse[8];
+        const su = (inverse[0] * dx + inverse[1] * dy + inverse[2]) / sw;
+        const sv = (inverse[3] * dx + inverse[4] * dy + inverse[5]) / sw;
+        if (sw <= 0 || su < 0 || su > 1 || sv < 0 || sv > 1) continue;
+        sampleMark(asset, su * asset.width - 0.5, sv * asset.height - 0.5, sum, sample);
+      }
     }
     if (surface && sum[3]! > 0 && (allowed !== 1 || source.data[offset + 3] !== 255)) return null;
-    const alpha = sum[3]! / 4 * allowed * opacity;
+    const alpha = sum[3]! / coverageSamples * allowed * opacity;
     if (alpha < 0.5 / 255) continue;
 
     let shade = 1, grain = 0;
@@ -601,9 +648,16 @@ export function paintBrandMark(
     }
     for (let c = 0; c < 3; c++) {
       const ink = polarity ?? sum[c]! / sum[3]!;
-      const adjusted = surface ? clamp(ink * shade + grain) : printed ? clamp(ink * shade * cast[c]! + grain) : ink;
       const background = SRGB8_TO_LINEAR[source.data[offset + c]!]!;
-      data[offset + c] = encodeLinear(options.inkLayer ? adjusted : adjusted * alpha + background * (1 - alpha));
+      if (surface) {
+        // Blend linear radiance before sensor encoding so bright highlights on
+        // anti-aliased edges are not clipped prematurely before coverage weighting.
+        const linear = options.inkLayer ? ink * shade + grain : background * (1 - alpha) + (ink * shade + grain) * alpha;
+        data[offset + c] = encodeLinear(linear);
+      } else {
+        const adjusted = printed ? clamp(ink * shade * cast[c]! + grain) : ink;
+        data[offset + c] = encodeLinear(options.inkLayer ? adjusted : adjusted * alpha + background * (1 - alpha));
+      }
     }
     if (options.inkLayer) data[offset + 3] = Math.round(alpha * 255);
     applied = true;
