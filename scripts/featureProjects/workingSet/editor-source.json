@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5ed10ec9cdae54b5d5bfc9cbd8f4a74c98d924a3",
-  "editorRevision": "5ed10ec9cdae54b5d5bfc9cbd8f4a74c98d924a3",
+  "qualifiedBase": "6676d9b42435daecf556136c48d621abd9a58d74",
+  "editorRevision": "6676d9b42435daecf556136c48d621abd9a58d74",
   "files": [
     {
       "path": "index.html",
@@ -3001,8 +3001,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "3090bdf17217db302caeed6dfd76d3ea1103da4b34947fd171a835c20124ea5e",
-      "bytes": 283037
+      "sha256": "5409bb829447511cc87eeab5a34bf8b2a4043056bab9dbb0acb359f0f013680e",
+      "bytes": 285019
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -9991,8 +9991,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "a50b8b251008e796832f26d216e571f78a7799a329faa0a0fe658e13ac9e9ba4",
-      "bytes": 368103
+      "sha256": "00dc49c2f75805f28f6afc8de82e0d3ac467e8515c682522fd74cd8260187640",
+      "bytes": 368295
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -12266,8 +12266,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "c4c4dd36810266e42d9c4deb8aaae619974d2e52928f1cc578c55a46c8c838e7",
-      "bytes": 544495
+      "sha256": "cdff3e587ca09fff77e6792360c3e34e44c32bd9c879f8176fd1ab49ad3fe1f8",
+      "bytes": 544630
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -12361,8 +12361,8 @@
     },
     {
       "path": "src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts",
-      "sha256": "519ae269364f39e126eebffb1c79eba11ebe6711b35bc0fcd1fec3efd1eb54c6",
-      "bytes": 179292
+      "sha256": "c8336cb940371ca26c412d38f153e7657b1558e39bd5826c0c3de23431233ece",
+      "bytes": 179743
     },
     {
       "path": "src/ui/canvas/agent/generalImage/generalImageCanvasSafety.ts",
@@ -12371,8 +12371,8 @@
     },
     {
       "path": "src/ui/canvas/agent/generalImage/generalImageNativeAdjustmentStage.ts",
-      "sha256": "3a3c07e5e2843d09e779fc62f4c6b482e241c1931d2bab9d7ec2d05b18398e00",
-      "bytes": 19443
+      "sha256": "8b824f08d44397ee59f612e09bea4a92ca8ed135f62e580168a4483d5f647a11",
+      "bytes": 20444
     },
     {
       "path": "src/ui/canvas/agent/generalImage/generalImageNativeStage.ts",
