@@ -22,12 +22,14 @@ import {
   createSmartObjectContent,
   createTextContent,
 } from '@/model/Layer';
+import { rasterizeRectangle, type Selection } from '@/model/Selection';
 import type { Compositor } from '@/engine/Compositor';
 import { flushPendingRasterCommit, hasPendingRasterCommit, type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import { GRADIENT_TARGET_REQUIRED_TOAST } from '@/lib/shell/toolHints';
+import { createGradientPixels } from '@/tools/paint/gradient';
 import {
   cloneSourceRefusalCopy,
   liveContentPaintRefusalCopy,
@@ -87,6 +89,7 @@ function doubleClick(x: number, y: number): ReactMouseEvent<HTMLElement> {
 interface HarnessProps {
   readonly activeTool: CanvasInteractionPorts['activeTool'];
   readonly showToast: CanvasInteractionPorts['showToast'];
+  readonly container?: HTMLElement;
   /** Clone reads the compositor before it reaches its source-point refusal. */
   readonly compositor?: Compositor;
   readonly beginWandBusyOverlay?: CanvasInteractionPorts['beginWandBusyOverlay'];
@@ -100,7 +103,7 @@ function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction
   // Subscribe so a document or active-layer change rerenders every routing port
   // together, exactly as CanvasView does.
   const editor = useEditorStore();
-  const containerRef = useRef(globalThis.document.createElement('div'));
+  const containerRef = useRef(props.container ?? globalThis.document.createElement('div'));
   const ports: CanvasInteractionPorts = {
     state,
     containerRef,
@@ -371,12 +374,58 @@ describe('inline text settlement gates', () => {
   });
 });
 
-describe('Gradient target eligibility', () => {
+describe('Gradient gestures', () => {
+  const start = { x: 12, y: 12 };
+  const end = { x: 48, y: 12 };
+
+  function openGradient(selection?: Selection) {
+    act(() => {
+      useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'Gradient'));
+      if (selection) useEditorStore.getState().setSelectionDirect(selection);
+    });
+    const before = useEditorStore.getState();
+    const press = pointerDown(start.x, start.y);
+    const captured = new Set<number>();
+    const canvas = press.currentTarget;
+    canvas.setPointerCapture = vi.fn(pointerId => { captured.add(pointerId); });
+    canvas.hasPointerCapture = pointerId => captured.has(pointerId);
+    canvas.releasePointerCapture = vi.fn(pointerId => { captured.delete(pointerId); });
+    const { result } = renderHook(() => useHarness({
+      activeTool: 'gradient', showToast: vi.fn(), container: canvas,
+    }));
+    act(() => result.current.onPointerDown(press));
+    expect(press.currentTarget.setPointerCapture).toHaveBeenCalledWith(press.pointerId);
+    return {
+      before,
+      bridge: before.resourceBridge!,
+      result,
+      press,
+      move: (point: typeof start, pointerId = press.pointerId) => {
+        act(() => result.current.onPointerMove({
+          ...press, type: 'pointermove', clientX: point.x, clientY: point.y, pointerId,
+        }));
+      },
+      finish: (point: typeof start, type = 'pointerup', pointerId = press.pointerId) => {
+        act(() => result.current.endPointer({
+          ...press, type, buttons: 0, clientX: point.x, clientY: point.y, pointerId,
+        }));
+      },
+    };
+  }
+
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
     useEditorStore.setState({
+      hubOpen: false,
       resourceBridge: resourceBridge(),
       viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    useEditorStore.getState().setActiveTool('gradient');
+    useEditorStore.getState().updateToolOptions({
+      fillOpacity: 100,
+      gradientShape: 'linear',
+      gradientColorMode: 'fg-bg',
+      gradientReverse: false,
     });
   });
   afterEach(() => useEditorStore.getState().setResourceBridge(null));
@@ -400,6 +449,125 @@ describe('Gradient target eligibility', () => {
     expect(showToast).toHaveBeenLastCalledWith(GRADIENT_TARGET_REQUIRED_TOAST, 'info');
     expect(press.preventDefault).toHaveBeenCalled();
     unmount();
+  });
+
+  it.each(['linear', 'radial', 'conical', 'reflected'] as const)('leaves pixels and History alone after a stationary %s click', (gradientShape) => {
+    useEditorStore.getState().updateToolOptions({ gradientShape });
+    const { bridge, finish, press } = openGradient();
+    const before = useEditorStore.getState();
+
+    finish(start);
+
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(press.currentTarget.releasePointerCapture).toHaveBeenCalledWith(press.pointerId);
+  });
+
+  it.each([
+    ['pointer jitter at low zoom', { x: 14, y: 13 }, { x: 14, y: 13 }, 0.25],
+    ['a drag returning to its start', end, start, 1],
+  ] as const)('does not fill on %s', (_description, moved, released, zoom) => {
+    useEditorStore.getState().setViewport({ zoom, panX: 0, panY: 0 });
+    const { bridge, finish, move } = openGradient();
+    const history = useEditorStore.getState().history;
+
+    move(moved);
+    finish(released);
+
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it.each(['pointercancel', 'Escape', 'lost capture'] as const)('discards a drag on %s', (cancellation) => {
+    const { bridge, finish, move, press, result } = openGradient();
+    const history = useEditorStore.getState().history;
+    move(end);
+
+    if (cancellation === 'pointercancel') finish(end, 'pointercancel');
+    else if (cancellation === 'Escape') act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    else act(() => result.current.cancelPaintGesture(press.pointerId));
+    finish(end);
+
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('drops a pending drag when its document changes', () => {
+    const { bridge, finish, move, press } = openGradient();
+    move(end);
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'Next photo')));
+    const before = useEditorStore.getState();
+
+    finish(end);
+
+    expect(press.currentTarget.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(press.pointerId);
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it('drops a drag if a viewport change maps the endpoints to the same source point', () => {
+    const { bridge, finish, move } = openGradient();
+    move(end);
+    act(() => useEditorStore.getState().setViewport({ panX: end.x - start.x }));
+    const history = useEditorStore.getState().history;
+
+    finish(end);
+
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('ignores a different pointer without losing the original drag', () => {
+    const { bridge, finish, move, press, result } = openGradient();
+    const otherId = press.pointerId + 1;
+    const history = useEditorStore.getState().history;
+    move(end);
+
+    act(() => result.current.onPointerDown({ ...press, pointerId: otherId, clientX: end.x }));
+    move({ x: 20, y: 30 }, otherId);
+    finish(end, 'pointercancel', otherId);
+    finish(end, 'pointerup', otherId);
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+
+    finish(end);
+    expect(bridge.applyImage).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])('writes exactly the selected ramp on release with one Undo (final move sample: %s)', (finalMoveSample) => {
+    const selection = rasterizeRectangle({ x: 8, y: 8, w: 44, h: 12 }, { width: 64, height: 64 });
+    const { before, bridge, move, finish } = openGradient(selection);
+    const layer = activeLayerOf(before.document)!;
+    move(finalMoveSample ? end : { x: 26, y: end.y });
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(before.history);
+
+    finish(end);
+
+    const { toolOptions, foregroundColor, backgroundColor } = before;
+    const expected = createGradientPixels(64, 64, layer.offset, { start, end }, foregroundColor, backgroundColor,
+      { shape: 'linear', colorMode: 'fg-bg', blendSpace: toolOptions.gradientBlendSpace, reverse: false, dither: toolOptions.gradientDither },
+      selection, layer);
+    expect(expected[(12 * 64 + 12) * 4 + 3]).toBe(255);
+    expect(expected[(12 * 64 + 7) * 4 + 3]).toBe(0);
+    expect(expected[(12 * 64 + 52) * 4 + 3]).toBe(0);
+    expect(bridge.applyImage).toHaveBeenCalledOnce();
+    const [layerId, kind, width, height, pixels, opacity, replace] = vi.mocked(bridge.applyImage).mock.calls[0];
+    expect([layerId, kind, width, height, opacity, replace]).toEqual([layer.id, 'layer', 64, 64, 1, false]);
+    expect(Buffer.from(pixels).equals(Buffer.from(expected)), 'The released ramp must match every expected byte').toBe(true);
+    const { undoStack } = useEditorStore.getState().history;
+    expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
+    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    act(() => useEditorStore.getState().undo());
+    expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(
+      vi.mocked(bridge.copyLayer).mock.calls[0][1], layer.id,
+    );
+    expect(useEditorStore.getState().history.undoStack).toEqual(before.history.undoStack);
   });
 });
 
