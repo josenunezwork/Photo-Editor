@@ -112,7 +112,7 @@ export function layerKindOf(layer: Layer): ReviewLayerKind {
 /** Classifies a `ReframeSpec` into its D4 calibration layer kind. */
 export function reframeKindOf(reframe: ReframeSpec): ReviewLayerKind {
   if (reframe.kind === 'frame') return 'reframe-frame';
-  if (reframe.kind === 'straighten' || reframe.kind === 'perspective') return 'reframe-straighten';
+  if (reframe.kind === 'straighten') return 'reframe-straighten';
   return 'reframe-upscale';
 }
 

@@ -1,6 +1,5 @@
 import type { GeneralImagePreview, GeneralImagePublication, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
-import type { ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
 
 export interface EvalBox {
@@ -337,7 +336,7 @@ export interface RecordedLayerProgramAttempt {
 export interface RecordedLayerProgramSummary {
   readonly intentCount: number;
   readonly layers: readonly RecordedLayerProgramLayer[];
-  readonly reframeKind: ReframeSpec['kind'] | null;
+  readonly reframeKind: 'frame' | 'straighten' | 'upscale' | null;
   readonly attempts: readonly RecordedLayerProgramAttempt[];
 }
 

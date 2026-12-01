@@ -1,6 +1,5 @@
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
-import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
@@ -1526,8 +1525,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const document = useEditorStore.getState().document;
     const photo = photoNow();
     const activeArea = resolveActiveAskArea(document);
-    return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
-      || readPerspectiveStraightenRequest(text) !== null)
+    return document !== null && (generalImageTasksAvailable && generalImageUpscaleRequestForSource(text, document) !== null
       || autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || readMarkRemovalRequest(text)?.supported === true
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
@@ -1752,8 +1750,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return onInput(input, scopeSettled, expectedSession);
     };
     const canvas = actions?.generalImage;
-    const perspective = input.type === 'submit' && readPerspectiveStraightenRequest(input.text) !== null;
-    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || readLocalFrameRequest(input.text))
+    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && readLocalFrameRequest(input.text)
       && !resolveActiveAskArea(upscaleSource).hasArea) {
       const attempt = new AbortController();
       localFrameAttempt.current = attempt;
@@ -1766,7 +1763,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           const capture = await canvas.capture(attempt.signal, { selection: 'ignore', providerTarget: null });
           if (!current()) return;
           if (capture && !capture.canonicalRegionKey && !capture.selectionMask && !resolveActiveAskArea(upscaleSource).hasArea
-            && (perspective || prepareLocalPhotoFrame(input.text, capture.asset, upscaleSource))) {
+            && prepareLocalPhotoFrame(input.text, capture.asset, upscaleSource)) {
             retireInitialRequest();
             setInstantUnserved(null);
             setFailure(null);

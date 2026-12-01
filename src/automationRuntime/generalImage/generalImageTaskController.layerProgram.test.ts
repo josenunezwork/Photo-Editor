@@ -14,7 +14,6 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { stripReviewPreview } from './generalImageProgramTask';
 import { useEditorStore } from '@/state/editorStore';
@@ -52,44 +51,6 @@ it('packs source, previous draft and repair once each at 1:1', async () => {
 });
 
 describe('generalImageTaskController LayerProgram integration', () => {
-  it('offers and executes the automatic perspective crop through the typed planner wire', async () => {
-    const raster = perspectiveRoomFixture();
-    const source: GeneralImageAsset = { id: 'source', name: 'Room', role: 'source', ...encodeGeneralImagePixels(raster.width, raster.height, raster.data)! };
-    const size = { width: source.width, height: source.height };
-    const scene: LayerProgramWireScene = {
-      native: size, working: size, backdrop: 'uncertain', subject: null, tilt: null,
-      corners: [], logoReference: false, upscale: false, parts: [],
-    };
-    const atlas: PartAtlas = { nativeSize: size, workingSize: size, getMask: () => null,
-      isReliable: () => false, listPicks: () => [], listParts: () => [] };
-    const goal = 'Correct the perspective in this room.';
-    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
-      if (req.role === 'critic') return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Verticals are straight.' });
-      expect(parseGeneralImageModelRequest(req)?.layerProgram?.scene.perspective).toBe(true);
-      return generalImageTestTurn(req, {
-        kind: 'layer-program-plan', intent: [{ id: 'goal', layerId: 'reframe', say: goal }],
-        queries: [], pre: [], reframe: { kind: 'perspective', width: 0, height: 0 }, post: [], summary: goal,
-      });
-    });
-    const onRetainedFrame = vi.fn();
-    const controller = createGeneralImageTaskController({
-      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
-      experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
-    }, { capture: vi.fn(), publish: vi.fn() }, {
-      onRetainedFrame, layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }) },
-    });
-    onTestFinished(() => controller.dispose());
-    await controller.start({
-      goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null,
-      sharePreviews: true, requireInitialPlan: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
-    });
-    expect(propose.mock.calls.filter(([request]) => request.role === 'planner')).toHaveLength(1);
-    expect(onRetainedFrame).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      transform: expect.objectContaining({ perspective: expect.any(Array) }),
-    }));
-    expect(controller.getSnapshot().delivery).not.toBeNull();
-  });
-
   it.each([false, true])('sends review evidence matched to the edit footprint (whole photo=%s)', async wholePhoto => {
     const edge = wholePhoto ? 1024 : 64;
     const source = makeSourceAsset(edge, edge);

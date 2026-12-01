@@ -1,11 +1,9 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { applyLayerReframe, createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
+import { createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
 import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
-import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 import { generalImageUpscaleDimensions, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
@@ -14,8 +12,7 @@ type Geometry = NonNullable<LayerProgram['reframe']>;
 type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
 
 export type LocalGeometryPlan =
-  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' | 'perspective' }>>; draft: LocalPhotoFrameDraft }>
-  | Readonly<{ kind: 'perspective-refused'; summary: string }>
+  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' }>>; draft: LocalPhotoFrameDraft }>
   | Readonly<{ kind: 'upscale'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'upscale' }>>; sharpnessRequested: boolean }>;
 
 async function geometryProgram<T extends ReframeSpec>(
@@ -75,31 +72,6 @@ export async function planLocalGeometry(
   source: GeneralImageAsset,
   signal: AbortSignal,
 ): Promise<LocalGeometryPlan | null> {
-  const perspective = readPerspectiveStraightenRequest(input.goal);
-  if (perspective) {
-    if (perspective === 'unsupported-scope' || input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey
-      || input.canonicalRegion || input.selectedMethods?.length || input.originalReferenceSharing) {
-      return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope };
-    }
-    if (input.requireInitialPlan) return null;
-    const bytes = decodeGeneralImagePixels(source);
-    if (!bytes || signal.aborted) return null;
-    const program = await geometryProgram(bytes, input.goal, Object.freeze({ kind: 'perspective', width: 0, height: 0 }));
-    if (signal.aborted) return null;
-    try {
-      const { frame, raster } = applyLayerReframe({ width: source.width, height: source.height, data: bytes },
-        program.reframe, null, 'preview', input.nativeSourceSize ?? source);
-      const pixels = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
-      if (frame && pixels) {
-        let opaquePixels = 0;
-        for (let i = 3; i < raster.data.length; i += 4) if (raster.data[i] === 255) opaquePixels++;
-        return { kind: 'frame', program, draft: { pixels: Object.freeze(pixels), frame, opaquePixels, measured: ['output-size', 'perspective-verticals'] } };
-      }
-    } catch (error) {
-      if (!(error instanceof SourceUnavailableError) || error.sourceKind !== 'reframe:perspective') throw error;
-    }
-    return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unavailable };
-  }
   const upscale = generalImageUpscaleRequestForSource(input.goal, source);
   if (upscale) {
     const target = generalImageUpscaleDimensions(source, upscale);

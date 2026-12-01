@@ -2422,7 +2422,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
             ? upscaleKeep !== undefined && !keep
               && verifyGeneralImageUpscaleKeep(upscaleKeep, publication.binding, sourceAsset, publication.pixels)
             : keep !== undefined && !upscaleKeep
-              && Boolean(keep.transform.perspective || keep.localRaster || keep.operationRaster?.programSteps?.length)
+              && Boolean(keep.localRaster || keep.operationRaster?.programSteps?.length)
               && verifyGeneralImageFrameKeep(keep, publication.binding, sourceAsset, publication.pixels);
           if (!verified || publication.form !== 'replacement' || publication.pixels !== candidate.pixels) {
             return { status: 'invalid', reason: 'The native LayerProgram operation could not be verified.' };

@@ -4,7 +4,6 @@ import { generalImageFailureCause, generalImageNothingDelivered, requiresGeneral
 import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
-import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 
 export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request' | 'pair-again' | 'new-request';
 
@@ -52,8 +51,6 @@ function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandid
 }
 
 function unsupportedSentence(view: GeneralImageTaskView): string {
-  if (view.terminalReason === 'planner-unsupported'
-    && (view.summary === PERSPECTIVE_STRAIGHTEN_COPY.scope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unavailable)) return view.summary;
   return view.terminalReason === 'glass-pane-limit' ? GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes : RESULT_COPY.unsupported;
 }
 
