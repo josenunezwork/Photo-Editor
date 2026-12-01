@@ -62,3 +62,20 @@ describe('worker LaMa tiling', () => {
     expect(experiment).not.toHaveBeenCalled();
   });
 });
+
+it('runs measured edge cleanup after harmonizing the subject and adding floor contact', async () => {
+  const { request, runner, experiment, alpha } = fixture(48, 48, (x, y) => x >= 12 && x < 36 && y >= 6 && y < 36);
+  const floor = Uint8Array.from(alpha, (_, index) => index >= 36 * 48 ? 255 : 0);
+  const result = await executeWorkerLayerSource({
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'test-composite', kind: 'ground-composite', crop: request.crop,
+    subjectAlpha8Base64: request.alpha8Base64, floorAlpha8Base64: Buffer.from(floor).toString('base64'),
+    harmonize: 0.4, contact: 0.5,
+  }, runner, new AbortController().signal);
+  expect(result.kind).toBe('pixels');
+  expect(experiment).toHaveBeenCalledTimes(1);
+  const program = experiment.mock.calls[0]![0].program;
+  expect(program).toContain('defringe_subject_edges(merged["pixels"], subject');
+  expect(program).toContain('edit_mask=subject');
+  expect(program).toContain('attached_mask=floor');
+  expect(program).toContain('haloEnergyAfter');
+});

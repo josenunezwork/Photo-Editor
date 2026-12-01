@@ -1,9 +1,29 @@
 import { generalImageMoney } from './generalImageMoney';
 export const GENERAL_IMAGE_CANDIDATE_COPY = {
-  options: 'Options:',
   optionsLabel: 'Number of image engine options',
   unknownCost: 'Costs about three times as much; allow about three times the time.',
   cost: (micros: number) => `${generalImageMoney(micros * 3)} reserved for three images; the provider’s final charge could be higher. Allow about three times the time.`,
+  drafts: 'Draft options',
+  localOption: (number: number, option?: string) => {
+    const labels: Readonly<Record<string, string>> = {
+      'baseline': 'Original draft',
+      'no-hf-detail': 'Less fine detail',
+      'rim-sharp': 'Crisp edge',
+      'no-unmix': 'Soft edge',
+      'no-unmix-sharp': 'Sharper edge',
+      'donor': 'Match pattern',
+      'lama': 'Rebuild area',
+      'remove-mark': 'Remove mark',
+      'match-ring': 'Blend surroundings',
+      'shadow-only': 'Shadow only',
+      'gentle-ground': 'Light match',
+      'soft-contact': 'Soft shadow',
+      'cutout-crisp': 'Crisp cutout',
+      'cutout-soft': 'Soft cutout',
+    };
+    const label = option ? labels[option] : 'Suggested draft';
+    return label ? `Draft ${String(number)} · ${label}` : `Draft ${String(number)}`;
+  },
   filmstrip: 'Image options',
   option: (number: number) => `Option ${String(number)}`,
   keys: 'Hover to compare. Use ← / → or 1–3 to choose.',

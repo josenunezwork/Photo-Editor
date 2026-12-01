@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+import { PropertiesPanel } from './PropertiesPanel';
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
+  persistInspectorDisclosurePrefs(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
+  useEditorStore.getState().setDocument(null);
+});
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  vi.unstubAllGlobals();
+});
+
+const effects = () => {
+  const doc = useEditorStore.getState().document!;
+  return doc.layers.find(layer => layer.id === doc.activeLayerId)!.effects;
+};
+const history = () => useEditorStore.getState().history;
+
+function openFresh(type: AdjustmentOpType) {
+  useEditorStore.getState().newDocument(40, 30, 'white');
+  useEditorStore.getState().addEffectToActiveLayer('vibrance');
+  useEditorStore.getState().clearHistory();
+  const { container } = render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  act(() => useEditorStore.getState().addEffectToActiveLayer(type));
+  const node = effects().at(-1)!;
+  expect(node.type).toBe(type);
+  expect(history().undoStack).toHaveLength(1);
+  const region = container.querySelector<HTMLElement>(`[data-effect-editor="${node.id}"]`);
+  if (!region) throw new Error('effect editor did not open');
+  return { node, region };
+}
+
+describe('Escape in a freshly added Levels, Curves or Hue-Saturation panel', () => {
+  it.each(['levels', 'curves', 'hue-saturation'] as const)('removes an untouched %s with no History entry left', (type) => {
+    const { node, region } = openFresh(type);
+    region.focus();
+
+    fireEvent.keyDown(region, { key: 'Escape' });
+
+    expect(effects().map(node => node.type)).toEqual(['vibrance']);
+    expect(history().undoStack).toHaveLength(0);
+    expect(history().redoStack).toHaveLength(0);
+    expect(useEditorStore.getState().selectedEffectId).not.toBe(node.id);
+  });
+
+  it('keeps an effect whose settings were changed', () => {
+    const { node, region } = openFresh('levels');
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().setEffectParam(layerId, node.id, 'space', 'linear'));
+    const depth = history().undoStack.length;
+
+    fireEvent.keyDown(region, { key: 'Escape' });
+
+    expect(effects().map(effect => effect.type)).toEqual(['vibrance', 'levels']);
+    expect(history().undoStack).toHaveLength(depth);
+  });
+
+  it('keeps an untouched effect whose addition is no longer the newest History entry', () => {
+    const { region } = openFresh('curves');
+    act(() => useEditorStore.getState().selectAll());
+
+    fireEvent.keyDown(region, { key: 'Escape' });
+
+    expect(effects().map(effect => effect.type)).toEqual(['vibrance', 'curves']);
+    expect(history().undoStack).toHaveLength(2);
+  });
+});

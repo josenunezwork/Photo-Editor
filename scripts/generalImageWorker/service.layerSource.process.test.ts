@@ -19,6 +19,7 @@ import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/review
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
 import {
+  GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
   type GeneralImageCanvasPort,
   type GeneralImageExperimentOutcome,
@@ -30,6 +31,7 @@ import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { prepareGeneralImageProgram } from './pythonPreludes';
+import { executeWorkerLayerSource } from './layerSourceExecutor';
 import {
   GENERAL_IMAGE_INPAINT_HELPER_REVISION,
   GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
@@ -407,6 +409,41 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
 });
 
 describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
+  it.each([false, true])('grounds a rimmed subject when floor surrounds it: %s', async surrounds => {
+    const side = 200;
+    const subject = new Uint8Array(side * side);
+    const floor = new Uint8Array(subject.length);
+    const rgba = new Uint8Array(subject.length * 4);
+    for (let i = 0; i < subject.length; i++) {
+      const y = Math.floor(i / side);
+      const distanceSquared = (y - 100) ** 2 + (i % side - 100) ** 2;
+      const inside = distanceSquared <= 60 ** 2;
+      const rim = inside && distanceSquared >= 57 ** 2;
+      const rgb = rim ? [235, 235, 235] : inside ? [40, 60, 140] : [60, 70, 60];
+      rgba.set([...rgb, i === 0 ? 193 : 255], i * 4);
+      subject[i] = inside ? 255 : 0;
+      floor[i] = !inside && (surrounds || y >= 152) ? 255 : 0;
+    }
+    const result = await executeWorkerLayerSource({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'rimmed-subject', kind: 'ground-composite',
+      crop: encodeGeneralImagePixels(side, side, rgba)!,
+      subjectAlpha8Base64: Buffer.from(subject).toString('base64'),
+      floorAlpha8Base64: Buffer.from(floor).toString('base64'),
+      harmonize: 0, contact: 0.5,
+    }, createRealPythonRunner(), AbortSignal.timeout(30_000));
+    expect(result.kind).toBe('pixels');
+    if (result.kind !== 'pixels') throw new Error(result.reason);
+    expect(result.measurements.groundApplied).toBe(1);
+    expect(result.measurements.shadowPixels).toBeGreaterThan(0);
+    if (surrounds) expect(result.measurements.defringePixels).toBe(0);
+    else expect(result.measurements.defringePixels).toBeGreaterThan(0);
+
+    const output = decodeGeneralImagePixels(result.pixels)!;
+    expect(output.filter((_, i) => i % 4 === 3)).toEqual(rgba.filter((_, i) => i % 4 === 3));
+    const outside = (_: number, i: number) => !subject[Math.floor(i / 4)] && !floor[Math.floor(i / 4)];
+    expect(output.filter(outside)).toEqual(rgba.filter(outside));
+  }, 30_000);
+
   it('advertises only runnable worker Sources in X-Gimpshop-Layer-Sources and hides unbacked Sources from Plan', async () => {
     const seenScenes: Array<Record<string, unknown>> = [];
     const { worker, port } = await startLoopbackWorker({

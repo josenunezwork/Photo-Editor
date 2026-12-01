@@ -1,4 +1,5 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+export { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 export interface CommandSpillController {
