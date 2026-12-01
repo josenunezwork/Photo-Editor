@@ -70,7 +70,21 @@
         "signature": 0,
         "rgbaSha256": "7a125bac3375777e7bb6eaa3ec8cf4f8497e1fd9fdc6a96ab3d49e70c749f7cc"
       }
-    ]
+    ],
+    "browser": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "detailScale": "1:1",
+      "comparisonSha256": "7f6af0311d9087e1dd0430b90d43d4c73b0d2d80ea6df6a6cd404c46a4988725",
+      "authorizedTargetGreenSignaturePixels": {
+        "source": 48048,
+        "main": 1197,
+        "candidate": 0
+      },
+      "visualResult": "The candidate removes the cloned grounded green sticker. Faint ungrounded lettering is visible in the candidate fill."
+    }
   },
   "catalogue": {
     "reference": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
@@ -126,6 +140,97 @@
         "remaining": 1479,
         "requiredRemaining": 1500
       }
+    },
+    "requiredFolders": {
+      "src/automationRuntime/generalImage": {
+        "files": 41,
+        "passed": 553,
+        "failed": 0,
+        "skipped": 0
+      },
+      "scripts/generalImageWorker": {
+        "files": 146,
+        "passed": 1877,
+        "failed": 1,
+        "skipped": 0,
+        "baselineFailure": "workerPacking.test.ts: remove-mark headroom 1479 vs 1500"
+      }
     }
+  },
+  "donorReplay": {
+    "method": "First donor request from deterministic removal competition for each prepared case, main and candidate solver on the same input bytes.",
+    "v1": {
+      "cases": 52,
+      "donorExecutionsPerArm": 52,
+      "excludedCases": [
+        "badge-23",
+        "periodic-32",
+        "tight-shadow-stack-33",
+        "native-49",
+        "native-50"
+      ],
+      "appliedBefore": 41,
+      "appliedAfter": 41,
+      "newRefusals": [],
+      "noExclusionByteIdentical": 47,
+      "outsideChanges": 0,
+      "medianSecondsAddedOnMaskCases": 0.132,
+      "pixelDifferences": [
+        {
+          "id": "badge-23",
+          "changedPixels": 3804,
+          "maxChannelDelta": 11,
+          "truthMae": {
+            "main": 3.095,
+            "candidate": 3.243
+          }
+        },
+        {
+          "id": "periodic-32",
+          "changedPixels": 587,
+          "maxChannelDelta": 1,
+          "truthMae": {
+            "main": 16.603,
+            "candidate": 16.599
+          }
+        }
+      ]
+    },
+    "saved": {
+      "cases": 14,
+      "donorExecutionsPerArm": 14,
+      "excludedCases": [
+        "T3-mailbox-text-02",
+        "T4-mailbox-text-04",
+        "T5-mailbox-text-39",
+        "T6-badge-55",
+        "T7-badge-57",
+        "L-mailbox-easy",
+        "L-mailbox-medium",
+        "L-mailbox-hard",
+        "R01-grey-grille-price-tag",
+        "R02-tan-grille-sticker",
+        "R12-see-through-inventory-caption"
+      ],
+      "appliedBefore": 7,
+      "appliedAfter": 7,
+      "newRefusals": [],
+      "noExclusionByteIdentical": 3,
+      "outsideChanges": 0,
+      "medianSecondsAddedOnMaskCases": 0.84,
+      "pixelDifferences": [
+        {
+          "id": "T6-badge-55",
+          "changedPixels": 2121,
+          "maxChannelDelta": 5
+        },
+        {
+          "id": "T7-badge-57",
+          "changedPixels": 2007,
+          "maxChannelDelta": 7
+        }
+      ]
+    },
+    "rawReceiptSha256": "eeb7119586b7fcee443c10d701547501a0e93358dfa042eb5c099ee1e732bb6b"
   }
 }
