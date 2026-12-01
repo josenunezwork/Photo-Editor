@@ -420,6 +420,7 @@ export interface LayerResourceBridge {
   readEffectiveMaskPixelsAsync?: (layer: Layer, signal: AbortSignal) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
   isDocumentEditActive?: () => boolean;
   readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   readLayerSelectionPixelsAsync?: (layer: Layer, alpha: boolean, signal: AbortSignal) => Promise<LayerSelectionPixels | null>;
   applyMask: (layerId: string) => void;
   applyCoverage: (

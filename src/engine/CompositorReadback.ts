@@ -349,14 +349,7 @@ export class CompositorReadback {
   ): Promise<LayerSelectionPixels | null> {
     const readback = await import('./asyncTextureReadback').catch(() => null);
     if (!readback || this.disposed || signal.aborted) return null;
-    const texture = resolveSource();
-    if (!texture) return null;
-    const packedAlpha = alpha && texture.internalFormat !== this.gl.RGBA8;
-    const pixels = await readback.readTextureSrgbAsync(
-      this.asyncReadbackPorts(), texture, texture.width, texture.height, false, signal, false,
-      { packedAlpha },
-    );
-    return pixels && { ...pixels, packedAlpha };
+    return readback.readTextureSelectionAsync(this.asyncReadbackPorts(), resolveSource, alpha, signal);
   }
 
   /**
@@ -957,7 +950,18 @@ export class CompositorReadback {
     this.regionSampleProgram.setUniform('uSourceSize', [sourceWidth, sourceHeight]);
     this.regionSampleProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
     this.regionSampleProgram.setUniform('uPackedAlpha', { kind: 'int', value: packedAlpha ? 1 : 0 });
-    this.quad.drawFullscreen(this.regionSampleProgram);
+    // The packed bytes must reach the color attachment without blending or dithering.
+    const gl = this.gl;
+    const restoreBlend = packedAlpha && gl.isEnabled(gl.BLEND);
+    const restoreDither = packedAlpha && gl.isEnabled(gl.DITHER);
+    if (restoreBlend) gl.disable(gl.BLEND);
+    if (restoreDither) gl.disable(gl.DITHER);
+    try {
+      this.quad.drawFullscreen(this.regionSampleProgram);
+    } finally {
+      if (restoreDither) gl.enable(gl.DITHER);
+      if (restoreBlend) gl.enable(gl.BLEND);
+    }
   }
 
   private asyncReadbackPorts(): AsyncReadbackPorts {

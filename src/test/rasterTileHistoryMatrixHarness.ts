@@ -119,7 +119,7 @@ export function createCompositorMatrixBackend(compositor: Compositor, width: num
     replaceMask: (s, id) => compositor.replaceMaskTexture(s, id),
     uploadMask: (id, w, h, d) => compositor.resources.uploadMaskData(id, w, h, d),
     readMaskPixels: (l) => compositor.readMaskPixelsSrgb(l),
-    readLayerSelectionPixelsAsync: (l, alpha, signal) => compositor.readLayerSelectionPixelsAsync(l, alpha, signal),
+    readLayerPixels: (l) => compositor.readLayerPixelsSrgb(l),
     applyMask: (id) => compositor.applyMaskToLayer(id),
     applyCoverage: (id, kind, w, h, cov, color, op, erase, blend, eff) =>
       compositor.applyCoverageToDrawable(id, kind, w, h, cov, color, op, erase, blend, eff),
