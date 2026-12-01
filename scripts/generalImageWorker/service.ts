@@ -2605,7 +2605,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const currentPlannerPolicy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
       if (!currentPlannerPolicy || status.provider !== currentPlannerPolicy.plannerProvider || grant.modelPolicy !== JSON.stringify(currentPlannerPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
-      const ceiling = imageService?.maxCostMicrosPerCall ?? 0;
+      const serviceCeiling = imageService?.maxCostMicrosPerCall ?? 0;
+      const ceiling = parsed.cropOnly ? Math.min(parsed.maxCostMicros, serviceCeiling) : serviceCeiling;
       if (reservationLedger.health() === 'locked') {
         await reservationLedger.retryLock();
       }
