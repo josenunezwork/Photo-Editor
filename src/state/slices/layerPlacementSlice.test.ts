@@ -119,11 +119,14 @@ it('never calls the commit port for unchanged, rejected, locked or unsupported n
   slice.setLayerSize('active', { w: 40, h: 30 });
   slice.setLayerRotation('active', 0);
   slice.setLayerOffset('active', { x: 0, y: 0 });
+  slice.setLayerPosition('active', 'x', 0);
+  slice.setLayerPosition('active', 'y', Number.NaN);
   slice.setLayerCorner('active', 0, { x: 0, y: 0 });
   slice.setLayerCorner('active', 0, { x: 40, y: 0 });
   slice.setLayerSize('active', { w: 0, h: 30 });
   slice.setLayerSize('missing', { w: 80, h: 60 });
   document.layers[0]!.locked = true;
+  slice.setLayerPosition('active', 'x', 10);
   slice.setLayerSize('active', { w: 80, h: 60 });
   slice.setLayerRotation('active', 1);
   document.layers[0]!.locked = false;

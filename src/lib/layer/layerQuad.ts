@@ -167,6 +167,26 @@ export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad; 
     : moved;
 }
 
+/** The position fields anchor a quad by its visible left and top edges. */
+export function layerTransformPosition(layer: QuadGeometry & { offset: Point }): Point {
+  const corners = quadTransform(layer) ? layer.quad?.corners : undefined;
+  if (!corners) return layer.offset;
+  return {
+    x: Math.min(...corners.map((point) => point.x)),
+    y: Math.min(...corners.map((point) => point.y)),
+  };
+}
+
+export function layerMovedToPosition(layer: Layer, axis: keyof Point, value: number): Layer {
+  const hasQuad = quadTransform(layer) !== null;
+  const offset = hasQuad
+    ? { ...layer.offset, [axis]: layer.offset[axis] + (value - layerTransformPosition(layer)[axis]) }
+    : { x: Math.round(axis === 'x' ? value : layer.offset.x), y: Math.round(axis === 'y' ? value : layer.offset.y) };
+  if (layer.offset.x === offset.x && layer.offset.y === offset.y) return layer;
+  const moved = layerMovedToOffset(layer, offset);
+  return hasQuad && !quadTransform(moved) ? layer : moved;
+}
+
 /** Replaces one corner, returning null when the result would be degenerate. */
 export function withQuadCorner(quad: LayerQuad, index: number, point: Point): LayerQuad | null {
   if (!Number.isInteger(index) || index < 0 || index > 3) {

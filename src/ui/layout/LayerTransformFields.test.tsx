@@ -3,7 +3,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, updateLayer } from '@/model/Document';
 import { activeLayerOf, createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -69,6 +69,36 @@ it('retires a numeric draft when another document edit wins', () => {
   expect(useEditorStore.getState().document).toBe(before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
 });
+it('reads the visible quad position and moves only the edited axis with exact undo', () => {
+  const state = useEditorStore.getState();
+  const document = state.document!;
+  const layer = activeLayerOf(document)!;
+  const corners = [
+    { x: 125, y: 50.25 }, { x: 220.75, y: 52 },
+    { x: 215, y: 130 }, { x: 120.75, y: 125 },
+  ] as const;
+  const before = updateLayer(document, layer.id, (current) => ({ ...current, quad: { corners } }));
+  act(() => state.previewDocument(before));
+  fields();
+  const position = (name: string) => (screen.getByRole('spinbutton', { name }) as HTMLInputElement).value;
+  expect(position(copy.x)).toBe('120.8');
+  expect(position(copy.y)).toBe('50.3');
+
+  const depth = useEditorStore.getState().history.undoStack.length;
+  enter(copy.x, '120.8');
+  expect(useEditorStore.getState().document).toBe(before);
+  enter(copy.x, '100');
+  const moved = activeLayerOf(useEditorStore.getState().document)!;
+  expect(position(copy.x)).toBe('100');
+  expect(position(copy.y)).toBe('50.3');
+  expect(moved.quad?.corners).toEqual(corners.map((corner) => ({ x: corner.x - 20.75, y: corner.y })));
+  expect(moved.sourceSize).toBe(layer.sourceSize);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+  expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Move layer');
+  act(() => useEditorStore.getState().undo());
+  expect(useEditorStore.getState().document).toEqual(before);
+});
+
 it('exposes all four corner coordinates after perspective, even in scale mode', () => {
   const layer = activeLayerOf(useEditorStore.getState().document)!;
   act(() => useEditorStore.getState().setLayerCorner(layer.id, 0, { x: 5, y: 0 }));

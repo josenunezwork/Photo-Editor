@@ -1,4 +1,4 @@
-import { layerRotatedTo } from '@/lib/layer/layerQuad';
+import { layerMovedToPosition, layerRotatedTo, layerTransformPosition } from '@/lib/layer/layerQuad';
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent, type SyntheticEvent } from 'react';
 
 import type { Document } from '@/model/Document';
@@ -36,7 +36,7 @@ interface GeometryDraft {
   readonly editKind: NonNullable<Editor['activeEditTarget']>['kind'] | undefined;
   readonly editLayerId: string | undefined;
   readonly tabId: string | null;
-  readonly offsetMethod: Editor['setLayerOffset'];
+  readonly positionMethod: Editor['setLayerPosition'];
   readonly rotationMethod: Editor['setLayerRotation'];
   readonly canvasPredicate: (() => boolean) | undefined;
   text: string;
@@ -68,7 +68,7 @@ function sameContext(draft: GeometryDraft, state: Editor, tabs: Tabs): boolean {
     && selection !== undefined && selection.length === state.selectedLayerIds.length
     && selection.every((id, index) => id === state.selectedLayerIds[index])
     && state.resourceBridge === (draft.bridge?.deref() ?? null) && tabs.activeTabId === draft.tabId
-    && state.setLayerOffset === draft.offsetMethod && state.setLayerRotation === draft.rotationMethod;
+    && state.setLayerPosition === draft.positionMethod && state.setLayerRotation === draft.rotationMethod;
 }
 
 function ownsSource(draft: GeometryDraft, state: Editor, tabs: Tabs): boolean {
@@ -79,7 +79,8 @@ function ownsSource(draft: GeometryDraft, state: Editor, tabs: Tabs): boolean {
 
 function currentValue(field: Field): number {
   const layer = activeLayerOf(useEditorStore.getState().document);
-  return field === 'angle' ? Math.round((layer?.rotation ?? 0) * (180 / Math.PI) * 10) / 10 : layer?.offset[field] ?? 0;
+  if (field === 'angle') return Math.round((layer?.rotation ?? 0) * (180 / Math.PI) * 10) / 10;
+  return layer ? layerTransformPosition(layer)[field] : 0;
 }
 
 function usableInput(input: HTMLInputElement): boolean {
@@ -102,27 +103,19 @@ function expectedGeometry(before: Document, after: Document, draft: GeometryDraf
       if (source !== target) return false;
       continue;
     }
+    const expected = draft.field === 'angle' ? layerRotatedTo(source, value) : layerMovedToPosition(source, draft.field, value);
     for (const key in source) {
       const property = key as keyof Layer;
-      if ((draft.field === 'angle' ? property !== 'rotation' && property !== 'quad' : property !== 'offset' && property !== 'quad')
-        && source[property] !== target[property]) return false;
+      if (property !== 'offset' && property !== 'quad' && property !== 'maskProperties'
+        && expected[property] !== target[property]) return false;
     }
-    if (draft.field === 'angle') {
-      if (target.rotation !== value) return false;
-      const expected = layerRotatedTo(source, value);
-      if (JSON.stringify(target.quad) !== JSON.stringify(expected.quad)) return false;
-    } else {
-      const x = Math.round(draft.field === 'x' ? value : source.offset.x);
-      const y = Math.round(draft.field === 'y' ? value : source.offset.y);
-      if (target.offset.x !== x || target.offset.y !== y || Boolean(source.quad) !== Boolean(target.quad)) return false;
-      if (source.quad) {
-        for (let corner = 0; corner < 4; corner += 1) {
-          const a = source.quad.corners[corner]!;
-          const b = target.quad?.corners[corner];
-          if (!b || b.x !== a.x + (x - source.offset.x) || b.y !== a.y + (y - source.offset.y)) return false;
-        }
-      }
-    }
+    if (target.rotation !== expected.rotation
+      || (draft.field === 'angle' && target.offset !== source.offset)
+      || target.offset.x !== expected.offset.x || target.offset.y !== expected.offset.y
+      || JSON.stringify(target.quad) !== JSON.stringify(expected.quad)) return false;
+    if (expected.maskProperties === source.maskProperties
+      ? target.maskProperties !== source.maskProperties
+      : JSON.stringify(target.maskProperties) !== JSON.stringify(expected.maskProperties)) return false;
   }
   return true;
 }
@@ -279,7 +272,7 @@ export function useToolGeometryDraft() {
       bridge: state.resourceBridge ? new WeakRef(state.resourceBridge) : null,
       revision: document.revision, epoch: state.documentReplacementEpoch, layerId: layer.id,
       tool: state.activeTool, editKind: state.activeEditTarget?.kind, editLayerId: state.activeEditTarget?.layerId,
-      tabId: tabs.activeTabId, offsetMethod: state.setLayerOffset, rotationMethod: state.setLayerRotation,
+      tabId: tabs.activeTabId, positionMethod: state.setLayerPosition, rotationMethod: state.setLayerRotation,
       canvasPredicate: predicateRef.current, text: '', phase: 'editing',
       observedDocument: new WeakRef(document), observedHistory: new WeakRef(state.history),
       documentPublications: 0, historyPublications: 0, interrupted: false,
@@ -318,12 +311,10 @@ export function useToolGeometryDraft() {
     }
     const layer = draft.layer.deref();
     if (!layer) { finish(toolGeometryDraftCopy.retired); return; }
-    const value = draft.field === 'angle' ? number * (Math.PI / 180) : Math.round(number);
-    const nextX = Math.round(draft.field === 'x' ? number : layer.offset.x);
-    const nextY = Math.round(draft.field === 'y' ? number : layer.offset.y);
+    const value = draft.field === 'angle' ? number * (Math.PI / 180) : number;
     const noChange = draft.field === 'angle'
       ? number === currentValue('angle') || Math.abs(layer.rotation - value) < 1e-6
-      : layer.offset.x === nextX && layer.offset.y === nextY;
+      : layerMovedToPosition(layer, draft.field, value) === layer;
     if (!Number.isFinite(value)) { finish(toolGeometryDraftCopy.invalid); return; }
     if (noChange) { finish(null); return; }
     // Consume before calling the human predicate: it is an external closure and can reenter.
@@ -338,10 +329,7 @@ export function useToolGeometryDraft() {
     let threw = false;
     try {
       if (draft.field === 'angle') draft.rotationMethod(draft.layerId, value);
-      else draft.offsetMethod(draft.layerId, {
-        x: draft.field === 'x' ? number : layer.offset.x,
-        y: draft.field === 'y' ? number : layer.offset.y,
-      });
+      else draft.positionMethod(draft.layerId, draft.field, value);
     } catch { threw = true; }
     const after = useEditorStore.getState();
     const confirmed = publishedEdit(draft, after, value) && mountedRef.current && usableInput(input)

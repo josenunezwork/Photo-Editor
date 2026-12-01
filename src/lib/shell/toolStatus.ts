@@ -1,4 +1,4 @@
-import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import type { DodgeBurnRange, LiquifyMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
@@ -888,8 +888,9 @@ function roundedDegrees(value: number): string {
 }
 
 function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | 'size' | 'quad'>, includeRotation: boolean): string {
+  const position = layerTransformPosition(layer);
   const parts = [
-    'x ' + roundedInteger(layer.offset.x) + ', y ' + roundedInteger(layer.offset.y),
+    'x ' + roundedInteger(position.x) + ', y ' + roundedInteger(position.y),
     dimensionText(roundedInteger(layerTransformSize(layer).w), roundedInteger(layerTransformSize(layer).h)),
   ];
 

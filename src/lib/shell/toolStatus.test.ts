@@ -1718,9 +1718,9 @@ describe('status-bar field density', () => {
   });
 });
 
-it('reports the authoritative dimensions after a handle scale', () => {
+it('reports quad position and dimensions after a handle transform', () => {
   const layer = { locked: false, name: 'Scaled', offset: { x: 0, y: 0 }, rotation: 0, size: { w: 100, h: 80 }, type: 'raster' as const,
-    quad: { corners: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 160 }, { x: 0, y: 160 }] as const } };
+    quad: { corners: [{ x: 120, y: 50 }, { x: 320, y: 50 }, { x: 320, y: 210 }, { x: 120, y: 210 }] as const } };
   expect(geometryToolGuideText('transform', layer)).toBe('200 × 160 px');
-  expect(geometryToolGuideTooltip('transform', layer)).toContain('200 × 160 px');
+  expect(geometryToolGuideTooltip('transform', layer)).toContain('x 120, y 50 · 200 × 160 px');
 });
