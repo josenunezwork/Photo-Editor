@@ -1,4 +1,5 @@
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
@@ -10,10 +11,11 @@ function percentileSorted(values: readonly number[], fraction: number): number {
 }
 
 /**
- * Solves Laplace's equation inside `mask >= 128` in sRGB with optional outlier clamping on the
- * 1-px Dirichlet boundary so isolated specular glints or dark grooves cannot bias smooth interiors.
+ * Solves Laplace's equation inside `mask >= 128` in linear-light RGB so mean linear radiance is
+ * conserved (preventing Jensen-inequality darkening on dark textured surfaces), with optional
+ * sRGB-percentile outlier clamping on the 1-px Dirichlet boundary to suppress specular glints.
  */
-function harmonicSolveSrgb(
+function harmonicSolveLinear(
   data: Uint8Array,
   mask: Uint8Array,
   width: number,
@@ -22,66 +24,62 @@ function harmonicSolveSrgb(
   maxIters = 220,
 ): Uint8Array {
   const n = width * height;
-  const rgb = new Float32Array(n * 3);
+  const r = new Float32Array(n);
+  const g = new Float32Array(n);
+  const b = new Float32Array(n);
   const pts: number[] = [];
+  const isBnd = new Uint8Array(n);
   const bndR: number[] = [], bndG: number[] = [], bndB: number[] = [];
   for (let i = 0; i < n; i++) {
     const p = i * 4;
-    rgb[i * 3] = data[p]!;
-    rgb[i * 3 + 1] = data[p + 1]!;
-    rgb[i * 3 + 2] = data[p + 2]!;
+    r[i] = SRGB8_TO_LINEAR[data[p]!]!;
+    g[i] = SRGB8_TO_LINEAR[data[p + 1]!]!;
+    b[i] = SRGB8_TO_LINEAR[data[p + 2]!]!;
     if (mask[i]! >= 128) pts.push(i);
   }
   if (!pts.length) return data.slice();
 
+  const recordBnd = (ni: number) => {
+    if (mask[ni]! >= 128 || isBnd[ni] || data[ni * 4 + 3]! < 240) return;
+    isBnd[ni] = 1;
+    bndR.push(data[ni * 4]!);
+    bndG.push(data[ni * 4 + 1]!);
+    bndB.push(data[ni * 4 + 2]!);
+  };
   for (const i of pts) {
     const x = i % width, y = (i - x) / width;
-    if (x > 0 && mask[i - 1]! < 128 && data[(i - 1) * 4 + 3]! >= 240) {
-      bndR.push(data[(i - 1) * 4]!); bndG.push(data[(i - 1) * 4 + 1]!); bndB.push(data[(i - 1) * 4 + 2]!);
-    }
-    if (x + 1 < width && mask[i + 1]! < 128 && data[(i + 1) * 4 + 3]! >= 240) {
-      bndR.push(data[(i + 1) * 4]!); bndG.push(data[(i + 1) * 4 + 1]!); bndB.push(data[(i + 1) * 4 + 2]!);
-    }
-    if (y > 0 && mask[i - width]! < 128 && data[(i - width) * 4 + 3]! >= 240) {
-      bndR.push(data[(i - width) * 4]!); bndG.push(data[(i - width) * 4 + 1]!); bndB.push(data[(i - width) * 4 + 2]!);
-    }
-    if (y + 1 < height && mask[i + width]! < 128 && data[(i + width) * 4 + 3]! >= 240) {
-      bndR.push(data[(i + width) * 4]!); bndG.push(data[(i + width) * 4 + 1]!); bndB.push(data[(i + width) * 4 + 2]!);
-    }
+    if (x > 0) recordBnd(i - 1);
+    if (x + 1 < width) recordBnd(i + 1);
+    if (y > 0) recordBnd(i - width);
+    if (y + 1 < height) recordBnd(i + width);
   }
   if (!bndR.length) return data.slice();
 
-  bndR.sort((a, b) => a - b);
-  bndG.sort((a, b) => a - b);
-  bndB.sort((a, b) => a - b);
-  const medR = percentileSorted(bndR, 0.5);
-  const medG = percentileSorted(bndG, 0.5);
-  const medB = percentileSorted(bndB, 0.5);
-
   if (trimBoundaryOutliers && bndR.length >= 16) {
-    const loR = percentileSorted(bndR, 0.1) - 10, hiR = percentileSorted(bndR, 0.9) + 10;
-    const loG = percentileSorted(bndG, 0.1) - 10, hiG = percentileSorted(bndG, 0.9) + 10;
-    const loB = percentileSorted(bndB, 0.1) - 10, hiB = percentileSorted(bndB, 0.9) + 10;
-    for (const i of pts) {
-      const x = i % width, y = (i - x) / width;
-      const clampNbr = (ni: number) => {
-        if (mask[ni]! >= 128) return;
-        rgb[ni * 3] = Math.max(loR, Math.min(hiR, rgb[ni * 3]!));
-        rgb[ni * 3 + 1] = Math.max(loG, Math.min(hiG, rgb[ni * 3 + 1]!));
-        rgb[ni * 3 + 2] = Math.max(loB, Math.min(hiB, rgb[ni * 3 + 2]!));
-      };
-      if (x > 0) clampNbr(i - 1);
-      if (x + 1 < width) clampNbr(i + 1);
-      if (y > 0) clampNbr(i - width);
-      if (y + 1 < height) clampNbr(i + width);
+    bndR.sort((a, b) => a - b);
+    bndG.sort((a, b) => a - b);
+    bndB.sort((a, b) => a - b);
+    const loR = SRGB8_TO_LINEAR[Math.max(0, Math.round(percentileSorted(bndR, 0.1) - 8))]!;
+    const hiR = SRGB8_TO_LINEAR[Math.min(255, Math.round(percentileSorted(bndR, 0.9) + 8))]!;
+    const loG = SRGB8_TO_LINEAR[Math.max(0, Math.round(percentileSorted(bndG, 0.1) - 8))]!;
+    const hiG = SRGB8_TO_LINEAR[Math.min(255, Math.round(percentileSorted(bndG, 0.9) + 8))]!;
+    const loB = SRGB8_TO_LINEAR[Math.max(0, Math.round(percentileSorted(bndB, 0.1) - 8))]!;
+    const hiB = SRGB8_TO_LINEAR[Math.min(255, Math.round(percentileSorted(bndB, 0.9) + 8))]!;
+    for (let i = 0; i < n; i++) {
+      if (!isBnd[i]) continue;
+      r[i] = Math.max(loR, Math.min(hiR, r[i]!));
+      g[i] = Math.max(loG, Math.min(hiG, g[i]!));
+      b[i] = Math.max(loB, Math.min(hiB, b[i]!));
     }
   }
 
-  for (const i of pts) {
-    rgb[i * 3] = medR;
-    rgb[i * 3 + 1] = medG;
-    rgb[i * 3 + 2] = medB;
+  let sr = 0, sg = 0, sb = 0, sc = 0;
+  for (let i = 0; i < n; i++) {
+    if (!isBnd[i]) continue;
+    sr += r[i]!; sg += g[i]!; sb += b[i]!; sc++;
   }
+  const initR = sr / sc, initG = sg / sc, initB = sb / sc;
+  for (const i of pts) { r[i] = initR; g[i] = initG; b[i] = initB; }
 
   const iters = pts.length > 40_000 ? Math.min(maxIters, 80) : maxIters;
   const omega = 1.85;
@@ -89,26 +87,160 @@ function harmonicSolveSrgb(
     for (const i of pts) {
       const x = i % width, y = (i - x) / width;
       let ar = 0, ag = 0, ab = 0, deg = 0;
-      if (x > 0) { ar += rgb[(i - 1) * 3]!; ag += rgb[(i - 1) * 3 + 1]!; ab += rgb[(i - 1) * 3 + 2]!; deg++; }
-      if (x + 1 < width) { ar += rgb[(i + 1) * 3]!; ag += rgb[(i + 1) * 3 + 1]!; ab += rgb[(i + 1) * 3 + 2]!; deg++; }
-      if (y > 0) { ar += rgb[(i - width) * 3]!; ag += rgb[(i - width) * 3 + 1]!; ab += rgb[(i - width) * 3 + 2]!; deg++; }
-      if (y + 1 < height) { ar += rgb[(i + width) * 3]!; ag += rgb[(i + width) * 3 + 1]!; ab += rgb[(i + width) * 3 + 2]!; deg++; }
+      if (x > 0) { ar += r[i - 1]!; ag += g[i - 1]!; ab += b[i - 1]!; deg++; }
+      if (x + 1 < width) { ar += r[i + 1]!; ag += g[i + 1]!; ab += b[i + 1]!; deg++; }
+      if (y > 0) { ar += r[i - width]!; ag += g[i - width]!; ab += b[i - width]!; deg++; }
+      if (y + 1 < height) { ar += r[i + width]!; ag += g[i + width]!; ab += b[i + width]!; deg++; }
       if (!deg) continue;
-      rgb[i * 3] = rgb[i * 3]! + omega * (ar / deg - rgb[i * 3]!);
-      rgb[i * 3 + 1] = rgb[i * 3 + 1]! + omega * (ag / deg - rgb[i * 3 + 1]!);
-      rgb[i * 3 + 2] = rgb[i * 3 + 2]! + omega * (ab / deg - rgb[i * 3 + 2]!);
+      r[i] = r[i]! + omega * (ar / deg - r[i]!);
+      g[i] = g[i]! + omega * (ag / deg - g[i]!);
+      b[i] = b[i]! + omega * (ab / deg - b[i]!);
     }
   }
 
   const out = data.slice();
   for (const i of pts) {
     const p = i * 4;
-    out[p] = Math.max(0, Math.min(255, Math.round(rgb[i * 3]!)));
-    out[p + 1] = Math.max(0, Math.min(255, Math.round(rgb[i * 3 + 1]!)));
-    out[p + 2] = Math.max(0, Math.min(255, Math.round(rgb[i * 3 + 2]!)));
+    out[p] = encodeLinear(r[i]!);
+    out[p + 1] = encodeLinear(g[i]!);
+    out[p + 2] = encodeLinear(b[i]!);
     out[p + 3] = data[p + 3]!;
   }
   return out;
+}
+
+/** Isophote-prioritized local patch exemplar inpainting for crossing high-contrast edges. */
+function exemplarInpaint(
+  data: Uint8Array,
+  alpha: Uint8Array,
+  width: number,
+  height: number,
+  maskBox: { x: number; y: number; width: number; height: number },
+): Uint8Array | null {
+  const R = 4;
+  const filled = Uint8Array.from(alpha, v => (v >= 128 ? 0 : 1));
+  const conf = Float32Array.from(alpha, v => (v >= 128 ? 0 : 1));
+  const out = data.slice();
+  let remaining = 0;
+  for (let i = 0; i < filled.length; i++) if (!filled[i]) remaining++;
+  if (!remaining) return out;
+
+  const sx0 = Math.max(R, maskBox.x - 44), sy0 = Math.max(R, maskBox.y - 44);
+  const sx1 = Math.min(width - R - 1, maskBox.x + maskBox.width + 44);
+  const sy1 = Math.min(height - R - 1, maskBox.y + maskBox.height + 44);
+  const validSrc: number[] = [];
+  for (let y = sy0; y <= sy1; y += 2) {
+    for (let x = sx0; x <= sx1; x += 2) {
+      let ok = true;
+      for (let dy = -R; dy <= R && ok; dy++) {
+        const row = (y + dy) * width;
+        for (let dx = -R; dx <= R; dx++) {
+          const idx = row + x + dx;
+          if (alpha[idx]! >= 128 || data[idx * 4 + 3]! < 240) { ok = false; break; }
+        }
+      }
+      if (ok) validSrc.push(y * width + x);
+    }
+  }
+  if (!validSrc.length) return null;
+
+  const yStart = Math.max(1, maskBox.y), yEnd = Math.min(height - 1, maskBox.y + maskBox.height);
+  const xStart = Math.max(1, maskBox.x), xEnd = Math.min(width - 1, maskBox.x + maskBox.width);
+  const patchArea = (2 * R + 1) ** 2;
+  const lumaAt = (idx: number) => 0.2126 * out[idx * 4]! + 0.7152 * out[idx * 4 + 1]! + 0.0722 * out[idx * 4 + 2]!;
+  const maxSteps = Math.max(256, Math.ceil(remaining / 4) + 64);
+  for (let step = 0; step < maxSteps && remaining > 0; step++) {
+    let bestP = -1, bestPri = -1;
+    for (let y = yStart; y < yEnd; y++) {
+      const row = y * width;
+      for (let x = xStart; x < xEnd; x++) {
+        const idx = row + x;
+        if (filled[idx]) continue;
+        if (!(filled[idx - 1] || filled[idx + 1] || filled[idx - width] || filled[idx + width])) continue;
+        let cSum = 0;
+        for (let dy = -R; dy <= R; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          const nRow = ny * width;
+          for (let dx = -R; dx <= R; dx++) {
+            const nx = x + dx;
+            if (nx >= 0 && nx < width) cSum += conf[nRow + nx]!;
+          }
+        }
+        const C = cSum / patchArea;
+        const nx = (filled[idx + 1]! - filled[idx - 1]!) * 0.5;
+        const ny = (filled[idx + width]! - filled[idx - width]!) * 0.5;
+        const nLen = Math.hypot(nx, ny) || 1;
+        let gx = 0, gy = 0, gMag = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const py = y + dy, px = x + dx;
+          if (py <= 0 || py >= height - 1 || px <= 0 || px >= width - 1) continue;
+          const pi = py * width + px;
+          if (!filled[pi] || !filled[pi - 1] || !filled[pi + 1] || !filled[pi - width] || !filled[pi + width]) continue;
+          const lx = (lumaAt(pi + 1) - lumaAt(pi - 1)) * 0.5;
+          const ly = (lumaAt(pi + width) - lumaAt(pi - width)) * 0.5;
+          const m = lx * lx + ly * ly;
+          if (m > gMag) { gMag = m; gx = lx; gy = ly; }
+        }
+        const D = (Math.abs(-gy * nx + gx * ny) / nLen) / 255 + 0.01;
+        const pri = C * D;
+        if (pri > bestPri) { bestPri = pri; bestP = idx; }
+      }
+    }
+    if (bestP < 0) break;
+    const ty = Math.floor(bestP / width), tx = bestP % width;
+    const knownDx: number[] = [], knownDy: number[] = [];
+    const knownR: number[] = [], knownG: number[] = [], knownB: number[] = [];
+    let cSum = 0;
+    for (let dy = -R; dy <= R; dy++) {
+      const ny = ty + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -R; dx <= R; dx++) {
+        const nx = tx + dx;
+        if (nx < 0 || nx >= width) continue;
+        const ni = ny * width + nx;
+        cSum += conf[ni]!;
+        if (!filled[ni]) continue;
+        knownDx.push(dx); knownDy.push(dy);
+        knownR.push(out[ni * 4]!); knownG.push(out[ni * 4 + 1]!); knownB.push(out[ni * 4 + 2]!);
+      }
+    }
+    const kn = knownDx.length;
+    if (!kn) break;
+    let bestSrc = validSrc[0]!, bestCost = Infinity;
+    for (let k = 0; k < validSrc.length; k++) {
+      const sc = validSrc[k]!;
+      const sy = Math.floor(sc / width), sx = sc % width;
+      let cost = 0.05 * Math.hypot(sx - tx, sy - ty) * kn;
+      for (let j = 0; j < kn; j++) {
+        const si = ((sy + knownDy[j]!) * width + (sx + knownDx[j]!)) * 4;
+        const dr = out[si]! - knownR[j]!, dg = out[si + 1]! - knownG[j]!, db = out[si + 2]! - knownB[j]!;
+        cost += dr * dr + dg * dg + db * db;
+        if (cost >= bestCost) break;
+      }
+      if (cost < bestCost) { bestCost = cost; bestSrc = sc; }
+    }
+    const fsy = Math.floor(bestSrc / width), fsx = bestSrc % width;
+    const newC = cSum / patchArea;
+    for (let dy = -R; dy <= R; dy++) {
+      const ny = ty + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -R; dx <= R; dx++) {
+        const nx = tx + dx;
+        if (nx < 0 || nx >= width) continue;
+        const ni = ny * width + nx;
+        if (filled[ni]) continue;
+        const si = ((fsy + dy) * width + (fsx + dx)) * 4;
+        out[ni * 4] = out[si]!;
+        out[ni * 4 + 1] = out[si + 1]!;
+        out[ni * 4 + 2] = out[si + 2]!;
+        filled[ni] = 1;
+        conf[ni] = newC;
+        remaining--;
+      }
+    }
+  }
+  return remaining === 0 ? out : null;
 }
 
 function nearestExteriorBfs(mask: Uint8Array, width: number, height: number): { dist: Int16Array; nearest: Int32Array } {
@@ -137,11 +269,78 @@ function nearestExteriorBfs(mask: Uint8Array, width: number, height: number): { 
   return { dist, nearest };
 }
 
+/** Onion-peel 5x5 local patch continuation across thin opaque borders and text strokes (2-4 px). */
+function fillThinOpaqueHole(data: Uint8Array, hole: Uint8Array, width: number, height: number): Uint8Array {
+  const n = width * height;
+  const { dist, nearest } = nearestExteriorBfs(hole, width, height);
+  const out = data.slice();
+  const filled = Uint8Array.from(hole, v => (v >= 128 ? 0 : 1));
+  const byDist: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    if (hole[i]! < 128) continue;
+    const d = dist[i]!;
+    if (d < 1) continue;
+    while (byDist.length <= d) byDist.push([]);
+    byDist[d]!.push(i);
+  }
+  const R = 2;
+  for (let d = 1; d < byDist.length; d++) {
+    for (const idx of byDist[d]!) {
+      const x = idx % width, y = (idx - x) / width;
+      const kDx: number[] = [], kDy: number[] = [];
+      const kR: number[] = [], kG: number[] = [], kB: number[] = [];
+      for (let dy = -R; dy <= R; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -R; dx <= R; dx++) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= width) continue;
+          const ni = ny * width + nx;
+          if (!filled[ni]) continue;
+          kDx.push(dx); kDy.push(dy);
+          kR.push(out[ni * 4]!); kG.push(out[ni * 4 + 1]!); kB.push(out[ni * 4 + 2]!);
+        }
+      }
+      if (!kDx.length) continue;
+      const fallback = nearest[idx]! >= 0 ? nearest[idx]! * 4 : idx * 4;
+      let bestCost = Infinity;
+      let bestR = out[fallback]!, bestG = out[fallback + 1]!, bestB = out[fallback + 2]!;
+      const sy0 = Math.max(R, y - 10), sy1 = Math.min(height - R - 1, y + 10);
+      const sx0 = Math.max(R, x - 10), sx1 = Math.min(width - R - 1, x + 10);
+      for (let sy = sy0; sy <= sy1; sy++) {
+        for (let sx = sx0; sx <= sx1; sx++) {
+          const sc = sy * width + sx;
+          if (hole[sc]! >= 128) continue;
+          let cost = 0.3 * Math.hypot(sx - x, sy - y) * kDx.length;
+          let ok = true;
+          for (let k = 0; k < kDx.length; k++) {
+            const si = (sy + kDy[k]!) * width + (sx + kDx[k]!);
+            if (hole[si]! >= 128) { ok = false; break; }
+            const sp = si * 4;
+            const dr = out[sp]! - kR[k]!, dg = out[sp + 1]! - kG[k]!, db = out[sp + 2]! - kB[k]!;
+            cost += dr * dr + dg * dg + db * db;
+            if (cost >= bestCost) { ok = false; break; }
+          }
+          if (ok && cost < bestCost) {
+            bestCost = cost;
+            bestR = out[sc * 4]!; bestG = out[sc * 4 + 1]!; bestB = out[sc * 4 + 2]!;
+          }
+        }
+      }
+      out[idx * 4] = bestR;
+      out[idx * 4 + 1] = bestG;
+      out[idx * 4 + 2] = bestB;
+      filled[idx] = 1;
+    }
+  }
+  return out;
+}
+
 /**
  * Detects and unmixes a uniform semi-transparent overlay baked in gamma-encoded sRGB
  * (`I_obs = (1 - a) * I_clean + a * C`, per `physics.md`). Uses directional boundary pairs
  * or 3x3 block-averaged reduced-major-axis regression with per-channel correlation and
- * boundary-jump validation so opaque marks and mismatched surfaces leave `prior` byte-identical.
+ * gamut/statistics validation so opaque marks and mismatched surfaces leave `prior` untouched.
  */
 function unmixBakedTranslucentOverlay(
   data: Uint8Array,
@@ -188,7 +387,7 @@ function unmixBakedTranslucentOverlay(
       if (maxGrad <= 20) isFill[i] = 1;
     }
   }
-  // Erode by 1 px so anti-aliased text or border fringes are excluded from the regression.
+  // Erode by 1 px for parameter estimation so anti-aliased text or border fringes cannot bias (t, b).
   const cleanFill = new Uint8Array(n);
   let cleanFillCount = 0;
   for (let y = 1; y < height - 1; y++) {
@@ -206,9 +405,10 @@ function unmixBakedTranslucentOverlay(
   interface FitResult {
     readonly t: number;
     readonly b: readonly [number, number, number];
+    readonly stdE: number;
   }
 
-  const validateFit = (t: number, b: readonly [number, number, number]): FitResult | null => {
+  const validateFit = (t: number, b: readonly [number, number, number], stdE: number): FitResult | null => {
     if (!Number.isFinite(t) || t < 0.04 || t > 0.92) return null;
     let clipped = 0;
     for (let i = 0; i < n; i++) {
@@ -220,7 +420,7 @@ function unmixBakedTranslucentOverlay(
       }
     }
     if (clipped / (cleanFillCount * 3) > 0.03) return null;
-    return { t, b };
+    return { t, b, stdE };
   };
 
   // Pass 1: Huber IRLS on clean consensus donor (if available) or smooth outward boundary rays.
@@ -317,7 +517,6 @@ function unmixBakedTranslucentOverlay(
       resMae = rSum / numSamples;
     }
 
-    // Require consistent positive correlation in every colour channel independently.
     let minChCorr = 1;
     for (let c = 0; c < 3; c++) {
       let cc = 0, ve = 0, vi = 0;
@@ -331,10 +530,9 @@ function unmixBakedTranslucentOverlay(
       if (rC < minChCorr) minChCorr = rC;
     }
     if (stdE < 8 || corr < 0.72 || minChCorr < 0.55 || resMae > 2.0) return null;
-    // Debias OLS attenuation when r < 0.94 without overshooting tRma.
     const t = corr >= 0.94 || tRma <= tOls ? tOls : Math.min(tRma, tOls / Math.sqrt(corr));
     const b: [number, number, number] = [mI[0] - t * mE[0], mI[1] - t * mE[1], mI[2] - t * mE[2]];
-    return validateFit(t, b);
+    return validateFit(t, b, stdE);
   };
 
   // Pass 2 (for textured/non-periodic surfaces without clean donor): 3x3 block-averaged RMA regression
@@ -412,12 +610,12 @@ function unmixBakedTranslucentOverlay(
     const tRma = vE > 1e-3 && vI > 0.015 ? Math.sqrt((vI - 0.012) / vE) : 0;
     if (stdE < 6 || corr < 0.45 || minChCorr < 0.35) return null;
     const b: [number, number, number] = [mI[0] - tRma * mE[0], mI[1] - tRma * mE[1], mI[2] - tRma * mE[2]];
-    return validateFit(tRma, b);
+    return validateFit(tRma, b, stdE);
   };
 
   const fit = fitRayOrDonor() ?? fitBlockRma();
   if (!fit) return null;
-  const { t, b } = fit;
+  const { t, b, stdE } = fit;
 
   // When a clean donor exists, project it into the exact 8-bit quantization interval of I_obs
   // so high-frequency substrate geometry is preserved while lighting or colour drift is eliminated.
@@ -435,17 +633,29 @@ function unmixBakedTranslucentOverlay(
     return out;
   }
 
-  // Otherwise invert the translucent fill, edge-preserving denoise 1/t quantization jitter,
-  // clamp back into the quantization band, and harmonically fill only the thin opaque outline/text.
+  // Reconstruct over every un-eroded fill pixel whose inverted RGB stays in gamut so the
+  // remaining opaque hole contains only actual opaque border and glyph strokes.
+  const reconFill = new Uint8Array(n);
   const rawRec = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const p = i * 4;
-    if (cleanFill[i]) {
-      for (let c = 0; c < 3; c++) rawRec[i * 3 + c] = Math.max(0, Math.min(255, (data[p + c]! - b[c]!) / t));
+    if (isFill[i]) {
+      const vr = (data[p]! - b[0]!) / t;
+      const vg = (data[p + 1]! - b[1]!) / t;
+      const vb = (data[p + 2]! - b[2]!) / t;
+      if (vr >= -10 && vr <= 265 && vg >= -10 && vg <= 265 && vb >= -10 && vb <= 265) {
+        reconFill[i] = 1;
+        rawRec[i * 3] = Math.max(0, Math.min(255, vr));
+        rawRec[i * 3 + 1] = Math.max(0, Math.min(255, vg));
+        rawRec[i * 3 + 2] = Math.max(0, Math.min(255, vb));
+      }
     } else if (mask[i]! < 128) {
-      for (let c = 0; c < 3; c++) rawRec[i * 3 + c] = data[p + c]!;
+      rawRec[i * 3] = data[p]!;
+      rawRec[i * 3 + 1] = data[p + 1]!;
+      rawRec[i * 3 + 2] = data[p + 2]!;
     }
   }
+
   const denoised = data.slice();
   const opaqueHole = new Uint8Array(n);
   const sigmaR = Math.max(12, 2.0 / t);
@@ -455,7 +665,7 @@ function unmixBakedTranslucentOverlay(
     for (let x = 0; x < width; x++) {
       const i = row + x;
       if (mask[i]! < 128) continue;
-      if (!cleanFill[i]) { opaqueHole[i] = 255; continue; }
+      if (!reconFill[i]) { opaqueHole[i] = 255; continue; }
       const cr = rawRec[i * 3]!, cg = rawRec[i * 3 + 1]!, cb = rawRec[i * 3 + 2]!;
       let wr = 0, wg = 0, wb = 0, ws = 0;
       for (let dy = -3; dy <= 3; dy++) {
@@ -466,7 +676,7 @@ function unmixBakedTranslucentOverlay(
           const nx = x + dx;
           if (nx < 0 || nx >= width) continue;
           const ni = nRow + nx;
-          if (!cleanFill[ni]) continue;
+          if (!reconFill[ni]) continue;
           const nr = rawRec[ni * 3]!, ng = rawRec[ni * 3 + 1]!, nb = rawRec[ni * 3 + 2]!;
           const dc2 = ((nr - cr) ** 2 + (ng - cg) ** 2 + (nb - cb) ** 2) / 3;
           const w = Math.exp(-(dx * dx + dy * dy) / 10 - dc2 * invTwoSigmaR2);
@@ -483,23 +693,30 @@ function unmixBakedTranslucentOverlay(
     }
   }
 
-  // Fail-closed boundary check: reject unmixing if its perimeter fill disagrees with the clean
-  // exterior worse than the harmonic prior (e.g. mis-estimated transmittance on textured surfaces).
-  let unmixJump = 0, priorJump = 0, bndCount = 0;
+  // Fail-closed perimeter statistics check: verify the unmixed perimeter matches the exterior
+  // mean and does not explode variance before replacing `prior`.
+  let sumU = 0, sumE = 0, sqU = 0, sqE = 0, bndCount = 0;
   for (let i = 0; i < n; i++) {
     if (!cleanFill[i] || dist[i]! > 6) continue;
     const ni = nearest[i]!;
     if (ni < 0 || data[ni * 4 + 3]! < 240) continue;
     const p = i * 4, ep = ni * 4;
     for (let c = 0; c < 3; c++) {
-      unmixJump += Math.abs(denoised[p + c]! - data[ep + c]!);
-      priorJump += Math.abs(prior[p + c]! - data[ep + c]!);
+      const uv = denoised[p + c]!, ev = data[ep + c]!;
+      sumU += uv; sumE += ev;
+      sqU += uv * uv; sqE += ev * ev;
     }
-    bndCount++;
+    bndCount += 3;
   }
-  if (bndCount > 0 && unmixJump > priorJump * 1.15 + bndCount * 3 * 2.5) return null;
+  if (bndCount > 0) {
+    const mU = sumU / bndCount, mE = sumE / bndCount;
+    const sU = Math.sqrt(Math.max(0, sqU / bndCount - mU * mU));
+    const sE = Math.sqrt(Math.max(0, sqE / bndCount - mE * mE));
+    if (Math.abs(mU - mE) > Math.max(12, 0.45 * stdE) || sU > 1.45 * sE + 8) return null;
+  }
 
-  return harmonicSolveSrgb(denoised, opaqueHole, width, height, false, 160);
+  if (stdE >= 15) return fillThinOpaqueHole(denoised, opaqueHole, width, height);
+  return harmonicSolveLinear(denoised, opaqueHole, width, height, false, 160);
 }
 
 /**
@@ -601,8 +818,8 @@ export function runDeviceDonorInpaint(
   }
   if (ringPts.length < 8) return fillMatchRing(rgbCrop, alpha, ring);
 
-  // Measure the clean surround's tonal range so a donor shift cannot secretly copy an unrelated
-  // shadow, screw, or logo inside its interior while matching only the perimeter ring.
+  // Measure the clean surround's observed tonal bounds so a donor shift on a low-contrast
+  // surface cannot secretly copy an unrelated shadow or feature inside its interior.
   const ringR = ringPts.map(p => p.r).sort((a, b) => a - b);
   const ringG = ringPts.map(p => p.g).sort((a, b) => a - b);
   const ringB = ringPts.map(p => p.b).sort((a, b) => a - b);
@@ -611,14 +828,15 @@ export function runDeviceDonorInpaint(
     percentileSorted(ringG, 0.85) - percentileSorted(ringG, 0.15),
     percentileSorted(ringB, 0.85) - percentileSorted(ringB, 0.15),
   );
-  const rangePad = Math.max(8, ringSpread * 0.35);
-  const rLo = percentileSorted(ringR, 0.05) - rangePad;
-  const rHi = percentileSorted(ringR, 0.95) + rangePad;
-  const gLo = percentileSorted(ringG, 0.05) - rangePad;
-  const gHi = percentileSorted(ringG, 0.95) + rangePad;
-  const bLo = percentileSorted(ringB, 0.05) - rangePad;
-  const bHi = percentileSorted(ringB, 0.95) + rangePad;
-  const maxAllowedOutlier = Math.max(18, ringSpread * 0.75);
+  const rangePad = Math.max(8, ringSpread * 0.25);
+  const rLo = ringR[0]! - rangePad;
+  const rHi = ringR[ringR.length - 1]! + rangePad;
+  const gLo = ringG[0]! - rangePad;
+  const gHi = ringG[ringG.length - 1]! + rangePad;
+  const bLo = ringB[0]! - rangePad;
+  const bHi = ringB[ringB.length - 1]! + rangePad;
+  const rejectExtremeInterior = ringSpread <= 20;
+  const maxAllowedOutlier = Math.max(18, ringSpread * 0.9);
 
   const maskPts: number[] = [];
   for (let y = maskBox.y; y < maskBox.y + maskBox.height; y++) {
@@ -699,7 +917,7 @@ export function runDeviceDonorInpaint(
       const exG = vg < gLo ? gLo - vg : vg > gHi ? vg - gHi : 0;
       const exB = vb < bLo ? bLo - vb : vb > bHi ? vb - bHi : 0;
       const ex = Math.max(exR, exG, exB);
-      if (ex > maxAllowedOutlier) return null;
+      if (rejectExtremeInterior && ex > maxAllowedOutlier) return null;
       intExcessSum += ex;
       intSamples++;
     }
@@ -732,7 +950,7 @@ export function runDeviceDonorInpaint(
   // On nearly flat, low-spread surfaces (no grooves or periodic features), smooth trimmed
   // harmonic interpolation avoids importing uncorrelated donor grain or distant shadow edges.
   if (ringSpread <= 8) {
-    prior = harmonicSolveSrgb(data, alpha, width, height, true);
+    prior = harmonicSolveLinear(data, alpha, width, height, true);
   } else {
     const candidates: DonorCandidate[] = [];
     const seen = new Set<number>();
@@ -865,12 +1083,17 @@ export function runDeviceDonorInpaint(
         prior[p + 3] = data[p + 3]!;
       }
     } else {
-      prior = harmonicSolveSrgb(data, alpha, width, height, true);
+      prior = harmonicSolveLinear(data, alpha, width, height, true);
     }
   }
 
   const unmixed = unmixBakedTranslucentOverlay(data, alpha, prior, width, height, priorIsCleanDonor);
-  return { width, height, roi: { ...roi }, data: unmixed ?? prior };
+  if (unmixed) return { width, height, roi: { ...roi }, data: unmixed };
+  if (!priorIsCleanDonor && ringSpread > 28) {
+    const exemplar = exemplarInpaint(data, alpha, width, height, maskBox);
+    if (exemplar) return { width, height, roi: { ...roi }, data: exemplar };
+  }
+  return { width, height, roi: { ...roi }, data: prior };
 }
 
 export const inpaintSourcePlugin: SourcePlugin = Object.freeze({
