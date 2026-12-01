@@ -12,6 +12,7 @@ import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
@@ -2835,14 +2836,27 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error(`The document holding "${link.layerName}" is no longer open, so the contents cannot be committed.`);
     }
 
+    // An already-locked destination can refuse without flattening or leaving the contents tab.
+    const savedParent = parentTab.session?.document;
+    const savedLayer = savedParent?.id === link.parentDocumentId ? findLayerById(savedParent.layers, link.layerId) : undefined;
+    if (savedLayer?.smartObject && savedLayer.locked) {
+      throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(savedLayer.name));
+    }
+
     const flattened = compositor.readCompositePixelsSrgb(contentsDocument);
     await switchDocumentTab(link.parentTabId);
 
     const parentDocument = useEditorStore.getState().document;
     const layer = findLayerById(parentDocument?.layers, link.layerId) ?? null;
 
-    if (!parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
+    if (activeDocumentTabIdRef.current !== link.parentTabId || !parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
       throw new Error(`"${link.layerName}" is no longer a Smart Object in that document, so the contents were not committed.`);
+    }
+
+    // Confirm the live lock after the asynchronous tab switch, before taking a backup or writing pixels.
+    if (layer.locked) {
+      await switchDocumentTab(childTabId);
+      throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(layer.name));
     }
 
     const sourceSize = layerSourceSize(layer);
