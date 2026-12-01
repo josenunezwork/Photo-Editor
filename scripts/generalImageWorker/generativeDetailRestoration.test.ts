@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
-import { GENERATIVE_DETAIL_RESTORATION_VERSION, classifyDetailRestorationIntent, generativePreservationMode, isNoSourceRestoreIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
+import { GENERATIVE_DETAIL_RESTORATION_VERSION, classifyDetailRestorationIntent, generativePreservationMode, isContourColourSeamIntent, isNoSourceRestoreIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
 
 const size = 256;
 const at = (x: number, y: number) => (y * size + x) * 4;
@@ -452,4 +452,73 @@ it('retains removal grain through paid carrier admission and inward lock without
   const outside = all.filter(o => mask[o + 3] === 0);
   expect(exactShare(result.pixels, source, outside)).toBe(1);
   console.info(`paid carrier reached=${checkpoints} triggered=${levels.size} adversarialRejected=${outside.length}`);
+});
+
+it('routes contour-colour seam refinement for relight, harmonize and repair while keeping removal and add on standard Poisson', () => {
+  const contourPrompts = [
+    'Harmonize the pasted layer with the surround.',
+    'Repair the silhouette notch and seam step inside the mask.',
+    'Relight the objects inside the locker.',
+    'Match the surrounding tone and lighting inside the mask.',
+  ];
+  const standardPrompts = [
+    'Remove the diagonal red text inside the mask.',
+    'Fill the corner badge region with a solid white backdrop.',
+    'Recolor the locker door navy blue.',
+    'Add a small brass label onto the door.',
+    'Sharpen the wooden table. Do not change the lighting or repair the border.',
+  ];
+  let triggered = 0, adversarialRejected = 0;
+  for (const prompt of contourPrompts) {
+    expect(isContourColourSeamIntent(prompt)).toBe(true);
+    triggered++;
+  }
+  for (const prompt of standardPrompts) {
+    expect(isContourColourSeamIntent(prompt)).toBe(false);
+    adversarialRejected++;
+  }
+  console.info(`contourIntent reached=${contourPrompts.length + standardPrompts.length} triggered=${triggered} adversarialRejected=${adversarialRejected}`);
+});
+
+it('restores spectral grain on small (<1024 px) masked repair patches with PhotoPhysicsProfile.sigmaFlat and zero ghosting', () => {
+  let state = 409;
+  const rand = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000 - 0.5;
+  };
+  const source = new Uint8Array(size * size * 4);
+  const mask = new Uint8Array(source.length);
+  fill(source, 0, size, () => {
+    const v = 142 + Math.round((rand() + rand() + rand()) * 4);
+    return [v, v, v, 255];
+  });
+  const candidate = source.slice();
+  // 78 x 12 = 936 px (< MIN_ACTIVE_PIXELS=1024) matching wiped-grain-and-rim-halo dimensions.
+  const patchPixels = region((x, y) => x >= 88 && x < 166 && y >= 117 && y < 129);
+  expect(patchPixels.length).toBeLessThan(1024);
+  for (const o of patchPixels) {
+    mask[o + 3] = 255;
+    source.set([220, 42, 42, 255], o);
+    candidate.set([142, 142, 142, 255], o);
+  }
+  const result = restoreGenerativeDetail(source, candidate, mask, size, size, 'local', {
+    prompt: 'Repair the wiped grain inside the mask.',
+    physics: { sigmaFlat: 0.6 },
+  });
+  expect(result.measurements.detailSourceFraction).toBe(0);
+  expect(result.grain?.method).toBe('spectral');
+  expect(result.grain?.changedPixels).toBeGreaterThan(500);
+  // Zero red source ghosting inside mask and zero change outside mask.
+  let outsideChecked = 0;
+  for (let o = 0; o < source.length; o += 4) {
+    if (mask[o + 3] === 0) {
+      outsideChecked++;
+      for (let c = 0; c < 4; c++) expect(result.pixels[o + c]).toBe(source[o + c]);
+    } else {
+      expect(result.pixels[o]).toBe(result.pixels[o + 1]);
+      expect(result.pixels[o + 1]).toBe(result.pixels[o + 2]);
+      expect(result.pixels[o + 3]).toBe(255);
+    }
+  }
+  console.info(`smallPatchGrain reached=${patchPixels.length} triggered=${result.grain?.changedPixels ?? 0} adversarialRejected=${outsideChecked}`);
 });
