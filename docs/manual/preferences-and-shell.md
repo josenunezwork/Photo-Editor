@@ -1,6 +1,6 @@
 # Preferences, the action bar, and handoff
 
-**Quick start:** open **File ▸ Preferences…** to change the workspace, use **Window ▸ Reset Workspace** only when the saved layout is unusable, and treat handoff text and notifications as summaries rather than project files.
+**Quick start:** open **Edit ▸ Preferences…** to change the workspace, use **Window ▸ Reset Workspace** only when the saved layout is unusable, and treat handoff text and notifications as summaries rather than project files.
 
 Four small surfaces that the rest of the manual only mentions in passing: the **Preferences**
 dialog, the **contextual action bar** that floats over the canvas in Essentials, the **Editor
@@ -18,9 +18,8 @@ and Linux, **Cmd** reads as **Ctrl** throughout.
 
 ### Opening it
 
-Choose **Edit ▸ Preferences…**. There is no keyboard shortcut. From the command palette
-(**Cmd/Ctrl+K**) search `preferences` — the palette strips the trailing ellipsis, so the entry is
-titled **Preferences** under the **Edit** group, and it also answers to the aliases *settings*,
+Choose **Edit ▸ Preferences…** from Start or the editor. You can also open **Search Commands**
+(**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
 
 The dialog is titled **Preferences**. Close it with **Done**, the footer's one button, the **✕** in the header

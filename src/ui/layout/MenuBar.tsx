@@ -100,7 +100,7 @@ import {
   experienceModeToggleMeta,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
-import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
+import { hubPaletteCommandAvailability, isHubMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -3741,23 +3741,15 @@ export function MenuBar() {
     toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
   ]);
 
-  // In hub mode only File and Help stay visible — the other menus are
-  // document-scoped and would re-assert editor framing on the PM-first landing
-  // surface. The File menu is further trimmed to its four library-relevant items
-  // (New…, Open…, Open Recent…, Open Folder…); Close Document, the Save/Export
-  // group, Quick Export, Export Image, and Place as Layer all drop out.
-  // The full command list remains registered while the Hub is open so search,
-  // shortcuts, and automation can describe the product consistently. The
-  // palette applies the same surface boundary below: only visible File/Help
-  // actions remain executable, and every obscured editor command explains why.
+  // Use the same Hub menu allowlist for rendering and command availability so
+  // workspace preferences stay reachable without exposing document actions.
   const visibleMenus = useMemo(() => (hubOpen
     ? menusWithDisabledReasons
-        .filter((menu) => menu.label === 'File' || menu.label === 'Help')
-        .map((menu) => (
-          menu.label === 'File'
-            ? { ...menu, items: menu.items.filter((item) => isHubFileMenuCommandTitle(menuCommandTitle(item))) }
-            : menu
-        ))
+        .map((menu) => ({
+          ...menu,
+          items: menu.items.filter((item) => isHubMenuCommandTitle(menu.label, menuCommandTitle(item))),
+        }))
+        .filter((menu) => menu.items.length > 0)
     : menusWithDisabledReasons), [hubOpen, menusWithDisabledReasons]);
 
   // ~330 commands, every one a fresh object with derived automation metadata.
@@ -3949,13 +3941,9 @@ export function MenuBar() {
     if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
   };
 
-  // Registers the *full* hub-scoped list (see the surface-boundary comment
-  // above): in hub mode every editor command stays discoverable and only the
-  // visible File/Help actions stay executable. The declared scope travels with
-  // the registration so automation can report which surface it is describing
-  // without changing what is registered or enabled. Release is token-keyed, so
-  // an unmount that lands after another registration still retires only its own
-  // entry.
+  // Register the Hub-scoped list so automation can describe commands even when
+  // the Hub prevents them from running. Release is token-keyed so an unmount
+  // that lands after another registration still retires only its own entry.
   useLayoutEffect(() => {
     const registration = commandRegistry.registerCommands(agentSafePaletteCommands, {
       surfaceScope: hubOpen ? 'project-hub' : 'editor',
