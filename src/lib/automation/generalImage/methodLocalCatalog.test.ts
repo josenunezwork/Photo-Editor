@@ -9,6 +9,11 @@ import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
 
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
+  ['src/lib/automation/core/exactData.ts', {
+    // Only delivery-gate requests opt into ignored keys. Saved Look parsers still require exact keys.
+    qualified: '6c9ca8157f82efa0ea6c45b60ebac85d3a3decc0c61e9bd7595fd8d8480e96fd',
+    equivalent: '2d9073845be8c9a2cef97e8e63e939feeabb06623a26018e7e8ba2febdc3d4cd',
+  }],
   // Request-ordered Ask graphs are opt-in. Existing Look operations and canonical graphs use the same validation.
   ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
     qualified: 'c044a701ae5c130d55b9f8578a90b8c2d39e5cf400877856252a5cea9fc82c10',
@@ -38,8 +43,19 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '8f564475bbf902a9fd3b372adc833e88094ca99e00fe25e7137e8309a20c981f',
   }],
   ['src/lib/automation/project/jobs/projectMethodSourceReader.ts', {
-    qualified: '0597e97fd7997ed7fca18bdfabf23056da4a46036572deca448efa65e78d6984',
-    equivalent: '84f91eed320ad5f7ed4152d566849bc67f5f0472635f281a2fff331b88d4c734',
+    // The metadata probe preserves the pre-decode pixel bound and the Look still decodes the original bytes.
+    qualified: 'f71345049504f7aed31c9bfd2223fec8564d020b84239a982bbfccd479963ded',
+    equivalent: 'f042ac6e285c71072124f8f48519cc7520be40cec8c50570cfcaf35afd4f89d4',
+  }],
+  ['src/lib/library/projectPhotoBrandRaster.ts', {
+    // Brand-mark intake uses the same metadata pixel bound and the same bitmap decode.
+    qualified: '8a5599b7f911f1d0cf598121b47c110b25da79b5e572d9a06904dbcb152c907e',
+    equivalent: '158d58392b59dae371f4ec8d9021b101464386fbc7203ad67d9aad7ec691efbb',
+  }],
+  ['src/lib/image/open.ts', {
+    // The progressive import reuses its probe. Look readback and Keep use the unchanged decode paths.
+    qualified: 'e6e53f64440dfc8b8ff78e5c5a8445e38468df99b70facff5335c32adcde63',
+    equivalent: '624ca6049ea93e79f8dca1260808bb6e941dfe1054c765a443129bb96f63bc5d',
   }],
   ['src/lib/automation/project/jobs/projectMethodStorage.ts', {
     qualified: '4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d',
@@ -53,11 +69,6 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     // Ask validates native plan input using the same fields that the saved graph parser validates.
     qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
     equivalent: '561c17a24ad24308ecdfcce63180a9b0fa9b5ef6ee565eeb26f01667145e36b5',
-  }],
-  // Native parity and the outline tests bind existing rasters and plans outside the newly proved clearance.
-  ['src/lib/automation/generalImage/methodLocalRunner.ts', {
-    qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: 'ad4c02c7e16bf674ec7c42f3a055f79eea6804f65f3feda61f91fc40f1b5468c',
   }],
   // Placement is opt-in. The visibility advisory measures new replacement artwork without changing its native composition.
   ['src/lib/automation/generalImage/methodBrandMarks.ts', {
@@ -135,11 +146,6 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: 'cca2ca98b08d4343938b5e5d145511e53668a13d9bd326bda7a2f5a742474c3b',
     equivalent: '229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a',
   }],
-  ['src/lib/marketplace/qualification.ts', {
-    // Encoded qualification uses approved bounds or baseline only when the exporter supplies them.
-    qualified: 'fe1100a1c1192c06fd0a3679be30ebcf03d5f741a482d2f574b0a74df3f00279',
-    equivalent: '38548169a1833b8cd233aa87394aba3ff3308dc6c47dbcc8d4cb5efa56a6e376',
-  }],
   ['src/lib/segmentation/sam31Protocol.ts', {
     // The worker batch names the existing text request shape without changing its validation.
     qualified: 'e3d387c25e98855d92b74988ceaea14cafa2d8b6b1535572c1d5eb2131af7063',
@@ -185,13 +191,16 @@ describe('installed local helper and check identities', () => {
     expect(catalog.helpers.map(h => h.op)).toEqual(expect.arrayContaining(['frame-subject', 'background-fill', 'shadow', 'reference-tone']));
   });
 
-  it('requires fresh qualification of Looks bound to the pre-recovery SAM runner', async () => {
+  it.each([
+    { runner: 'pre-recovery SAM', implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1', op: 'subject-evidence' },
+    { runner: 'earlier logo clearance', implementationDigest: 'ae75d6b0d4a8eee96c71361ff098a02cc8d770376e70714d6e82bfef0ede8c56', op: 'frame-subject' },
+  ] as const)('requires fresh qualification of Looks bound to $runner', async ({ implementationDigest, op }) => {
     const catalog = await localMethodCatalog();
-    const subjectHelper = await localMethodIdentity('subject-evidence');
+    const helper = await localMethodIdentity(op);
     const oldDigest = await digestCanonicalJson({
-      revision: subjectHelper.revision,
-      semantics: LOCAL_METHOD_HELPER_DESCRIPTIONS['subject-evidence'],
-      implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1',
+      revision: helper.revision,
+      semantics: LOCAL_METHOD_HELPER_DESCRIPTIONS[op],
+      implementationDigest,
       runner: 'local-method-runner-v1',
     }, AUTOMATION_CORE_BUDGETS.parser);
     const artifact = {
@@ -199,9 +208,9 @@ describe('installed local helper and check identities', () => {
       targetProfile: { shadow: 'keep' },
       checks: [],
     };
-    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [{ ...subjectHelper, digest: oldDigest }] }))
+    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [{ ...helper, digest: oldDigest }] }))
       .resolves.toBeNull();
-    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [subjectHelper] })).resolves.toEqual(catalog);
+    await expect(localMethodCatalogForArtifact({ ...artifact, helpers: [helper] })).resolves.toEqual(catalog);
   });
 
   it('produces independent catalog data with stable canonical digests', async () => {

@@ -20,7 +20,7 @@ import {
   localMethodWorkingSource,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
-import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import { loadLegacyLocalMethodCatalog, localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { compileMethodV6ToRoleProgram } from './roleProgram';
 import { buildMethodCapabilityBinding } from './methodRecipeProtocol';
 import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
@@ -485,6 +485,9 @@ describe('product outline logo clearance', () => {
         expect(kept.status).toBe('checks-passed');
         expect(kept.receipt.planDigest).toBe(review.receipt.planDigest);
         expect(rendered.mock.results.map(result => result.value.intersectingPixels)).toEqual([0]);
+        const full = await runLocalMethod(method, source);
+        expect(full.status).toBe('checks-passed');
+        expect(full.receipt.outputPixelDigest).toBe(kept.receipt.outputPixelDigest);
       }
 
       projected.mockClear();
@@ -493,6 +496,17 @@ describe('product outline logo clearance', () => {
       expect(held).not.toHaveProperty('candidate');
       expect.soft(projected).toHaveBeenCalledTimes(1);
       expect.soft(projected.mock.results[0]?.value.intersectingPixels).toBeGreaterThan(0);
+
+      const legacyCatalog = await loadLegacyLocalMethodCatalog();
+      const legacyMethod = { ...method, artifact: { ...method.artifact,
+        helpers: method.artifact.helpers.map(helper => ({ ...helper, digest: legacyCatalog.helpers.find(entry => entry.op === helper.op)!.digest })),
+        checks: method.artifact.checks.map(check => ({ ...check, digest: legacyCatalog.checks.find(entry => entry.metric === check.metric)!.digest })),
+      } };
+      projected.mockClear();
+      const legacy = await runLocalMethod(legacyMethod, source, {}, undefined, undefined, 'review');
+      expect(legacy).toMatchObject({ status: 'needs-check', receipt: { failures: ['mark-overlap'] } });
+      expect(legacy).not.toHaveProperty('candidate');
+      expect(projected).not.toHaveBeenCalled();
     } finally {
       projected.mockRestore();
       rendered.mockRestore();

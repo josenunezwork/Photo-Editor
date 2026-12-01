@@ -16,6 +16,7 @@ import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/cre
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
 import { verifyMethodCapabilityBindingDigests } from './methodRecipeProtocol';
+import { matchesLegacyLocalMethodCatalog } from './methodLocalCatalog';
 import { computeInstalledCapabilityRuntimeDigest, localMethodCatalogForArtifact, SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS } from './methodLocalCompatibility';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
@@ -1527,7 +1528,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const outlineRoute = framed && !anchored && (subject?.route === 'source-alpha' || subject?.route === 'plain-background')
       ? subject.route : null;
     const rectangularMarkOverlap = reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target);
-    if (rectangularMarkOverlap && !outlineRoute) return refuse('mark-overlap');
+    // Legacy Looks keep the rectangular clearance rule they qualified against.
+    if (rectangularMarkOverlap && (!outlineRoute || matchesLegacyLocalMethodCatalog(artifact))) return refuse('mark-overlap');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
     if (transform.scale > maxEnlargement + 0.000001) {
       receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill) };
