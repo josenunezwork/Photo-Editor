@@ -5,6 +5,7 @@ import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/lay
 import { describe, expect, it, vi } from 'vitest';
 import { operationTestPhoto } from './operationTestFixtures';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import * as sceneAnalysis from './sceneModelAnalysis';
 import {
   buildTier0SceneModel,
   detectPeriodicSurface,
@@ -450,6 +451,118 @@ describe('SceneModel (Tier-0 numbering, PartAtlas, PartQuery grounding, cache, a
 });
 
 describe('SceneModel ordinary grounding and uncertain grids', () => {
+  function assemblyScene(sections: readonly (readonly [number, number])[]) {
+    const photo = makeStudioPhoto();
+    const raster = { width: photo.width, height: photo.height, data: decodeGeneralImagePixels(photo.pixels)! };
+    const native = { width: 483, height: 479, data: new Uint8Array(483 * 479 * 4) };
+    for (let y = 0; y < native.height; y++) {
+      for (let x = 0; x < native.width; x++) {
+        const i = (Math.floor(y * photo.height / native.height) * photo.width + Math.floor(x * photo.width / native.width)) * 4;
+        native.data.set(raster.data.subarray(i, i + 4), (y * native.width + x) * 4);
+      }
+    }
+    // A same-colour sliver touches the target on the native grid below preview resolution.
+    const edge = Math.ceil(115 * native.width / photo.width);
+    for (let y = 190; y < 260; y++) {
+      const offset = (y * native.width + edge) * 4;
+      native.data.set(native.data.subarray(offset - 4, offset), offset);
+    }
+    const masks = sections.map(([left, right]) => {
+      const alpha = new Uint8Array(photo.width * photo.height);
+      for (let y = 35; y < 122; y++) alpha.fill(255, y * photo.width + left, y * photo.width + right);
+      return { alpha, width: photo.width, height: photo.height, score: 0.92, scoreKind: 'predicted-iou' as const };
+    });
+    const protectedAlpha = new Uint8Array(photo.width * photo.height);
+    for (let y = 60; y < 80; y++) protectedAlpha.fill(255, y * photo.width + 72, y * photo.width + 88);
+    const scene = buildTier0SceneModel({ pixels: photo.pixels, nativeSize: native, documentRevision: 'assembly',
+      tools: { segmentText: async noun => noun === 'retainer' ? [{ ...masks[0]!, alpha: protectedAlpha }] : masks } })!;
+    return { raster, native, scene };
+  }
+
+  it('joins touching detections of one named assembly and keeps preview and native writes inside the merged matte', async () => {
+    const { scene, raster, native } = assemblyScene([[45, 80], [80, 115]]);
+    const merge = vi.spyOn(sceneAnalysis, 'mergeWholeProductMasks');
+    const grounded = await scene.groundPartQuery('target', { kind: 'find', noun: 'blue tool cabinet unit', count: 'one' });
+    expect(merge).toHaveBeenCalledOnce();
+    merge.mockRestore();
+    expect(grounded.status).toBe('resolved');
+    expect(scene.getPartsByKind('product').map(part => part.name)).toEqual(['product']);
+    expect((await scene.groundPartQuery('retainer', { kind: 'find', noun: 'retainer', count: 'one' })).status).toBe('resolved');
+    const atlas = scene.toPartAtlas(native);
+    const program: LayerProgram = {
+      programId: 'cabinet', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [], reframe: null, post: [],
+      intent: [{ id: 'paint-intent', layerId: 'paint', say: 'Paint the entire cabinet assembly.' }],
+      pre: [{ id: 'paint', kind: 'patch', where: { part: 'target' }, protect: { part: 'retainer' }, detail: 'none',
+        source: { fill: [200, 40, 31] } }],
+    };
+    const execution = await executeLayerProgram({
+      atlas, program, cache: createLayerRenderCache(), target: 'preview', workingSource: raster,
+      resolveMatte: adaptResolveMatteForRunner(),
+      runSource: (_source, crop) => ({ ...crop, data: crop.data.map((value, i) => i % 4 === 3 ? value : 200) }),
+    });
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!).after;
+    for (const [input, output] of [[raster, execution.raster], [native, kept]] as const) {
+      let outsideWrites = 0;
+      let protectedWrites = 0;
+      let changedLeft = 0;
+      let changedRight = 0;
+      for (let y = 0; y < input.height; y++) {
+        for (let x = 0; x < input.width; x++) {
+          const i = (y * input.width + x) * 4;
+          if (input.data[i] === output.data[i]) continue;
+          const wx = x * raster.width / input.width;
+          const wy = y * raster.height / input.height;
+          if (wx < 45 || wx + raster.width / input.width > 115 || wy < 35 || wy + raster.height / input.height > 122) outsideWrites++;
+          if (wx >= 72 && wx < 87 && wy >= 60 && wy < 79) protectedWrites++;
+          if (wx < 70) changedLeft++;
+          if (wx > 90) changedRight++;
+        }
+      }
+      expect({ outsideWrites, protectedWrites }).toEqual({ outsideWrites: 0, protectedWrites: 0 });
+      expect(changedLeft).toBeGreaterThan(0);
+      expect(changedRight).toBeGreaterThan(0);
+    }
+  });
+
+  it.each([
+    { name: 'clear gap', noun: 'cabinet assembly', sections: [[45, 76], [84, 115]] },
+    { name: 'touching detection outside the measured product', noun: 'cabinet assembly', sections: [[45, 80], [80, 115], [115, 132]] },
+    { name: 'duplicate of an already whole detection', noun: 'cabinet assembly', sections: [[45, 115], [80, 115]] },
+    { name: 'named subpart', noun: 'whole cabinet door', sections: [[45, 80], [80, 115]] },
+  ] as const)('keeps selection ambiguous for a $name', async ({ noun, sections }) => {
+    const { scene } = assemblyScene(sections);
+    const merge = vi.spyOn(sceneAnalysis, 'mergeWholeProductMasks');
+    const result = await scene.groundPartQuery('target', { kind: 'find', noun, count: 'one' });
+    expect(merge).toHaveBeenCalledTimes(noun === 'whole cabinet door' ? 0 : 1);
+    merge.mockRestore();
+    expect(result.status).toBe('ambiguous');
+    expect(scene.getPart('target')).toBeNull();
+  });
+
+  it.each([false, true])('grounds a tightly cropped alpha cutout only if it is isolated (detached=%s)', async detached => {
+    const width = 96, height = 96;
+    const data = new Uint8Array(width * height * 4);
+    const halves = Array.from({ length: 2 }, () => new Uint8Array(width * height));
+    for (let y = 4; y < 92; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        halves[x < 48 ? 0 : 1]![i] = 255;
+        data.set([44, 98, 160, 255], i * 4);
+      }
+    }
+    if (detached) data.set([44, 98, 160, 255], 5 * 4);
+    const pixels = encodeGeneralImagePixels(width, height, data)!;
+    const scene = buildTier0SceneModel({ pixels, nativeSize: pixels, documentRevision: 'cropped-alpha',
+      tools: { segmentText: async () => halves.map(alpha => ({ width, height, alpha, score: 0.92, scoreKind: 'predicted-iou' })) } })!;
+    expect(scene.getFrameFacts()).toBeNull();
+    const merge = vi.spyOn(sceneAnalysis, 'mergeWholeProductMasks');
+    const result = await scene.groundPartQuery('target', { kind: 'find', noun: 'cabinet assembly', count: 'one' });
+    expect(merge).toHaveBeenCalledTimes(detached ? 0 : 1);
+    merge.mockRestore();
+    expect(result.status).toBe(detached ? 'ambiguous' : 'resolved');
+    if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[5]).toBe(0);
+  });
+
   it.each(['product', 'badge', 'sticker', 'logo'])('finds a plain Tier-0 %s by kind', async noun => {
     const pixels = operationTestPhoto(true);
     const scene = buildTier0SceneModel({ pixels, nativeSize: pixels, documentRevision: noun })!;
