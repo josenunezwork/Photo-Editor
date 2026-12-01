@@ -632,7 +632,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     const result = await runLayerCompetition({
       layer, intent: 'Remove the mark.', baseRaster: { width, height, data },
       matte: { roi, alpha, band, reliable: true },
-      proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true }), runSource, sharePreviews: false, signal,
+      proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false }),
+      runSource, sharePreviews: false, signal,
     });
 
     expect(reports).toHaveLength(1);
