@@ -688,6 +688,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       }
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
       const namesMaskedTarget = correctedWording !== null || targets?.some(target => target.recolor
+        || target.target === 'background' && target.operations.some(operation => operation.kind === 'color-fill')
         || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
           && !/\bthem\b/iu.test(request.text));
       if (hasMarkedAskArea && !namesMaskedTarget && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
@@ -1026,11 +1027,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         let studioLightBackground = false;
         let nearWhiteBackground = false;
         const replacementIntent = request.attempt.origin === 'local' ? readBackgroundReplacementRequestV1(subjectRequest.text) : null;
-        if ((targets.length > 1 || replacementIntent?.isWhiteStudio) && request.attempt.origin === 'local') {
+        // A chosen outline changes which pixels are background, even when the original backdrop is already white.
+        const canCleanWhiteBackdrop = replacementIntent?.isWhiteStudio && !correctedWording && !hasMarkedAskArea;
+        if ((targets.length > 1 || canCleanWhiteBackdrop) && request.attempt.origin === 'local') {
           const sample = await readSample();
           if (signal.aborted) return refused('cancelled');
           studioLightBackground = sample?.whole ? isStudioLightBackground(sample.whole) : false;
-          if (replacementIntent?.isWhiteStudio && sample?.sample) {
+          if (canCleanWhiteBackdrop && sample?.sample) {
             const lightRef = analyseLightBackground(sample.sample);
             nearWhiteBackground = Boolean(lightRef && (lightRef.rgb[0] + lightRef.rgb[1] + lightRef.rgb[2]) / 3 >= 225)
               && !request.graph.operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow');
