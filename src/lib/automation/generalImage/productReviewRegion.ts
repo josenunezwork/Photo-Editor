@@ -1,10 +1,13 @@
+import { srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import type { Layer, LayerIntent, PartAtlas, PartRef, Raster, ResolvedMatte, Rgb } from './layerProgramTypes';
 import { collectMatteRefs } from './matteExpr';
 import { maskBoundingBox, normalizedBoxToPixelBox } from './sceneModelAnalysis';
 import { PRODUCT_REVIEW_MAX_PIXELS, type ProductReviewRegion } from './productReviewMeasurements';
+import { requestedRecolorTarget, type RecolorTarget } from './targetColorResolver';
 
-export function recolorReviewTarget(source: Extract<Layer, { kind: 'patch' }>['source']): Rgb | null {
+export function recolorReviewTarget(source: Extract<Layer, { kind: 'patch' }>['source'], requested: RecolorTarget | null): Rgb | null {
   if (!('op' in source) || source.op !== 'recolor-surface' || !source.params || typeof source.params !== 'object') return null;
+  if (requested) return requested.rgb;
   const params = source.params as Readonly<Record<string, unknown>>;
   const values = Array.isArray(params.targetRgb) ? params.targetRgb : [params.red, params.green, params.blue];
   if (values.length !== 3 || !values.every(value => typeof value === 'number' && Number.isFinite(value))) return null;
@@ -21,11 +24,13 @@ export function resolveProductReviewRegion(
   matte: ResolvedMatte,
   intents: readonly LayerIntent[],
   goal = '',
+  recolorTarget = requestedRecolorTarget(goal),
 ): ProductReviewRegion | null {
   const source = layer.kind === 'patch' ? layer.source : null;
   const op = source && 'op' in source ? source.op : null;
   const composite = op === 'ground-composite';
-  const target = source && recolorReviewTarget(source);
+  const target = source && recolorReviewTarget(source, recolorTarget);
+  const targetLab = target ? recolorTarget?.lab ?? srgb8ToLab(...target) : undefined;
   const generative = source !== null && 'generative' in source;
   const whereRefs = collectMatteRefs(layer.where);
   const request = [goal, ...intents.map(intent => intent.say)].join(' ');
@@ -101,6 +106,6 @@ export function resolveProductReviewRegion(
     product, compareSilhouette: !geometryRequested && !changesBackground && (preservesProduct || op === 'cutout-background'),
     compareEdges: !generative && !changesBackground && op !== 'remove-mark' && !noShadow,
     landmarks, paint: target && !incompleteHardware ? matte : null,
-    hardware: incompleteHardware ? null : hardware, target, floor, groundedPeers,
+    hardware: incompleteHardware ? null : hardware, target, targetLab, floor, groundedPeers,
   };
 }

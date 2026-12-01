@@ -120,7 +120,10 @@ export async function groundLayerProgramQueries(
       resolvedIds.push(entry.id);
       continue;
     }
-    const targetId = targets.length === 1 ? targets[0]!.id : framed ? 'reframe' : null;
+    // A hardware protection query is referenced through protect, not the primary target.
+    const recolorProtection = entry.query.kind === 'auto-hardware'
+      && affected.find(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'recolor-surface');
+    const targetId = targets.length === 1 ? targets[0]!.id : framed ? 'reframe' : recolorProtection ? recolorProtection.id : null;
     const intent = targetId ? program.intent.find(item => item.layerId === targetId)?.say : undefined;
     const soleTarget = affected.length === 1 && targets[0];
     const hasExternalWriteScope = Boolean(program.reframe || !soleTarget || !('part' in soleTarget.where) || soleTarget.protect

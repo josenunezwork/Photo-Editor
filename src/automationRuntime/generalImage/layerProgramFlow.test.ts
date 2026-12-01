@@ -2183,6 +2183,57 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
+  it('keeps alternate named recolour drafts bound to their swatch and the approved area', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 8, 8, 40, 48, 170, 120, 80);
+    const subject = makeBoxMask(64, 64, 8, 8, 40, 48);
+    const permission = makeBoxMask(64, 64, 12, 12, 36, 44);
+    const boxAtlas = makeAtlas(64, 64, { subject }, { 1: subject });
+    const atlas: PartAtlas = {
+      ...boxAtlas,
+      getMask(ref, grid, roi) {
+        const mask = boxAtlas.getMask(ref, grid);
+        return mask && roi ? projectWriteScope(mask, boxAtlas.workingSize, boxAtlas.nativeSize, roi) : mask;
+      },
+    };
+    const goal = 'Paint the product satin navy.';
+    const patch = { op: 'recolor-surface', params: { red: 150, green: 20, blue: 30, protectHardware: false } } as const;
+    const program: LayerProgram = {
+      programId: 'named-paint-alternates', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'paint-product', layerId: 'paint', say: goal }],
+      pre: [{ id: 'paint', kind: 'patch', where: { pick: 1 }, source: patch, detail: 'none' }],
+      post: [], reframe: null,
+    };
+    const workerSource = vi.fn<RunSourceFn>(() => { throw new Error('Named paint uses the local renderer.'); });
+    const variants = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onLocalVariants']>>();
+    await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      goal: 'Paint the product gold.', retainedRecolorGoals: new Map([['paint', goal]]),
+      workingSource: source, scene: baseScene, atlas, pace: 'until-accepted', sharePreviews: false,
+      imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, runSource: workerSource,
+      userPermissionMask: { alpha: permission, size: atlas.workingSize }, onLocalVariants: variants,
+      competitionConfig: { maxCandidates: 2, planCandidatesByLayerId: {
+        paint: [{ ...patch, params: { ...patch.params, strength: 0.5 } }],
+      } },
+      propose: async () => null,
+      review: async () => { throw new Error('Preview sharing is disabled.'); },
+    });
+
+    expect(workerSource).not.toHaveBeenCalled();
+    expect(variants).toHaveBeenCalledOnce();
+    const [winner, [alternate]] = variants.mock.calls[0]!;
+    expect(alternate!.execution.outputDigest).not.toBe(winner.outputDigest);
+    expect(alternate!.execution.retainedPatches[0]?.nativeReplay).toMatchObject({
+      kind: 'recolor', settings: { target: [32, 48, 86], finish: 'satin' },
+    });
+    const steps = buildLayerProgramOperationRaster(alternate!.execution).programSteps!;
+    const kept = renderLayerProgramPublication(source, steps, permission).after;
+    expect(kept.data).toEqual(alternate!.execution.raster.data);
+    const outsideDelta = source.data.reduce((sum, byte, index) =>
+      permission[Math.floor(index / 4)] ? sum : sum + Math.abs(kept.data[index]! - byte), 0);
+    expect(outsideDelta).toBe(0);
+  });
+
   it('runs exact-match openProgram at 0 Plan calls and falls back cleanly to Plan when a measured check fails', async () => {
     const cleanSource = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });

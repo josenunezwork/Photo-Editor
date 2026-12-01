@@ -13,6 +13,7 @@ import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
+import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/recolorLayer';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
@@ -239,6 +240,7 @@ export interface LayerProgramFlowInput {
   readonly resolvePersonMask?: () => Uint8Array | null;
   /** Optional existing program when resuming from grounding or applying a follow-up steer. */
   readonly existingProgram?: LayerProgram | null;
+  readonly retainedRecolorGoals?: ReadonlyMap<string, string>;
   /** Optional exact-match program retrieved from program memory at Open (0 plan tokens; falls back to Plan if checks fail). */
   readonly openProgram?: LayerProgram | null;
   readonly openRecipeChecks?: readonly string[];
@@ -438,6 +440,7 @@ function resolveVerificationMattes(
   resolveVerificationMatte: ResolveMatteFn,
   userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
   writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'],
+  recolorTargets?: LayerProgramRunnerDeps['recolorTargets'],
 ): readonly ProgramMeasuredLayerInput[] {
   const personPartIds = new Set<string>(
     scene.parts.filter(part => part.kind === 'person').map(part => part.id),
@@ -468,7 +471,7 @@ function resolveVerificationMattes(
       rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: limitWriteAlpha(paidScope.alpha, allowed), band: new Uint8Array(paidScope.alpha.length) };
     }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
-    const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped) : clamped;
+    const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped, recolorTargets?.get(layer.id)) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
     entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson }));
   }
@@ -478,6 +481,7 @@ function resolveVerificationMattes(
 export function measureLayerProgramExecution(input: Readonly<{
   program: LayerProgram;
   goal?: string;
+  recolorGoal?: LayerProgramRunnerDeps['recolorGoal'];
   execution: LayerProgramExecutionResult;
   workingSource: Raster;
   scene: LayerProgramWireScene;
@@ -491,7 +495,8 @@ export function measureLayerProgramExecution(input: Readonly<{
 }>) {
   const { program, execution, workingSource, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask } = input;
   const preLayers = program.reframe ? program.pre : [...program.pre, ...program.post];
-  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask);
+  const recolorTargets = resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
+  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorTargets);
   const postFrame = execution.reframeFrame;
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
@@ -523,7 +528,7 @@ export function measureLayerProgramExecution(input: Readonly<{
   const postAtlas = postFrame && postSize && program.post.length > 0
     ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
   const postMattes = postAtlas
-    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission)
+    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission, recolorTargets)
     : Object.freeze([]);
   const personMask = resolveEffectivePersonMask(program, scene, atlas, input.personMask, input.resolvePersonMask);
   const measured = evaluateProgramMeasuredChecks({
@@ -542,7 +547,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     subjectBoxAfter,
     requireCenteredFrame: input.requireCenteredFrame,
     resolveProductReview: (layer, before, matte, post) =>
-      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal),
+      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal, recolorTargets.get(layer.id) ?? null),
     personMask,
     postPersonMask: postFrame && postSize && personMask
       ? warpGeneralImageFrameMaskOnto(personMask, postFrame.crop?.transform ?? postFrame.transform, atlas.workingSize, postSize)
@@ -856,6 +861,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     ?? (input.steerDirection ? [...(input.existingProgram?.pre ?? []), ...(input.existingProgram?.post ?? [])].map(layer => layer.id) : []));
   const retainedQueryIds = new Set((input.existingProgram?.queries ?? []).map(entry => entry.id));
   const steeredLayerIds = new Set<string>();
+  const recolorGoal = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
+    : input.retainedRecolorGoals?.get(id) ?? input.goal;
   if (program && input.steerDirection) {
     // Try 0-token parametric follow-up first (§3.1).
     const parametric = tryParametricFollowupDiff(program, input.steerDirection, steerEpoch);
@@ -1405,6 +1412,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
       }
       input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
+      const recolorTargets = resolveProgramRecolorTargets(activeProgram, atlas, recolorGoal);
 
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
@@ -1416,9 +1424,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
         return isCompetitionEnabledForKind(kind, input.competitionConfig) || (planVariants !== undefined && planVariants.length > 0);
       };
-      const localAlternatives: (
-        Readonly<{ program: LayerProgram; option: string; parentDigest: string; layerHash: string; entry: LayerRenderCacheEntry }>
-      )[] = [];
+      const localAlternatives: Readonly<{
+        program: LayerProgram;
+        option: string;
+        layerId: string;
+        cached: Readonly<{ parentDigest: string; layerHash: string; entry: LayerRenderCacheEntry }> | null;
+      }>[] = [];
       const canRetainLocalVariants = input.onLocalVariants && !groundingDraftReview
         && ![...activeProgram.pre, ...activeProgram.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source);
       const hasEligiblePreCompete = activeProgram.pre.some(isCompeteEligibleLayer);
@@ -1510,6 +1521,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     intent: layerIntent,
                     intents: activeProgram.intent,
                     goal: input.goal,
+                    recolorTarget: recolorTargets.get(layer.id) ?? null,
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
@@ -1602,13 +1614,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       source: competed.winner.proposal.source,
                       detail: competed.winner.proposal.detail,
                     });
-                    const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
-                    const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
-                    cache.set(runningDigest, winningLayerHash, {
-                      raster: competed.winner.raster, patch: competed.winner.crop,
-                      patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay,
-                      preserveCoverage: competed.winner.preserveCoverage,
-                    });
+                    // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
+                    if (!recolorTargets.has(layer.id)) {
+                      const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
+                      const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview', runSource.cacheKey?.(winningLayer.source));
+                      cache.set(runningDigest, winningLayerHash, {
+                        raster: competed.winner.raster, patch: competed.winner.crop,
+                        patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay,
+                        preserveCoverage: competed.winner.preserveCoverage,
+                      });
+                    }
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     // A runner-up is a whole draft only at the end of the program. Earlier choices would require
@@ -1621,13 +1636,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
                         distinct.push(raster.data);
                         const runnerLayer = { ...layer, source: proposal.source, detail: proposal.detail };
-                        const runnerMatteDigest = await computeMatteDigest(effectiveMatte, writeLimit(proposal.source));
+                        // Named paint must use the runner's stricter write scope before it can be kept.
+                        const cached = nativeReplay?.kind === 'recolor' ? null : {
+                          parentDigest: runningDigest,
+                          layerHash: computeLayerHash(runnerLayer,
+                            await computeMatteDigest(effectiveMatte, writeLimit(proposal.source)), 'preview', runSource.cacheKey?.(proposal.source)),
+                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
+                        };
                         localAlternatives.push({
                           program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
                           option: proposal.id.slice(layer.id.length + 1),
-                          parentDigest: runningDigest,
-                          layerHash: computeLayerHash(runnerLayer, runnerMatteDigest, 'preview', runSource.cacheKey?.(proposal.source)),
-                          entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
+                          layerId: layer.id,
+                          cached,
                         });
                       }
                     }
@@ -1654,6 +1674,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   cache,
                   target: 'preview',
                   goal: input.goal,
+                  recolorTargets,
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
@@ -1702,6 +1723,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 cache,
                 target: 'preview',
                 goal: input.goal,
+                recolorTargets,
                 workingSource,
                 nativeSource,
                 resolveMatte,
@@ -1747,6 +1769,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           cache,
           target: 'preview',
           goal: input.goal,
+          recolorTargets,
           workingSource,
           nativeSource,
           resolveMatte,
@@ -1873,6 +1896,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const { measured, mattes, postMattes } = measureLayerProgramExecution({
           program: activeProgram,
           goal: input.goal,
+          recolorGoal,
           execution,
           workingSource,
           scene,
@@ -2039,17 +2063,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }));
           if (localAlternatives.length > 0 && isLive()) {
             const variants: LayerProgramLocalVariant[] = [];
+            const distinctDrafts = new Set([execution.outputDigest]);
             for (const alternative of localAlternatives) {
-              const { program: variantProgram, option, parentDigest, layerHash, entry } = alternative;
-              const variantCache: LayerRenderCache = {
+              const { program: variantProgram, option, layerId, cached } = alternative;
+              const variantCache: LayerRenderCache = cached ? {
                 ...cache,
-                get: (parent, layer) => parent === parentDigest && layer === layerHash ? entry : cache.get(parent, layer),
-              };
+                get: (parent, layer) => parent === cached.parentDigest && layer === cached.layerHash ? cached.entry : cache.get(parent, layer),
+              } : cache;
               let variant: LayerProgramExecutionResult;
               try {
                 variant = await executeLayerProgram({
                   program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
-                  goal, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
+                  cacheOnlyRecolorLayerId: cached ? undefined : layerId,
+                  goal, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
                   writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
                   signal, isSteerEpochCurrent,
                 });
@@ -2058,13 +2084,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 throw error;
               }
               if (!isLive() || variant.aborted) break;
+              if (distinctDrafts.has(variant.outputDigest)) continue;
               const checks = measureLayerProgramExecution({
-                program: variantProgram, goal, execution: variant, workingSource, scene, atlas,
+                program: variantProgram, goal, recolorGoal, execution: variant, workingSource, scene, atlas,
                 resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
                 personMask, resolvePersonMask: input.resolvePersonMask,
               }).measured;
               const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
               if (checks.fastFailed || doubts.some(doubt => doubt.gating)) continue;
+              distinctDrafts.add(variant.outputDigest);
               variants.push({
                 program: variantProgram, execution: variant, option, steerEpoch, measuredChecksPassed: true,
                 verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [] }), checks.productFacts),

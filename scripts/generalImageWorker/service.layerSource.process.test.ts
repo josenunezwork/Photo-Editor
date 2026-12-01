@@ -972,7 +972,12 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     expect(reply).toEqual({ kind: 'refused', sourceKind: 'inpaint:donor', reason: GENERAL_IMAGE_DONOR_PHASE_REFUSAL });
   });
 
-  it.each([false, true])('executes real recolorToTarget.py via /v1/layer-source with reframe=%s and preserves outside pixels exactly', async reframed => {
+  it.each([
+    { reframed: false, named: false },
+    { reframed: true, named: false },
+    { reframed: false, named: true },
+    { reframed: true, named: true },
+  ])('preserves outside pixels during recolour (reframed=$reframed, named=$named)', async ({ reframed, named }) => {
     const source = makeStudioProductPhoto(128, 128);
     const outputEdge = reframed ? 384 : 128;
     const patch = {
@@ -1039,7 +1044,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     });
 
     await controller.start({
-      goal: 'Recolour the tan cabinet to navy blue.',
+      goal: named ? 'Recolour the tan cabinet to navy blue.' : 'Recolour the tan cabinet to the reference swatch.',
       assets: [source, ...(reframed ? [{
         id: 'mask', name: 'Left side', role: 'mask' as const, ...encodeGeneralImagePixels(128, 128, userMask)!,
       }] : [])],
@@ -1054,12 +1059,17 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     const snap = controller.getSnapshot();
     expect(snap.phase, snap.error ?? snap.summary).toBe('ready');
     expect(snap.candidates[0]!.pixels).toMatchObject({ width: outputEdge, height: outputEdge });
-    if (reframed) {
-      expect(experiment.mock.calls.length).toBeGreaterThan(1);
+    if (named) {
+      expect(experiment).not.toHaveBeenCalled();
+    } else {
+      expect(experiment.mock.calls.length).toBeGreaterThan(reframed ? 1 : 0);
       expect(experiment.mock.calls.length).toBeLessThanOrEqual(5);
       for (const [request] of experiment.mock.calls) {
-        const crop = request.assets.find(asset => asset.role === 'source');
-        expect(crop?.height).toBeGreaterThan(source.height);
+        expect(request.program).toContain('recolor_to_target');
+        if (reframed) {
+          const crop = request.assets.find(asset => asset.role === 'source');
+          expect(crop?.height).toBeGreaterThan(source.height);
+        }
       }
     }
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
