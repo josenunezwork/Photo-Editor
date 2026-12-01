@@ -7,7 +7,7 @@ from scipy import ndimage
 
 import measuredMarkRemoval as removal
 import unmixOverlayText as overlay_recovery
-from unmixOverlayText import _uot_fit_overlay_at_boundary, recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
+from unmixOverlayText import _removal_has_mark, _uot_fit_overlay_at_boundary, recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
 
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
@@ -15,6 +15,12 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.source = np.full((184, 220, 4), 255, dtype=np.uint8)
         self.mask = np.zeros(self.source.shape[:2], dtype=bool)
         self.mask[64:120, 48:174] = True
+        self.enterContext(patch.multiple(
+            removal, create=True, _removal_has_mark=_removal_has_mark,
+            _removal_surface_faithful_fill=overlay_recovery._removal_surface_faithful_fill,
+            _uot_robust_rgb_span=overlay_recovery._uot_robust_rgb_span,
+            _removal_opaque_ink=overlay_recovery._removal_opaque_ink,
+        ))
 
     def run_edit(self, source, *, lama=None, vent_guard=False):
         permission = np.zeros_like(source)
@@ -63,7 +69,7 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
     def test_mark_colour_can_differ_from_a_surround_with_matching_channel_ranges(self):
         backdrop = np.array([(shade,) * 3 for shade in range(120, 170, 2)], dtype=np.uint8)
         target = np.tile([124, 144, 164], (4, 1)).astype(np.uint8)
-        self.assertTrue(removal._removal_has_mark(target, backdrop))
+        self.assertTrue(_removal_has_mark(target, backdrop))
 
     def test_distinct_printed_sticker_over_texture_uses_the_qualified_inpainter(self):
         self.source[:, ::4, :3] = (25, 32, 41)
