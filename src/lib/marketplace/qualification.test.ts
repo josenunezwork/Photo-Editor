@@ -346,4 +346,145 @@ describe('post-encoding product qualification', () => {
     ]);
     expect(inspectEncodedContainerSrgb(fakeCmyk, 'jpeg').ok).toBe(false);
   });
+
+  it('separates marketplace-card and strict-native tiers and holds Class H and hardware violations', () => {
+    const source = createSyntheticClearBottleOnSweep();
+    const envelope = measureSourceObjectEnvelope(source);
+    expect(envelope).not.toBeNull();
+    const cutout = studioSweepCutout(source)!;
+    const framed = frameSubjectOnBackground({
+      width: source.width,
+      height: source.height,
+      rgba: source.data,
+      subjectAlpha: cutout.alpha,
+      sweep: cutout.sweep,
+      targetSize: { width: 400, height: 400 },
+      targetFill: 0.85,
+    });
+    const { bytes, decoded } = encodeAndRedecodeJpeg(framed.rgba, framed.width, framed.height, 95);
+    let cutoutCount = 0;
+    for (let i = 0; i < cutout.alpha.length; i += 1) if (cutout.alpha[i]! >= 128) cutoutCount += 1;
+    const srcBounds = wholeProductBounds(cutout.alpha, source)!;
+    const baseInput = {
+      encodedBytes: bytes,
+      expectedFormat: 'jpeg' as const,
+      decoded,
+      expectedSize: { width: 400, height: 400 },
+      backgroundRgb: [255, 255, 255] as const,
+      targetFill: 0.85,
+      canvasAlpha: framed.alpha,
+      shadowFootprint: framed.shadowFootprint,
+      segmentationStatus: 'ok' as const,
+      sourceBorderContact: 0,
+      sourceCutoutCoverage: cutoutCount / cutout.alpha.length,
+      sourceCutoutNormBbox: {
+        x: srcBounds.x / source.width,
+        y: srcBounds.y / source.height,
+        width: srcBounds.width / source.width,
+        height: srcBounds.height / source.height,
+      },
+      sourceEnvelope: envelope,
+    };
+
+    // 1. Clean native-scale Class P retouch passes both marketplace-card and strict-native.
+    const bothPass = qualifyEncodedProductImage({
+      ...baseInput,
+      sourceSize: { width: 1000, height: 1000 },
+      feasibility: { feasibilityClass: 'plausible-surface' },
+      hardwareAudit: { admitted: true, inventedHardwareCount: 0, duplicatedHardwareCount: 0, erasedHardwareCount: 0, latticeMissingCount: 0 },
+      patchMetrics: {
+        seamStepP90: 1.4, seamStepP95: 2.2, oldOnlyDeltaE00P90: 1.6, oldOnlyDeltaE00P95: 2.0,
+        footprintCorrelation: 0.05, grainRatioError: 0.08, residualGhostPixels: 0,
+        subjectDeltaE00P95: 1.2, subjectCornerPxError: 0.6,
+        outsideAuthorizedMaxDelta: 0, protectedMaxDelta: 0, alphaMaxDelta: 0,
+      },
+    });
+    expect(bothPass.verdict).toBe('pass');
+    expect(bothPass.tierVerdicts).toEqual({ marketplaceCard: 'pass', strictNative: 'pass' });
+    expect(bothPass.feasibilityStatus).toBe('auto-ready');
+    expect(bothPass.strictNativeReasons).toEqual([]);
+
+    // 2. Marketplace-card acceptable retouch (mild seam/grain/enlargement) ships on card tier while holding strict-native.
+    const cardOnly = qualifyEncodedProductImage({
+      ...baseInput,
+      sourceSize: { width: 250, height: 250 }, // 1.60x enlargement: <= 2.0x card, > 1.25x strictNative
+      feasibility: { feasibilityClass: 'plausible-surface' },
+      patchMetrics: {
+        seamStepP90: 2.8, seamStepP95: 4.1, oldOnlyDeltaE00P90: 3.1, oldOnlyDeltaE00P95: 3.6,
+        footprintCorrelation: 0.12, grainRatioError: 0.25, residualGhostPixels: 8,
+        outsideAuthorizedMaxDelta: 0, protectedMaxDelta: 0, alphaMaxDelta: 0,
+      },
+    });
+    expect(cardOnly.verdict).toBe('pass');
+    expect(cardOnly.tierVerdicts).toEqual({ marketplaceCard: 'pass', strictNative: 'held' });
+    expect(cardOnly.feasibilityStatus).toBe('auto-ready');
+    expect(cardOnly.strictNativeReasons.join(' ')).toContain('enlargement');
+    expect(cardOnly.strictNativeReasons.join(' ')).toContain('seamP90=2.80');
+    expect(cardOnly.strictNativeReasons.join(' ')).toContain('grainErr=0.250');
+
+    // 3. Hardware violations (0131 invented handle, 0473 duplicate 2P) hold both tiers even on clean studio outputs.
+    const fakeHandle0131 = qualifyEncodedProductImage({
+      ...baseInput,
+      sourceSize: { width: 1000, height: 1000 },
+      feasibility: { feasibilityClass: 'evidence-recoverable' },
+      hardwareAudit: { admitted: false, inventedHardwareCount: 1, reason: '0131-invented-horizontal-handle' },
+    });
+    const duplicatePlate0473 = qualifyEncodedProductImage({
+      ...baseInput,
+      sourceSize: { width: 1000, height: 1000 },
+      feasibility: { feasibilityClass: 'evidence-recoverable' },
+      hardwareAudit: { admitted: false, duplicatedHardwareCount: 1, reason: '0473-duplicate-2P-plate' },
+    });
+    for (const hw of [fakeHandle0131, duplicatePlate0473]) {
+      expect(hw.verdict).toBe('held');
+      expect(hw.tierVerdicts).toEqual({ marketplaceCard: 'held', strictNative: 'held' });
+      expect(hw.feasibilityStatus).toBe('review-touchup');
+      expect(hw.checks.find(c => c.check === 'hardware')?.passed).toBe(false);
+    }
+
+    // 4. Write-scope leak and promo ghost cloud fail zero-tolerance invariants in both tiers.
+    const writeLeak = qualifyEncodedProductImage({
+      ...baseInput,
+      patchMetrics: { outsideAuthorizedMaxDelta: 2, residualGhostPixels: 40, footprintCorrelation: 0.31 },
+    });
+    expect(writeLeak.verdict).toBe('held');
+    expect(writeLeak.tierVerdicts).toEqual({ marketplaceCard: 'held', strictNative: 'held' });
+    expect(writeLeak.feasibilityStatus).toBe('review-touchup');
+    expect(writeLeak.checks.find(c => c.check === 'patch')?.passed).toBe(false);
+
+    // 5. Class H clean-source fixtures (H06 tiny 320px upscale, badge-22 opaque sticker, SKU-017 mismatch).
+    const h06Upscale = qualifyEncodedProductImage({
+      ...baseInput,
+      sourceSize: { width: 120, height: 120 }, // 3.33x enlargement with sourceLongest < 400 px
+    });
+    const badge22Opaque = qualifyEncodedProductImage({
+      ...baseInput,
+      sourceSize: { width: 1000, height: 1000 },
+      feasibility: {
+        feasibilityClass: 'needs-clean-source',
+        reasonCode: 'opaque-occlusion-unique-keypad',
+        occlusionBox: { x: 80, y: 120, width: 120, height: 96 },
+      },
+    });
+    const sku017Mismatch = qualifyEncodedProductImage({
+      ...baseInput,
+      sourceSize: { width: 1000, height: 1000 },
+      feasibility: { feasibilityClass: 'needs-clean-source', reasonCode: 'title-photo-mismatch' },
+    });
+    for (const classH of [h06Upscale, badge22Opaque, sku017Mismatch]) {
+      expect(classH.verdict).toBe('held');
+      expect(classH.tierVerdicts).toEqual({ marketplaceCard: 'held', strictNative: 'held' });
+      expect(classH.feasibilityStatus).toBe('needs-clean-source');
+    }
+
+    const cases = [bothPass, cardOnly, fakeHandle0131, duplicatePlate0473, writeLeak, h06Upscale, badge22Opaque, sku017Mismatch];
+    const marketplacePass = cases.filter(c => c.tierVerdicts.marketplaceCard === 'pass').length;
+    const strictNativePass = cases.filter(c => c.tierVerdicts.strictNative === 'pass').length;
+    const hardwareRejected = cases.filter(c => c.checks.some(chk => chk.check === 'hardware' && !chk.passed)).length;
+    const classHRejected = cases.filter(c => c.feasibilityStatus === 'needs-clean-source' && c.verdict === 'held').length;
+    expect({ reached: cases.length, marketplacePass, strictNativePass, hardwareRejected, classHRejected }).toEqual({
+      reached: 8, marketplacePass: 2, strictNativePass: 1, hardwareRejected: 2, classHRejected: 3,
+    });
+    console.log(`twoTierQualification reached=${cases.length} marketplacePass=${marketplacePass} strictNativePass=${strictNativePass} hardwareRejected=${hardwareRejected} classHRejected=${classHRejected}`);
+  });
 });
