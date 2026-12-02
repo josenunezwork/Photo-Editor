@@ -26,7 +26,22 @@ const SHA256 = /^[a-f0-9]{64}$/;
 const DEFAULT_SOCKET = join(homedir(), '.colima/gimpshop-image-agent/docker.sock');
 export const AB_ORIGIN = 'http://127.0.0.1:5173';
 export const AB_IMAGE_HOLD = 500_000;
-export const AB_PLANNER = 'gemini-4-neon-low';
+export type AbPlannerProvider = 'codex-cli' | 'agy-cli';
+export const AB_DEFAULT_PLANNER_PROVIDER: AbPlannerProvider = 'codex-cli';
+export const AB_PLANNER_MODELS: Readonly<Record<AbPlannerProvider, string>> = Object.freeze({
+  'codex-cli': 'gpt-6.2-sol',
+  'agy-cli': 'gemini-4-neon-low',
+});
+export const AB_PLANNER = AB_PLANNER_MODELS[AB_DEFAULT_PLANNER_PROVIDER];
+
+export function resolveAbPlanner(provider?: string, model?: string): { readonly provider: AbPlannerProvider; readonly model: string } {
+  const resolvedProvider = provider ?? AB_DEFAULT_PLANNER_PROVIDER;
+  if (resolvedProvider !== 'codex-cli' && resolvedProvider !== 'agy-cli') {
+    throw new Error('Invalid --planner-provider value. Use codex-cli or agy-cli.');
+  }
+  const resolvedModel = model?.trim() || AB_PLANNER_MODELS[resolvedProvider];
+  return { provider: resolvedProvider, model: resolvedModel };
+}
 
 export type ArmName = 'A' | 'B' | 'C';
 export type PackingProbe = Awaited<ReturnType<typeof probeArmPrograms>>;
@@ -190,6 +205,8 @@ export interface AbWorkerOptions {
   readonly socket?: string;
   readonly live: boolean;
   readonly paid: boolean;
+  readonly plannerProvider?: AbPlannerProvider;
+  readonly plannerModel?: string;
   readonly sam?: { python: string; checkpoint: string; code: string };
   readonly inputPlan?: string;
   readonly expectedInputs?: Awaited<ReturnType<typeof sealAbInputs>>;
@@ -198,6 +215,7 @@ export interface AbWorkerOptions {
 
 export async function startAbArm(options: AbWorkerOptions) {
   const { name, root, revision, signal, live, paid, sam } = options;
+  const planner = resolveAbPlanner(options.plannerProvider, options.plannerModel);
   const { checkout, scratch } = await snapshot(root, name, revision, signal);
   const socket = options.socket ?? DEFAULT_SOCKET;
   const image = options.image ? await prepareImage(checkout, options.image, revision, socket, signal) : null;
@@ -213,8 +231,8 @@ export async function startAbArm(options: AbWorkerOptions) {
     await mkdir(code);
     await cp(join(sam.code, 'muggled_sam'), join(code, 'muggled_sam'), { recursive: true, dereference: true });
     args.push('--docker-socket', socket, '--docker-image', image.id, '--qualified-python-tools', 'installed',
-      '--planner-provider', 'agy-cli', '--planner-model', AB_PLANNER, '--planner-executable-profile', 'installed',
-      '--critic-provider', 'agy-cli', '--critic-model', AB_PLANNER, '--critic-executable-profile', 'installed',
+      '--planner-provider', planner.provider, '--planner-model', planner.model, '--planner-executable-profile', 'installed',
+      '--critic-provider', planner.provider, '--critic-model', planner.model, '--critic-executable-profile', 'installed',
       '--image-provider', paid ? 'openai' : 'none',
       '--sam31-python', sam.python, '--sam31-checkpoint', sam.checkpoint, '--sam31-code-root', code);
     if (paid) args.push('--image-cost-micros', String(AB_IMAGE_HOLD));
@@ -269,7 +287,7 @@ export async function startAbArm(options: AbWorkerOptions) {
     });
     const status: unknown = await statusResponse.json();
     if (!statusResponse.ok || !isRecord(status) || status.runtime !== 'ready' || status.providerReady !== true
-      || (live ? status.provider !== 'agy-cli' || status.model !== AB_PLANNER : status.model !== 'offline-eval')
+      || (live ? status.provider !== planner.provider || status.model !== planner.model : status.model !== 'offline-eval')
       || (paid ? !isRecord(status.imageService) || status.imageService.provider !== 'openai' : status.imageService !== null)) {
       throw new Error(`Arm ${name} did not advertise the expected runtime and provider routes.`);
     }

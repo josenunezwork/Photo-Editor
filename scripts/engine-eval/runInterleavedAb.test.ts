@@ -422,3 +422,30 @@ test('accepts --budget-micros 0 in live mode, omits --stop-on-provider-refusal b
   expect(() => signalDetachedGroup({ pid: 42, exitCode: 0, signalCode: null }, 'SIGTERM', () => { throw eperm; })).not.toThrow();
   expect(() => signalDetachedGroup({ pid: 42, exitCode: null, signalCode: null }, 'SIGTERM', () => { throw eperm; })).toThrow('kill EPERM');
 });
+
+test('defaults live A/B planner and critic to codex-cli, supports agy-cli override, and prints the planner in report.md', () => {
+  const base = [
+    '--arm', 'A=HEAD', '--arm', 'B=HEAD', '--passes', '1', '--live', '--census-dev',
+    '--out', '.tmp/live-planner', '--budget-micros', '0',
+    '--image', 'A=img-a', '--image', 'B=img-b',
+    '--sam-python', '/bin/true', '--sam-checkpoint', '/tmp/sam.pt', '--sam-code-root', '/tmp/sam',
+  ];
+  expect(parseAbOptions(base).planner).toEqual({ provider: 'codex-cli', model: 'gpt-6.2-sol' });
+  expect(parseAbOptions([...base, '--planner-provider', 'agy-cli']).planner).toEqual({ provider: 'agy-cli', model: 'gemini-4-neon-low' });
+  expect(() => parseAbOptions([...base, '--planner-provider', 'openai'])).toThrow('Invalid --planner-provider');
+
+  const rendered = formatAbReport({
+    verdict: 'Scored 1 pair',
+    offline: false,
+    revisions: { A: 'a'.repeat(40), B: 'b'.repeat(40) },
+    order: ['A1', 'B1'],
+    planner: 'codex-cli/gpt-6.2-sol',
+    judge: 'gemini-4-neon-medium',
+    arms: {
+      A: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+      B: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+    },
+    rows: [makeAbRow('C01-a', 1, 'ppp', 'ppp')],
+  });
+  expect(rendered.markdown).toContain('Planner/critic: codex-cli/gpt-6.2-sol. Judge: gemini-4-neon-medium.');
+});
