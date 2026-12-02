@@ -80,6 +80,7 @@ function buildAskHarness(options: {
   readonly maxImageCostMicros: number;
   readonly providerOutcome: 'clean' | 'worse-flat' | 'cap-refusal';
   readonly rankerEnabled?: boolean;
+  readonly openEdge?: boolean;
 }) {
   const fixture = makeStructuredScene(options.structured);
   const { width, height, clean, marked, markBox, markAlpha } = fixture;
@@ -252,8 +253,10 @@ function buildAskHarness(options: {
     {
       layerProgramHooks: {
         buildSceneAndAtlas: () => ({ scene: wireScene, atlas, sceneModel }),
-        resolveMatte: (where, protect, activeAtlas, grid, context) =>
-          resolveMatte(where, protect, activeAtlas, grid, { ...context, confirmedQuery: true }),
+        resolveMatte: (where, protect, activeAtlas, grid, context) => {
+          const base = resolveMatte(where, protect, activeAtlas, grid, { ...context, confirmedQuery: true });
+          return options.openEdge ? { ...base, edge: 'open' as const } : base;
+        },
         review: async () => ({ state: 'clean', doubts: [] }),
       },
     },
@@ -444,6 +447,32 @@ describe('Ask production paid-removal route (worker sources + removalFloorTrigge
     } finally {
       paidOff.controller.dispose();
       paidOn.controller.dispose();
+    }
+  });
+
+  it('still fires the removal-floor trigger when an open-edge matte admits edge writes into its band', async () => {
+    const harness = buildAskHarness({
+      structured: true,
+      paidEnabled: true,
+      maxImageCostMicros: 500_000,
+      providerOutcome: 'clean',
+      openEdge: true,
+    });
+    try {
+      await harness.controller.start({
+        goal: 'Remove the red mark.',
+        assets: [harness.sourceAsset],
+        binding: { documentId: 'doc', revision: 1, generation: 1 },
+        sourceKey: 'louver-open-edge',
+        sharePreviews: true,
+        requireInitialPlan: true,
+        maxImageCostMicros: 500_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(harness.providerCalls).toHaveLength(1);
+      expect(harness.providerCalls[0]!.patchKind).toBe('clean-plate');
+    } finally {
+      harness.controller.dispose();
     }
   });
 });

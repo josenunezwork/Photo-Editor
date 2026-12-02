@@ -15,6 +15,7 @@ import {
   evaluateRemovalFloorTrigger,
   type RemovalFloorTriggerDecision,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
+import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
@@ -151,6 +152,7 @@ export async function runCatalogueRemoval(
   let route: string | undefined;
   let candidates = 0;
   let capturedMatte: ResolvedMatte | undefined;
+  let capturedTriggerMatte: ResolvedMatte | undefined;
   let capturedScope: MatteWriteScope | undefined;
   let capturedCore: Uint8Array | undefined;
   let capturedDonorRefused = false;
@@ -165,6 +167,7 @@ export async function runCatalogueRemoval(
       hardChecks = winner.score.passedHardChecks;
       route = winner.proposal.sourceKind;
       capturedMatte = matte;
+      capturedTriggerMatte = layerSourceVerificationMatte(winner.proposal.source, matte);
       capturedScope = scope;
       const activeAtlas = (atlases?.atlas ?? ground.scene.toPartAtlas()) as {
         getMarkCore?(ref: { part: string }, grid: 'working', r: PixelRect): Uint8Array | null;
@@ -301,6 +304,7 @@ export async function runCatalogueRemoval(
       localPreview: capturedPreview,
       localNative: result,
       matte: capturedMatte,
+      triggerMatte: capturedTriggerMatte ?? capturedMatte,
       core: capturedCore,
       donorRefused: capturedDonorRefused,
       scope: capturedScope,
@@ -360,6 +364,7 @@ async function runCataloguePaidCleanPlate(input: {
   readonly localPreview: Raster;
   readonly localNative: Raster;
   readonly matte: ResolvedMatte;
+  readonly triggerMatte: ResolvedMatte;
   readonly core: Uint8Array;
   readonly donorRefused: boolean;
   readonly scope: MatteWriteScope | undefined;
@@ -376,13 +381,13 @@ async function runCataloguePaidCleanPlate(input: {
   readonly receipt: CataloguePaidCleanPlateReceipt;
 }> {
   const {
-    caseId, working, native, localPreview, matte, core, donorRefused, scope,
+    caseId, working, native, localPreview, matte, triggerMatte, core, donorRefused, scope,
     workingPermission, workingProtected, nativePermission, nativeProtected, options, signal,
   } = input;
   const trigger: RemovalFloorTriggerDecision = evaluateRemovalFloorTrigger({
     before: working,
     incumbent: localPreview,
-    matte,
+    matte: triggerMatte,
     core,
     donorRefused,
     nativeSize: { width: native.width, height: native.height },

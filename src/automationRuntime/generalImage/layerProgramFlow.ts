@@ -1253,12 +1253,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       : { width: roi.width, height: roi.height, data: sliceDestinationRoi(actual, roi) };
     const core = resolveGroundedMark(layer.where, atlas, 'working', roi);
     if (!core?.some(Boolean)) return null;
-    const fullMatte: ResolvedMatte = { roi, alpha, band, reliable: true };
+    const grounded = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
+    const fullMatte: ResolvedMatte = { roi, alpha, band, reliable: true, ...(grounded.edge ? { edge: grounded.edge } : {}) };
+    const triggerMatte = layerSourceVerificationMatte(layer.source, fullMatte);
     const donorRefused = collectRefusedRungs(local, true, layer.id).includes('source:inpaint:donor');
     const needsPaid = (draft: Raster) => evaluateRemovalFloorTrigger({
       before: workingSource,
       incumbent: draft,
-      matte: fullMatte,
+      matte: triggerMatte,
       core,
       donorRefused,
       nativeSize: atlas.nativeSize,
@@ -1273,7 +1275,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     })) return null;
     if (!(await input.checkPaidPatchPeople?.())) return null;
     if (!isLive()) return null;
-    const grounded = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
     if (!grounded.reliable) return null;
     const sourceSize = atlas.workingSize;
     const permission = paidMarkWriteScope(local, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi, sourceSize);
