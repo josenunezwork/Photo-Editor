@@ -1707,7 +1707,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const patchWriteLimit = scopedNativeLimit(retainedAlpha);
         nativeReplay = composited.nativeReplay;
         nativeRoi = composited.nativeRoi;
-        if (nativeReplay?.kind === 'surface-asset' || nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor') {
+        if (nativeReplay?.kind === 'surface-asset' || nativeReplay?.kind === 'flat-asset' || nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor') {
           // Resolve the layer matte directly on the native grid during Keep so
           // panel perspective and surrounding ring samples match cold native execution.
           const resolveNativeMatte = (output: Size): ResolvedMatte | null => {
@@ -1719,7 +1719,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             const resolved = resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi');
             return clampMatteToUserMask(resolved, output, nativeUser);
           };
-          nativeReplay = nativeReplay.kind === 'surface-asset'
+          nativeReplay = nativeReplay.kind === 'surface-asset' || nativeReplay.kind === 'flat-asset'
             ? { ...nativeReplay, resolveNativeMatte }
             : { ...nativeReplay, limitAlphaByWriteLimit: Boolean(measuredCollar || markTarget), resolveNativeMatte };
         }
