@@ -853,3 +853,238 @@ it('matches cold native byte for byte on Ask Keep for flat contain, corner-inset
     expect(replayed).toBeNull();
   }
 });
+
+it('places fit:mark proportionately clear of hardware without flattening wood grain, places in perspective above vents on tilted panels, and avoids clipping notched corners', async () => {
+  const cropMask = (mask: Uint8Array, width: number, roi?: { x: number; y: number; width: number; height: number }) => {
+    if (!roi) return mask;
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) {
+      const offset = (roi.y + y) * width + roi.x;
+      out.set(mask.subarray(offset, offset + roi.width), y * roi.width);
+    }
+    return out;
+  };
+
+  // 1. Tall wood-grain door with lower-left lock hardware + fit:'mark' (no box):
+  // mark stays proportionate, clears hardware, preserves surrounding wood grain, and matches cold native Keep.
+  {
+    const makeDoor = (scale: number) => {
+      const width = Math.round(160 * scale), height = Math.round(280 * scale);
+      const data = new Uint8Array(width * height * 4);
+      const allowed = new Uint8Array(width * height);
+      const hw = new Uint8Array(width * height);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x;
+          const inDoor = x >= Math.round(12 * scale) && x < Math.round(148 * scale)
+            && y >= Math.round(12 * scale) && y < Math.round(268 * scale);
+          const inHw = inDoor && x >= Math.round(24 * scale) && x < Math.round(52 * scale)
+            && y >= Math.round(160 * scale) && y < Math.round(262 * scale);
+          if (inHw) hw[i] = 255;
+          else if (inDoor) allowed[i] = 255;
+          // Distinct vertical wood grain so fillMatchRing flattening is caught immediately.
+          const grain = ((x * 5 + Math.floor(y / 6)) % 23) - 11;
+          const rgb = inHw ? [28, 28, 30] : inDoor ? [152 + grain, 108 + grain, 78 + grain] : [248, 248, 248];
+          data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], i * 4);
+        }
+      }
+      return { raster: { width, height, data }, allowed, hw };
+    };
+    const working = makeDoor(1);
+    const native = makeDoor(1.5);
+    const squareMark = { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) };
+    for (let i = 0; i < 64 * 64; i++) squareMark.data.set([16, 118, 76, 255], i * 4);
+
+    const atlas: PartAtlas = {
+      workingSize: working.raster, nativeSize: native.raster,
+      listParts: () => ['door', 'hardware'], listPicks: () => [], isReliable: () => true,
+      getMask: (ref, grid, roi) => {
+        if (!('part' in ref)) return null;
+        const sc = grid === 'working' ? working : native;
+        return cropMask(ref.part === 'door' ? sc.allowed : sc.hw, sc.raster.width, roi);
+      },
+    };
+    const program: LayerProgram = {
+      programId: 'mark-door-clear-hw', sourceSha256: 'c'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], post: [], reframe: null,
+      pre: [{
+        id: 'place-mark', kind: 'patch',
+        where: { part: 'door' }, protect: { part: 'hardware' },
+        source: { asset: 'sea-salt', fit: 'mark' },
+        detail: 'none',
+      }],
+    };
+    const run = (src: Parameters<typeof runSource>[0], crop: RgbCrop, alpha: Uint8Array, ring: Uint8Array, stage?: Parameters<Parameters<typeof executeLayerProgram>[0]['runSource']>[4]) =>
+      runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => squareMark, fullPhoto: stage?.raster });
+
+    const draft = await executeLayerProgram({
+      program, atlas, target: 'preview', workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    const retained = buildLayerProgramOperationRaster(draft);
+    const publication = await renderNativeLayerProgramPublication(
+      native.raster, retained.programSteps!, AbortSignal.timeout(10_000), native.allowed,
+    );
+    const cold = await executeLayerProgram({
+      program, atlas, target: 'native-keep', workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    expect(publication.after.data).toEqual(cold.raster.data);
+
+    let changedOnDoor = 0, totalOnDoor = 0;
+    for (let i = 0; i < native.allowed.length; i++) {
+      const p = i * 4;
+      const changed = publication.after.data[p] !== native.raster.data[p]
+        || publication.after.data[p + 1] !== native.raster.data[p + 1]
+        || publication.after.data[p + 2] !== native.raster.data[p + 2];
+      if (!native.allowed[i] || native.hw[i]) {
+        expect(changed).toBe(false);
+      } else {
+        totalOnDoor++;
+        if (changed) changedOnDoor++;
+      }
+    }
+    // Mark occupies a proportionate fraction (~8%..32% of door), leaving surrounding wood grain byte-identical.
+    expect(changedOnDoor / totalOnDoor).toBeGreaterThan(0.08);
+    expect(changedOnDoor / totalOnDoor).toBeLessThan(0.32);
+  }
+
+  // 2. Angled mailbox front panel with vent holes excluded + fit:'mark' with box above vents:
+  // places in perspective above the vents without refusal, with Keep-vs-cold-native parity.
+  {
+    const makeMailbox = (scale: number) => {
+      const width = Math.round(240 * scale), height = Math.round(280 * scale);
+      const corners: QuadCorners = [
+        { x: 24 * scale, y: 24 * scale }, { x: 216 * scale, y: 24 * scale },
+        { x: 216 * scale, y: 244 * scale }, { x: 24 * scale, y: 256 * scale },
+      ];
+      const inverse = invertHomography(homographyFromUnitSquare(corners)!)!;
+      const allowed = new Uint8Array(width * height);
+      const vents = new Uint8Array(width * height);
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x;
+          const pt = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 });
+          const inside = Boolean(pt && pt.x >= 0 && pt.x < 1 && pt.y >= 0 && pt.y < 1);
+          const inVent = inside && x >= Math.round(72 * scale) && x < Math.round(168 * scale)
+            && y >= Math.round(92 * scale) && y < Math.round(200 * scale);
+          if (inVent) vents[i] = 255;
+          else if (inside) allowed[i] = 255;
+          const v = inVent ? 24 : inside ? Math.round(176 - (x / width) * 14) : 250;
+          data.set([v, v - 4, v - 10, 255], i * 4);
+        }
+      }
+      return { raster: { width, height, data }, allowed, vents };
+    };
+    const working = makeMailbox(1);
+    const native = makeMailbox(1.5);
+    const wideLogo = { width: 120, height: 45, data: new Uint8Array(120 * 45 * 4) };
+    for (let i = 0; i < 120 * 45; i++) wideLogo.data.set([22, 42, 118, 255], i * 4);
+
+    const atlas: PartAtlas = {
+      workingSize: working.raster, nativeSize: native.raster,
+      listParts: () => ['front', 'vents'], listPicks: () => [], isReliable: () => true,
+      getMask: (ref, grid, roi) => {
+        if (!('part' in ref)) return null;
+        const sc = grid === 'working' ? working : native;
+        return cropMask(ref.part === 'front' ? sc.allowed : sc.vents, sc.raster.width, roi);
+      },
+    };
+    const program: LayerProgram = {
+      programId: 'angled-above-vents', sourceSha256: 'd'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], post: [], reframe: null,
+      pre: [{
+        id: 'place-logo', kind: 'patch',
+        where: { part: 'front' }, protect: { part: 'vents' },
+        source: {
+          asset: 'northwind',
+          fit: 'mark',
+          box: { left: 1800, top: 1150, right: 8200, bottom: 3050 },
+        },
+        detail: 'none',
+      }],
+    };
+    const run = (src: Parameters<typeof runSource>[0], crop: RgbCrop, alpha: Uint8Array, ring: Uint8Array, stage?: Parameters<Parameters<typeof executeLayerProgram>[0]['runSource']>[4]) =>
+      runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => wideLogo, fullPhoto: stage?.raster });
+
+    const draft = await executeLayerProgram({
+      program, atlas, target: 'preview', workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    const retained = buildLayerProgramOperationRaster(draft);
+    expect(retained.programSteps?.[0]?.kind === 'masked-patch' && retained.programSteps[0].patch.nativeReplay?.kind).toBe('surface-asset');
+    const publication = await renderNativeLayerProgramPublication(
+      native.raster, retained.programSteps!, AbortSignal.timeout(10_000), native.allowed,
+    );
+    const cold = await executeLayerProgram({
+      program, atlas, target: 'native-keep', workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    expect(publication.after.data).toEqual(cold.raster.data);
+    let placedAboveVents = 0;
+    for (let y = 0; y < native.raster.height; y++) {
+      for (let x = 0; x < native.raster.width; x++) {
+        const i = y * native.raster.width + x;
+        const p = i * 4;
+        const changed = publication.after.data[p] !== native.raster.data[p]
+          || publication.after.data[p + 1] !== native.raster.data[p + 1]
+          || publication.after.data[p + 2] !== native.raster.data[p + 2];
+        if (!native.allowed[i] || native.vents[i]) {
+          expect(changed).toBe(false);
+        } else if (changed) {
+          expect(y).toBeLessThan(Math.round(92 * 1.5));
+          placedAboveVents++;
+        }
+      }
+    }
+    expect(placedAboveVents).toBeGreaterThan(2_000);
+  }
+
+  // 3. Notched L-shaped corner matte on flat contain shifts/scales a circular badge into the clear pocket
+  // rather than cutting away its upper-right quadrant.
+  {
+    const width = 160, height = 160;
+    const allowed = new Uint8Array(width * height);
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const inBox = x >= 16 && x < 144 && y >= 16 && y < 144;
+        const inFlower = x >= 88 && y < 74;
+        if (inBox && !inFlower) allowed[y * width + x] = 255;
+        data.set(inFlower ? [232, 206, 62, 255] : [146, 52, 118, 255], (y * width + x) * 4);
+      }
+    }
+    const badge = { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) };
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      if (Math.hypot(x - 31.5, y - 31.5) <= 29) badge.data.set([210, 26, 30, 255], (y * 64 + x) * 4);
+    }
+    const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data };
+    const ring = computeRing(allowed, width, height, 6);
+    const res = await runSourceWithContext({ asset: 'badge-new', fit: 'contain' }, crop, allowed, ring, {
+      resolveAsset: () => badge,
+    });
+    // Find bounding box of placed red badge pixels (R > 190, G < 50): it must stay symmetric (square aspect, unclipped).
+    let minX = width, maxX = -1, minY = height, maxY = -1, redCount = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = (y * width + x) * 4;
+        if (res.data[p]! > 190 && res.data[p + 1]! < 50) {
+          minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+          redCount++;
+        }
+      }
+    }
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+    expect(bw).toBeGreaterThanOrEqual(45);
+    expect(Math.abs(bw - bh)).toBeLessThanOrEqual(2);
+    // An unclipped disk covers ~pi/4 (~0.785) of its bounding square; a corner-cut disk drops well below 0.70.
+    expect(redCount / (bw * bh)).toBeGreaterThan(0.73);
+  }
+});
