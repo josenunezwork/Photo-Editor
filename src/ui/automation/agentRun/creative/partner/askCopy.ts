@@ -12,6 +12,12 @@ export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 
+/** “text”, “lettering” and plurals take no article; a countable mark takes “a” or “an”. */
+function withArticle(noun: string): string {
+  if (/^(?:text|lettering|writing|words)$|s$/u.test(noun)) return noun;
+  return `${/^[aeiou]/u.test(noun) ? 'an' : 'a'} ${noun}`;
+}
+
 export const ASK_COPY = Object.freeze({
   photoEditsOnly: 'I can help with photo edits.',
   requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
@@ -91,7 +97,7 @@ export const ASK_COPY = Object.freeze({
     : `To remove the ${target}, use Healing Brush or Clone.`,
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
   markedAreaRemovalDeclined: 'I couldn’t safely remove a mark in this area. Try brushing just over the mark and leaving the product clear.',
-  markRemovalScope: (target: string) => `I can remove a ${target} on this device when it’s separate from the subject on a plain background.`,
+  markRemovalScope: (target: string) => `I can remove ${withArticle(target)} on this device when it’s separate from the subject on a plain background.`,
   markRemovalUnavailable: (target: string) => `I can’t prepare a removal for the ${target} in this photo on this device.`,
   matchNoPeers: (project: string | null) => project
     ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
@@ -256,4 +256,89 @@ it('describes a failed render as retained only when the previous exact draft sti
   mounted.rerender(<AskExperience {...props} view={{ ...view, displayedFrame: null, publicationReview: null, presentation: 'live-document' }} />);
   expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
   expect(screen.queryByText(ASK_COPY.previousDraftStillReady)).toBeNull();
+});
+
+it.each([
+  ['Remove the stacked red words. Preserve both columns, the parcel doors, and every original numbered tag.', 'unsupported'],
+  ['remove the lettering from the product', 'unsupported'],
+  ['remove the words on the door', 'unsupported'],
+  ['remove the text from the product', 'unsupported'],
+  ['remove the red promotional text', 'mark-removal-not-isolated'],
+  ['remove the logo in the corner', 'unsupported'],
+] as const)('names a mass-noun removal without an article for “%s”', (text, refusal) => {
+  const tools = [
+    { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
+    { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
+  ];
+  const failure = creativeAssignmentViewFixtureV1({ brief: null, refusal });
+  render(<AskExperience {...input(failure)} editorCommands={tools} getEditorCommands={() => tools}
+    messages={[{ id: 'mark', role: 'user', text, replyDrafted: false }]} />);
+  const reply = document.querySelector('[data-ask-reply]')?.textContent ?? '';
+  expect(reply.length).toBeGreaterThan(0);
+  expect(reply).not.toMatch(/\ban? (?:text|lettering|words|writing)\b/u);
+});
+
+it('says “remove text” for the scope of an unsupported text removal and keeps the article for a countable mark', () => {
+  expect(ASK_COPY.markRemovalScope('text')).toContain('I can remove text on this device');
+  expect(ASK_COPY.markRemovalScope('lettering')).toContain('I can remove lettering on this device');
+  expect(ASK_COPY.markRemovalScope('words')).toContain('I can remove words on this device');
+  expect(ASK_COPY.markRemovalScope('logos')).toContain('I can remove logos on this device');
+  expect(ASK_COPY.markRemovalScope('logo')).toContain('I can remove a logo on this device');
+  expect(ASK_COPY.markRemovalScope('emblem')).toContain('I can remove an emblem on this device');
+});
+
+describe('handing an on-device removal decline to the engine review', () => {
+  const words = 'Remove the lower-right Mailboxes logo. Preserve the lock and its reflections.';
+  const declined = (refusal: 'mark-removal-not-isolated' | 'unsupported', revision = 2) =>
+    ({ ...creativeAssignmentViewFixtureV1({ brief: null, refusal }), viewRevision: revision });
+
+  it.each(['mark-removal-not-isolated', 'unsupported'] as const)('opens the review once per request after a %s decline', refusal => {
+    const onReviewDeclinedRemoval = vi.fn();
+    const props = { ...input(creativeAssignmentViewFixtureV1({ brief: null })), onReviewDeclinedRemoval };
+    const mounted = render(<AskExperience {...props} messages={[]} />);
+    const message = { id: 'logo', role: 'user' as const, text: words };
+    mounted.rerender(<AskExperience {...props} view={{ ...declined(refusal), execution: 'interpreting' }} messages={[message]} />);
+    expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+    mounted.rerender(<AskExperience {...props} view={declined(refusal)} messages={[message]} />);
+    expect(onReviewDeclinedRemoval).toHaveBeenCalledExactlyOnceWith(words);
+    mounted.rerender(<AskExperience {...props} view={declined(refusal, 3)} messages={[{ ...message, replyDrafted: false }]} />);
+    mounted.rerender(<AskExperience {...props} onReviewDeclinedRemoval={vi.fn()} view={declined(refusal, 4)} messages={[{ ...message, replyDrafted: false }]} />);
+    expect(onReviewDeclinedRemoval).toHaveBeenCalledOnce();
+  });
+
+  it('does not reopen a decline that was already in the thread when Ask mounted', () => {
+    const onReviewDeclinedRemoval = vi.fn();
+    render(<AskExperience {...input(declined('mark-removal-not-isolated'))} onReviewDeclinedRemoval={onReviewDeclinedRemoval}
+      messages={[{ id: 'logo', role: 'user', text: words, replyDrafted: false }]} />);
+    expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+  });
+
+  it('does not hand off a decline once a newer request has replaced it', async () => {
+    const onReviewDeclinedRemoval = vi.fn();
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const props = { ...input(creativeAssignmentViewFixtureV1({ brief: null })), onReviewDeclinedRemoval };
+    const mounted = render(<AskExperience {...props} messages={[]} />);
+    const first = { id: 'logo', role: 'user' as const, text: words };
+    const newer = { id: 'logo-2', role: 'user' as const, text: 'Remove the lower-right Mailboxes logo. Keep the brass name plate and its edges.' };
+    mounted.rerender(<AskExperience {...props} view={{ ...declined('mark-removal-not-isolated'), execution: 'interpreting' }} messages={[first]} />);
+    mounted.rerender(<AskExperience {...props} view={{ ...declined('mark-removal-not-isolated', 3), execution: 'interpreting' }} messages={[first, newer]} />);
+    // The first request's decline settles after the newer request was sent: it answers words that are no longer the latest.
+    const stale = { ...declined('mark-removal-not-isolated', 4), brief: { ...checked.brief!, originalText: words } };
+    mounted.rerender(<AskExperience {...props} view={stale} messages={[first, newer]} />);
+    // The newer request drafts.
+    mounted.rerender(<AskExperience {...props} view={{ ...checked, viewRevision: 5, brief: { ...checked.brief!, originalText: newer.text } }} messages={[first, newer]} />);
+    expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+  });
+
+  it('keeps the decline card when no engine is paired or offered', () => {
+    const tools = [
+      { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
+      { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
+    ];
+    const props = { ...input(creativeAssignmentViewFixtureV1({ brief: null })), editorCommands: tools, getEditorCommands: () => tools };
+    const mounted = render(<AskExperience {...props} messages={[]} />);
+    mounted.rerender(<AskExperience {...props} view={declined('mark-removal-not-isolated')} messages={[{ id: 'logo', role: 'user', text: words }]} />);
+    expect(document.querySelector('[data-ask-reply]')?.textContent)
+      .toBe(`${ASK_COPY.markRemovalDeclined('logo')} ${ASK_COPY.retouchTools('logo', false)}`);
+  });
 });

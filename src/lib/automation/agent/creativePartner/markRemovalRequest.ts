@@ -19,8 +19,21 @@ export interface MarkRemovalReadingContext {
 }
 
 const KEEP_REST = /(?:[.,;]\s*| (?:and|but) )(?:keep|leave) (?:everything else|the rest(?: of (?:the |this )?(?:(?:locker|mailbox|product) )?(?:photo|image|picture))?) (?:exactly )?(?:unchanged|intact|the same|as it is)$/u;
+/** One trailing “Keep/Preserve/Leave …” clause; it is set aside only when every word in it is on the allowlists below. */
+const KEEP_PARTS = /(?:[.,;]\s*| (?:and|but) )(?:keep|preserve|leave) (?<parts>.+)$/u;
+// An allowlist, not a denylist: an unknown word (“signage”, “brand”, “image”, “whiter”, “out”) may name a mark, a
+// place, or a second edit, so it keeps the clause in the words and the request goes to review.
+const KEEP_PART_NOUN = /^(?:doors?|banks?|columns?|cabinets?|outlines?|faces?|slots?|locks?|hardware|seams?|pedestals?|bases?|finish|handles?|pulls?|knobs?|latch(?:es)?|hinges?|keypads?|vents?|grilles?|frames?|trims?|panels?|bodies|body|boxes|box|posts?|compartments?|lockers?|mailboxes|mailbox|cubbies|cubby|shelves|shelf|drawers?|numbering|plates?|bezels?|fittings?|edges?|reflections?|lines?)$/u;
+/** Plain colours and materials of a part, sizes, counts, and a few states that only preserve (“crisp”). */
+const KEEP_PART_MODIFIER = /^(?:black|white|gr[ae]y|silver|brass|bronze|chrome|steel|stainless|aluminium|aluminum|metal|sandstone|beige|tan|red|blue|green|yellow|brown|tall|short|narrow|wide|small|large|big|open|closed|keyed|combination|replacement|visible|original|parcel|outer|inner|two|three|four|five|six|seven|eight|nine|ten|crisp|intact|unchanged)$/u;
+const KEEP_GLUE_WORD = /^(?:the|a|an|and|all|every|both|each|of)$/u;
+/** Compound parts whose first word alone could name a mark or a place (“name”, “number”, “label”). */
+const KEEP_COMPOUND: ReadonlyMap<string, RegExp> = new Map([
+  ['name', /^plates?$/u], ['number', /^(?:tags?|plates?)$/u], ['identifying', /^tags?$/u], ['label', /^slots?$/u],
+  ['mail', /^slots?$/u], ['connector', /^diagrams?$/u],
+]);
 const POSITION = '(?:top|bottom|upper|lower)[- ](?:left|right)';
-const DETACHED_PLACE = '(?:' + POSITION + '(?: corner)?|corner|margin|background)';
+const DETACHED_PLACE = '(?:' + POSITION + '(?: corner| margin)?|corner|margin|background)';
 const PHOTO = '(?:photo|image|picture)';
 const WORDING = new RegExp('^(?:remove|erase|delete|retouch|clean up|get rid of|take off|wipe(?: out)?) '
   + '(?:(?:the|a|an|this|that) )?(?<descriptors>(?:\\S+ )*?)(?<noun>logo|badge|emblem|watermark(?: text)?|text|lettering|words)'
@@ -34,18 +47,47 @@ const SCOPE_WORD = /^(?:of|the|a|an|this|that|these|those|with|without|for|to|by
 const MARKED_AREA_REMOVAL = /^(?:remove|erase|delete|get rid of|wipe out) (?:(?:this|that|it)|(?:(?:the|this|that) )?(?:(?:marked|brushed|small|red) )*(?<noun>mark|stamp|label|sticker|note|writing|caption|logo|watermark|text|lettering|words|area))(?: here| (?:in|from) (?:this|the marked|the brushed) area)?$/u;
 
 export function readMarkRemovalRequest(words: string, context: MarkRemovalReadingContext = {}): MarkRemovalRequest | null {
-  // The repair already proves the complement of its footprint, so only an explicit keep-the-rest
-  // clause can travel with it. Other requested changes or independently named protections still need review.
+  // The repair already proves the complement of its footprint, so a keep-the-rest clause, or one trailing keep
+  // clause whose every word names a known product part, can travel with it. Any other keep list (a mark, a corner,
+  // margin or other position, another edit, or a word not on the allowlist) stays in the words and is read as before.
   const text = stripConversationalEdgesV1(words).replace(KEEP_REST, '').trim();
+  const kept = stripKeptParts(text);
+  const withoutKept = kept === text ? null : readNamedMarkRemoval(kept);
+  if (withoutKept?.supported) return withoutKept;
   const named = readNamedMarkRemoval(text);
   if (!context.markedArea || named?.supported) return named;
-  // Explicit erasure can point at the brush. Named locations and independently protected parts
-  // still have to pass the normal request parser.
+  // Explicit erasure can point at the brush. Named locations and independently protected parts (including a
+  // product-part keep list, which is set aside only for a named mark) still have to pass the normal request parser.
   const area = MARKED_AREA_REMOVAL.exec(text);
   if (!area) return named;
   const noun = area.groups?.noun ?? '';
   const target = named?.target ?? (/^(?:note|writing|caption)$/u.test(noun) ? 'text' : 'mark');
   return { target, corner: null, cornerOnly: false, red: /\bred\b/u.test(text), supported: true };
+}
+
+function stripKeptParts(text: string): string {
+  const keep = KEEP_PARTS.exec(text);
+  const parts = keep?.groups?.parts;
+  if (!keep || !parts || /[.;:!?]/u.test(parts)) return text;
+  const words = parts.split(/[\s,]+/u).filter(Boolean);
+  let sawPart = false;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index]!;
+    const compound = KEEP_COMPOUND.get(word);
+    if (compound) {
+      if (!compound.test(words[index + 1] ?? '')) return text;
+      index += 1;
+      sawPart = true;
+    } else if (KEEP_PART_NOUN.test(word)) {
+      sawPart = true;
+    } else if (word === 'its') {
+      // “its” must point back at a part already listed, never at the mark being removed.
+      if (!sawPart) return text;
+    } else if (!KEEP_PART_MODIFIER.test(word) && !KEEP_GLUE_WORD.test(word)) {
+      return text;
+    }
+  }
+  return sawPart ? text.slice(0, keep.index).trim() : text;
 }
 
 function readNamedMarkRemoval(text: string): MarkRemovalRequest | null {
