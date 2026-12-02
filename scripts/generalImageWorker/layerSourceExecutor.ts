@@ -297,7 +297,7 @@ function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest
     '    out = source.copy()',
     '    allowed = subject | floor',
     '    out[allowed, :3] = finished[allowed, :3]',
-    '    measurements = {"groundApplied": 1, "floorPixels": float(merged["measurements"].get("floorPixels", 0)), "shadowPixels": float(shadow["measurements"].get("shadowPixels", 0)), "defringePixels": float(rim_metrics.get("changedPixels", 0)) if rim_helps else 0, "defringeLinePixels": line_hits if rim_helps else 0, "roomLightInferred": int(light is not None)}',
+    '    measurements = {"groundApplied": 1, "floorPixels": float(merged["measurements"].get("floorPixels", 0)), "shadowPixels": float(merged["measurements"].get("shadowPixels", 0)), "defringePixels": float(rim_metrics.get("changedPixels", 0)) if rim_helps else 0, "defringeLinePixels": line_hits if rim_helps else 0, "roomLightInferred": int(light is not None), "castPixels": shadow["measurements"]["castPixels"]}',
     '    return {"pixels": out, "summary": "Matched the subject and its floor contact.", "measurements": measurements}',
   ].join('\n');
 }

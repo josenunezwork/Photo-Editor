@@ -158,6 +158,7 @@ json.dump({'kind': 'candidate', 'pixels': {'width': pixels.shape[1], 'height': p
   expect(result.measurements.defringeLinePixels).toBeGreaterThan(0);
   expect(result.measurements.roomLightInferred).toBe(1);
   expect(result.measurements.shadowPixels).toBeGreaterThan(0);
+  expect(result.measurements.castPixels).toBeGreaterThan(0);
   const output = decodeGeneralImagePixels(result.pixels)!;
   expect(output.every((byte, offset) => {
     const i = Math.floor(offset / 4);
@@ -168,9 +169,10 @@ json.dump({'kind': 'candidate', 'pixels': {'width': pixels.shape[1], 'height': p
   const flat = await run();
   if (flat.kind !== 'pixels') throw new Error(flat.reason);
   expect(flat.measurements.roomLightInferred).toBe(0);
+  expect(flat.measurements.castPixels).toBe(0);
   console.info('ground worker evidence', {
     reached: 2, triggered: result.measurements.roomLightInferred, adversarialRejected: 1,
-    defringeLinePixels: result.measurements.defringeLinePixels,
+    defringeLinePixels: result.measurements.defringeLinePixels, castPixels: result.measurements.castPixels,
   });
 });
 
