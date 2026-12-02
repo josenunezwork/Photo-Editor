@@ -72,6 +72,7 @@ function validDamageReceipt(): DamageRepairReceipt {
       keepPreviewMismatches: 0,
       reviewedCases: DAMAGE_SUBSET_IDS.length,
       fixtureFindingCases: DAMAGE_SUBSET_IDS.length - 1,
+      improvedCaseCount: DAMAGE_SUBSET_IDS.length - 1,
       hostSourceExecutions: 5,
       rollbacks: 4,
       rollbackPrecision: 1,
@@ -144,6 +145,9 @@ describe('runtime gate truth-bank pass-line evaluators', () => {
     const base = validDamageReceipt();
     expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, driftedShams: 1, shamChangedPixels: 4 } })).toMatch(/Clean sham drifted/);
     expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, hostSourceExecutions: 0 } })).toMatch(/under-executed/);
+    expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, improvedCaseCount: DAMAGE_SUBSET_IDS.length - 2 } })).toMatch(/under-executed/);
+    expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, fixtureFindingCases: 0 } })).toMatch(/under-executed/);
+    expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, fixtureFindingCases: DAMAGE_SUBSET_IDS.length - 2 } })).toBeNull();
     expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, meanTruthMaeAfter: 56 } })).toMatch(/regressed mean truth MAE/);
     expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, outsideAuthorizedMaxDelta: 2 } })).toMatch(/Scope violation/);
   });
