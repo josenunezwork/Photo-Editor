@@ -2,6 +2,8 @@ import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
+import { fitSurfaceArtwork, paintBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import {
   computeResidualInkChromaP95,
@@ -10,6 +12,7 @@ import {
   evaluateMarkReplaceGate,
   getExecutionCounters,
   MARK_REPLACE_GATE_THRESHOLDS,
+  replayDefaultRoute,
   score,
   type ScoreMasks,
 } from './rehearseInsertionBlend';
@@ -397,5 +400,187 @@ describe('rehearseInsertionBlend split mark-replace scoring and gate', () => {
     } finally {
       await rm(work, { recursive: true, force: true });
     }
+  });
+});
+
+describe('rehearseInsertionBlend v2 default-route production callers', () => {
+  function buildDefaultRouteSyntheticCase(kind: 'surface-graphic-add' | 'mark-replace' | 'flat-control') {
+    const width = 320;
+    const height = 256;
+    const assetSize = { width: 96, height: 48 };
+    const artData = new Uint8Array(assetSize.width * assetSize.height * 4);
+    for (let y = 6; y < assetSize.height - 6; y++) {
+      for (let x = 6; x < assetSize.width - 6; x++) {
+        if (x < 30 || y < 16 || y >= assetSize.height - 16 || (x >= 56 && x < 72)) {
+          artData.set([32, 86, 168, 255], (y * assetSize.width + x) * 4);
+        }
+      }
+    }
+    const asset: RgbaImage = { ...assetSize, data: artData };
+    const panelCorners: QuadCorners = kind === 'flat-control'
+      ? [{ x: 56, y: 52 }, { x: 264, y: 52 }, { x: 264, y: 204 }, { x: 56, y: 204 }]
+      : [{ x: 56, y: 66 }, { x: 260, y: 48 }, { x: 242, y: 188 }, { x: 68, y: 200 }];
+    const inverse = invertHomography(homographyFromUnitSquare(panelCorners)!)!;
+    const cleanData = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        let cov = 0;
+        for (let sy = 0; sy < 4; sy++) {
+          for (let sx = 0; sx < 4; sx++) {
+            const p = applyHomography(inverse, { x: x + (sx + 0.5) / 4, y: y + (sy + 0.5) / 4 });
+            if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) cov += 1 / 16;
+          }
+        }
+        const grad = ((x / width) - 0.5) * 18;
+        const hash = ((Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x119de1f3)) & 15) / 15 * 2 - 1;
+        const grain = hash * 3;
+        const o = (y * width + x) * 4;
+        const bgR = 54 + grain * 0.5;
+        const bgG = 62 + grain * 0.5;
+        const bgB = 74 + grain * 0.5;
+        const fg = 212 + grad + grain;
+        cleanData[o] = Math.max(0, Math.min(255, Math.round(bgR * (1 - cov) + fg * cov)));
+        cleanData[o + 1] = Math.max(0, Math.min(255, Math.round(bgG * (1 - cov) + (fg - 2) * cov)));
+        cleanData[o + 2] = Math.max(0, Math.min(255, Math.round(bgB * (1 - cov) + (fg - 4) * cov)));
+        cleanData[o + 3] = 255;
+      }
+    }
+    const clean: RgbaImage = { width, height, data: cleanData };
+    const fitBox = [20, 20, 300, 236] as const;
+    const allowed = new Uint8Array(width * height);
+    const protect = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const inBox = x >= fitBox[0] && x < fitBox[2] && y >= fitBox[1] && y < fitBox[3];
+        const inNotch = kind !== 'flat-control' && inBox && x < 34 && y < 48;
+        if (inBox && !inNotch) allowed[i] = 255;
+        else if (inNotch || (x >= fitBox[0] - 2 && x < fitBox[2] + 2 && y >= fitBox[1] - 2 && y < fitBox[3] + 2)) {
+          protect[i] = 255;
+        }
+      }
+    }
+    const fitted = kind === 'flat-control'
+      ? [{ x: 20, y: 58 }, { x: 300, y: 58 }, { x: 300, y: 198 }, { x: 20, y: 198 }] as QuadCorners
+      : fitSurfaceArtwork(asset, panelCorners, 2)!;
+    const painted = paintBrandMark(clean, asset, { kind: 'surface-quad', corners: fitted }, {
+      allowed,
+      surface: { finish: 'print', panel: { x: 20, y: 20, width: 280, height: 216 } },
+    })!;
+    const subject = new Uint8Array(width * height);
+    const grain = new Uint8Array(width * height);
+    for (let i = 0; i < width * height; i++) {
+      const p = i * 4;
+      if (painted.data[p] !== clean.data[p] || painted.data[p + 1] !== clean.data[p + 1] || painted.data[p + 2] !== clean.data[p + 2]) {
+        subject[i] = 255;
+        grain[i] = 255;
+      }
+    }
+    const sourceData = cleanData.slice();
+    const oldMark = kind === 'mark-replace' ? new Uint8Array(width * height) : null;
+    if (oldMark) {
+      for (let y = 104; y < 146; y++) {
+        for (let x = 96; x < 152; x++) {
+          const i = y * width + x;
+          oldMark[i] = 255;
+          sourceData.set([208, 42, 38, 255], i * 4);
+        }
+      }
+    }
+    const inside = new Uint8Array(width * height);
+    for (let i = 0; i < inside.length; i++) {
+      if (subject[i] || oldMark?.[i]) inside[i] = 255;
+    }
+    const source: RgbaImage = { width, height, data: sourceData };
+    const packet = {
+      raster: (name: string) => name === 'source' ? source : name === 'truth' ? painted : asset,
+      mask: (name: string) => name === 'authorized' ? allowed
+        : name === 'protected' ? protect
+          : name === 'inside' ? inside
+            : name === 'subject' ? subject : grain,
+      optionalMask: (name: string) => name === 'oldMark' ? oldMark : null,
+    };
+    const item = {
+      id: `00-default-${kind}-0`,
+      family: kind,
+      split: 'test' as const,
+      regime: 'vendor' as const,
+      file: `00-default-${kind}-0.bin`,
+      sha256: '0'.repeat(64),
+      sourceSha256: '1'.repeat(64),
+      layout: {},
+      parameters: {
+        assetFitBox: fitBox,
+        panelCorners: panelCorners.map(p => [p.x, p.y] as const),
+        corners: fitted.map(p => [p.x, p.y] as const),
+        ...(kind === 'flat-control' ? { controlKind: 'framed-flat' as const } : {}),
+      },
+    };
+    return { item, packet, size: { width, height }, assetSize };
+  }
+
+  it('drives both Ask and catalogue production callers on tilted surface-add, mark-replace, and flat-control', async () => {
+    const before = getExecutionCounters().defaultRouteCalls;
+
+    const sga = buildDefaultRouteSyntheticCase('surface-graphic-add');
+    const askSga = await replayDefaultRoute(sga.item, sga.packet, sga.size, sga.assetSize, 'ask-default');
+    const catSga = await replayDefaultRoute(sga.item, sga.packet, sga.size, sga.assetSize, 'catalogue-default');
+    expect(askSga.status).toBe('rendered');
+    expect(catSga.status).toBe('rendered');
+    if (askSga.status === 'rendered' && catSga.status === 'rendered') {
+      expect(askSga.defaultRoute).toBe(true);
+      expect(askSga.observedMode).toBe('surface');
+      expect(catSga.observedMode).toBe('surface');
+      expect(askSga.placementCornerPxError).toBeLessThan(1.0);
+      expect(catSga.placementCornerPxError).toBeLessThan(1.0);
+      expect(askSga.keepVsColdMaxDelta).toBe(0);
+      expect(catSga.keepVsColdMaxDelta).toBe(0);
+      expect(askSga.native.outsideAuthorizedMaxDelta).toBe(0);
+      expect(askSga.native.protectedMaxDelta).toBe(0);
+      expect(catSga.native.outsideAuthorizedMaxDelta).toBe(0);
+      expect(catSga.native.protectedMaxDelta).toBe(0);
+    }
+
+    const mr = buildDefaultRouteSyntheticCase('mark-replace');
+    const askMr = await replayDefaultRoute(mr.item, mr.packet, mr.size, mr.assetSize, 'ask-default');
+    const catMr = await replayDefaultRoute(mr.item, mr.packet, mr.size, mr.assetSize, 'catalogue-default');
+    expect(askMr.status).toBe('rendered');
+    expect(catMr.status).toBe('rendered');
+    if (askMr.status === 'rendered' && catMr.status === 'rendered') {
+      expect(askMr.observedMode).toBe('sandwich-surface');
+      expect(catMr.observedMode).toBe('sandwich-surface');
+      expect(askMr.diagnosticsCount).toBe(1);
+      expect(askMr.placementCornerPxError).toBeLessThan(1.0);
+      expect(catMr.placementCornerPxError).toBeLessThan(1.0);
+      expect(askMr.keepVsColdMaxDelta).toBe(0);
+      expect(askMr.native.outsideAuthorizedMaxDelta).toBe(0);
+      expect(catMr.native.outsideAuthorizedMaxDelta).toBe(0);
+    }
+
+    const flat = buildDefaultRouteSyntheticCase('flat-control');
+    const askFlat = await replayDefaultRoute(flat.item, flat.packet, flat.size, flat.assetSize, 'ask-default');
+    const catFlat = await replayDefaultRoute(flat.item, flat.packet, flat.size, flat.assetSize, 'catalogue-default');
+    expect(askFlat.status).toBe('rendered');
+    expect(catFlat.status).toBe('rendered');
+    if (askFlat.status === 'rendered' && catFlat.status === 'rendered') {
+      expect(askFlat.observedMode).toBe('flat');
+      expect(catFlat.observedMode).toBe('flat');
+      expect(askFlat.placementCornerPxError).toBe(0);
+      expect(catFlat.placementCornerPxError).toBe(0);
+      expect(askFlat.native.outsideAuthorizedMaxDelta).toBe(0);
+      expect(catFlat.native.outsideAuthorizedMaxDelta).toBe(0);
+    }
+
+    const after = getExecutionCounters().defaultRouteCalls;
+    expect(after.askCases - before.askCases).toBe(3);
+    expect(after.catalogueCases - before.catalogueCases).toBe(3);
+    expect(after.askSurfaceNative - before.askSurfaceNative).toBe(1);
+    expect(after.askSandwichSurfaceNative - before.askSandwichSurfaceNative).toBe(1);
+    expect(after.askMarkReplaceDiagnostics - before.askMarkReplaceDiagnostics).toBe(1);
+    expect(after.askRetainedSurfaceReplay - before.askRetainedSurfaceReplay).toBe(2);
+    expect(after.askFlatFallback - before.askFlatFallback).toBe(1);
+    expect(after.catalogueSurfaceNative - before.catalogueSurfaceNative).toBe(1);
+    expect(after.catalogueSandwichSurfaceNative - before.catalogueSandwichSurfaceNative).toBe(1);
+    expect(after.catalogueFlatFallback - before.catalogueFlatFallback).toBe(1);
   });
 });
