@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8066df18a4aea902592ca5eb29010f80520e9f28",
-  "editorRevision": "8066df18a4aea902592ca5eb29010f80520e9f28",
+  "qualifiedBase": "1a79de02bbdebdd888c8ce49e869f8af5a7ae8af",
+  "editorRevision": "1a79de02bbdebdd888c8ce49e869f8af5a7ae8af",
   "files": [
     {
       "path": "index.html",
@@ -5646,8 +5646,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteWriteScope.ts",
-      "sha256": "23d2ea4bdbac8191870cd7d3ee6dd13658e3eabc02386326771b2b1707fb6867",
-      "bytes": 12359
+      "sha256": "030ec51db6cb5bab7970d06235eac6d3d7a354cb85ade737fb540175d76e3c83",
+      "bytes": 13777
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
