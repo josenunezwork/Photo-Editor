@@ -644,18 +644,28 @@ export function parseSource(value: unknown): Source | null {
     return v && (v.inpaint === 'donor' || v.inpaint === 'lama') ? Object.freeze({ inpaint: v.inpaint }) : null;
   }
   if (Object.hasOwn(value, 'asset')) {
-    const v = readExactDataRecord(value, { required: ['asset', 'fit'], optional: ['opacity', 'finish'] });
+    const v = readExactDataRecord(value, { required: ['asset', 'fit'], optional: ['opacity', 'finish', 'box'] });
     if (!v || !safeId(v.asset)) return null;
     if (v.fit === 'native') {
-      if (v.finish !== undefined || typeof v.opacity !== 'number' || !Number.isFinite(v.opacity) || v.opacity < 1 || v.opacity > 100) return null;
+      if (v.finish !== undefined || v.box !== undefined || typeof v.opacity !== 'number' || !Number.isFinite(v.opacity) || v.opacity < 1 || v.opacity > 100) return null;
       return Object.freeze({ asset: v.asset, fit: v.fit, opacity: v.opacity });
     }
-    if ((v.fit !== 'contain' && v.fit !== 'corner-inset') || v.opacity !== undefined) return null;
-    if (v.finish !== undefined) {
-      if (v.fit !== 'contain' || (v.finish !== 'print' && v.finish !== 'decal')) return null;
-      return Object.freeze({ asset: v.asset, fit: v.fit, finish: v.finish });
+    if ((v.fit !== 'contain' && v.fit !== 'mark' && v.fit !== 'corner-inset') || v.opacity !== undefined) return null;
+    const rawFinish = v.finish === null ? undefined : v.finish;
+    const rawBox = v.box === null ? undefined : v.box;
+    if (v.fit === 'corner-inset') {
+      if (rawFinish !== undefined || rawBox !== undefined) return null;
+      return Object.freeze({ asset: v.asset, fit: v.fit });
     }
-    return Object.freeze({ asset: v.asset, fit: v.fit });
+    if (rawFinish !== undefined && rawFinish !== 'print' && rawFinish !== 'decal') return null;
+    const box = rawBox !== undefined ? parseNormRect(rawBox) : undefined;
+    if (rawBox !== undefined && !box) return null;
+    return Object.freeze({
+      asset: v.asset,
+      fit: v.fit,
+      ...(rawFinish !== undefined ? { finish: rawFinish } : {}),
+      ...(box ? { box } : {}),
+    });
   }
   if (Object.hasOwn(value, 'generative')) {
     const v = readExactDataRecord(value, { required: ['generative'] });
@@ -2167,7 +2177,11 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
       type: 'object',
       additionalProperties: false,
       required: ['asset', 'fit'],
-      properties: { asset: { type: 'string' }, fit: { type: 'string', enum: ['contain', 'corner-inset'] } },
+      properties: {
+        asset: { type: 'string' },
+        fit: { type: 'string', enum: ['contain', 'mark', 'corner-inset'] },
+        box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+      },
     });
   }
   if (imageServicesAllowed && scene.generativeEditAvailable && !refusedRungs.includes('source:generative')) {

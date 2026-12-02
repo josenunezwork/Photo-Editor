@@ -2118,7 +2118,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const hasPersonSuppliedReference = lp.scene.logoReference
       && (!request.assets.some(asset => asset.role === 'reference') || request.assets.some(isPersonSuppliedGeneralImageReference));
     const referenceHint = hasPersonSuppliedReference && !lp.refusedRungs.includes('source:asset')
-      ? ' The person attached the artwork to place (scene.logoReference); it stays on this device and is not among the previews. Place it with a patch whose source is {asset:"logo"} on the grounded target surface, and do not ask for the artwork.'
+      ? ' The person attached the artwork to place (scene.logoReference); it stays on this device and is not among the previews. Place it with a patch whose source is {asset:"logo"} on the grounded target surface, and do not ask for the artwork. Use fit:"contain" (or "corner-inset") with box:null when replacing an existing sticker, label or corner mark. When adding a logo, badge, sticker or mark onto a larger surface, keep where as the whole target surface panel (with protect excluding hardware, vents, borders or other features to keep clear), use fit:"mark", and set box (0..10000 normalized coordinates) whenever the person asks for a specific size or position on that surface (such as above vents or in a corner), or box:null for a centered mark.'
       : '';
     const selectionHint = lp.scene.hasUserMask
       ? ' Use where={part:"whole-photo"} only when the person explicitly asks to edit the entire selection. For a named target inside a selection use a grounded pick or find query for that target. Use a separate grounded protect matte for objects that should stay unchanged even where the selection overlaps them.'
