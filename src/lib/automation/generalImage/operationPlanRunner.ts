@@ -13,6 +13,7 @@ import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } f
 import { fitSurfaceArtwork, paintBrandMark, resolveSurfacePanel } from './logoPlacement';
 import { maskBoundingBox } from './sceneModelAnalysis';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
+import { replayLocalMarkReplaceCrop } from './sources/assetSource';
 import { renderNativeMatchRing } from './sources/layerSourceComposite';
 import { SourceUnavailableError } from './sources/types';
 import { renderBackgroundLayerSource } from './sources/opSource';
@@ -271,6 +272,32 @@ export function applyRetainedMaskedPatch(
     if (!alpha.some(Boolean)) return current;
     const crop = { ...roi, roi, data: sliceDestinationRoi(current, roi) };
     if (replay.kind === 'surface-asset') {
+      if (replay.markReplace) {
+        const oldMarkAlpha = replay.markReplace.resolveNativeOldMark(current, roi);
+        if (!oldMarkAlpha || oldMarkAlpha.length !== alpha.length) return current;
+        const personMask = replay.markReplace.resolveNativePersonMask?.(current, roi) ?? null;
+        const ring = resolvedNative?.band ?? new Uint8Array(alpha.length);
+        const replaced = replayLocalMarkReplaceCrop({
+          rgbCrop: crop,
+          fullPhoto: current,
+          asset: replay.asset,
+          allowed: alpha,
+          ring,
+          oldMarkAlpha,
+          personMask,
+          localMethod: replay.markReplace.localMethod,
+          finish: replay.markReplace.finish,
+          gamma: replay.markReplace.gamma,
+          shadeRange: replay.markReplace.shadeRange,
+          insetPx: replay.markReplace.insetPx,
+        });
+        if (!replaced) return current;
+        const composited = compositeDetailTransferPatch({
+          destination: current, roi, alpha, patch: replaced,
+          workingSource: null, detail: 'none', inwardFeatherPx: 0,
+        }).raster;
+        return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
+      }
       const box = maskBoundingBox(alpha, crop.width, crop.height, 1);
       if (!box) return current;
       const panel = resolveSurfacePanel(crop, alpha, box);

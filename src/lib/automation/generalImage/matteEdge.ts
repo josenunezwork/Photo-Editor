@@ -445,7 +445,16 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
   if (replay.kind === 'smooth-surface') return { ...replay, witness: structuredClone(replay.witness) };
   if (replay.kind === 'recolor') return { ...replay, allowed: replay.allowed.slice() };
   if (replay.kind === 'surface-asset') {
-    return { ...replay, asset: { ...replay.asset, data: replay.asset.data.slice() } };
+    return {
+      ...replay,
+      asset: { ...replay.asset, data: replay.asset.data.slice() },
+      ...(replay.markReplace ? {
+        markReplace: {
+          ...replay.markReplace,
+          ...(replay.markReplace.shadeRange ? { shadeRange: [...replay.markReplace.shadeRange] as readonly [number, number] } : {}),
+        },
+      } : {}),
+    };
   }
   if (replay.kind === 'match-ring' || replay.kind === 'device-donor') return { ...replay };
   return {

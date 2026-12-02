@@ -1144,6 +1144,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       taskId: ports.view().taskId!,
       signal,
       upscale: upscaleReframe,
+      allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
       dispatchGenerativeSource,
     });
 
