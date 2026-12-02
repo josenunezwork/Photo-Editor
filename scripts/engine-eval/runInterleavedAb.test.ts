@@ -5,14 +5,15 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
 import { type CalibrationJudge } from './calibrationJudge';
 import { cropRgba, writePngRgba, type RgbaImage } from './imageIo';
-import { armRevision, prepareArmScratch, verifyArmPacking } from './interleavedAbArms';
+import { armRevision, prepareArmScratch, prepareArmTempDir, signalDetachedGroup, verifyArmPacking } from './interleavedAbArms';
 import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEvidence';
-import { abTiming, scoreAbPair, type AbRun } from './interleavedAbScore';
+import { abTiming, extractProviderRefusal, scoreAbPair, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
 import { preparePairwise } from './pairwiseJudge';
 import {
   abTaskCohort,
   assertMatchingTrials,
+  buildAbPassArgs,
   countTargetBoxChangedPx,
   formatAbReport,
   interleaveAbPasses,
@@ -380,4 +381,75 @@ test('computes targetBoxChangedPx as information only and rerenders archived rep
   expect(md).toContain('Target box changed px (info)');
   expect(md).toContain('| 12 / 0 |');
   expect(md).toContain('Headline core C01–C10 target-gone: A 1/1 vs B 0/1 (delta -1/1, -1.0000, regression)');
+});
+
+test('accepts --budget-micros 0 in live mode, omits --stop-on-provider-refusal by default, records refusals, and tolerates exited macOS EPERM', async () => {
+  const parsed = parseAbOptions([
+    '--arm', 'A=HEAD', '--arm', 'B=HEAD', '--passes', '1', '--live', '--census-dev',
+    '--out', '.tmp/live-zero', '--budget-micros', '0',
+    '--image', 'A=img-a', '--image', 'B=img-b',
+    '--sam-python', '/bin/true', '--sam-checkpoint', '/tmp/sam.pt', '--sam-code-root', '/tmp/sam',
+  ]);
+  expect(parsed.budget).toBe(0);
+
+  const defaultPassArgs = buildAbPassArgs({
+    runPath: '.tmp/live-zero/pass-A1', out: '.tmp/live-zero', stepId: 'A1', taskIds: ['C01-a'],
+    customTasks: true, taskFile: 'scripts/engine-eval/censusDevTasks.json', budget: 0,
+    stopOnProviderRefusal: false, removal: null, nearMiss: null,
+  });
+  expect(defaultPassArgs).not.toContain('--stop-on-provider-refusal');
+  expect(defaultPassArgs).toContain('--image-provider');
+  expect(defaultPassArgs).toContain('none');
+
+  const optInPassArgs = buildAbPassArgs({
+    runPath: '.tmp/live-zero/pass-A1', out: '.tmp/live-zero', stepId: 'A1', taskIds: ['C01-a'],
+    customTasks: true, taskFile: 'scripts/engine-eval/censusDevTasks.json', budget: 0,
+    stopOnProviderRefusal: true, removal: null, nearMiss: null,
+  });
+  expect(optInPassArgs).toContain('--stop-on-provider-refusal');
+
+  const out = await directory();
+  const source = image((x, y) => x * 5 + y);
+  const left = await run(out, 'A', source, null, false);
+  const right = await run(out, 'B', source, image((x, y) => x * 4 + y), true);
+  (left.record as { modelRefusal?: { role: string; kind: string } }).modelRefusal = { role: 'planner', kind: 'provider-refused' };
+  expect(extractProviderRefusal(left.record)).toBe('planner:provider-refused');
+  const pair = await scoreAbPair({ id: 'AB-p1-refusal', pass: 1, left, right, out, signal });
+  expect(pair.left.providerRefusal).toBe('planner:provider-refused');
+  expect(pair.cause).toContain('left refusal (planner:provider-refused)');
+
+  const eperm = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  expect(() => signalDetachedGroup({ pid: 42, exitCode: 0, signalCode: null }, 'SIGTERM', () => { throw eperm; })).not.toThrow();
+  expect(() => signalDetachedGroup({ pid: 42, exitCode: null, signalCode: null }, 'SIGTERM', () => { throw eperm; })).toThrow('kill EPERM');
+});
+
+test('defaults live A/B planner and critic to codex-cli, supports agy-cli override, and prints the planner in report.md', async () => {
+  const base = [
+    '--arm', 'A=HEAD', '--arm', 'B=HEAD', '--passes', '1', '--live', '--census-dev',
+    '--out', '.tmp/live-planner', '--budget-micros', '0',
+    '--image', 'A=img-a', '--image', 'B=img-b',
+    '--sam-python', '/bin/true', '--sam-checkpoint', '/tmp/sam.pt', '--sam-code-root', '/tmp/sam',
+  ];
+  expect(parseAbOptions(base).planner).toEqual({ provider: 'codex-cli', model: 'gpt-6.2-sol' });
+  expect(parseAbOptions([...base, '--planner-provider', 'agy-cli']).planner).toEqual({ provider: 'agy-cli', model: 'gemini-4-neon-low' });
+  expect(() => parseAbOptions([...base, '--planner-provider', 'openai'])).toThrow('Invalid --planner-provider');
+
+  const rendered = formatAbReport({
+    verdict: 'Scored 1 pair',
+    offline: false,
+    revisions: { A: 'a'.repeat(40), B: 'b'.repeat(40) },
+    order: ['A1', 'B1'],
+    planner: 'codex-cli/gpt-6.2-sol',
+    judge: 'gemini-4-neon-medium',
+    arms: {
+      A: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+      B: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+    },
+    rows: [makeAbRow('C01-a', 1, 'ppp', 'ppp')],
+  });
+  expect(rendered.markdown).toContain('Planner/critic: codex-cli/gpt-6.2-sol. Judge: gemini-4-neon-medium.');
+
+  const tempDir = await prepareArmTempDir('A');
+  scratch.push(tempDir);
+  expect(tempDir.startsWith(resolve('.'))).toBe(false);
 });

@@ -434,3 +434,8 @@ it('replays a runSingleTask capture directory back-to-back with 100% identical d
   expect(run2.wallMs).toBeGreaterThanOrEqual(0);
   expect(replayWorker.propose).not.toHaveBeenCalled();
 });
+
+it('rehearseFrozenSolver does not import run.ts CLI entry directly', async () => {
+  const source = await readFile(join(process.cwd(), 'scripts/engine-eval/rehearseFrozenSolver.ts'), 'utf8');
+  expect(source).not.toMatch(/from\s+['"]\.\/run['"]/);
+});

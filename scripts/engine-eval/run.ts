@@ -19,6 +19,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
@@ -5296,7 +5297,11 @@ async function main(): Promise<void> {
   }
 }
 
-if (!process.env.VITEST) {
+const evalEntryScript = process.argv[1] ? resolve(process.argv[1]) : '';
+const isEvalCliEntry = evalEntryScript === fileURLToPath(import.meta.url)
+  || evalEntryScript.endsWith('/run.ts')
+  || evalEntryScript.endsWith('/interleavedAbTrialRunner.entry.ts');
+if (!process.env.VITEST && isEvalCliEntry) {
   void main().catch(error => {
     process.stderr.write(`[eval] Fatal error: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

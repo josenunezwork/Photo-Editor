@@ -19,8 +19,8 @@ import { assertDevPath } from './calibrationData';
 import { CALIBRATION_MODELS, openCalibrationJudge, type CalibrationJudge } from './calibrationJudge';
 import { runDefaultRouteLayerProgramSmoke } from './defaultRouteSmoke';
 import { computeOutsideChangeReport, readImageRgba, type RgbaImage } from './imageIo';
-import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, startAbArm, type ArmName } from './interleavedAbArms';
-import { abIntervals, abTiming, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
+import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, resolveAbPlanner, startAbArm, type ArmName } from './interleavedAbArms';
+import { abIntervals, abTiming, extractProviderRefusal, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { sealAbInputs } from './interleavedAbWorkerEntry';
 import { loadRemovalRouteTasks } from './removalTasks';
 import { developmentPath } from './removalPhysicsBank';
@@ -59,6 +59,8 @@ export function parseAbOptions(args: readonly string[]) {
     live: { type: 'boolean' }, image: { type: 'string', multiple: true }, 'docker-socket': { type: 'string' },
     'sam-python': { type: 'string' }, 'sam-checkpoint': { type: 'string' }, 'sam-code-root': { type: 'string' },
     'budget-micros': { type: 'string' }, 'require-ties': { type: 'boolean' },
+    'stop-on-provider-refusal': { type: 'boolean' },
+    'planner-provider': { type: 'string' }, 'planner-model': { type: 'string' },
   } });
   if (values.rerender) {
     if (!values.out || values.live || values['dry-run'] || values.arm?.length || values.saved?.length) {
@@ -68,7 +70,7 @@ export function parseAbOptions(args: readonly string[]) {
     return {
       values, arms: new Map<string, string>(), names: [] as ArmName[], passes: 0,
       schedule: [] as ReturnType<typeof interleaveAbPasses>, saved: new Map<string, string>(),
-      images: new Map<string, string>(), budget: 0,
+      images: new Map<string, string>(), budget: 0, planner: resolveAbPlanner(),
     };
   }
   const arms = bindings(values.arm, ARM_NAMES, '--arm');
@@ -89,14 +91,15 @@ export function parseAbOptions(args: readonly string[]) {
   const samArgs = [values['sam-python'], values['sam-checkpoint'], values['sam-code-root']];
   if (values.live) {
     if (saved.size || values['verify-workers'] || (!values.only && !values['census-dev']) || images.size !== names.length || samArgs.some(value => !value)
-      || !Number.isSafeInteger(budget) || (values['budget-micros'] !== undefined && budget < AB_IMAGE_HOLD)) {
-      throw new Error('Live requires DEV --only or --census-dev, an image per arm, all three SAM paths, and either no image spending or an explicit cap of at least 500000 micros.');
+      || !Number.isSafeInteger(budget) || (values['budget-micros'] !== undefined && budget !== 0 && budget < AB_IMAGE_HOLD)) {
+      throw new Error('Live requires DEV --only or --census-dev, an image per arm, all three SAM paths, and either 0 image spending or an explicit cap of at least 500000 micros.');
     }
   } else if (saved.size !== schedule.length || values['budget-micros'] !== undefined || samArgs.some(Boolean)
     || (images.size && (!values['verify-workers'] || images.size !== names.length || [...images.values()].includes('build')))) {
     throw new Error('Dry runs require one --saved per pass. Local images are optional with --verify-workers and cannot be built in dry runs.');
   }
-  return { values, arms, names, passes, schedule, saved, images, budget };
+  const planner = resolveAbPlanner(values['planner-provider'], values['planner-model']);
+  return { values, arms, names, passes, schedule, saved, images, budget, planner };
 }
 
 function chooseTasks(all: readonly EvalTaskDefinition[], only: string | undefined) {
@@ -124,12 +127,39 @@ export function assertMatchingTrials(first: ReadonlyMap<string, unknown>, next: 
   }
 }
 
+export function buildAbPassArgs(options: {
+  readonly runPath: string;
+  readonly out: string;
+  readonly stepId: string;
+  readonly taskIds: readonly string[];
+  readonly customTasks: boolean;
+  readonly taskFile: string;
+  readonly budget: number;
+  readonly stopOnProviderRefusal: boolean;
+  readonly removal: string | null;
+  readonly nearMiss: string | null;
+}): string[] {
+  return [
+    '--out', options.runPath, '--split', 'dev', '--set', options.customTasks ? 'hard' : 'all', '--only', options.taskIds.join(','),
+    '--concurrency', '1', '--skip-judge',
+    ...(options.stopOnProviderRefusal ? ['--stop-on-provider-refusal'] : []),
+    '--record-removal-masks', '--record-round-drafts',
+    '--budget-micros', String(options.budget), '--budget-ledger', join(options.out, 'budget-ledger.json'), '--budget-scope', options.stepId,
+    ...(options.budget === 0 ? ['--image-provider', 'none'] : []),
+    '--image-cost-micros', String(AB_IMAGE_HOLD),
+    ...(options.customTasks ? ['--tasks', options.taskFile] : []),
+    ...(options.removal ? ['--removal-dev', options.removal] : []),
+    ...(options.nearMiss ? ['--near-miss-root', options.nearMiss] : []),
+  ];
+}
+
 function byArm(passRuns: ReadonlyMap<string, Map<string, AbRun>>, arms: readonly ArmName[], passes: number) {
   return Object.fromEntries(arms.map(arm => {
     const runs = Array.from({ length: passes }, (_, index) => [...passRuns.get(`${arm}${index + 1}`)!.values()]).flat();
     return [arm, {
       delivered: runs.filter(run => !!run.files.result).length,
       count: runs.length,
+      refusals: runs.filter(run => extractProviderRefusal(run.record) !== null).length,
       firstDraftMs: abTiming(runs.map(run => run.record.firstDraftMs)),
       terminalMs: abTiming(runs.map(run => run.record.finalMs)),
     }];
@@ -376,7 +406,8 @@ function formatHeadlineLine(comparison: AbComparisonSummary): string | null {
 
 export function formatAbReport(report: {
   verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
-  arms: ReturnType<typeof byArm>; rows: readonly AbReportRow[];
+  planner?: string | null;
+  arms: Record<string, { delivered: number; count: number; refusals?: number; firstDraftMs: ReturnType<typeof abTiming>; terminalMs: ReturnType<typeof abTiming> }>; rows: readonly AbReportRow[];
 }) {
   const comparisons = summarizeAbComparisons(report.rows);
   const liveMetric = (metric: ReturnType<typeof abIntervals>, label: string) =>
@@ -419,7 +450,9 @@ export function formatAbReport(report: {
       : '—';
   const lines = [
     `# ${report.verdict}`, '', '## Pre-mortem', '', ...premortem.map(point => `- ${point}`), '',
-    report.offline ? 'Mode: saved DEV receipts. No live judge calls. Arm revisions identify the requested snapshots. Archive revisions are recorded per pair in report.json.' : `Mode: fresh DEV trials. Judge: ${report.judge ?? 'no calls needed'}.`,
+    report.offline
+      ? 'Mode: saved DEV receipts. No live judge calls. Arm revisions identify the requested snapshots. Archive revisions are recorded per pair in report.json.'
+      : `Mode: fresh DEV trials.${report.planner ? ` Planner/critic: ${report.planner}.` : ''} Judge: ${report.judge ?? 'no calls needed'}.`,
     `Pass order: ${report.order.join(' → ')}`, '', ...summaryLines, '',
     '## Arms', '', '| Arm | Revision | Delivered | First draft p50 / p90 (ms) | Terminal p50 / p90 (ms) |',
     '|---|---|---:|---:|---:|',
@@ -438,7 +471,7 @@ export function formatAbReport(report: {
     ...comparisons.map(row => `| ${row.pair} | ${report.offline ? intervalText(row.rubric) : liveMetric(row.rubric, 'Aggregate rubric')} | ${row.rubric.observed}/${row.rubric.total} | ${report.offline ? intervalText(row.pairwise) : liveMetric(row.pairwise, 'Pairwise')} | ${row.pairwise.observed}/${row.pairwise.total} |`),
     '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise | Split | Fit strips | Target box changed px (info) | Native crops | Cause |',
     '|---|---|---:|---|---|---|---:|---|---|---|',
-    ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${formatTargetBox(row.targetBoxChangedPx)} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | |`),
+    ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${formatTargetBox(row.targetBoxChangedPx)} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | ${row.cause} |`),
     '',
   ];
   return { markdown: lines.join('\n'), comparisons };
@@ -446,6 +479,7 @@ export function formatAbReport(report: {
 
 async function writeReport(out: string, report: {
   verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
+  planner?: string | null;
   arms: ReturnType<typeof byArm>; rows: readonly AbReportRow[];
 }) {
   const { markdown, comparisons } = formatAbReport(report);
@@ -547,7 +581,7 @@ export async function rerenderInterleavedAbReport(input: {
 }
 
 export async function runInterleavedAb(args: readonly string[], signal: AbortSignal) {
-  const { values, arms, names, passes, schedule, saved, images, budget } = parseAbOptions(args);
+  const { values, arms, names, passes, schedule, saved, images, budget, planner } = parseAbOptions(args);
   if (values.rerender) {
     const rerendered = await rerenderInterleavedAbReport({
       sourceDir: values.rerender,
@@ -602,7 +636,11 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   const order: string[] = [];
   const expectTies = values['require-ties'] || (live && passes === 1 && names.length === 2 && revisions.A === revisions.B
     && selected.length === 1 && /^R01-/.test(selected[0]!.id));
-  const options = { live, revisions, passes, order: schedule.map(step => step.id), budget, tasks: [...tasks.keys()], judge: CALIBRATION_MODELS['agy-cli'] };
+  const options = {
+    live, revisions, passes, order: schedule.map(step => step.id), budget,
+    plannerProvider: planner.provider, plannerModel: planner.model,
+    tasks: [...tasks.keys()], judge: CALIBRATION_MODELS['agy-cli'],
+  };
   await writeFile(join(out, 'plan.json'), JSON.stringify(options, null, 2) + '\n', { mode: 0o600 });
   const fixturePlan = { ids: [...tasks.keys()], tasks: values.tasks ? taskFile : null, removal, nearMiss };
   const expectedInputs = live || values['verify-workers'] && values.only ? await sealAbInputs(fixturePlan) : undefined;
@@ -616,7 +654,8 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
         signal.throwIfAborted();
         const sam = live ? { python: resolve(values['sam-python']!), checkpoint: resolve(values['sam-checkpoint']!), code: resolve(values['sam-code-root']!) } : undefined;
         const worker = await startAbArm({ root: out, name, revision: revisions[name]!, image: images.get(name),
-          socket: values['docker-socket'] && resolve(values['docker-socket']), live, paid: budget > 0, sam, signal, inputPlan, expectedInputs });
+          socket: values['docker-socket'] && resolve(values['docker-socket']), live, paid: budget > 0,
+          plannerProvider: planner.provider, plannerModel: planner.model, sam, signal, inputPlan, expectedInputs });
         workers.set(name, worker);
         const baseline = workers.get('A')!;
         if (name !== 'A' && ([...workers.entries()].some(([label, active]) => label !== name && active.receipt.port === worker.receipt.port)
@@ -648,15 +687,12 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       if (archived) await developmentPath(archived.replace(/#r[1-9][0-9]*$/, ''));
       const run = archived ? savedBinding(archived) : { path: join(out, `pass-${step.id}`), tag: undefined };
       if (!archived) {
-        await dispatchAbPass(workers.get(step.arm)!, [
-          '--out', run.path, '--split', 'dev', '--set', values.tasks ? 'hard' : 'all', '--only', [...tasks.keys()].join(','),
-          '--concurrency', '1', '--skip-judge', '--stop-on-provider-refusal', '--record-removal-masks', '--record-round-drafts',
-          '--budget-micros', String(budget), '--budget-ledger', join(out, 'budget-ledger.json'), '--budget-scope', step.id,
-          ...(budget === 0 ? ['--image-provider', 'none'] : []),
-          '--image-cost-micros', String(AB_IMAGE_HOLD),
-          ...(values.tasks ? ['--tasks', taskFile] : []), ...(removal ? ['--removal-dev', removal] : []),
-          ...(nearMiss ? ['--near-miss-root', nearMiss] : []),
-        ], signal);
+        await dispatchAbPass(workers.get(step.arm)!, buildAbPassArgs({
+          runPath: run.path, out, stepId: step.id, taskIds: [...tasks.keys()],
+          customTasks: !!values.tasks, taskFile, budget,
+          stopOnProviderRefusal: !!values['stop-on-provider-refusal'],
+          removal, nearMiss,
+        }), signal);
       }
       const trial = await loadAbPass(run.path, tasks, run.tag);
       if (!trial.size) throw new Error(`No matching requests in ${step.id}.`);
@@ -708,8 +744,12 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
     : incomplete ? 'Judge evidence is incomplete'
       : ties === rows.length ? `All ${ties} delivered pairs tied with zero judge calls`
         : live ? `Scored ${rows.length} fresh pairs (${ties} byte-identical)` : `Rendered ${rows.length} saved pairs (${ties} byte-identical)`;
-  await writeReport(out, { verdict, offline: !live, revisions, order, judge: judge ? CALIBRATION_MODELS['agy-cli'] : null,
-    arms: byArm(passRuns, names, passes), rows });
+  await writeReport(out, {
+    verdict, offline: !live, revisions, order,
+    planner: live ? `${planner.provider}/${planner.model}` : null,
+    judge: judge ? CALIBRATION_MODELS['agy-cli'] : null,
+    arms: byArm(passRuns, names, passes), rows,
+  });
   console.log(`[ab] ${verdict}. Report: ${join(out, 'report.md')}`);
   return { complete: !incomplete && !smokeFailed, rows };
 }
