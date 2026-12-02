@@ -1239,30 +1239,34 @@ export async function renderNativeLayerRoi(
     throw error;
   }
   signal?.throwIfAborted();
-  const restricted = constrainMatteWrites(nativeCrop, rendered.raster, writeRoi, nativeLimit, true);
-  let refined = restricted;
-  if (layer.blend) {
-    const data = window.data.slice();
-    for (let y = 0; y < roi.height; y++) {
-      data.set(restricted.data.subarray(y * roi.width * 4, (y + 1) * roi.width * 4),
-        ((local.roi.y + y) * window.width + local.roi.x) * 4);
+  const finalize = (result: CompositedLayerSource): CompositedLayerSource => {
+    const restricted = constrainMatteWrites(nativeCrop, result.raster, writeRoi, nativeLimit, true);
+    let refined = restricted;
+    if (layer.blend) {
+      const data = window.data.slice();
+      for (let y = 0; y < roi.height; y++) {
+        data.set(restricted.data.subarray(y * roi.width * 4, (y + 1) * roi.width * 4),
+          ((local.roi.y + y) * window.width + local.roi.x) * 4);
+      }
+      const scale = Math.max(1,
+        Math.min(atlas.nativeSize.width / working.width, atlas.nativeSize.height / working.height));
+      const blended = applyLayerBlend(window, { ...window, data }, local.roi, result.alpha, layer.blend, nativeLimit, scale);
+      refined = sliceRgbCrop(blended, local.roi);
     }
-    const scale = Math.max(1,
-      Math.min(atlas.nativeSize.width / working.width, atlas.nativeSize.height / working.height));
-    const blended = applyLayerBlend(window, { ...window, data }, local.roi, rendered.alpha, layer.blend, nativeLimit, scale);
-    refined = sliceRgbCrop(blended, local.roi);
-  }
-  const nativeRoi = retainNativeRoi(atlas.nativeSize, roi, nativeCrop.data, refined, nativeLimit);
-  const alpha = limit ? limitWriteAlpha(workingMatte.alpha, limit) : workingMatte.alpha;
-  const patch = previewNativeRoi(sliceRgbCrop(working, workingMatte.roi), nativeRoi, working, alpha);
-  const data = working.data.slice();
-  const rowBytes = patch.width * 4;
-  for (let row = 0; row < patch.height; row++) {
-    data.set(patch.data.subarray(row * rowBytes, (row + 1) * rowBytes),
-      ((patch.roi.y + row) * working.width + patch.roi.x) * 4);
-  }
-  const raster = { ...working, data };
-  return { raster, patch, alpha, nativeRoi, changedPixels: countChangedPixels(working, raster, patch.roi) };
+    const nativeRoi = retainNativeRoi(atlas.nativeSize, roi, nativeCrop.data, refined, nativeLimit);
+    const alpha = limit ? limitWriteAlpha(workingMatte.alpha, limit) : workingMatte.alpha;
+    const patch = previewNativeRoi(sliceRgbCrop(working, workingMatte.roi), nativeRoi, working, alpha);
+    const data = working.data.slice();
+    const rowBytes = patch.width * 4;
+    for (let row = 0; row < patch.height; row++) {
+      data.set(patch.data.subarray(row * rowBytes, (row + 1) * rowBytes),
+        ((patch.roi.y + row) * working.width + patch.roi.x) * 4);
+    }
+    const raster = { ...working, data };
+    return { raster, patch, alpha, nativeRoi, changedPixels: countChangedPixels(working, raster, patch.roi) };
+  };
+  const withGrain = rendered.withMatchedGrain;
+  return withGrain ? { ...finalize(rendered), withMatchedGrain: () => finalize(withGrain()) } : finalize(rendered);
 }
 
 /**

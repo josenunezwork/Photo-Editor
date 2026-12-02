@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Raster } from './layerProgramTypes';
-import { computePhotoPhysicsProfile, photoGradientTolerance } from './photoPhysicsProfile';
+import { computePhotoPhysicsProfile, memoizedPhotoPhysicsProfile, photoGradientTolerance } from './photoPhysicsProfile';
 
 function sampledRaster(
   width: number, height: number, pixel: (x: number, y: number) => readonly [number, number, number],
@@ -20,6 +20,14 @@ function sampledRaster(
 }
 
 describe('computePhotoPhysicsProfile', () => {
+  it('shares the measured profile only across uses of the same raster', () => {
+    const raster = { width: 12, height: 12, data: new Uint8Array(12 * 12 * 4).fill(255) };
+    const profile = memoizedPhotoPhysicsProfile(raster);
+    expect(profile).toEqual(computePhotoPhysicsProfile(raster));
+    expect(memoizedPhotoPhysicsProfile(raster)).toBe(profile);
+    expect(memoizedPhotoPhysicsProfile({ ...raster, data: raster.data.slice() })).not.toBe(profile);
+  });
+
   it('separates flat-patch noise from texture and leaves uniform or transparent inputs unclassified', () => {
     const image = sampledRaster(311, 293, () => [152, 152, 152]);
     expect(computePhotoPhysicsProfile(image)).toEqual({

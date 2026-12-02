@@ -187,3 +187,14 @@ export function computePhotoPhysicsProfile(image: Raster): PhotoPhysicsProfile {
     sceneLightVector: light,
   });
 }
+
+const compositeProfiles = new WeakMap<Raster, PhotoPhysicsProfile>();
+
+/** Candidate compositors share the immutable destination raster and its measured noise floor. */
+export function memoizedPhotoPhysicsProfile(image: Raster): PhotoPhysicsProfile {
+  const measured = compositeProfiles.get(image);
+  if (measured) return measured;
+  const profile = computePhotoPhysicsProfile(image);
+  compositeProfiles.set(image, profile);
+  return profile;
+}

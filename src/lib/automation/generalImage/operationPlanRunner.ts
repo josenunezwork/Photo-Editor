@@ -29,6 +29,7 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
+import { memoizedPhotoPhysicsProfile } from './photoPhysicsProfile';
 import { constrainMatteWrites, limitWriteAlpha } from './matteWriteScope';
 import { renderPhysicalRecolor } from './recolorLayer';
 import { renderStudioShadowPatch } from './studioShadowRaster';
@@ -496,6 +497,7 @@ export function applyRetainedMaskedPatch(
     patch,
     workingSource: step.workingSource ?? null,
     detail: studioShadow || recolor ? 'none' : step.detail,
+    physics: !studioShadow && !recolor && step.detail === 'match-grain' ? memoizedPhotoPhysicsProfile(current) : undefined,
     ...(mapping && !structural ? { patchCoordinates: {
       x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
         mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
