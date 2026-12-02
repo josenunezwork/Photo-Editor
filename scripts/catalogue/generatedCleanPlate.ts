@@ -12,6 +12,7 @@ import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
+import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
 
 const PROMPT = 'Remove the printed red promotional artwork and its shadow inside the white edit mask. Reconstruct the original panel surface and continue visible straight rails and moulding through the gaps. Preserve the product geometry, locks, slots, labels, finish and lighting. Add no lettering or hardware. Return the clean photograph.';
 const CARRIERS = [
@@ -150,17 +151,21 @@ function finish(source: Raster, base: Raster, rail: Raster, permission: Uint8Arr
   const blend = roi && screenedPoissonBlend(cropCleanPlateRaster(tone.raster, roi), maskCrop(surface, source.width, roi));
   const result = roi && blend ? pasteLocked(tone.raster, blend.raster, roi, surface) : tone.raster;
   for (const raster of [rail, ghost.raster, tone.raster, result]) assertCleanPlateScope(source, raster, permission);
-  return { result, ghost, tone, blend };
+  const repairProtection = permission.map((value, i) => value && !surface[i] ? 255 : 0);
+  return { result, ghost, tone, blend, repairProtection };
 }
 
-export function finishCleanPlate(input: {
+export async function finishCleanPlate(input: {
   native: Raster; working: Raster; draft: Raster; matte: ResolvedMatte;
   nativePermission: Uint8Array; workingPermission: Uint8Array; ink: CohortInk;
   nativeProtected?: Uint8Array; workingProtected?: Uint8Array;
+  footprint?: Uint8Array;
 }) {
   const { native, working, draft, matte, ink } = input;
-  const nativePermission = opaqueCleanPlatePermission(native, input.nativePermission);
-  const workingPermission = opaqueCleanPlatePermission(working, input.workingPermission);
+  const nativePermission = opaqueCleanPlatePermission(native, input.nativePermission)
+    .map((value, i) => input.nativeProtected?.[i] ? 0 : value);
+  const workingPermission = opaqueCleanPlatePermission(working, input.workingPermission)
+    .map((value, i) => input.workingProtected?.[i] ? 0 : value);
   assertCleanPlateScope(native, draft, nativePermission);
   const nativeGrid = native === working;
   const workingDraft = nativeGrid ? draft : pasteLocked(working,
@@ -173,11 +178,26 @@ export function finishCleanPlate(input: {
     }) });
   const preview = finish(working, workingDraft, rails.preview, workingPermission, ink, input.workingProtected);
   const final = nativeGrid ? preview : finish(native, draft, rails.result, nativePermission, ink, input.nativeProtected);
-  return { preview: preview.result, native: final.result, stages: {
+  const checkedPreview = await reviewCatalogueDraft({
+    source: working, draft: preview.result, permission: workingPermission, protectedPixels: input.workingProtected,
+    footprint: projectCatalogueFootprint(input.footprint, native, working), repairProtection: preview.repairProtection,
+    ink, rails: rails.measurePreview, recover: true,
+  });
+  const checkedNative = nativeGrid
+    ? checkedPreview
+    : await reviewCatalogueDraft({
+      source: native, draft: final.result, permission: nativePermission, protectedPixels: input.nativeProtected,
+      footprint: input.footprint, repairProtection: final.repairProtection, ink, rails: rails.measureNative, recover: true,
+    });
+  const reviewed = reconcileCatalogueReviews(checkedPreview, checkedNative, preview.result, final.result);
+  const { raster: previewResult, ...previewReview } = reviewed.preview;
+  const { raster: nativeResult, ...nativeReview } = reviewed.native;
+  return { preview: previewResult, native: nativeResult, stages: {
     plate: draft, rail: rails.result, ghost: final.ghost.raster, tone: final.tone.raster,
   }, metrics: {
     gridsFinished: nativeGrid ? 1 : 2, rail: rails.metrics, ghost: final.ghost.stats, tone: final.tone.metrics,
     b13: final.blend ? { boundarySamples: final.blend.boundarySamples, drivenSamples: final.blend.drivenSamples } : null,
+    shopReady: { preview: previewReview, native: nativeReview },
     previewOutsideWrites: 0, nativeOutsideWrites: 0,
   } };
 }

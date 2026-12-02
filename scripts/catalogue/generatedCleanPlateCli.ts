@@ -34,6 +34,7 @@ type OutRow = {
   id: string; outcome: 'rendered' | 'provider-refused' | 'render-refused' | 'needs-clean-source'; inputSha256: string;
   permissionSha256: string; nativeSha256?: string; chargedMicros: number;
   bound: string; durationMs: number;
+  shopReady?: boolean;
 };
 
 const CASE_ID = /^v2-catalogue-mask-\d{4}$/u;
@@ -146,10 +147,10 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
       prepSeconds: (performance.now() - start) / 1000, feasibility, classifierMs };
     return {
       prepared, permission: prepared?.mask ?? atlas.limit, native, prior, boxes, profile, summary,
-      restore(candidate: Raster) {
+      async restore(candidate: Raster) {
         if (!prepared) throw new Error('Held clean plates have no generated candidate.');
         const first = registerCleanPlate(native, prepared, candidate);
-        const result = finishCleanPlate({ native, working, draft: first.draft, matte, ink,
+        const result = await finishCleanPlate({ native, working, draft: first.draft, matte, ink, footprint: support.footprint,
           nativePermission: atlas.limit, workingPermission: atlas.work,
           nativeProtected: support.protectedPixels, workingProtected: atlas.workProtected });
         return { ...result, registration: first.registration };
@@ -246,7 +247,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
         content: [{ type: 'image', mime_type: 'image/png', data: payload.sourcePngBase64 }] }] });
       if (!reply.ok || !reply.mimeType || !reply.imageBase64) throw new Error('Offline Gemini envelope did not reach registration.');
       const started = performance.now();
-      const result = loaded.restore(await decodePilotCandidateImage(Buffer.from(reply.imageBase64, 'base64'), reply.mimeType));
+      const result = await loaded.restore(await decodePilotCandidateImage(Buffer.from(reply.imageBase64, 'base64'), reply.mimeType));
       rows.push({ id: item.row.id, ...loaded.summary, registration: result.registration, metrics: result.metrics,
         returnSeconds: (performance.now() - started) / 1000 });
     }
@@ -286,7 +287,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
         await writeFile(join(folder, 'permission.bin'), permission, { flag: 'wx' });
         const call = admission.kind === 'admitted' ? admission.call : null;
         const reply = call?.reply;
-        let rendered: ReturnType<typeof loaded.restore> | undefined;
+        let rendered: Awaited<ReturnType<typeof loaded.restore>> | undefined;
         let outcome: OutRow['outcome'] = call ? 'provider-refused' : 'needs-clean-source';
         let returned: { sha256: string; dimensions?: readonly [number, number]; renderSeconds?: number } | undefined;
         if (reply?.ok && reply.mimeType && reply.imageBase64) {
@@ -298,7 +299,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
           try {
             const decoded = await decodePilotCandidateImage(bytes, reply.mimeType);
             returned.dimensions = [decoded.width, decoded.height];
-            rendered = loaded.restore(decoded);
+            rendered = await loaded.restore(decoded);
             outcome = 'rendered';
           } catch {
             outcome = 'render-refused';
@@ -316,7 +317,9 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
         }
         await writeCleanPlateCrops(folder, { input: native, local: prior, native: rendered?.native }, boxes, profile);
         const row = { id: item.row.id, outcome, inputSha256: digest(input), permissionSha256: digest(permission),
-          nativeSha256, chargedMicros: call?.micros ?? 0, bound: call?.status ?? 'not-reserved', durationMs: call?.durationMs ?? 0 };
+          nativeSha256, shopReady: rendered && rendered.metrics.shopReady.preview.final.shopReady
+            && rendered.metrics.shopReady.native.final.shopReady,
+          chargedMicros: call?.micros ?? 0, bound: call?.status ?? 'not-reserved', durationMs: call?.durationMs ?? 0 };
         await saveJson(join(folder, 'result.json'), { ...row, ...loaded.summary, returned, providerReason: reply?.errorReason,
           registration: rendered?.registration, metrics: rendered?.metrics });
         rows.push(row);
