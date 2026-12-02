@@ -66,6 +66,13 @@ vi.mock('./tasks', async importOriginal => ({
   loadEvalTaskSelection: async () => stub.fixture,
 }));
 
+// Scoring runs the planner smoke check before the stub worker receives a trial.
+vi.mock('./defaultRouteSmoke', () => ({
+  runDefaultRouteLayerProgramSmoke: async () => ({
+    provider: 'codex-cli', model: 'gpt-6.2-sol', proposalKind: 'layer-program-plan', elapsedMs: 0,
+  }),
+}));
+
 vi.mock('@/lib/automation/generalImage/client', () => ({
   createGeneralImageWorkerClient: () => ({
     status: async () => ({
