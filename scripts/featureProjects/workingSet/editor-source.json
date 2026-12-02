@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8dff246ceda94267309ad2c106e6c0e8d7c93915",
-  "editorRevision": "8dff246ceda94267309ad2c106e6c0e8d7c93915",
+  "qualifiedBase": "e827f03c750bb82ca235bfc89df42dc02eff00fc",
+  "editorRevision": "e827f03c750bb82ca235bfc89df42dc02eff00fc",
   "files": [
     {
       "path": "index.html",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "ca18ccf0a597b1b7cde7c4cbf0bc9d624cec79765cb6498f0a1b7fd0f477796d",
-      "bytes": 174434
+      "sha256": "3da5c89897b6fa9047eb223c984c44933699ff9ca0708231e2f83171804edc19",
+      "bytes": 178866
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -5531,8 +5531,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "c75fd343ecbf2356448946d5e95aeb34910533c1a357b92951ae8d1858f73694",
-      "bytes": 67864
+      "sha256": "8968504db936c029cbaaad2286aeb237b9efafb8b4602fb9b8b07434fa76bf1b",
+      "bytes": 75741
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6411,8 +6411,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/surgicalRepair.ts",
-      "sha256": "89a4153f056f8c75008a0e48aedfee63a912806c6d60e20d4d35869dddd51fcc",
-      "bytes": 10415
+      "sha256": "1f9a00b6b813f3c71dee529ca2f9053689808c2945c4e561717aca9d2d54a115",
+      "bytes": 11306
     },
     {
       "path": "src/lib/automation/generalImage/targetColorResolver.ts",

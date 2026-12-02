@@ -1,16 +1,21 @@
 /** Exercise the checked-out host repair ladder on deterministic post-draft inputs. */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, parse, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inflateSync } from 'node:zlib';
 import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { buildDamageSourceExclusion, rgbDistance } from '@/lib/automation/generalImage/damageDetectors';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
-import type { LayerProgram, NormRect, PartAtlas, Primitive, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, NormRect, PartAtlas, Primitive, Raster, RgbCrop, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { NORM_RECT_GRID, normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
+import { computePhotoPhysicsProfile, encodedLuma } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   CALIBRATED_PRIMITIVE_CALIBRATION as calibration,
   mergeDeltaReviewVerdict,
@@ -20,7 +25,16 @@ import {
   type ReviewModelFinding,
 } from '@/lib/automation/generalImage/reviewContract';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
-import { PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
+import type { GenerativeSourceRequest } from '@/lib/automation/generalImage/sources/types';
+import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG, repairSurgicalDamage } from '@/lib/automation/generalImage/surgicalRepair';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import {
+  createGeminiFullFrameImageService,
+  GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+  type GeminiImageService,
+} from '../generalImageWorker/geminiImageService';
+import { ImageServiceFailure } from '../generalImageWorker/imageServiceFailure';
 
 const findingPrimitives = {
   'chroma-sliver-ghost': 'edit-effect',
@@ -232,7 +246,472 @@ function strokeMask(near: NormRect, { width, height }: Raster): Uint8Array {
   return alpha;
 }
 
-async function replay(item: RepairCase, supplyFindings: boolean, surgical?: 'local' | 'oracle') {
+export const DEFAULT_LIVE_SPEND_CAP_MICROS = 1_000_000;
+export const LIVE_CALL_RESERVATION_MICROS = 120_000;
+export const LIVE_SINGLE_CALL_ABORT_MICROS = 500_000;
+
+export interface LiveSpendLedgerEntry {
+  readonly caseId: string;
+  readonly family: Family;
+  readonly status: 'ok' | 'provider-error' | 'cap-blocked';
+  readonly dispatch: 'sent' | 'notSent' | 'unknown' | 'blocked';
+  readonly costStatus: 'actual' | 'upper-bound' | 'reported' | 'estimated' | 'none';
+  readonly chargedMicros: number;
+  readonly settledAfterMicros: number;
+  readonly elapsedMs: number;
+  readonly usage?: GeneralImageServiceResult['usage'] | null;
+  readonly measurements?: Readonly<Record<string, number>> | null;
+  readonly error?: Readonly<{
+    kind: string;
+    reason?: string;
+    diagnostic?: unknown;
+    upstreamFailure?: unknown;
+  }> | null;
+}
+
+export interface LiveSpendLedger {
+  readonly capMicros: number;
+  readonly reservationMicros: number;
+  readonly singleCallAbortMicros: number;
+  settledMicros: number;
+  aborted: boolean;
+  abortReason: string | null;
+  readonly entries: LiveSpendLedgerEntry[];
+}
+
+export interface SurgicalRejectionDiagnosis {
+  readonly stage: 'budget' | 'provider' | 'witness' | 'hallucination' | 'rank-threshold' | 'post-check';
+  readonly reason: string;
+  readonly rawCandidateInsideMae?: number;
+  readonly checkpointInsideMae?: number;
+  readonly witnessTargetBefore?: number;
+  readonly witnessTargetAfter?: number;
+  readonly witnessTargetRatio?: number;
+  readonly improvedPixels?: number;
+  readonly changedPixels?: number;
+  readonly peakDelta?: number;
+  readonly detail?: unknown;
+}
+
+export interface LiveSurgicalContext {
+  readonly service: GeminiImageService;
+  readonly serviceStatus: Awaited<ReturnType<GeminiImageService['status']>>;
+  readonly ledger: LiveSpendLedger;
+}
+
+class LiveBudgetCapError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LiveBudgetCapError';
+  }
+}
+
+export function createLiveSpendLedger(
+  capMicros = DEFAULT_LIVE_SPEND_CAP_MICROS,
+  reservationMicros = LIVE_CALL_RESERVATION_MICROS,
+  singleCallAbortMicros = LIVE_SINGLE_CALL_ABORT_MICROS,
+): LiveSpendLedger {
+  if (!Number.isSafeInteger(capMicros) || capMicros <= 0) {
+    throw new Error('Live spend cap must be a positive integer number of micro-dollars.');
+  }
+  return {
+    capMicros,
+    reservationMicros,
+    singleCallAbortMicros,
+    settledMicros: 0,
+    aborted: false,
+    abortReason: null,
+    entries: [],
+  };
+}
+
+export async function dispatchLiveGeminiSurgicalCrop(
+  item: Pick<RepairCase, 'row' | 'source'>,
+  request: GenerativeSourceRequest,
+  live: LiveSurgicalContext,
+  signal: AbortSignal,
+): Promise<{ readonly crop: RgbCrop; readonly entry: LiveSpendLedgerEntry }> {
+  const { ledger, service, serviceStatus } = live;
+  const started = performance.now();
+  if (ledger.aborted || ledger.settledMicros + ledger.reservationMicros > ledger.capMicros) {
+    const entry: LiveSpendLedgerEntry = {
+      caseId: item.row.id,
+      family: item.row.family,
+      status: 'cap-blocked',
+      dispatch: 'blocked',
+      costStatus: 'none',
+      chargedMicros: 0,
+      settledAfterMicros: ledger.settledMicros,
+      elapsedMs: 0,
+      error: { kind: 'budget', reason: ledger.abortReason ?? 'spend-cap-reached' },
+    };
+    ledger.entries.push(entry);
+    throw new LiveBudgetCapError('Live spend cap reached before dispatch.');
+  }
+  const { width, height } = item.source;
+  const stageAlpha = new Uint8Array(width * height);
+  for (let ry = 0; ry < request.rgbCrop.height; ry++) {
+    const dstRow = (request.rgbCrop.roi.y + ry) * width;
+    const srcRow = ry * request.rgbCrop.width;
+    stageAlpha.set(request.alpha.subarray(srcRow, srcRow + request.rgbCrop.width), dstRow + request.rgbCrop.roi.x);
+  }
+  const maskRgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < stageAlpha.length; i++) maskRgba.fill(stageAlpha[i]!, i * 4, i * 4 + 4);
+  const sourcePixels = encodeGeneralImagePixels(width, height, item.source.data);
+  const maskPixels = encodeGeneralImagePixels(width, height, maskRgba);
+  if (!sourcePixels || !maskPixels) throw new Error(`${item.row.id}: could not encode live Gemini pixels.`);
+
+  // B04 stores pre-cropped 256x256 ROIs, where regional focus-window minWidth (256) equals the ROI edge.
+  // Omitting cropOnly lets createGeminiFullFrameImageService plan a magnified 1K focus window inside the ROI
+  // while preserving the surgical-repair prompt, carrier registration, Poisson blend, and pixel-lock checks.
+  try {
+    const result = await service.imageEdit({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: `damage-repair-${item.row.id}`,
+      intentEpoch: 0,
+      prompt: request.prompt,
+      source: { id: 'source', name: 'Source', role: 'source', ...sourcePixels },
+      mask: { id: 'mask', name: 'Mask', role: 'mask', ...maskPixels },
+      patchKind: request.patchKind,
+      maskOrigin: 'engine',
+      maxCostMicros: serviceStatus.maxCostMicrosPerCall,
+      imageService: serviceStatus,
+    }, signal);
+    const decoded = decodeGeneralImagePixels(result.pixels);
+    if (!decoded || result.pixels.width !== width || result.pixels.height !== height) {
+      throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel dimensions.');
+    }
+    const chargedMicros = result.chargedMicros;
+    ledger.settledMicros += chargedMicros;
+    if (chargedMicros > ledger.singleCallAbortMicros) {
+      ledger.aborted = true;
+      ledger.abortReason = 'single-call-overage';
+    }
+    const entry: LiveSpendLedgerEntry = {
+      caseId: item.row.id,
+      family: item.row.family,
+      status: 'ok',
+      dispatch: 'sent',
+      costStatus: result.costStatus,
+      chargedMicros,
+      settledAfterMicros: ledger.settledMicros,
+      elapsedMs: Math.round(performance.now() - started),
+      usage: result.usage ?? null,
+      measurements: result.measurements,
+      error: null,
+    };
+    ledger.entries.push(entry);
+    const crop: RgbCrop = {
+      ...request.rgbCrop,
+      data: sliceDestinationRoi({ width, height, data: decoded }, request.rgbCrop.roi),
+    };
+    return { crop, entry };
+  } catch (error) {
+    const elapsedMs = Math.round(performance.now() - started);
+    if (error instanceof ImageServiceFailure) {
+      const chargedMicros = error.dispatch === 'notSent'
+        ? 0
+        : (error.receipt?.chargedMicros ?? ledger.reservationMicros);
+      const costStatus = error.dispatch === 'notSent'
+        ? 'none'
+        : (error.receipt?.costStatus ?? 'estimated');
+      ledger.settledMicros += chargedMicros;
+      if (chargedMicros > ledger.singleCallAbortMicros) {
+        ledger.aborted = true;
+        ledger.abortReason = 'single-call-overage';
+      }
+      ledger.entries.push({
+        caseId: item.row.id,
+        family: item.row.family,
+        status: 'provider-error',
+        dispatch: error.dispatch,
+        costStatus,
+        chargedMicros,
+        settledAfterMicros: ledger.settledMicros,
+        elapsedMs,
+        usage: error.receipt?.usage ?? null,
+        measurements: null,
+        error: {
+          kind: error.kind,
+          ...(error.reason ? { reason: error.reason } : {}),
+          ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}),
+          ...(error.receipt?.upstreamFailure ? { upstreamFailure: error.receipt.upstreamFailure } : {}),
+        },
+      });
+    } else if (!(error instanceof LiveBudgetCapError)) {
+      ledger.settledMicros += ledger.reservationMicros;
+      ledger.entries.push({
+        caseId: item.row.id,
+        family: item.row.family,
+        status: 'provider-error',
+        dispatch: 'unknown',
+        costStatus: 'estimated',
+        chargedMicros: ledger.reservationMicros,
+        settledAfterMicros: ledger.settledMicros,
+        elapsedMs,
+        usage: null,
+        measurements: null,
+        error: { kind: 'unknown' },
+      });
+    }
+    throw error;
+  }
+}
+
+function defectRgbMae(raster: Raster, truth: Raster, defect: Uint8Array): number {
+  let sum = 0;
+  let count = 0;
+  for (let p = 0; p < defect.length; p++) {
+    if (!defect[p]) continue;
+    const o = p * 4;
+    sum += Math.abs(raster.data[o]! - truth.data[o]!)
+      + Math.abs(raster.data[o + 1]! - truth.data[o + 1]!)
+      + Math.abs(raster.data[o + 2]! - truth.data[o + 2]!);
+    count++;
+  }
+  return count ? sum / (count * 3) : 0;
+}
+
+const WITNESS_AXES = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+
+export function diagnoseSurgicalRejection(
+  item: RepairCase,
+  candidateCrop: RgbCrop | null,
+  ledgerEntry: LiveSpendLedgerEntry | null,
+): { readonly diagnosis: SurgicalRejectionDiagnosis; readonly rawCandidateRaster: Raster | null } {
+  if (ledgerEntry?.status === 'cap-blocked') {
+    return {
+      diagnosis: { stage: 'budget', reason: ledgerEntry.error?.reason ?? 'spend-cap-reached', detail: ledgerEntry.error },
+      rawCandidateRaster: null,
+    };
+  }
+  if (ledgerEntry?.status === 'provider-error') {
+    const diagReason = ledgerEntry.error?.diagnostic && typeof ledgerEntry.error.diagnostic === 'object'
+      && 'reason' in ledgerEntry.error.diagnostic && typeof ledgerEntry.error.diagnostic.reason === 'string'
+      ? ledgerEntry.error.diagnostic.reason : undefined;
+    const reason = ledgerEntry.error?.reason ?? diagReason ?? ledgerEntry.error?.kind ?? 'provider-error';
+    return {
+      diagnosis: { stage: 'provider', reason, detail: ledgerEntry.error },
+      rawCandidateRaster: null,
+    };
+  }
+  if (!candidateCrop) {
+    return {
+      diagnosis: { stage: 'provider', reason: 'no-candidate-returned' },
+      rawCandidateRaster: null,
+    };
+  }
+  const sigmaFlat = computePhotoPhysicsProfile(item.source).sigmaFlat ?? 0;
+  const sourceExclusion = buildDamageSourceExclusion(item.source, item.draft, item.overlay, item.authorized, sigmaFlat);
+  const repaired = repairSurgicalDamage({
+    source: item.source,
+    draft: item.draft,
+    authorizedWriteMask: item.authorized,
+    markCore: item.overlay,
+    sourceExclusion,
+    sigmaFlat,
+  });
+  const evidence = repaired.paidRepair;
+  if (!evidence) {
+    return { diagnosis: { stage: 'post-check', reason: 'missing-paid-evidence' }, rawCandidateRaster: null };
+  }
+  const checkpoint = repaired.raster;
+  const { width, height } = checkpoint;
+  const candidate: Raster = { ...checkpoint, data: checkpoint.data.slice() };
+  const { roi } = candidateCrop;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    if (evidence.scope[p] !== 255) continue;
+    const cx = x - roi.x;
+    const cy = y - roi.y;
+    if (cx < 0 || cx >= roi.width || cy < 0 || cy >= roi.height) continue;
+    const i = (cy * roi.width + cx) * 4;
+    if (candidateCrop.data[i + 3] !== 255) {
+      return { diagnosis: { stage: 'witness', reason: 'non-opaque-candidate-alpha' }, rawCandidateRaster: candidate };
+    }
+    candidate.data.set(candidateCrop.data.subarray(i, i + 3), p * 4);
+  }
+  const rawCandidateInsideMae = defectRgbMae(candidate, item.truth, item.defect);
+  const checkpointInsideMae = defectRgbMae(checkpoint, item.truth, item.defect);
+  const proposed = boundedRepairDelta(checkpoint, candidate, evidence.scope);
+  if (!proposed?.peak) {
+    return {
+      diagnosis: { stage: 'witness', reason: 'zero-pixel-change-from-checkpoint', rawCandidateInsideMae, checkpointInsideMae },
+      rawCandidateRaster: candidate,
+    };
+  }
+  const { finding, inspection, markCore, scope } = evidence;
+  const { reference, referenceMask, observedReferenceMask } = inspection;
+  const raster: Raster = { ...checkpoint, data: checkpoint.data.slice() };
+  let changedPixels = 0;
+  let improvedPixels = 0;
+  for (let p = 0; p < scope.length; p++) {
+    if (!proposed.changed[p]) continue;
+    changedPixels++;
+    if (!referenceMask[p]) continue;
+    const i = p * 4;
+    if (rgbDistance(candidate.data, i, reference.data, i) >= rgbDistance(checkpoint.data, i, reference.data, i)) continue;
+    improvedPixels++;
+    raster.data.set(candidate.data.subarray(i, i + 3), i);
+  }
+  for (const hardware of inspection.findings) {
+    if (hardware.kind !== 'erased-or-duplicated-hardware') continue;
+    for (let p = 0; p < scope.length; p++) {
+      if (!scope[p] || !hardware.defectSubMask[p] || !observedReferenceMask[p]) continue;
+      const i = p * 4;
+      raster.data.set(reference.data.subarray(i, i + 3), i);
+    }
+  }
+  const delta = boundedRepairDelta(checkpoint, raster, scope);
+  if (!delta?.peak) {
+    return {
+      diagnosis: {
+        stage: 'witness',
+        reason: 'no-pixel-improved-frozen-witness',
+        rawCandidateInsideMae,
+        checkpointInsideMae,
+        changedPixels,
+        improvedPixels,
+      },
+      rawCandidateRaster: candidate,
+    };
+  }
+  let targetBefore = 0;
+  let targetAfter = 0;
+  let outsideReference = false;
+  let pixelWorsened = false;
+  const gradient = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
+  for (let p = 0; p < finding.defectSubMask.length; p++) {
+    const i = p * 4;
+    if (finding.defectSubMask[p]) {
+      targetBefore += rgbDistance(checkpoint.data, i, reference.data, i);
+      targetAfter += rgbDistance(raster.data, i, reference.data, i);
+    }
+    if (!delta.changed[p]) continue;
+    if (!referenceMask[p]) { outsideReference = true; break; }
+    if (rgbDistance(raster.data, i, reference.data, i) > rgbDistance(checkpoint.data, i, reference.data, i) + 0.5) {
+      pixelWorsened = true;
+      break;
+    }
+    const x = p % width;
+    for (const [dx, dy] of WITNESS_AXES) {
+      if (x + dx < 0 || x + dx >= width) continue;
+      const q = p + dx + dy * width;
+      if (!referenceMask[q]) continue;
+      const j = q * 4;
+      const expected = encodedLuma(reference.data, i) - encodedLuma(reference.data, j);
+      const axis = gradient[dx ? 0 : 1]!;
+      axis.previous += Math.abs(encodedLuma(checkpoint.data, i) - encodedLuma(checkpoint.data, j) - expected);
+      axis.next += Math.abs(encodedLuma(raster.data, i) - encodedLuma(raster.data, j) - expected);
+      axis.edges++;
+    }
+  }
+  const witnessTargetRatio = targetBefore > 0 ? targetAfter / targetBefore : 1;
+  if (outsideReference) {
+    return {
+      diagnosis: { stage: 'witness', reason: 'changed-outside-reference-mask', rawCandidateInsideMae, checkpointInsideMae },
+      rawCandidateRaster: candidate,
+    };
+  }
+  if (pixelWorsened) {
+    return {
+      diagnosis: { stage: 'witness', reason: 'pixel-worsened-vs-witness', rawCandidateInsideMae, checkpointInsideMae },
+      rawCandidateRaster: candidate,
+    };
+  }
+  if (!(targetBefore > 0 && targetAfter <= 0.8 * targetBefore)) {
+    return {
+      diagnosis: {
+        stage: 'witness',
+        reason: 'witness-target-reduction-below-20pct',
+        rawCandidateInsideMae,
+        checkpointInsideMae,
+        witnessTargetBefore: targetBefore,
+        witnessTargetAfter: targetAfter,
+        witnessTargetRatio,
+        changedPixels,
+        improvedPixels,
+      },
+      rawCandidateRaster: candidate,
+    };
+  }
+  if (!gradient.every(axis => axis.next <= axis.previous + 0.5 * axis.edges)) {
+    return {
+      diagnosis: {
+        stage: 'witness',
+        reason: 'witness-luma-gradient-worsened',
+        rawCandidateInsideMae,
+        checkpointInsideMae,
+        witnessTargetBefore: targetBefore,
+        witnessTargetAfter: targetAfter,
+        witnessTargetRatio,
+      },
+      rawCandidateRaster: candidate,
+    };
+  }
+  const hardware = measureGenerativeHallucination(reference, raster, scope, [], markCore);
+  if (hardware.landmarksCorrupted || hardware.hallucinationFlagged) {
+    return {
+      diagnosis: {
+        stage: 'hallucination',
+        reason: hardware.landmarksCorrupted ? 'landmarks-corrupted' : 'hallucination-flagged',
+        rawCandidateInsideMae,
+        checkpointInsideMae,
+        witnessTargetBefore: targetBefore,
+        witnessTargetAfter: targetAfter,
+        witnessTargetRatio,
+        detail: hardware,
+      },
+      rawCandidateRaster: candidate,
+    };
+  }
+  if (delta.peak < 4) {
+    return {
+      diagnosis: {
+        stage: 'rank-threshold',
+        reason: 'peak-delta-below-4',
+        rawCandidateInsideMae,
+        checkpointInsideMae,
+        peakDelta: delta.peak,
+      },
+      rawCandidateRaster: candidate,
+    };
+  }
+  return {
+    diagnosis: {
+      stage: 'post-check',
+      reason: 'post-check-fast-failed',
+      rawCandidateInsideMae,
+      checkpointInsideMae,
+      peakDelta: delta.peak,
+    },
+    rawCandidateRaster: candidate,
+  };
+}
+
+function composeHorizontalStrip(panels: readonly Raster[]): Raster {
+  const height = panels[0]!.height;
+  const width = panels.reduce((sum, panel) => sum + panel.width, 0);
+  const data = new Uint8Array(width * height * 4);
+  let xOffset = 0;
+  for (const panel of panels) {
+    for (let y = 0; y < height; y++) {
+      const srcStart = y * panel.width * 4;
+      const dstStart = (y * width + xOffset) * 4;
+      data.set(panel.data.subarray(srcStart, srcStart + panel.width * 4), dstStart);
+    }
+    xOffset += panel.width;
+  }
+  return { width, height, data };
+}
+
+async function replay(
+  item: RepairCase,
+  supplyFindings: boolean,
+  surgical?: 'local' | 'oracle' | 'live',
+  live?: LiveSurgicalContext,
+  captureRasters = false,
+) {
   const { row, source, draft } = item;
   const before = compareRepair(item, draft);
   if (before.insideRgbMae !== row.insideRgbMae || (row.family !== 'clean-sham' && row.insideRgbMae < 6)) {
@@ -264,6 +743,8 @@ async function replay(item: RepairCase, supplyFindings: boolean, surgical?: 'loc
   let simulatedModelTurns = 0;
   let oracleCalls = 0;
   let oracleRanks = 0;
+  let lastLiveEntry: LiveSpendLedgerEntry | null = null;
+  let lastCandidateCrop: RgbCrop | null = null;
   const unexpectedOracleRequests: string[] = [];
   const parts = new Map([['target', item.authorized], ['protected-neighbour', item.protected]]);
   const atlas = atlasFor(item, parts);
@@ -274,20 +755,37 @@ async function replay(item: RepairCase, supplyFindings: boolean, surgical?: 'loc
       return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
     }
     if ('generative' in repairSource) {
-      if (surgical !== 'oracle') throw new Error('Generative sources are forbidden in damage rehearsal.');
+      if (surgical !== 'oracle' && surgical !== 'live') throw new Error('Generative sources are forbidden in damage rehearsal.');
       if (repairSource.generative.kind !== 'surgical-repair') {
         unexpectedOracleRequests.push('whole-layer source');
         throw new Error('Surgical replay cannot score a whole-layer paid repair.');
       }
       return runSourceWithContext(repairSource, crop, alpha, ring, {
-        runGenerative: async request => {
-          if (!request.cropOnly || request.patchKind !== 'surgical-repair' || request.refs.length || ++oracleCalls > 1) {
+        runGenerative: async generativeRequest => {
+          if (!generativeRequest.cropOnly || generativeRequest.patchKind !== 'surgical-repair' || generativeRequest.refs.length || ++oracleCalls > 1) {
             unexpectedOracleRequests.push('invalid surgical crop');
             throw new Error('Expected one crop-only repair of the detector footprint.');
           }
+          if (surgical === 'live') {
+            if (!live) throw new Error('Live surgical replay requires a configured Gemini provider adapter.');
+            const beforeLen = live.ledger.entries.length;
+            try {
+              const dispatched = await dispatchLiveGeminiSurgicalCrop(item, generativeRequest, live, signal);
+              lastLiveEntry = dispatched.entry;
+              lastCandidateCrop = dispatched.crop;
+              return dispatched.crop;
+            } catch (error) {
+              if (live.ledger.entries.length > beforeLen) {
+                lastLiveEntry = live.ledger.entries[live.ledger.entries.length - 1] ?? null;
+              }
+              throw error;
+            }
+          }
           // Only the mock provider reads the clean target. Ranking always prefers the oracle
           // candidate; pixel validation and crop admission use the production witnesses.
-          return { ...crop, data: sliceDestinationRoi(item.truth, crop.roi) };
+          const truthCrop = { ...crop, data: sliceDestinationRoi(item.truth, crop.roi) };
+          lastCandidateCrop = truthCrop;
+          return truthCrop;
         },
       });
     }
@@ -306,7 +804,7 @@ async function replay(item: RepairCase, supplyFindings: boolean, surgical?: 'loc
     },
     // The review adapter is in-process. The flag only allows the flow to invoke that adapter.
     atlas,
-    pace: 'until-complete', imageServicesAllowed: surgical === 'oracle', sharePreviews: supplyFindings || Boolean(surgical),
+    pace: 'until-complete', imageServicesAllowed: surgical === 'oracle' || surgical === 'live', sharePreviews: supplyFindings || Boolean(surgical),
     ...(surgical ? {
       checkPaidPatchPeople: async () => true,
       rankLayerCandidates: async () => {
@@ -388,15 +886,34 @@ async function replay(item: RepairCase, supplyFindings: boolean, surgical?: 'loc
   const published = await renderNativeLayerProgramPublication(source, steps, signal, item.authorized);
   const keep = compareRepair(item, published.after, collar);
   const keepMatchesPreview = sha256(published.after.data) === sha256(outcome.execution.raster.data);
+  const attemptList = [...attempts.values()];
+  const surgicalAccepted = attemptList.some(attempt =>
+    attempt.rung === PAID_SURGICAL_REPAIR_RUNG && attempt.outcome === 'applied');
+  const rejectedDiagnosis = surgical === 'live' && oracleCalls > 0 && !surgicalAccepted
+    ? diagnoseSurgicalRejection(item, lastCandidateCrop, lastLiveEntry)
+    : null;
   return {
-    id: row.id, family: row.family, ...row.scene, before, after, keep, keepMatchesPreview,
-    reviewReached, fixtureFindings, gatingFindings, localReviewChecks, simulatedModelTurns, localSources,
-    rolledBack, attempts: [...attempts.values()], status: outcome.status, firstMeasuredFindings: [...firstMeasuredFindings],
-    oracleCalls, oracleRanks, outputSha256: sha256(outcome.execution.raster.data),
+    row: {
+      caseId: row.id, id: row.id, family: row.family, ...row.scene, before, after, keep, keepMatchesPreview,
+      reviewReached, fixtureFindings, gatingFindings, localReviewChecks, simulatedModelTurns, localSources,
+      rolledBack, attempts: attemptList, status: outcome.status, firstMeasuredFindings: [...firstMeasuredFindings],
+      oracleCalls, oracleRanks, outputSha256: sha256(outcome.execution.raster.data),
+      ...(surgical === 'live' && oracleCalls > 0 ? {
+        liveDispatch: {
+          accepted: surgicalAccepted,
+          ledgerEntry: lastLiveEntry,
+          rejection: rejectedDiagnosis?.diagnosis ?? null,
+        },
+      } : {}),
+    },
+    ...(captureRasters ? {
+      finalRaster: outcome.execution.raster,
+      rejectedCandidateRaster: rejectedDiagnosis?.rawCandidateRaster ?? null,
+    } : {}),
   };
 }
 
-type Result = Awaited<ReturnType<typeof replay>>;
+type Result = Awaited<ReturnType<typeof replay>>['row'];
 const mean = (values: readonly number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
 function summarize(rows: readonly Result[]) {
@@ -452,50 +969,155 @@ function summarize(rows: readonly Result[]) {
   };
 }
 
-async function main() {
-  const { values } = parseArgs({ options: { bank: { type: 'string' }, out: { type: 'string' }, cases: { type: 'string' },
-    'surgical-oracle': { type: 'boolean' } } });
-  if (!values.bank || !values.out) throw new Error('Supply --bank <directory> and --out <new receipt.json>.');
+async function resolveCropsDir(raw: string): Promise<string> {
+  if (forbidden.test(raw)) throw new Error('Repair replay accepts development paths only.');
+  const parent = await developmentPath(dirname(raw));
+  const target = join(parent, parse(raw).base);
+  await mkdir(target, { recursive: true });
+  return developmentPath(target);
+}
+
+export async function runDamageRepairRehearsal(options: Readonly<{
+  bankDirectory: string;
+  cases?: readonly string[];
+  surgicalMode: 'none' | 'oracle' | 'live';
+  live?: LiveSurgicalContext;
+  cropsDir?: string;
+}>) {
   const started = performance.now();
-  const bankDirectory = await developmentPath(values.bank);
-  if (forbidden.test(values.out)) throw new Error('Repair replay accepts development paths only.');
-  const outputParent = await developmentPath(dirname(values.out));
-  const output = join(outputParent, parse(values.out).base);
+  if (forbidden.test(options.bankDirectory) || (options.cropsDir && forbidden.test(options.cropsDir))) {
+    throw new Error('Repair replay accepts development paths only.');
+  }
+  const bankDirectory = await developmentPath(options.bankDirectory);
+  const resolvedCropsDir = options.cropsDir ? await resolveCropsDir(options.cropsDir) : null;
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const revision = git('rev-parse', 'HEAD');
   const mainRevision = git('rev-parse', 'origin/main');
   const engineChanges = git('diff', '--no-ext-diff', 'origin/main', '--', 'src', 'scripts/generalImageWorker');
   const bank = await readBank(bankDirectory);
-  const surgical = values['surgical-oracle'] === true;
-  const selectedCases = values.cases
-    ? values.cases.split(',').map(id => id.trim()).filter(Boolean).map(id => {
+  const surgical = options.surgicalMode !== 'none';
+  const selectedCases = options.cases?.length
+    ? options.cases.map(id => {
       const match = bank.cases.find(row => row.id === id);
       if (!match) throw new Error(`Unknown damage-bank case ID: ${id}.`);
       return match;
     })
     : surgical ? bank.cases.filter(row => row.scene.split === 'test') : bank.cases;
   if (!selectedCases.length) throw new Error('Supply at least one case ID after --cases.');
+
   const rows: Result[] = [];
   const measuredRows: Result[] = [];
+  const cropFiles: Record<string, { readonly compare: string; readonly final: string; readonly candidate?: string }> = {};
+  const familyCropWritten = new Set<Family>();
+
   for (const row of selectedCases) {
     const item = await readCase(bankDirectory, row, bank.roiSize);
-    measuredRows.push(await replay(item, false, surgical ? 'local' : undefined));
-    rows.push(await replay(item, !surgical, surgical ? 'oracle' : undefined));
+    const localRun = await replay(item, false, surgical ? 'local' : undefined, undefined, Boolean(resolvedCropsDir));
+    const paidRun = await replay(
+      item,
+      !surgical,
+      options.surgicalMode === 'none' ? undefined : options.surgicalMode,
+      options.live,
+      Boolean(resolvedCropsDir),
+    );
+    measuredRows.push(localRun.row);
+    rows.push(paidRun.row);
+
+    if (resolvedCropsDir && paidRun.finalRaster && localRun.finalRaster) {
+      const shouldWrite = paidRun.row.oracleCalls > 0 || !familyCropWritten.has(row.family);
+      if (shouldWrite) {
+        familyCropWritten.add(row.family);
+        const comparePath = join(resolvedCropsDir, `${row.id}-compare-1x1.png`);
+        const finalPath = join(resolvedCropsDir, `${row.id}-real-1x1.png`);
+        const strip = composeHorizontalStrip([item.source, localRun.finalRaster, paidRun.finalRaster, item.truth]);
+        await writeFile(comparePath, encodeRgba8Png(strip));
+        await writeFile(finalPath, encodeRgba8Png(paidRun.finalRaster));
+        let candidatePath: string | undefined;
+        if (paidRun.rejectedCandidateRaster) {
+          candidatePath = join(resolvedCropsDir, `${row.id}-candidate-1x1.png`);
+          await writeFile(candidatePath, encodeRgba8Png(paidRun.rejectedCandidateRaster));
+        }
+        cropFiles[row.id] = { compare: comparePath, final: finalPath, ...(candidatePath ? { candidate: candidatePath } : {}) };
+      }
+    }
   }
+
   const totals = summarize(rows);
   const splits = Object.fromEntries(['fit', 'test'].map(split => [split, summarize(rows.filter(row => row.split === split))]));
   const measuredOnly = summarize(measuredRows);
   const families = Object.fromEntries(Object.keys(findingPrimitives).filter(family => family !== 'clean-sham')
     .map(family => [family, summarize(rows.filter(row => row.family === family))]));
-  const receipt = {
-    bankSha256: bank.bankSha256, revision, mainRevision, engineMatchesMain: engineChanges === '',
+  const ledger = options.live?.ledger ?? null;
+  return {
+    bankSha256: bank.bankSha256,
+    revision,
+    mainRevision,
+    engineMatchesMain: engineChanges === '',
     engineChangesSha256: sha256(Buffer.from(engineChanges)),
-    elapsedSeconds: (performance.now() - started) / 1000, paidCalls: 0, surgicalOracle: surgical,
-    totals, splits, measuredOnly, families, rows, measuredRows,
+    elapsedSeconds: (performance.now() - started) / 1000,
+    paidCalls: ledger ? ledger.entries.filter(entry => entry.dispatch === 'sent' || entry.dispatch === 'unknown').length : 0,
+    settledSpendMicros: ledger?.settledMicros ?? 0,
+    surgicalOracle: options.surgicalMode === 'oracle',
+    surgicalLive: options.surgicalMode === 'live',
+    ...(ledger ? { spendLedger: ledger } : {}),
+    ...(resolvedCropsDir ? { cropsDir: resolvedCropsDir, cropFiles } : {}),
+    totals,
+    splits,
+    measuredOnly,
+    families,
+    rows,
+    measuredRows,
   };
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      bank: { type: 'string' },
+      out: { type: 'string' },
+      cases: { type: 'string' },
+      'surgical-oracle': { type: 'boolean' },
+      'surgical-live': { type: 'boolean' },
+      'max-spend-micros': { type: 'string' },
+      'crops-dir': { type: 'string' },
+    },
+  });
+  if (!values.bank || !values.out) throw new Error('Supply --bank <directory> and --out <new receipt.json>.');
+  if (values['surgical-oracle'] && values['surgical-live']) {
+    throw new Error('Choose either --surgical-oracle or --surgical-live, not both.');
+  }
+  if (forbidden.test(values.out)) throw new Error('Repair replay accepts development paths only.');
+  const outputParent = await developmentPath(dirname(values.out));
+  const output = join(outputParent, parse(values.out).base);
+  const surgicalMode = values['surgical-live'] ? 'live' : values['surgical-oracle'] ? 'oracle' : 'none';
+  const caseIds = values.cases ? values.cases.split(',').map(id => id.trim()).filter(Boolean) : undefined;
+  let live: LiveSurgicalContext | undefined;
+  if (surgicalMode === 'live') {
+    const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
+    if (!apiKey) {
+      throw new Error('Live surgical replay requires GEMINI_API_KEY or GOOGLE_API_KEY via the photo-editor session.');
+    }
+    const capMicros = values['max-spend-micros'] ? Number(values['max-spend-micros']) : DEFAULT_LIVE_SPEND_CAP_MICROS;
+    const ledger = createLiveSpendLedger(capMicros);
+    const service = createGeminiFullFrameImageService({
+      apiKey,
+      maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+    });
+    const serviceStatus = await service.status(new AbortController().signal);
+    live = { service, serviceStatus, ledger };
+  }
+
+  const receipt = await runDamageRepairRehearsal({
+    bankDirectory: values.bank,
+    cases: caseIds,
+    surgicalMode,
+    live,
+    cropsDir: values['crops-dir'],
+  });
   await writeFile(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ ...receipt, families: undefined, rows: undefined, measuredRows: undefined }, null, 2));
-  if (surgical && !values.cases) {
+  if (surgicalMode === 'oracle' && !values.cases) {
+    const { totals, families } = receipt;
     const failures = [
       totals.oracleCalls === 0 && 'No detector-scoped crop reached the mock provider.',
       totals.changedOutsideCollarPx > 0 && 'Repairs wrote outside the six-pixel truth collar.',
@@ -506,14 +1128,17 @@ async function main() {
     ].filter(Boolean);
     if (failures.length) throw new Error(failures.join(' '));
   }
-  const expectedDefective = selectedCases.filter(row => row.family !== 'clean-sham').length;
-  if (!surgical && (totals.reviewedCases !== selectedCases.length
-    || (expectedDefective > 0 && totals.fixtureFindingCases === 0 && totals.improvedCaseCount === 0))) {
+  const { rows, totals } = receipt;
+  const hasDefectiveCase = rows.some(row => row.family !== 'clean-sham');
+  if (surgicalMode === 'none' && (totals.reviewedCases !== rows.length
+    || (hasDefectiveCase && totals.fixtureFindingCases === 0 && totals.improvedCaseCount === 0))) {
     throw new Error('The replay did not exercise the repair ladder.');
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

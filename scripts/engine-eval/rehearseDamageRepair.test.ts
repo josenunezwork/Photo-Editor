@@ -1,0 +1,560 @@
+import * as jpeg from 'jpeg-js';
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import type { LayerProgram, PartAtlas, Raster, RgbCrop, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
+import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { synthesizeVerdict } from '@/lib/automation/generalImage/reviewContract';
+import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
+import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { downsampleWholePhotoRgba, planWholePhotoScale } from '@/lib/automation/generalImage/wholePhotoScale';
+import {
+  createGeminiFullFrameImageService,
+  GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+  selectGeminiFullFramePlan,
+} from '../generalImageWorker/geminiImageService';
+import { cropGeminiFocusWindow, prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
+import {
+  createLiveSpendLedger,
+  DEFAULT_LIVE_SPEND_CAP_MICROS,
+  diagnoseSurgicalRejection,
+  dispatchLiveGeminiSurgicalCrop,
+  LIVE_CALL_RESERVATION_MICROS,
+  LIVE_SINGLE_CALL_ABORT_MICROS,
+  runDamageRepairRehearsal,
+} from './rehearseDamageRepair';
+
+const MODEL = 'gemini-nano-banana-2.1';
+const SECRET_KEY = 'AIzaSyFakeTestSecretNeverLogged999';
+
+function makeRailCase() {
+  const width = 256;
+  const height = 256;
+  const pixels = width * height;
+  const source = new Uint8Array(pixels * 4);
+  const truth = new Uint8Array(pixels * 4);
+  const draft = new Uint8Array(pixels * 4);
+  const overlay = new Uint8Array(pixels);
+  const authorized = new Uint8Array(pixels);
+  const protectedMask = new Uint8Array(pixels);
+  const defect = new Uint8Array(pixels);
+  const collar = new Uint8Array(pixels);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x;
+      const o = p * 4;
+      const baseR = 165 + ((x * 7 + y * 13) % 9) - 4;
+      const baseG = 168 + ((x * 5 + y * 11) % 9) - 4;
+      const baseB = 172 + ((x * 3 + y * 17) % 9) - 4;
+      const inRail = Math.abs(y - 128) <= 3;
+      const rgb: [number, number, number] = inRail ? [28, 30, 34] : [baseR, baseG, baseB];
+      truth.set([rgb[0], rgb[1], rgb[2], 255], o);
+      source.set([rgb[0], rgb[1], rgb[2], 255], o);
+      draft.set([rgb[0], rgb[1], rgb[2], 255], o);
+
+      const inAuth = x >= 60 && x < 197 && y >= 66 && y < 190;
+      if (inAuth) authorized[p] = 255;
+      if (x >= 185 && x < 200 && y >= 142 && y < 150) {
+        protectedMask[p] = 255;
+        authorized[p] = 0;
+      }
+      const inOverlay = inAuth && x >= 112 && x < 144 && y >= 112 && y < 144;
+      if (inOverlay) {
+        overlay[p] = 255;
+        source.set([
+          Math.round(rgb[0] * 0.4 + 220 * 0.6),
+          Math.round(rgb[1] * 0.4 + 36 * 0.6),
+          Math.round(rgb[2] * 0.4 + 24 * 0.6),
+          255,
+        ], o);
+      }
+      if (inAuth && inRail && x >= 85 && x < 165) {
+        draft.set([baseR, baseG, baseB, 255], o);
+        defect[p] = 255;
+        collar[p] = 255;
+      }
+    }
+  }
+
+  return {
+    row: {
+      id: 'test-vendor-01-broken-rail-and-junction',
+      family: 'broken-rail-and-junction' as const,
+      scene: { split: 'test' as const, scale: 'vendor' as const },
+      sha256: '0'.repeat(64),
+      components: ['railBreak'],
+      insideRgbMae: 100,
+      defectPixels: 350,
+    },
+    source: { width, height, data: source } as Raster,
+    truth: { width, height, data: truth } as Raster,
+    draft: { width, height, data: draft } as Raster,
+    overlay,
+    authorized,
+    protected: protectedMask,
+    defect,
+    repairCollar: collar,
+  };
+}
+
+function makeGenerativeRequest(item: ReturnType<typeof makeRailCase>) {
+  const roi = { x: 88, y: 112, width: 74, height: 32 };
+  const cropData = new Uint8Array(roi.width * roi.height * 4);
+  const alpha = new Uint8Array(roi.width * roi.height);
+  for (let ry = 0; ry < roi.height; ry++) {
+    for (let rx = 0; rx < roi.width; rx++) {
+      const sx = roi.x + rx;
+      const sy = roi.y + ry;
+      const srcOffset = (sy * 256 + sx) * 4;
+      cropData.set(item.source.data.subarray(srcOffset, srcOffset + 4), (ry * roi.width + rx) * 4);
+      if (Math.abs(sy - 128) <= 5 && sx >= 98 && sx < 152) {
+        alpha[ry * roi.width + rx] = 255;
+      }
+    }
+  }
+  const rgbCrop: RgbCrop = { width: roi.width, height: roi.height, roi, data: cropData };
+  return {
+    cropOnly: true as const,
+    patchKind: 'surgical-repair' as const,
+    prompt: 'Magnified crop (74x32 px) of a photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the small white repair mask, reconstruct the damaged broken-rail-or-silhouette so crossing rails, panel edges, tone, and fine grain align continuously with the intact surround. Duplicate no adjacent numbers or stamps.',
+    refs: [] as readonly string[],
+    rgbCrop,
+    alpha,
+    ring: new Uint8Array(alpha.length),
+  };
+}
+
+function makeCarrierReply(
+  item: ReturnType<typeof makeRailCase>,
+  request: ReturnType<typeof makeGenerativeRequest>,
+  targetPixels: Uint8Array,
+  usage: Record<string, unknown>,
+) {
+  const maskRgba = new Uint8Array(256 * 256 * 4);
+  for (let ry = 0; ry < request.rgbCrop.height; ry++) {
+    for (let rx = 0; rx < request.rgbCrop.width; rx++) {
+      const a = request.alpha[ry * request.rgbCrop.width + rx]!;
+      const p = (request.rgbCrop.roi.y + ry) * 256 + (request.rgbCrop.roi.x + rx);
+      maskRgba.fill(a, p * 4, p * 4 + 4);
+    }
+  }
+  const plan = selectGeminiFullFramePlan(256, 256, maskRgba, request.prompt, 'auto', 'auto', false, item.source.data, false)!;
+  expect(plan.focus).not.toBeNull();
+  const carrierRgba = prepareGeminiFullFrame(cropGeminiFocusWindow(targetPixels, plan.focus!), plan.mapping);
+  const jpegData = jpeg.encode({ width: plan.canvas.width, height: plan.canvas.height, data: carrierRgba }, 100).data;
+  return {
+    plan,
+    response: () => new Response(JSON.stringify({
+      status: 'completed',
+      model: MODEL,
+      usage,
+      steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: Buffer.from(jpegData).toString('base64') }] }],
+    }), { status: 200 }),
+  };
+}
+
+describe('rehearseDamageRepair live Gemini adapter mode', () => {
+  it('routes surgical dispatch through createGeminiFullFrameImageService and records actual ledger spend', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    // Construct a candidate frame that keeps exterior identical to source and fills the masked rail with truth.
+    const edited = item.source.data.slice();
+    for (let y = 123; y <= 133; y++) {
+      for (let x = 98; x < 152; x++) {
+        const o = (y * 256 + x) * 4;
+        edited.set(item.truth.data.subarray(o, o + 4), o);
+      }
+    }
+    const usage = {
+      total_input_tokens: 2200,
+      total_output_tokens: 1120,
+      total_thought_tokens: 200,
+      total_tokens: 3520,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 2000 }, { modality: 'text', tokens: 200 }],
+      output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+    };
+    const { response } = makeCarrierReply(item, request, edited, usage);
+    let postCount = 0;
+    const sentBodies: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') {
+        return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+      }
+      postCount++;
+      sentBodies.push(String(init.body));
+      return response();
+    });
+
+    const service = createGeminiFullFrameImageService({
+      apiKey: SECRET_KEY,
+      maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+      fetcher,
+    });
+    const signal = new AbortController().signal;
+    const serviceStatus = await service.status(signal);
+    const ledger = createLiveSpendLedger(DEFAULT_LIVE_SPEND_CAP_MICROS);
+
+    const dispatched = await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal);
+    expect(postCount).toBe(1);
+    expect(sentBodies[0]).toContain('Inside the small white repair mask, reconstruct the damaged broken-rail-or-silhouette');
+    expect(dispatched.crop.width).toBe(request.rgbCrop.width);
+    expect(dispatched.crop.height).toBe(request.rgbCrop.height);
+    // 2200 * 1.5 + 1120 * 30 + 200 * 7.5 = 3300 + 33600 + 1500 = 38,400 micros ($0.0384)
+    expect(dispatched.entry.status).toBe('ok');
+    expect(dispatched.entry.costStatus).toBe('actual');
+    expect(dispatched.entry.chargedMicros).toBe(38_400);
+    expect(ledger.settledMicros).toBe(38_400);
+    expect(ledger.aborted).toBe(false);
+    expect(JSON.stringify(ledger)).not.toContain(SECRET_KEY);
+  });
+
+  it('blocks with zero provider calls when the cap is below one call reservation', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    let postCount = 0;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') {
+        return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+      }
+      postCount++;
+      return new Response(JSON.stringify({ status: 'completed' }), { status: 200 });
+    });
+
+    const service = createGeminiFullFrameImageService({
+      apiKey: SECRET_KEY,
+      maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+      fetcher,
+    });
+    const signal = new AbortController().signal;
+    const serviceStatus = await service.status(signal);
+    const ledger = createLiveSpendLedger(LIVE_CALL_RESERVATION_MICROS - 1, LIVE_CALL_RESERVATION_MICROS);
+
+    await expect(
+      dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal),
+    ).rejects.toThrow('Live spend cap reached');
+    expect(postCount).toBe(0);
+    expect(ledger.settledMicros).toBe(0);
+    expect(ledger.entries).toHaveLength(1);
+    expect(ledger.entries[0]).toMatchObject({ status: 'cap-blocked', dispatch: 'blocked', chargedMicros: 0 });
+  });
+
+  it('stops after exactly N calls under a cap sized for N calls with the ledger matching', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    const usage = {
+      total_input_tokens: 2200,
+      total_output_tokens: 1120,
+      total_thought_tokens: 200,
+      total_tokens: 3520,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 2000 }, { modality: 'text', tokens: 200 }],
+      output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+    };
+    const { response } = makeCarrierReply(item, request, item.source.data, usage);
+    let postCount = 0;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') {
+        return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+      }
+      postCount++;
+      return response();
+    });
+
+    const service = createGeminiFullFrameImageService({
+      apiKey: SECRET_KEY,
+      maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+      fetcher,
+    });
+    const signal = new AbortController().signal;
+    const serviceStatus = await service.status(signal);
+    // Each call settles 38,400 micros with a 120,000-micro reservation.
+    // A cap of 200,000 micros admits 3 calls (0+120k, 38.4k+120k, 76.8k+120k <= 200k) and blocks call 4 (115.2k+120k > 200k).
+    const ledger = createLiveSpendLedger(200_000, LIVE_CALL_RESERVATION_MICROS, LIVE_SINGLE_CALL_ABORT_MICROS);
+
+    for (let i = 0; i < 3; i++) {
+      await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal);
+    }
+    expect(postCount).toBe(3);
+    expect(ledger.settledMicros).toBe(3 * 38_400);
+
+    await expect(
+      dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal),
+    ).rejects.toThrow('Live spend cap reached');
+    expect(postCount).toBe(3);
+    expect(ledger.settledMicros).toBe(3 * 38_400);
+    expect(ledger.entries).toHaveLength(4);
+    expect(ledger.entries.slice(0, 3).every(entry => entry.status === 'ok' && entry.chargedMicros === 38_400)).toBe(true);
+    expect(ledger.entries[3]).toMatchObject({ status: 'cap-blocked', dispatch: 'blocked', chargedMicros: 0 });
+    const diagnosed = diagnoseSurgicalRejection(item, null, ledger.entries[3]!);
+    expect(diagnosed.diagnosis).toMatchObject({ stage: 'budget', reason: 'spend-cap-reached' });
+  });
+
+  it('dispatches surgical cropOnly on full-size photos via runLayerProgramFlow while 256x256 ROIs reject cropOnly', async () => {
+    const devPhotoPath = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/stores/eatfishwife.com/fishwife-fish-knife-1.jpg';
+    let working: Raster;
+    if (existsSync(devPhotoPath)) {
+      const raw = jpeg.decode(readFileSync(devPhotoPath), { useTArray: true });
+      const scalePlan = planWholePhotoScale(raw.width, raw.height, { providerTarget: { provider: 'gemini', candidateCount: 1 } })!;
+      working = scalePlan.downscaled
+        ? { width: scalePlan.requestWidth, height: scalePlan.requestHeight, data: downsampleWholePhotoRgba(raw.data, raw.width, raw.height, scalePlan.requestWidth, scalePlan.requestHeight) }
+        : { width: raw.width, height: raw.height, data: new Uint8Array(raw.data) };
+    } else {
+      const width = 1000;
+      const height = 1000;
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const o = (y * width + x) * 4;
+        data.set([150 + ((x * 7 + y * 13) % 25), 155 + ((x * 5 + y * 11) % 25), 160 + ((x * 3 + y * 17) % 25), 255], o);
+      }
+      working = { width, height, data };
+    }
+
+    // Confirm 256x256 B04 ROI returns null under cropOnly=true because minWidth (256) equals the ROI edge.
+    const smallItem = makeRailCase();
+    const smallReq = makeGenerativeRequest(smallItem);
+    const smallMask = new Uint8Array(256 * 256 * 4);
+    for (let ry = 0; ry < smallReq.rgbCrop.height; ry++) for (let rx = 0; rx < smallReq.rgbCrop.width; rx++) {
+      const a = smallReq.alpha[ry * smallReq.rgbCrop.width + rx]!;
+      const p = (smallReq.rgbCrop.roi.y + ry) * 256 + (smallReq.rgbCrop.roi.x + rx);
+      smallMask.fill(a, p * 4, p * 4 + 4);
+    }
+    expect(selectGeminiFullFramePlan(256, 256, smallMask, smallReq.prompt, '1K', 'auto', false, smallItem.source.data, true)).toBeNull();
+
+    // Now plant a small occluded broken rail on the full-size working photo and run the product path.
+    const cx = Math.floor(working.width / 2);
+    const cy = Math.floor(working.height / 2);
+    const sourceData = working.data.slice();
+    const draftData = working.data.slice();
+    const overlay = new Uint8Array(working.width * working.height);
+    const authorized = new Uint8Array(working.width * working.height);
+    for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 90; x < cx + 90; x++) {
+      const o = (y * working.width + x) * 4;
+      sourceData.set([28, 30, 34, 255], o);
+      draftData.set([28, 30, 34, 255], o);
+    }
+    for (let y = cy - 64; y < cy + 64; y++) for (let x = cx - 68; x < cx + 68; x++) authorized[y * working.width + x] = 255;
+    for (let y = cy - 18; y < cy + 18; y++) for (let x = cx - 18; x < cx + 18; x++) {
+      const p = y * working.width + x;
+      overlay[p] = 255;
+      const o = p * 4;
+      sourceData[o] = Math.round(sourceData[o]! * 0.4 + 220 * 0.6);
+      sourceData[o + 1] = Math.round(sourceData[o + 1]! * 0.4 + 36 * 0.6);
+      sourceData[o + 2] = Math.round(sourceData[o + 2]! * 0.4 + 24 * 0.6);
+    }
+    for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 40; x < cx + 40; x++) {
+      const dst = (y * working.width + x) * 4;
+      const bg = ((cy - 10) * working.width + x) * 4;
+      draftData.set(working.data.subarray(bg, bg + 4), dst);
+    }
+
+    const size = { width: working.width, height: working.height };
+    const sourceRaster: Raster = { ...size, data: sourceData };
+    const draftRaster: Raster = { ...size, data: draftData };
+    const signal = new AbortController().signal;
+    let postCount = 0;
+    const seen: { cropOnly: boolean; plan: ReturnType<typeof selectGeminiFullFramePlan> } = { cropOnly: false, plan: null };
+    const service = createGeminiFullFrameImageService({
+      apiKey: SECRET_KEY,
+      maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+      fetcher: async (_url, init) => {
+        if (init?.method !== 'POST') {
+          return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+        }
+        postCount++;
+        return new Response(JSON.stringify({ error: { code: 'invalid_argument', message: 'offline stop' } }), { status: 400 });
+      },
+    });
+    const serviceStatus = await service.status(signal);
+    const atlas: PartAtlas = {
+      workingSize: size,
+      nativeSize: size,
+      getMask: (ref, _grid, roi) => ('part' in ref && ref.part === 'target' ? (roi ? projectWriteScope(authorized, size, size, roi) : authorized) : null),
+      getMarkCore: (_ref, _grid, roi = { x: 0, y: 0, ...size }) => projectWriteScope(overlay, size, size, roi),
+      isReliable: ref => 'part' in ref && ref.part === 'target',
+      listPicks: () => [],
+      listParts: () => ['target'],
+    };
+    const program: LayerProgram = {
+      programId: 'product-path-full-photo',
+      sourceSha256: '0'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'remove-mark', layerId: 'mark', say: 'Remove the printed mark.' }],
+      queries: [],
+      reframe: null,
+      post: [],
+      attempts: [],
+      pre: [{ id: 'mark', kind: 'patch', where: { part: 'target' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }],
+    };
+    const runSource: RunSourceFn = (repairSource, crop, alpha, ring, stage) => {
+      if ('op' in repairSource && repairSource.op === 'remove-mark') return { ...crop, data: sliceDestinationRoi(draftRaster, crop.roi) };
+      if ('generative' in repairSource) {
+        return runSourceWithContext(repairSource, crop, alpha, ring, {
+          runGenerative: async req => {
+            seen.cropOnly = req.cropOnly === true;
+            const stageAlpha = new Uint8Array(size.width * size.height);
+            for (let ry = 0; ry < req.rgbCrop.height; ry++) {
+              stageAlpha.set(req.alpha.subarray(ry * req.rgbCrop.width, (ry + 1) * req.rgbCrop.width), (req.rgbCrop.roi.y + ry) * size.width + req.rgbCrop.roi.x);
+            }
+            const maskRgba = new Uint8Array(stageAlpha.length * 4);
+            for (let i = 0; i < stageAlpha.length; i++) maskRgba.fill(stageAlpha[i]!, i * 4, i * 4 + 4);
+            seen.plan = selectGeminiFullFramePlan(size.width, size.height, maskRgba, req.prompt, '1K', 'auto', false, sourceRaster.data, true);
+            await service.imageEdit({
+              version: GENERAL_IMAGE_PROTOCOL,
+              taskId: 'product-path-full-photo',
+              intentEpoch: 0,
+              prompt: req.prompt,
+              source: { id: 'source', name: 'Source', role: 'source', ...encodeGeneralImagePixels(size.width, size.height, sourceRaster.data)! },
+              mask: { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(size.width, size.height, maskRgba)! },
+              cropOnly: true,
+              quality: 'low',
+              patchKind: req.patchKind,
+              maskOrigin: 'engine',
+              maxCostMicros: 150_000,
+              imageService: serviceStatus,
+            }, signal);
+            return req.rgbCrop;
+          },
+        });
+      }
+      return runSourceWithContext(repairSource, crop, alpha, ring, { fullPhoto: stage?.raster });
+    };
+
+    await runLayerProgramFlow({
+      programId: program.programId,
+      sourceSha256: program.sourceSha256,
+      goal: 'Remove the printed mark.',
+      existingProgram: program,
+      workingSource: sourceRaster,
+      nativeSource: sourceRaster,
+      scene: {
+        working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
+        corners: [], parts: [], logoReference: false, upscale: false, inpaintDonorAvailable: true,
+        markRemoval: true, generativeEditAvailable: true,
+      },
+      atlas,
+      pace: 'until-complete',
+      imageServicesAllowed: true,
+      sharePreviews: true,
+      checkPaidPatchPeople: async () => true,
+      rankLayerCandidates: async () => ({ winner: 'B', ranking: ['B', 'A'], reason: 'probe', defectBox: null }),
+      competitionConfig: { enabledKinds: { removal: false } },
+      writePermissionMask: { alpha: authorized, size },
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal,
+      runSource,
+      groundQuery: () => ({ kind: 'resolved', id: 'q', reliable: true, box: { left: 0, top: 0, right: 1000, bottom: 1000 } }),
+      propose: async () => null,
+      review: async () => synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] }),
+    });
+
+    expect(seen.cropOnly).toBe(true);
+    expect(seen.plan?.focus).not.toBeNull();
+    expect(seen.plan?.imageSize).toBe('1K');
+    expect(postCount).toBe(1);
+  });
+
+  it('aborts subsequent calls when a single call settles above $0.50', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    // 100,000 input + 12,000 output? Wait: max output is 4096, thought up to 32768.
+    // 100,000 * 1.5 (150,000) + 4,000 * 30 (120,000) + 32,000 * 7.5 (240,000) = 510,000 micros (> $0.50).
+    const heavyUsage = {
+      total_input_tokens: 100_000,
+      total_output_tokens: 4_000,
+      total_thought_tokens: 32_000,
+      total_tokens: 136_000,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 90_000 }, { modality: 'text', tokens: 10_000 }],
+      output_tokens_by_modality: [{ modality: 'image', tokens: 4_000 }],
+    };
+    const { response } = makeCarrierReply(item, request, item.source.data, heavyUsage);
+    let postCount = 0;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') {
+        return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+      }
+      postCount++;
+      return response();
+    });
+
+    const service = createGeminiFullFrameImageService({
+      apiKey: SECRET_KEY,
+      maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+      fetcher,
+    });
+    const signal = new AbortController().signal;
+    const serviceStatus = await service.status(signal);
+    const ledger = createLiveSpendLedger(DEFAULT_LIVE_SPEND_CAP_MICROS);
+
+    await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal);
+    expect(postCount).toBe(1);
+    expect(ledger.settledMicros).toBe(510_000);
+    expect(ledger.aborted).toBe(true);
+    expect(ledger.abortReason).toBe('single-call-overage');
+
+    await expect(
+      dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal),
+    ).rejects.toThrow('Live spend cap reached');
+    expect(postCount).toBe(1);
+  });
+
+  it('records sanitized provider errors without exposing credentials and classifies rejection reasons', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') {
+        return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        error: { code: 'invalid_argument', message: `Bad key ${SECRET_KEY} in request` },
+      }), { status: 400 });
+    });
+
+    const service = createGeminiFullFrameImageService({
+      apiKey: SECRET_KEY,
+      maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+      fetcher,
+    });
+    const signal = new AbortController().signal;
+    const serviceStatus = await service.status(signal);
+    const ledger = createLiveSpendLedger(DEFAULT_LIVE_SPEND_CAP_MICROS);
+
+    await expect(
+      dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal),
+    ).rejects.toThrow();
+    expect(ledger.settledMicros).toBe(0);
+    expect(ledger.entries[0]).toMatchObject({ status: 'provider-error', dispatch: 'sent', chargedMicros: 0 });
+    expect(JSON.stringify(ledger)).not.toContain(SECRET_KEY);
+
+    const providerDiag = diagnoseSurgicalRejection(item, null, ledger.entries[0]!);
+    expect(providerDiag.diagnosis.stage).toBe('provider');
+
+    // Witness diagnosis on a candidate that makes no pixel change from the damaged draft.
+    const unchangedCrop: RgbCrop = {
+      ...request.rgbCrop,
+      data: new Uint8Array(request.rgbCrop.width * request.rgbCrop.height * 4),
+    };
+    for (let ry = 0; ry < request.rgbCrop.height; ry++) {
+      for (let rx = 0; rx < request.rgbCrop.width; rx++) {
+        const srcOffset = ((request.rgbCrop.roi.y + ry) * 256 + (request.rgbCrop.roi.x + rx)) * 4;
+        unchangedCrop.data.set(item.draft.data.subarray(srcOffset, srcOffset + 4), (ry * request.rgbCrop.width + rx) * 4);
+      }
+    }
+    const witnessDiag = diagnoseSurgicalRejection(item, unchangedCrop, null);
+    expect(witnessDiag.diagnosis.stage).toBe('witness');
+    expect(witnessDiag.diagnosis.reason).toBe('no-pixel-improved-frozen-witness');
+    expect(witnessDiag.diagnosis.rawCandidateInsideMae).toBeGreaterThan(0);
+    expect(witnessDiag.diagnosis.checkpointInsideMae).toBeGreaterThan(0);
+  });
+
+  it('rejects holdout and heldout development paths before reading or writing', async () => {
+    await expect(
+      runDamageRepairRehearsal({ bankDirectory: '.tmp/holdout-bank', surgicalMode: 'oracle' }),
+    ).rejects.toThrow('development paths only');
+    await expect(
+      runDamageRepairRehearsal({ bankDirectory: '.tmp/dev-bank', cropsDir: '.tmp/heldout-crops', surgicalMode: 'oracle' }),
+    ).rejects.toThrow('development paths only');
+  });
+});
