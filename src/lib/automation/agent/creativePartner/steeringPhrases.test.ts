@@ -3,10 +3,10 @@ import { bisectSteeringIntervalV1, readComparativeSteeringV1 } from './steeringP
 
 describe('comparative steering', () => {
   it('recognizes bare comparisons and a reversal without treating wider requests as feedback', () => {
-    expect(readComparativeSteeringV1('A little warmer, please.')).toEqual({ axis: 'warmth', direction: 1 });
-    expect(readComparativeSteeringV1('cooler')).toEqual({ axis: 'warmth', direction: -1 });
-    expect(readComparativeSteeringV1('softer shadow')).toEqual({ axis: 'shadow-softness', direction: 1 });
-    expect(readComparativeSteeringV1('darker')).toEqual({ axis: 'lightness', direction: -1 });
+    expect(readComparativeSteeringV1('A little warmer, please.')).toEqual({ axis: 'warmth', direction: 1, small: true });
+    expect(readComparativeSteeringV1('cooler')).toEqual({ axis: 'warmth', direction: -1, small: false });
+    expect(readComparativeSteeringV1('softer shadow')).toEqual({ axis: 'shadow-softness', direction: 1, small: false });
+    expect(readComparativeSteeringV1('darker')).toEqual({ axis: 'lightness', direction: -1, small: false });
     expect(readComparativeSteeringV1('less intense')).toEqual({ axis: 'intensity' });
     expect(readComparativeSteeringV1('too far, back off slightly')).toEqual({ axis: 'reverse' });
     expect(readComparativeSteeringV1('darker background')).toBeNull();
