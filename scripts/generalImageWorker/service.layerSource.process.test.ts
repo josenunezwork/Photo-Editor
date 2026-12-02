@@ -671,15 +671,22 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       subject[i] = inside ? 255 : 0;
       floor[i] = !inside && (surrounds || y >= 152) ? 255 : 0;
     }
-    const result = await executeWorkerLayerSource({
+    const { worker } = await startLoopbackWorker({
+      runner: createRealPythonRunner(),
+      propose: async () => { throw new Error('Local grounding requires no model call.'); },
+    });
+    const result = await worker.runLayerSource!({
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'rimmed-subject', kind: 'ground-composite',
       crop: encodeGeneralImagePixels(side, side, rgba)!,
       subjectAlpha8Base64: Buffer.from(subject).toString('base64'),
       floorAlpha8Base64: Buffer.from(floor).toString('base64'),
       harmonize: 0, contact: 0.5,
-    }, createRealPythonRunner(), AbortSignal.timeout(30_000));
+    }, AbortSignal.timeout(30_000));
     expect(result.kind).toBe('pixels');
     if (result.kind !== 'pixels') throw new Error(result.reason);
+    expect(result.measurements.compositeReached).toBe(1);
+    expect(result.measurements.kDarkSharpness).toBeGreaterThanOrEqual(0);
+    console.info('Grounding inspection', { reached: result.measurements.compositeReached, triggered: result.measurements.compositeFindings });
     expect(result.measurements.groundApplied).toBe(1);
     expect(result.measurements.shadowPixels).toBeGreaterThan(0);
     if (surrounds) expect(result.measurements.defringePixels).toBe(0);
