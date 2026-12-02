@@ -1097,7 +1097,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       const start1 = ctrl1.start({
         assignmentId: 'asg-fresh-start',
         assignmentAllowanceMicros: 2_000_000,
-        goal: 'Make it warmer',
+        goal: 'Use the image model to make it warmer',
         assets: [source, maskAsset],
         binding: { documentId: 'doc-a', revision: 1, generation: 1 },
         sourceKey: 'src-a',
@@ -1125,7 +1125,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       await ctrl2.start({
         assignmentId: 'asg-fresh-start',
         assignmentAllowanceMicros: 4_000_000,
-        goal: 'Make it warmer',
+        goal: 'Use the image model to make it warmer',
         assets: [source, maskAsset],
         binding: { documentId: 'doc-a', revision: 1, generation: 1 },
         sourceKey: 'src-a',

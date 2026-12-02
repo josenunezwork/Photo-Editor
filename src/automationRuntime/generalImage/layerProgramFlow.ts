@@ -272,8 +272,7 @@ export interface LayerProgramFlowInput {
   readonly allowSharedGroundingQuestion?: boolean;
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly imageServicesAllowed: boolean;
-  /** A scope-check proposal can ask for a whole-photo grant before any source work. */
-  readonly initialGenerativeAdmission?: 'dispatch' | 'scope-check';
+  readonly initialGenerativeAdmission?: boolean;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'];
@@ -738,7 +737,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
-  const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission !== undefined;
+  const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true;
   const sourcePort = input.runSource ?? defaultRunSource;
   let admittedPaidSource: Parameters<RunSourceFn>[0] | null = null;
   const guardSource = (port: RunSourceFn): RunSourceFn => (source, crop, alpha, ring, stage, renderSignal) => {
@@ -748,7 +747,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           throw new SourceUnavailableError('source:generative', 'This edit needs a freshly checked local region.');
         }
         admittedPaidSource = null;
-      } else if (!imageServicesAllowed || input.initialGenerativeAdmission !== 'dispatch') {
+      } else if (!initialImageServicesAllowed) {
         throw new SourceUnavailableError('source:generative', 'This edit needs a measured on-device draft first.');
       }
     }

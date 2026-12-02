@@ -185,7 +185,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     });
 
     await controller.start({
-      goal: 'Change everything.',
+      goal: 'Use the image model to change everything.',
       assets: [capture!.asset],
       binding: capture!.binding,
       sourceKey: capture!.sourceKey,
@@ -423,7 +423,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
       layerProgramHooks: makeEnginePartHooks(W64, H64, { 'r-3900': alpha3900 }),
     });
     await ctrl1.start({
-      goal: 'Warm the whole scene.',
+      goal: 'Use the image model to warm the whole scene.',
       assets: [cap1!.asset],
       binding: cap1!.binding,
       sourceKey: cap1!.sourceKey,
@@ -468,7 +468,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     });
     const turn2Assets = cap2!.selectionMask ? [cap2!.asset, cap2!.selectionMask] : [cap2!.asset];
     await ctrl2.start({
-      goal: 'Change the look again.',
+      goal: 'Use the image model to change the look again.',
       assets: turn2Assets,
       binding: cap2!.binding,
       sourceKey: cap2!.sourceKey,
@@ -541,7 +541,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
         createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
       });
       await directCtrl.start({
-        goal: 'Edit carried area.',
+        goal: 'Use the image model to edit the carried area.',
         assets: [cap2!.asset, mask3900Asset],
         binding: cap2!.binding,
         sourceKey: cap2!.sourceKey,
@@ -604,7 +604,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
     await ctrl.start({
-      goal: 'Warm my full selection.',
+      goal: 'Use the image model to warm my full selection.',
       assets: [capture!.asset, capture!.selectionMask!],
       binding: capture!.binding,
       sourceKey: capture!.sourceKey,
@@ -705,7 +705,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
     await ctrl2.start({
-      goal: 'Make that wall slightly warmer.',
+      goal: 'Use the image model to warm the wall slightly.',
       assets: [cap2!.asset, cap2!.selectionMask!],
       binding: cap2!.binding,
       sourceKey: cap2!.sourceKey,

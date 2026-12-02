@@ -981,7 +981,7 @@ describe('worker HTTP LayerProgram contract', () => {
       const mask = new Uint8Array(64 * 64 * 4);
       for (let y = 12; y < 52; y += 1) mask.fill(255, (y * 64 + 12) * 4, (y * 64 + 52) * 4);
       await controller.start({
-        goal: 'Replace the mark cleanly.',
+        goal: 'Use the image model to replace the mark cleanly.',
         assets: [{ id: 'source', name: 'Source', role: 'source', ...source },
           { id: 'mask', name: 'Selection', role: 'mask', ...encodeGeneralImagePixels(64, 64, mask)! }],
         binding: { documentId: 'doc', revision: 1, generation: 1 }, areaOrigin: 'person',

@@ -69,7 +69,7 @@ function fixture(taskIdPrefix = 'task-scope') {
 }
 
 describe('structural edit scope for image-model edits', () => {
-  const REVIEWER_LOCAL_REQUESTS = [
+  const IMAGE_MODEL_EDITS = [
     'blur the background',
     'make her dress red',
     'retouch the product bottle',
@@ -85,14 +85,14 @@ describe('structural edit scope for image-model edits', () => {
     'Make this photo look warmer.',
   ];
 
-  it.each(REVIEWER_LOCAL_REQUESTS)('pauses before reservation for unmasked image-model edit: "%s"', async goal => {
+  it.each(IMAGE_MODEL_EDITS)('pauses before reservation for unmasked image-model edit: "%s"', async goal => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose).mockImplementationOnce(async request =>
       generalImageTestTurn(request, generativePlan(`Edit request: ${goal}`)),
     );
 
     await controller.start({
-      goal,
+      goal: `Use the image model to ${goal}`,
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: null,
@@ -133,7 +133,7 @@ describe('structural edit scope for image-model edits', () => {
         kind: 'layer-program-cannot-meet', layerId: null, reason: 'No edit was requested.', deliverBestDraft: false, summary: 'No edit was requested.',
       }));
     try {
-      await controller.start({ goal: 'Fix the stain.', assets: [source], binding, sourceKey: 'original',
+      await controller.start({ goal: 'Use the image model to fix the stain.', assets: [source], binding, sourceKey: 'original',
         sharePreviews: true, maxImageCostMicros: 2_000_000, maxModelCostMicros: 5_000_000 });
       const { taskId, assignmentId, intentRevision } = controller.getSnapshot();
       expect(taskId).toBeTruthy();
@@ -163,7 +163,7 @@ describe('structural edit scope for image-model edits', () => {
     );
 
     await controller.start({
-      goal: 'Do not edit the whole photo. Only fix the glass.',
+      goal: 'Use the image model to fix the glass. Do not edit the whole photo.',
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: null,
@@ -208,7 +208,7 @@ describe('structural edit scope for image-model edits', () => {
     });
 
     await controller.start({
-      goal: 'Make this photo look warmer.',
+      goal: 'Use the image model to warm this photo.',
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: null,
@@ -252,7 +252,7 @@ describe('structural edit scope for image-model edits', () => {
 
     // Starting a new task must clear the flag and pause again before any spend.
     await controller.start({
-      goal: 'Another whole photo edit.',
+      goal: 'Use the image model to edit the whole photo again.',
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: null,
