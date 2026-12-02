@@ -1,3 +1,4 @@
+import type { SurgicalRepairReceipt } from './layerProgramTypes';
 import { encodeLinear } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
 import { dilateDamageMask } from './damageDetectors';
@@ -1258,6 +1259,7 @@ export interface SurgicalLayerResult {
   readonly execution: LayerProgramExecutionResult;
   readonly layerId: string;
   readonly remaining: SurgicalLayerScope | null;
+  readonly receipt: SurgicalRepairReceipt;
 }
 
 function damageBounds(mask: Uint8Array, roi: PixelRect): PixelRect | null {
@@ -1328,13 +1330,18 @@ export async function repairLayerProgramDraft(
   const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion,
     sigmaFlat: computePhotoPhysicsProfile(source).sigmaFlat ?? 0 };
   const repaired = repairSurgicalDamage(input);
-  if (!repaired.triggered || (native && repaired.remaining.length)) return null;
+  if (!repaired.triggered) return null;
+  const receipt = {
+    reached: repaired.reached, triggered: repaired.triggered, adversarialRejected: repaired.adversarialRejected,
+    rollbacks: repaired.rollbacks, remaining: repaired.remaining.length,
+    repairedPixels: repaired.repairedMask.reduce((count, value) => count + Number(Boolean(value)), 0),
+  };
   const finding = repaired.remaining[0];
   const remainingMask = !native && finding
     ? surgicalWriteMask(finding.defectSubMask, allowed, roi.width, roi.height) : null;
   const bounds = remainingMask && damageBounds(remainingMask, roi);
   const remaining = remainingMask && bounds ? { roi, alpha: remainingMask, box: pixelRectToNormRect(bounds, raster.width, raster.height) } : null;
-  if (repaired.raster === crop) return { layerId: layer.id, execution, remaining };
+  if (repaired.raster === crop) return { layerId: layer.id, execution, remaining, receipt };
 
   const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
   const preview = native
@@ -1348,23 +1355,24 @@ export async function repairLayerProgramDraft(
   }
   const next = { ...raster, data };
   const outputDigest = await computeRasterDigest(next);
-  if (outputDigest === execution.outputDigest) return { layerId: layer.id, execution, remaining };
+  if (outputDigest === execution.outputDigest) return { layerId: layer.id, execution, remaining, receipt };
   // Synthetic trace IDs never go on the wire or replace the planned layer.
   const layerId = `$surgical:${layer.id}`;
   return {
     layerId: layer.id,
     remaining,
+    receipt,
     execution: {
       ...execution, raster: next, outputDigest,
       traces: [...execution.traces, {
         layerId, section: patch.section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
         layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
-        changedPixels: repaired.repairedMask.reduce((count, value) => count + Number(Boolean(value)), 0), outsideMatteMaxDelta: 0,
+        changedPixels: receipt.repairedPixels, outsideMatteMaxDelta: 0,
       }],
       retainedPatches: [...execution.retainedPatches, {
         layerId, section: patch.section, roi: previewRoi, sourceSize: { width: raster.width, height: raster.height }, patch: preview, workingSource: null,
         alpha: native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, band: new Uint8Array(patch.alpha.length),
-        nativeRoi, detail: 'none', preserveAlpha: true,
+        nativeRoi, detail: 'none', preserveAlpha: true, repairReceipt: receipt,
       }],
     },
   };

@@ -1,3 +1,4 @@
+import type { BlendSpec } from './blendSpec';
 import type { NativeRoiPatch } from './nativeRoiExecution';
 import type { PaidPatchKind } from './paidPatchPrompt';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
@@ -87,6 +88,16 @@ export type Source =
   | Readonly<{ asset: string; fit: 'native'; opacity: number }>
   | Readonly<{ generative: Readonly<{ prompt: string; refs: readonly string[]; kind?: PaidPatchKind; defectKind?: string }> }>;
 
+/** Host-observed repair evidence. It never authorizes a write or a model call. */
+export interface SurgicalRepairReceipt {
+  readonly reached: number;
+  readonly triggered: number;
+  readonly adversarialRejected: number;
+  readonly rollbacks: number;
+  readonly repairedPixels: number;
+  readonly remaining: number;
+}
+
 /** Single layer in a `LayerProgram`: either a live adjustment node or a matte-clamped pixel patch. */
 export type Layer =
   | Readonly<{
@@ -104,6 +115,8 @@ export type Layer =
       over?: string;
       source: Source;
       detail: DetailTransferMode;
+      blend?: BlendSpec;
+      repairReceipt?: SurgicalRepairReceipt;
     }>;
 
 export type LayerFrameExpansion = Readonly<{ left: number; top: number; right: number; bottom: number }>;

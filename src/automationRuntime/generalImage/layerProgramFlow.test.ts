@@ -15,6 +15,7 @@ import type {
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair';
+import * as programRepair from '@/lib/automation/generalImage/layerProgramRepair';
 import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/generalImage/layerProgramRepair';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { applyLayerPhotoResize, createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
@@ -3383,4 +3384,40 @@ it('escalates only substrate recovery with clean-plate when a removal layer prec
     expect(outcome.execution.raster.data[(32 * 64 + 32) * 4]).toBe(25);
   }
   console.info('LayerProgram mark-replace clean-plate reached=1 triggered=1 adversarialRejected=0');
+});
+
+it('retains a safe draft with an unresolved surgical finding and skips unscoped repair', async () => {
+  const size = { width: 64, height: 64 };
+  const source = makeSolidRaster(size.width, size.height, 160, 160, 160);
+  const mask = makeBoxMask(size.width, size.height, 10, 10, 40, 40);
+  const atlas = makeAtlas(size.width, size.height, { mark: mask }, {});
+  const program: LayerProgram = {
+    programId: 'native-finding', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], reframe: null, attempts: [],
+    intent: [{ id: 'intent', layerId: 'mark', say: 'Remove the printed mark.' }],
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [150, 150, 150] }, detail: 'none' }],
+    post: [],
+  };
+  const inspect = vi.spyOn(programRepair, 'repairLayerProgramDraft').mockImplementationOnce(async (_program, execution) => ({
+    layerId: 'mark', execution, remaining: null,
+    receipt: { reached: 1, triggered: 1, adversarialRejected: 1, rollbacks: 1, repairedPixels: 0, remaining: 1 },
+  }));
+  const propose = vi.fn(async () => null);
+  const arrived = vi.fn();
+  try {
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, goal: 'Remove the printed mark.',
+      atlas, workingSource: source, scene: { ...baseScene, parts: [], generativeEditAvailable: false },
+      sharePreviews: false, imageServicesAllowed: false, runSource, groundQuery: okGroundQuery, propose,
+      review: async () => ({ state: 'clean', doubts: [] }), pace: 'until-complete', steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal, onDraftArrived: arrived,
+      deriveChecks: () => [], competitionConfig: { enabledKinds: { removal: false } },
+    });
+    expect(inspect).toHaveBeenCalledOnce();
+    expect(arrived).toHaveBeenCalledWith(expect.objectContaining({ measuredChecksPassed: true }));
+    expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true,
+      verdict: { state: 'partial', doubts: expect.arrayContaining([expect.objectContaining({ note: COPY.markRemovalRepairRegressed })]) } });
+    expect(propose).not.toHaveBeenCalled();
+  } finally {
+    inspect.mockRestore();
+  }
 });

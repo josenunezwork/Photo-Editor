@@ -1,3 +1,4 @@
+import { parseBlendSpec } from './blendSpec';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { isPaidPatchKind } from './paidPatchPrompt';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -715,13 +716,14 @@ export function parseLayer(
     });
   }
   if (value.kind === 'patch') {
-    const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'source', 'detail'], optional: ['protect', 'over'] });
+    const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'source', 'detail'], optional: ['protect', 'over', 'blend'] });
     if (!v || !safeId(v.id)) return null;
     const where = parseMatteExpr(v.where);
     const protect = v.protect === undefined || v.protect === null ? undefined : parseMatteExpr(v.protect);
     const over = v.over === undefined || v.over === null ? undefined : safeId(v.over) ? v.over : null;
     const source = parseSource(v.source);
-    if (!where || (v.protect !== undefined && v.protect !== null && !protect) || over === null || !source
+    const blend = v.blend === undefined ? undefined : parseBlendSpec(v.blend);
+    if (blend === null || !where || (v.protect !== undefined && v.protect !== null && !protect) || over === null || !source
       || typeof v.detail !== 'string' || !DETAIL_MODES.includes(v.detail as DetailTransferMode)) return null;
     return Object.freeze({
       id: v.id,
@@ -731,6 +733,7 @@ export function parseLayer(
       ...(over ? { over } : {}),
       source,
       detail: v.detail as DetailTransferMode,
+      ...(blend ? { blend: Object.freeze(blend) } : {}),
     });
   }
   return null;

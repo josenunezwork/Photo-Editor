@@ -2118,6 +2118,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (execution !== null) {
         const retained = resumedLocalExecution;
         resumedLocalExecution = undefined;
+        surgery = null;
         if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !execution.aborted && isLive()) {
           surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
             [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
@@ -2319,14 +2320,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         let visualReview: Verdict | null = null;
         let reviewSnapshot: readonly Doubt[] | undefined;
-        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
+        const unresolvedSurgery = surgery?.receipt.remaining ? surgery : null;
+        const surgeryDoubt: Doubt | null = unresolvedSurgery ? {
+          layerId: unresolvedSurgery.layerId, primitive: 'seam', about: 'what', from: 'measured',
+          gating: true, box: unresolvedSurgery.remaining?.box ?? null, note: COPY.markRemovalRepairRegressed,
+        } : null;
+        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([
+          ...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts, ...(surgeryDoubt ? [surgeryDoubt] : []),
+        ]);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive() && !resumedLocal) {
           const measuredVerdict = synthesizeVerdict({ measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true });
           await onDraftArrived?.(Object.freeze({
             program: activeProgram, execution, verdict: withProductReviewConcerns(measuredVerdict, measured.productFacts), steerEpoch,
-            measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
+            measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating && doubt !== surgeryDoubt),
             ...(initialMeasuredDoubts.length === 0 && replayChecks ? { replayChecks } : {}),
           }));
           if ((localAlternatives.length > 0 || deferredAlternative) && isLive()) {
@@ -2403,7 +2411,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (heldHalted) return heldHalted;
 
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
-          && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
+          && !unresolvedSurgery && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
           && sharePreviews && input.rankLayerCandidates && !questions.length && !grounding.doubts.length
           && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.unconfirmedLayerIds.length
           && input.hasImageServiceCapacity?.() !== false && input.hasPaidComparisonCapacity?.() !== false) {
@@ -2600,7 +2608,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (reviewVerdict.reviewIncomplete) verdict = Object.freeze({ ...verdict, reviewIncomplete: true });
         }
 
-        if (verdict.state !== 'partial' && verdict.doubts.some(doubt => doubt.from === 'review' && doubt.gating)) {
+        if (verdict.state !== 'partial' && (unresolvedSurgery || verdict.doubts.some(doubt => doubt.from === 'review' && doubt.gating))) {
           verdict = { ...verdict, state: 'partial' };
         }
         verdict = withProductReviewConcerns(verdict, measured.productFacts);
@@ -2762,13 +2770,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     };
     const surgicalScope = surgery?.layerId === repairDoubt.layerId && repairDoubt.about === 'what'
       ? surgery.remaining : undefined;
+    const unresolvedNativeSurgery = surgery?.layerId === repairDoubt.layerId
+      && surgery.receipt.remaining > 0 && !surgery.remaining;
     const targetedSurgery = surgicalScope && sharePreviews && input.rankLayerCandidates
       && !attemptedSurgicalModels.has(repairDoubt.layerId)
       && (!namedRepair || namedRepair.targetLayerId === repairDoubt.layerId);
     const proposedStep = targetedSurgery
       ? { kind: 'model-prompt' as const, layerId: repairDoubt.layerId, mode: 'repair-layer' as const,
           doubt: { ...repairDoubt, box: surgicalScope.box }, rung: 'model:repair-layer' }
-      : surgicalScope
+      : surgicalScope || unresolvedNativeSurgery
       ? { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.markRemovalRepairRegressed }
       : namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,

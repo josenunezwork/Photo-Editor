@@ -1405,3 +1405,67 @@ it('keeps a paid source-reverted cell unchanged at native size on fresh and cach
   }
   expect(producer).toHaveBeenCalledTimes(1);
 });
+
+it.each([1000, 4000])('keeps the measured blend at %i px with zero writes across a protected edge', async nativeWidth => {
+  const size = { width: 1000, height: 1000 };
+  const nativeSize = { width: nativeWidth, height: nativeWidth };
+  const working = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(170) };
+  const native = { ...nativeSize, data: new Uint8Array(nativeWidth * nativeWidth * 4).fill(170) };
+  for (const raster of [working, native]) {
+    for (let i = 3; i < raster.data.length; i += 4) raster.data[i] = 255;
+  }
+  const mark = rectMask(size.width, size.height, { x: 68, y: 64, width: 48, height: 40 });
+  const hardware = rectMask(size.width, size.height, { x: 68, y: 74, width: 3, height: 18 });
+  const scope = (ref: PartRef, grid: 'working' | 'native-roi', roi?: PixelRect) => {
+    const output = grid === 'working' ? size : nativeSize;
+    const mask = 'part' in ref && ref.part === 'hardware' ? hardware : mark;
+    return projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
+  };
+  const atlas: PartAtlas = {
+    workingSize: size, nativeSize, getMask: scope, getWriteScope: () => (grid, roi) => scope({ part: 'mark' }, grid, roi),
+    isReliable: () => true, listParts: () => ['mark', 'hardware'], listPicks: () => [],
+    getPartMeta: () => ({ id: 'mark', kind: 'mark', label: 'Mark', reliable: true, coverage: 0.00192,
+      nativeMarkGrounded: true, dominantRgb: [220, 20, 20], box: { left: 680, top: 640, right: 1160, bottom: 1040 } }),
+  };
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, protect: { part: 'hardware' },
+    source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+  const program: LayerProgram = { programId: 'test-blend', sourceSha256: 'a'.repeat(64), steerEpoch: 0, reframe: null,
+    queries: [], intent: [{ id: 'i', layerId: 'mark', say: 'Remove the mark.' }], attempts: [], pre: [patch], post: [] };
+  const blend = { ...program, pre: [{ ...patch, blend: { poissonSeam: true } }] } as const;
+  const port: RunSourceFn = (_source, crop) => ({ ...crop, data: crop.data.map((value, i) => i % 4 === 3 ? value : 150) });
+  const input = { atlas, program, workingSource: working, nativeSource: native, goal: 'Remove the mark.',
+    runSource: port, resolveMatte: adaptResolveMatteForRunner(), target: 'preview' as const };
+  const cache = createLayerRenderCache();
+  const control = await executeLayerProgram({ ...input, cache });
+  const preview = await executeLayerProgram({ ...input, program: blend, cache });
+  const warm = await executeLayerProgram({ ...input, program: blend, cache });
+  expect(warm.traces[0]?.fromCache).toBe(true);
+  expect(warm.raster.data).toEqual(preview.raster.data);
+  const boundary = (70 * size.width + 68) * 4;
+  expect(control.raster.data[boundary]).toBe(150);
+  expect(preview.raster.data[boundary]).toBeGreaterThan(150);
+  const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(preview).programSteps!).after;
+  const cold = await executeLayerProgram({ ...input, program: blend, workingSource: native, target: 'native-keep',
+    cache: createLayerRenderCache() });
+  const n = nativeWidth / size.width;
+  let changed = 0, maxDrift = 0, rejected = 0;
+  for (let y = 63 * n; y < 105 * n; y++) {
+    for (let x = 67 * n; x < 117 * n; x++) {
+      const p = (y * native.width + x) * 4;
+      const q = Math.floor(y / n) * size.width + Math.floor(x / n);
+      maxDrift = Math.max(maxDrift, Math.abs(kept.data[p]! - cold.raster.data[p]!));
+      if (kept.data[p] !== native.data[p]) changed++;
+      if (hardware[q] || !mark[q]) {
+        rejected++;
+        expect(kept.data.subarray(p, p + 4)).toEqual(native.data.subarray(p, p + 4));
+      }
+    }
+  }
+  const reduced = n === 1 ? kept.data : downsampleWholePhotoRgba(kept.data, nativeWidth, nativeWidth, size.width, size.height);
+  const previewDrift = Math.abs(reduced[boundary]! - preview.raster.data[boundary]!);
+  expect(changed).toBeGreaterThan(0);
+  expect(rejected).toBeGreaterThan(0);
+  expect(maxDrift).toBeLessThanOrEqual(1);
+  expect(previewDrift).toBeLessThanOrEqual(1);
+  console.info('LayerProgram BlendSpec', { nativeWidth, reached: 1, triggered: changed, adversarialRejected: rejected, maxDrift, previewDrift });
+}, 45_000);

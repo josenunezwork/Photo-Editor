@@ -1,3 +1,4 @@
+import { applyLayerBlend, patchBlendDetail } from '@/lib/automation/generalImage/layerProgramRunner';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
@@ -492,8 +493,14 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
           throw new SourceUnavailableError(proposal.sourceKind, 'The mark has no writable pixels.');
         }
         const native = input.renderNative ? await input.renderNative(proposal, matte, runSource, limit) : null;
-        const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail,
+        const layer = { ...input.layer, source: proposal.source, detail: proposal.detail };
+        let composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, patchBlendDetail(layer),
           undefined, input.structuralExclusion ?? input.matte.alpha);
+        if (layer.blend && !native) {
+          const raster = applyLayerBlend(input.baseRaster, composited.raster, matte.roi,
+            limitWriteAlpha(matte.alpha, composited.alpha), layer.blend, limit);
+          composited = { ...composited, raster };
+        }
         results[index] = { proposal, composited, matte, limit, localRemoval: Boolean(removal),
           targetLab: settings ? swatch?.lab : undefined };
       } catch (error) {

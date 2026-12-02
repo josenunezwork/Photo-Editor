@@ -1,3 +1,5 @@
+import type { BlendSpec } from './blendSpec';
+import { applyLayerBlend } from './layerProgramRunner';
 import { replayNativeRoi, type NativeRoiPatch } from './nativeRoiExecution';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
@@ -48,6 +50,7 @@ export interface GeneralImageMaskedPatchStep {
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
   readonly nativeRoi?: NativeRoiPatch;
+  readonly blend?: BlendSpec;
   readonly nativeWriteLimit?: (roi: PixelRect, raster: RgbaImage) => Uint8Array;
   readonly preserveAlpha?: true;
   readonly preserveCoverage?: true;
@@ -213,6 +216,9 @@ export function applyRetainedMaskedPatch(
   const limit = step.nativeWriteLimit?.(nativeRoi, current);
   const constrain = (result: RgbaImage) =>
     constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha);
+  const scale = Math.max(1, Math.min(current.width / step.sourceSize.width, current.height / step.sourceSize.height));
+  const blend = (result: RgbaImage, roi: PixelRect, alpha: Uint8Array | null, allowed?: Uint8Array): RgbaImage =>
+    step.blend && alpha ? applyLayerBlend(current, result, roi, alpha, step.blend, allowed, scale) : result;
   const studioShadow = step.nativeReplay?.kind === 'studio-shadow';
   const recolor = step.nativeReplay?.kind === 'recolor';
   const structural = step.nativeReplay?.kind === 'seam' || step.nativeReplay?.kind === 'rail';
@@ -228,7 +234,7 @@ export function applyRetainedMaskedPatch(
       }
     }
     const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
-    return renderPhysicalRecolor(current, crop, alpha, replay.settings).raster;
+    return blend(renderPhysicalRecolor(current, crop, alpha, replay.settings).raster, nativeRoi, alpha);
   }
   const resolvedNative = (replay?.kind === 'surface-asset' || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')
     ? replay.resolveNativeMatte?.(current) ?? null
@@ -279,7 +285,7 @@ export function applyRetainedMaskedPatch(
         destination: current, roi, alpha, patch: { ...crop, data: surface.data },
         workingSource: null, detail: 'none', inwardFeatherPx: 0,
       }).raster;
-      return constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha);
+      return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
     }
     const band = resolvedNative!.band;
     let effectiveLimit = stepLimit ? stepLimit.slice() : undefined;
@@ -306,11 +312,11 @@ export function applyRetainedMaskedPatch(
       if (error instanceof SourceUnavailableError) return current;
       throw error;
     }
-    return constrainMatteWrites(current, composited, roi, effectiveLimit, step.preserveAlpha);
+    return blend(constrainMatteWrites(current, composited, roi, effectiveLimit, step.preserveAlpha), roi, alpha, effectiveLimit);
   }
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {
-      ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay, nativeWriteLimit: undefined,
+      ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay, nativeWriteLimit: undefined, blend: undefined,
     }, permission, true, expansion);
     const protection = replay.protection('native-roi', nativeRoi);
     if (protection || replay.coverage.some(value => value & 256)) {
@@ -447,7 +453,7 @@ export function applyRetainedMaskedPatch(
     const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;
     renderEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
   }
-  return constrain(result);
+  return blend(constrain(result), nativeRoi, nativeAlpha, limit);
 }
 
 /** Projects the adjustment once so the native replay and the editable node use the same mask. */
