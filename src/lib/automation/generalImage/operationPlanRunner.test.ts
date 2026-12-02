@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { allDevOperationTestScene, operationTestPhoto } from './operationTestFixtures';
 import { generalImageOperationPlanSchema, generalImageOperationPlanAllowed, GENERAL_IMAGE_MAX_OPERATIONS,
   GENERAL_IMAGE_OPERATIONS, parseGeneralImageOperationPlanReply, type GeneralImageOperation } from './operationRegistry';
-import { applyRetainedMaskedPatch, executeGeneralImageOperationPlan, nativeRetainedAdjustmentMask, renderRetainedOperationRaster } from './operationPlanRunner';
+import { applyNativeRetainedAdjustment, applyRetainedMaskedPatch, executeGeneralImageOperationPlan, nativeRetainedAdjustmentMask, renderRetainedOperationRaster } from './operationPlanRunner';
 import { checkedGeneralImageRemovalPatch, generalImageRemovalWindow, refineGeneralImageRemovalMask, resolveGeneralImageRemovalMask } from './operationRemoval';
 import { measureGeneralImageOperationScene } from './operationSceneFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
@@ -16,6 +16,42 @@ const remove = { kind: 'remove-corner-mark', parameters: { corner: 'bottom-right
 const plan = (...operations: GeneralImageOperation[]) => ({ kind: 'operation-plan' as const, operations });
 
 describe('measured image operations', () => {
+  it('preserves same-grid adjustment bytes and clamps guided growth to both native write scopes', () => {
+    const maskSize = { width: 32, height: 24 };
+    const mask = Uint8Array.from({ length: maskSize.width * maskSize.height }, (_, i) => i % maskSize.width >= 8 ? 255 : 0);
+    const step = { id: 'lift', name: 'Lift', node: { type: 'exposure', params: { exposure: 1 } }, maskSize, mask } as const;
+    const makeRaster = (width: number, height: number, edge: number) => {
+      const data = new Uint8Array(width * height * 4);
+      for (let i = 0; i < width * height; i++) {
+        const v = i % width >= edge ? 48 : 142;
+        data.set([v, v, v, 255], i * 4);
+      }
+      return { width, height, data };
+    };
+    const preview = makeRaster(32, 24, 8);
+    expect(nativeRetainedAdjustmentMask(step, preview)).toBe(mask);
+    expect(renderRetainedOperationRaster(preview, { steps: [], tone: [], programSteps: [{ kind: 'adjust', adjustment: step }] }).data)
+      .toEqual(applyNativeRetainedAdjustment(preview, step, mask).data);
+
+    const source = makeRaster(128, 96, 30);
+    const permission = new Uint8Array(128 * 96).fill(255);
+    const limit = permission.slice();
+    const permissionEdge = 20 * 128 + 30, limitEdge = 21 * 128 + 30;
+    const permissionInterior = 20 * 128 + 38, limitInterior = 21 * 128 + 38;
+    permission[permissionEdge] = permission[permissionInterior] = 0;
+    limit[limitEdge] = limit[limitInterior] = 0;
+    const open = nativeRetainedAdjustmentMask(step, source);
+    const bounded = { ...step, nativeWriteLimit: () => limit };
+    const allowed = nativeRetainedAdjustmentMask(bounded, source, permission);
+    const kept = applyNativeRetainedAdjustment(source, bounded, allowed);
+    for (const i of [permissionEdge, limitEdge, permissionInterior, limitInterior]) {
+      expect(open[i]).toBeGreaterThan(0);
+      expect(allowed[i]).toBe(0);
+      expect(kept.data.subarray(i * 4, i * 4 + 4)).toEqual(source.data.subarray(i * 4, i * 4 + 4));
+    }
+    expect(kept.data[(22 * 128 + 30) * 4]).toBeGreaterThan(48);
+  });
+
   it('smooths the inside of native patch and adjustment mask edges without writing the exterior or protected pixels', () => {
     const size = { width: 201, height: 203 };
     const sourceSize = { width: 50, height: 50 };

@@ -32,7 +32,7 @@ import { encodeGeneralImagePixels } from './pixels';
 import { constrainMatteWrites, limitWriteAlpha } from './matteWriteScope';
 import { renderPhysicalRecolor } from './recolorLayer';
 import { renderStudioShadowPatch } from './studioShadowRaster';
-import { resampleRetainedMask } from './nativeMaskReplay';
+import { canSnapRetainedMask, snapRetainedMaskToNative } from './nativeMaskReplay';
 import { replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
@@ -511,14 +511,34 @@ export function applyRetainedMaskedPatch(
   return blend(constrain(result), nativeRoi, nativeAlpha, limit);
 }
 
+function nativeAdjustmentRoi(adjustment: GeneralImageRetainedMaskedAdjustment, { width, height }: Size): PixelRect {
+  const { roi, maskSize } = adjustment;
+  if (!roi) return { x: 0, y: 0, width, height };
+  const x = Math.floor(roi.x * width / maskSize.width);
+  const y = Math.floor(roi.y * height / maskSize.height);
+  return { x, y, width: roi.width === 0 ? 0 : Math.ceil((roi.x + roi.width) * width / maskSize.width) - x,
+    height: roi.height === 0 ? 0 : Math.ceil((roi.y + roi.height) * height / maskSize.height) - y };
+}
+
 /** Projects the adjustment once so the native replay and the editable node use the same mask. */
 export function nativeRetainedAdjustmentMask(
   adjustment: GeneralImageRetainedMaskedAdjustment, source: RgbaImage, permission?: Uint8Array,
 ): Uint8Array {
   const { width, height } = source;
-  const mask = adjustment.mask
-    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, width, height, 'inward-bilinear')
+  const { mask: retained, maskSize } = adjustment;
+  const mask = retained
+    ? snapRetainedMaskToNative(retained, maskSize.width, maskSize.height, source)
     : new Uint8Array(width * height).fill(255);
+  if (retained && adjustment.roi && canSnapRetainedMask(maskSize.width, maskSize.height, width, height)) {
+    // The editable node uses the same projected ROI as the raster replay.
+    const roi = nativeAdjustmentRoi(adjustment, source);
+    mask.fill(0, 0, roi.y * width);
+    mask.fill(0, (roi.y + roi.height) * width);
+    for (let y = roi.y; y < roi.y + roi.height; y++) {
+      mask.fill(0, y * width, y * width + roi.x);
+      mask.fill(0, y * width + roi.x + roi.width, (y + 1) * width);
+    }
+  }
   const limit = adjustment.nativeWriteLimit?.({ x: 0, y: 0, width, height }, source);
   if (!permission && !limit) return mask;
   return Uint8Array.from(mask, (value, index) => Math.min(value, permission ? permission[index] ?? 0 : 255, limit ? limit[index] ?? 0 : 255));
@@ -527,20 +547,16 @@ export function nativeRetainedAdjustmentMask(
 export function applyNativeRetainedAdjustment(
   current: RgbaImage, step: GeneralImageRetainedMaskedAdjustment, mask: Uint8Array,
 ): RgbaImage {
-  const { width, height } = current;
-  const roi = step.roi;
-  if (!roi) return applyAdjustmentNodeToRaster(current, { x: 0, y: 0, width, height }, mask, step.node, undefined, step.curveSampling);
-  if (roi.width === 0 || roi.height === 0) return current;
-  const x = Math.floor(roi.x * width / step.maskSize.width);
-  const y = Math.floor(roi.y * height / step.maskSize.height);
-  const w = Math.ceil((roi.x + roi.width) * width / step.maskSize.width) - x;
-  const h = Math.ceil((roi.y + roi.height) * height / step.maskSize.height) - y;
+  const roi = nativeAdjustmentRoi(step, current);
+  if (!step.roi) return applyAdjustmentNodeToRaster(current, roi, mask, step.node, undefined, step.curveSampling);
+  const { x, y, width: w, height: h } = roi;
+  if (w === 0 || h === 0) return current;
   const alpha = new Uint8Array(w * h);
   for (let row = 0; row < h; row += 1) {
-    const offset = (y + row) * width + x;
+    const offset = (y + row) * current.width + x;
     alpha.set(mask.subarray(offset, offset + w), row * w);
   }
-  return applyAdjustmentNodeToRaster(current, { x, y, width: w, height: h }, alpha, step.node, undefined, step.curveSampling);
+  return applyAdjustmentNodeToRaster(current, roi, alpha, step.node, undefined, step.curveSampling);
 }
 
 /** Keep replays host-issued raster steps at native size. Its editable tone nodes are applied by the canvas. */
