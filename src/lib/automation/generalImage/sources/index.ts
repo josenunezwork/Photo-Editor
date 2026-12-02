@@ -54,3 +54,11 @@ export {
   type GeneratedVsLocalSelection,
   type TruthFreeDraftSignals,
 } from './generatedDraftSelection';
+export {
+  evaluateRemovalFloorTrigger,
+  measureRemovalFloorSignals,
+  type RemovalFloorSignals,
+  type RemovalFloorTriggerDecision,
+  type RemovalFloorTriggerInput,
+  type RemovalFloorTriggerReason,
+} from './removalFloorTrigger';
