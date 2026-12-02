@@ -13,7 +13,16 @@ import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensio
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import {
+  assessCompositeGroundingDeficit,
+  buildCompositeRegistrationMask,
+  buildCompositeRelightPrompt,
+  fuseCompositeGenerativeGrounding,
+  registerCompositeCandidate,
+  type CompositeGenerativeGroundingDiagnostics,
+} from '@/lib/automation/generalImage/compositeGenerativeGrounding';
 import { renderFeatheredSourceTiles, sliceLayerSourceMask } from '@/lib/automation/generalImage/layerSourceTiling';
+import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { NATIVE_ROI_MAX_CONTEXT_PAD_PX, padPixelRect, WORKER_SOURCE_CONTEXT_PAD_PX } from '@/lib/automation/generalImage/nativeRoiExecution';
 
 interface ProgramWorkerSources {
@@ -26,6 +35,8 @@ interface ProgramWorkerSources {
   readonly taskId: string;
   readonly signal: AbortSignal;
   readonly upscale?: GeneralImageUpscaler;
+  readonly allowCompositeRelight?: boolean | (() => boolean);
+  readonly onCompositeRelightDiagnostics?: (diagnostics: CompositeGenerativeGroundingDiagnostics) => void;
   readonly dispatchGenerativeSource: (
     request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0],
     frame: NonNullable<Parameters<RunSourceFn>[4]>['frame'],
@@ -128,7 +139,10 @@ function workerSourcesForStage(
   signal: AbortSignal,
   markRemovalCalls?: MarkRemovalCalls,
 ): RunSourceFn {
-  const { source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, upscale, dispatchGenerativeSource } = input;
+  const {
+    source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, upscale,
+    allowCompositeRelight, onCompositeRelightDiagnostics, dispatchGenerativeSource,
+  } = input;
   const resolveAssetForSource = (assetId: string) => {
     const match = assets.find(asset => asset.id === assetId || (assetId === 'logo' && asset.role === 'reference'));
     if (!match) return null;
@@ -495,7 +509,93 @@ function workerSourcesForStage(
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
         const res = await worker.runLayerSource!(buildRequest(encodedCrop, subjectAlpha, floorAlpha), signal);
-        return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        const canEscalateComposite = typeof allowCompositeRelight === 'function'
+          ? allowCompositeRelight()
+          : allowCompositeRelight === true;
+        if (!canEscalateComposite) {
+          return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        }
+        const localFull = decodeWorkerCrop(res, ctxWin.win);
+        const sliceCtxToRoi = (fullData: Uint8Array) => {
+          if (ctxWin.offX === 0 && ctxWin.offY === 0 && ctxWin.win.width === roi.width && ctxWin.win.height === roi.height) {
+            return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: fullData });
+          }
+          const sliced = new Uint8Array(roi.width * roi.height * 4);
+          const roiRowBytes = roi.width * 4;
+          for (let ry = 0; ry < roi.height; ry += 1) {
+            const srcOff = ((ctxWin.offY + ry) * ctxWin.win.width + ctxWin.offX) * 4;
+            sliced.set(fullData.subarray(srcOff, srcOff + roiRowBytes), ry * roiRowBytes);
+          }
+          return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: sliced });
+        };
+        const permittedInCtx = ctxWin.embedMask(req.alpha);
+        const lockSubjectInteriorBytes = protectedSubject !== undefined && targetPeople.length === 0;
+        const authorizedAlpha = new Uint8Array(subjectAlpha.length);
+        for (let i = 0; i < authorizedAlpha.length; i++) {
+          if (!permittedInCtx[i]) continue;
+          if (floorAlpha[i]! > 0 || (!lockSubjectInteriorBytes && subjectAlpha[i]! > 0)) {
+            authorizedAlpha[i] = 255;
+          }
+        }
+        const ctxRaster = paddedRaster(ctxWin);
+        const deficit = assessCompositeGroundingDeficit({
+          source: ctxRaster,
+          localCandidate: localFull,
+          subjectAlpha,
+          floorAlpha,
+          authorizedMask: authorizedAlpha,
+        });
+        if (!deficit.shouldEscalate) {
+          return sliceCtxToRoi(localFull.data);
+        }
+        // Lock the eroded subject interior as unmasked (0) registration anchors so smooth-floor or
+        // studio-white composites retain textured anchors and stay within crop-only editable bounds.
+        const sendMask = buildCompositeRegistrationMask(authorizedAlpha, subjectAlpha, ctxWin.win.width, ctxWin.win.height);
+        if (!sendMask.some(Boolean)) {
+          return sliceCtxToRoi(localFull.data);
+        }
+        const relightRing = computeRing(sendMask, ctxWin.win.width, ctxWin.win.height, 12);
+        let generatedCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop | null = null;
+        try {
+          generatedCrop = await dispatchGenerativeSource({
+            cropOnly: true,
+            prompt: buildCompositeRelightPrompt(ctxWin.win.width, ctxWin.win.height),
+            refs: [],
+            rgbCrop: Object.freeze({ width: ctxWin.win.width, height: ctxWin.win.height, roi: ctxWin.win, data: ctxWin.rgba }),
+            alpha: sendMask,
+            ring: relightRing,
+          }, stage?.frame ?? null);
+        } catch (error) {
+          if (error instanceof SourceUnavailableError) {
+            return sliceCtxToRoi(localFull.data);
+          }
+          throw error;
+        }
+        signal.throwIfAborted();
+        if (!generatedCrop || generatedCrop.width !== ctxWin.win.width || generatedCrop.height !== ctxWin.win.height) {
+          return sliceCtxToRoi(localFull.data);
+        }
+        const registered = registerCompositeCandidate({
+          source: ctxRaster,
+          candidate: generatedCrop,
+          subjectAlpha,
+          floorAlpha,
+          authorizedMask: authorizedAlpha,
+        });
+        if (!registered.ok) {
+          return sliceCtxToRoi(localFull.data);
+        }
+        const fused = fuseCompositeGenerativeGrounding({
+          source: ctxRaster,
+          generated: registered.raster,
+          localCandidate: localFull,
+          subjectAlpha,
+          floorAlpha,
+          authorizedMask: authorizedAlpha,
+          options: { lockSubjectInteriorBytes },
+        });
+        onCompositeRelightDiagnostics?.({ ...fused.diagnostics, registrationAnchorCount: registered.anchorCount });
+        return sliceCtxToRoi(fused.raster.data);
       }
     : undefined;
   const upscaler = resolveProgramUpscaler(upscale);
