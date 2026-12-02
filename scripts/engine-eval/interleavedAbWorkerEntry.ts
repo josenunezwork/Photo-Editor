@@ -112,8 +112,8 @@ async function start() {
     process.send?.({ ready: true });
     const pair = await new Promise<string>(accept => process.once('message', value => accept(String(value))));
     process.disconnect?.();
-    process.argv = [process.argv[0]!, 'scripts/engine-eval/run.ts', ...args, '--attach', pair];
-    await import('./run');
+    process.argv = [process.argv[0]!, 'scripts/engine-eval/interleavedAbTrialRunner.entry.ts', ...args, '--attach', pair];
+    await import('./interleavedAbTrialRunner.entry');
     return;
   }
   if (mode !== 'worker') throw new Error('Expected an arm worker or trial.');

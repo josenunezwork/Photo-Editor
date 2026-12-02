@@ -11,6 +11,7 @@ import { abTiming, scoreAbPair, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
 import { preparePairwise } from './pairwiseJudge';
 import { assertMatchingTrials, interleaveAbPasses, liveComparisonLine, parseAbOptions } from './runInterleavedAb';
+import { parseCliArgs } from './run';
 import type { EvalTaskDefinition, EvalTaskRunRecord, JudgeResult } from './types';
 
 const scratch: string[] = [];
@@ -155,4 +156,14 @@ test('creates an arm scratch directory even when the checked-out revision alread
   const scratchDir = await prepareArmScratch(checkout);
   expect(scratchDir).toBe(join(checkout, '.tmp', 'ab-scratch'));
   expect(await readdir(scratchDir)).toEqual([]);
+});
+
+test('allows --attach with --image-provider none only at zero budget and still rejects paid image flags', () => {
+  const pair = `http://127.0.0.1:48732#${'a'.repeat(64)}`;
+  const base = ['--out', '.tmp/ab-attach-test', '--split', 'dev', '--attach', pair, '--image-cost-micros', '500000'];
+  expect(parseCliArgs([...base, '--budget-micros', '0', '--image-provider', 'none'])).toMatchObject({
+    attachUri: pair, budgetMicros: 0, imageProvider: 'none',
+  });
+  expect(() => parseCliArgs([...base, '--budget-micros', '500000', '--image-provider', 'none'])).toThrow('--image-provider requires a managed engine');
+  expect(() => parseCliArgs([...base, '--budget-micros', '500000', '--image-provider', 'openai'])).toThrow('--image-provider requires a managed engine');
 });

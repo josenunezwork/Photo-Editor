@@ -17,6 +17,8 @@ import type { probeArmPrograms, sealAbInputs } from './interleavedAbWorkerEntry'
 const exec = promisify(execFile);
 const ENTRY = 'scripts/engine-eval/interleavedAbWorkerHarness.entry.ts';
 const PROBE = 'scripts/engine-eval/interleavedAbWorkerEntry.ts';
+const TRIAL_RUNNER_SRC = 'scripts/engine-eval/run.ts';
+const TRIAL_RUNNER_ENTRY = 'scripts/engine-eval/interleavedAbTrialRunner.entry.ts';
 const WORKER = 'scripts/generalImageWorker/';
 const RUNTIME = 'runtime/general-image-worker';
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -72,6 +74,7 @@ async function snapshot(root: string, name: ArmName, revision: string, signal: A
   if (!engineLock.equals(evalLock)) throw new Error(`Arm ${name} needs dependencies from a different lockfile.`);
   await copyTree(dependencies, join(checkout, 'node_modules'), signal);
   await copyFile(PROBE, join(checkout, ENTRY));
+  await copyFile(TRIAL_RUNNER_SRC, join(checkout, TRIAL_RUNNER_ENTRY));
   const scratch = await prepareArmScratch(checkout);
   return { checkout, scratch };
 }
