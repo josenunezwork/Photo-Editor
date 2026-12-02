@@ -36,6 +36,7 @@
     "verify": "npm run typecheck && npm run typecheck:scripts && npm run lint && npm run lint:imports && npm run docs:check && npm run ui:contract:check && npm run agent:parity:check && npm run automation:check && npm run automation:artifacts:check && npm run hosted:check && npm run build && npm run comments:check",
     "verify:quick": "npm run typecheck && npm run typecheck:scripts && npm run lint:cached && npm run test:fast",
     "gate": "node scripts/gate.mjs",
+    "gate:runtime": "vite-node --script scripts/engine-eval/runtimeGate.ts",
     "pins": "node scripts/refresh-pins.mjs",
     "gate:full": "node scripts/gate.mjs --full",
     "verify:full": "npm run verify && npm run test:coverage && npm run privacy:inspect:dist && vite-node scripts/check-bundle-budget.ts",

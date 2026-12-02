@@ -1,0 +1,208 @@
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { describe, expect, it } from 'vitest';
+import {
+  assertDevelopmentPath,
+  DAMAGE_SUBSET_IDS,
+  evaluateDamageRepairReceipt,
+  evaluateInsertionReceipts,
+  findBlockedVerdictInJson,
+  INSERTION_SUBSET_IDS,
+  PERSPECTIVE_SUBSET_IDS,
+  runRuntimeGate,
+  type DamageRepairReceipt,
+  type InsertionReceipt,
+} from './runtimeGateChecks';
+
+function validInsertionStandard(): InsertionReceipt {
+  return {
+    routeCalls: { assetSource: 4, workerGroundApplied: 2, studioShadow: 2, maskedTone: 4 },
+    perspectiveCalls: {},
+    table: [
+      { split: 'fit', family: 'cutout-composite-blend', route: 'ground-composite', rendered: 1, cases: 1, changed: 1, inputMae: 14, previewMae: 13.8, nativeMae: 13.8, maxOutside: 0, previewNativeDigestMatches: 1 },
+      { split: 'test', family: 'cutout-composite-blend', route: 'ground-composite', rendered: 1, cases: 1, changed: 1, inputMae: 8.5, previewMae: 7.0, nativeMae: 7.0, maxOutside: 0, previewNativeDigestMatches: 1 },
+      { split: 'fit', family: 'layer-paste-harmonize', route: 'masked-tone', rendered: 1, cases: 1, changed: 1, inputMae: 55, previewMae: 19.3, nativeMae: 19.3, maxOutside: 0, previewNativeDigestMatches: 1 },
+      { split: 'test', family: 'mark-replace', route: 'assetSource', rendered: 1, cases: 1, changed: 1, inputMae: 71, previewMae: 37.3, nativeMae: 37.3, maxOutside: 0, previewNativeDigestMatches: 1 },
+    ],
+    rows: INSERTION_SUBSET_IDS.map(id => ({
+      id,
+      family: 'mark-replace',
+      route: 'assetSource',
+      status: 'rendered',
+      preview: { outsideAuthorizedMaxDelta: 0, protectedMaxDelta: 0, alphaMaxDelta: 0 },
+      native: { outsideAuthorizedMaxDelta: 0, protectedMaxDelta: 0, alphaMaxDelta: 0 },
+    })),
+  };
+}
+
+function validInsertionPerspective(): InsertionReceipt {
+  return {
+    routeCalls: {},
+    perspectiveCalls: { preview: 2, coldNative: 2, surfacePreview: 2, surfaceColdNative: 2, retainedNative: 2 },
+    table: [
+      { split: 'fit', family: 'perspective-insertion', route: 'perspective-insertion', rendered: 1, cases: 1, changed: 1, inputMae: 27.5, previewMae: 6.4, nativeMae: 2.3, coldNativeMae: 2.3, maxPlacementCornerPx: 0.05, maxOutside: 0 },
+      { split: 'test', family: 'perspective-insertion', route: 'perspective-insertion', rendered: 1, cases: 1, changed: 1, inputMae: 42.3, previewMae: 3.5, nativeMae: 2.4, coldNativeMae: 2.4, maxPlacementCornerPx: 0.08, maxOutside: 0 },
+    ],
+    rows: PERSPECTIVE_SUBSET_IDS.map(id => ({
+      id,
+      family: 'perspective-insertion',
+      route: 'perspective-insertion',
+      status: 'rendered',
+      preview: { outsideAuthorizedMaxDelta: 0, protectedMaxDelta: 0, alphaMaxDelta: 0 },
+      native: { outsideAuthorizedMaxDelta: 0, protectedMaxDelta: 0, alphaMaxDelta: 0 },
+    })),
+  };
+}
+
+function validDamageReceipt(): DamageRepairReceipt {
+  return {
+    totals: {
+      cases: DAMAGE_SUBSET_IDS.length,
+      defective: DAMAGE_SUBSET_IDS.length - 1,
+      shams: 1,
+      meanTruthMaeBefore: 54.0,
+      meanTruthMaeAfter: 45.0,
+      driftedShams: 0,
+      shamChangedPixels: 0,
+      outsideAuthorizedMaxDelta: 0,
+      protectedMaxDelta: 0,
+      alphaMaxDelta: 0,
+      keepPreviewMismatches: 0,
+      reviewedCases: DAMAGE_SUBSET_IDS.length,
+      fixtureFindingCases: DAMAGE_SUBSET_IDS.length - 1,
+      hostSourceExecutions: 5,
+      rollbacks: 4,
+      rollbackPrecision: 1,
+    },
+  };
+}
+
+describe('runtime gate path and verdict guards', () => {
+  it('rejects forbidden holdout, heldout, and engine-baselines paths and symlinks', async () => {
+    for (const forbidden of [
+      '/private/tmp/holdout-fixtures/a.json',
+      '/private/tmp/heldout/b.json',
+      '/private/tmp/held-out/c.json',
+      '/private/tmp/engine-baselines/d.json',
+    ]) {
+      await expect(assertDevelopmentPath(forbidden, true)).rejects.toThrow(/development paths only/i);
+    }
+
+    const base = await mkdtemp(join(await realpath(tmpdir()), 'rtgate-path-test-'));
+    try {
+      const target = join(base, 'real.json');
+      const link = join(base, 'link.json');
+      await writeFile(target, '{}');
+      await symlink(target, link);
+      await expect(assertDevelopmentPath(target)).resolves.toBe(target);
+      await expect(assertDevelopmentPath(link)).rejects.toThrow(/non-symlink/i);
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it('flags blocked verdicts in receipts including the committed B13c receipt', async () => {
+    expect(findBlockedVerdictInJson('ok.json', JSON.stringify({ verdict: 'ready' }))).toBeNull();
+    expect(findBlockedVerdictInJson('bad.json', JSON.stringify({ verdict: 'blocked' }))).toEqual({ path: 'bad.json', verdict: 'blocked' });
+    expect(findBlockedVerdictInJson('bad2.json', JSON.stringify({ verdict: 'BLOCKED' }))).toEqual({ path: 'bad2.json', verdict: 'BLOCKED' });
+
+    const repo = resolve(import.meta.dirname, '../..');
+    const b13Raw = await readFile(join(repo, 'scripts/engine-eval/b13-seam-refinements-receipt.json'), 'utf8');
+    expect(findBlockedVerdictInJson('scripts/engine-eval/b13-seam-refinements-receipt.json', b13Raw)).toEqual({
+      path: 'scripts/engine-eval/b13-seam-refinements-receipt.json',
+      verdict: 'blocked',
+    });
+  });
+});
+
+describe('runtime gate truth-bank pass-line evaluators', () => {
+  it('accepts valid insertion receipts and fails on scope leaks, dropped ground-composite, or Keep drift', () => {
+    expect(evaluateInsertionReceipts(validInsertionStandard(), validInsertionPerspective())).toBeNull();
+
+    const droppedGround = validInsertionStandard();
+    expect(evaluateInsertionReceipts(
+      { ...droppedGround, routeCalls: { ...droppedGround.routeCalls, workerGroundApplied: 1 } },
+      validInsertionPerspective(),
+    )).toMatch(/ground-composite applied 1\/2/);
+
+    const alphaLeak = validInsertionStandard();
+    const leakedRows = alphaLeak.rows.map((row, idx) => idx === 0
+      ? { ...row, native: { outsideAuthorizedMaxDelta: 0, protectedMaxDelta: 0, alphaMaxDelta: 12 } }
+      : row);
+    expect(evaluateInsertionReceipts({ ...alphaLeak, rows: leakedRows }, validInsertionPerspective())).toMatch(/mutated alpha/);
+
+    const keepDrift = validInsertionPerspective();
+    const driftedTable = keepDrift.table.map((row, idx) => idx === 0 ? { ...row, nativeMae: 6.5, coldNativeMae: 2.3 } : row);
+    expect(evaluateInsertionReceipts(validInsertionStandard(), { ...keepDrift, table: driftedTable })).toMatch(/drifted from cold native Keep/);
+  });
+
+  it('accepts valid damage-repair receipts and fails on sham drift, zero executions, or truth regression', () => {
+    expect(evaluateDamageRepairReceipt(validDamageReceipt())).toBeNull();
+
+    const base = validDamageReceipt();
+    expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, driftedShams: 1, shamChangedPixels: 4 } })).toMatch(/Clean sham drifted/);
+    expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, hostSourceExecutions: 0 } })).toMatch(/under-executed/);
+    expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, meanTruthMaeAfter: 56 } })).toMatch(/regressed mean truth MAE/);
+    expect(evaluateDamageRepairReceipt({ totals: { ...base.totals, outsideAuthorizedMaxDelta: 2 } })).toMatch(/Scope violation/);
+  });
+});
+
+describe('runtime gate live offline checks', () => {
+  it('passes turn-1 local-first & crop-hold and enforces zero paid or network calls', async () => {
+    const repo = resolve(import.meta.dirname, '../..');
+    const summary = await runRuntimeGate({
+      repo,
+      only: ['turn1-local-first-and-crop-hold'],
+      budgetSeconds: 60,
+    });
+    expect(summary.paidCalls).toBe(0);
+    expect(summary.networkCalls).toBe(0);
+    expect(summary.verdict).toBe('ready');
+    expect(summary.passed).toBe(true);
+    expect(summary.checks).toHaveLength(1);
+    expect(summary.checks[0]!.executed.paidDispatches).toBe(0);
+    expect(summary.checks[0]!.executed.roguePaidDispatches).toBe(0);
+    expect(summary.checks[0]!.executed.adversarialRefusals).toBe(4);
+  }, 30_000);
+
+  it('passes real worker layer-source and paid-carrier entrypoints with pixel lock and grain restoration', async () => {
+    const repo = resolve(import.meta.dirname, '../..');
+    const summary = await runRuntimeGate({
+      repo,
+      only: ['worker-and-paid-carrier-entrypoints'],
+      budgetSeconds: 60,
+    });
+    expect(summary.verdict).toBe('ready');
+    expect(summary.passed).toBe(true);
+    const check = summary.checks[0]!;
+    expect(check.executed.workerProgramsRun).toBeGreaterThanOrEqual(2);
+    expect(check.executed.groundApplied).toBe(1);
+    expect(check.executed.adversarialRejected).toBe(3);
+    expect(check.metrics.outsideFeatherMaxDelta).toBe(0);
+    expect(Number(check.metrics.grainAppliedSigma)).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('blocks when a receipt verdict in the checked commit is blocked and fails when runtime budget is exceeded', async () => {
+    const repo = resolve(import.meta.dirname, '../..');
+    const blocked = await runRuntimeGate({
+      repo,
+      only: ['guard-ratchet'],
+      checkCommit: '1d1add7e2',
+      budgetSeconds: 60,
+    });
+    expect(blocked.verdict).toBe('blocked');
+    expect(blocked.passed).toBe(false);
+    expect(blocked.failures[0]).toMatch(/b13-seam-refinements-receipt\.json.*verdict="blocked"/i);
+
+    const overBudget = await runRuntimeGate({
+      repo,
+      only: ['turn1-local-first-and-crop-hold'],
+      budgetSeconds: 0.0001,
+    });
+    expect(overBudget.verdict).toBe('blocked');
+    expect(overBudget.passed).toBe(false);
+    expect(overBudget.failures.some(f => f.startsWith('runtime-budget:'))).toBe(true);
+  }, 45_000);
+});
