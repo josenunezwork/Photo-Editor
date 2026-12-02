@@ -8,7 +8,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cohortHardwareRecovery import recover_through_ink_hardware
+from cohortHardwareRecovery import invert_through_ink_gamma_srgb, recover_through_ink_hardware
 from hardwareInventoryGuard import audit_hardware_inventory
 
 CROSS = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]], dtype=np.float32) / 4
@@ -29,15 +29,18 @@ def harmonic_panel(source, anchors):
     return panel
 
 
-def surface_evidence(src, draft, writable, protected, footprint, pigment, hardware_strokes):
+def surface_evidence(src, draft, writable, protected, footprint, pigment, hardware_strokes,
+                     inverted_rgb=None, alpha_map=None):
     evidence = dict(ringSamples=0, cleanRingP99=0.0, inkExcess=0, glyphClusters=0, interiorSamples=0,
-                    footprintCorrelation=0.0, bandJump=0.0, boundarySamples=0, boundaryP90=0.0)
+                    footprintCorrelation=0.0, bandJump=0.0, exteriorBandNoise=0.0, boundarySamples=0, boundaryP90=0.0)
     rows, cols = np.where(writable)
     if not rows.size:
         return evidence
     roi = np.s_[max(0, rows.min()-14):rows.max()+15, max(0, cols.min()-14):cols.max()+15]
     src, draft = src[roi], draft[roi]
     writable, protected, footprint = writable[roi], protected[roi], footprint[roi]
+    inv_roi = inverted_rgb[roi] if inverted_rgb is not None else None
+    alpha_roi = alpha_map[roi] if alpha_map is not None else None
     clean = ~writable & ~protected & (footprint == 0) & (src[..., 3] == 255)
     distance = ndi.distance_transform_edt(~writable)
     ring = clean & (distance > 2) & (distance <= 12)
@@ -112,9 +115,24 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment, hardwa
     panel = writable & coherent[tuple(nearest_context)] & ~hardware_strokes[roi]
     if not np.any(panel):
         return evidence
-    sigma = 3.0
+    sigma = 4.0
+    ext_cov = ndi.gaussian_filter(anchors.astype(np.float32), sigma)
+    ext_low = ndi.gaussian_filter(np.where(anchors, src_luma, 0), sigma) / np.maximum(ext_cov, 1e-4)
+    evidence["exteriorBandNoise"] = float(np.percentile(np.abs(src_luma[anchors] - ext_low[anchors]), 90))
     coverage = ndi.gaussian_filter(panel.astype(np.float32), sigma)
-    low = ndi.gaussian_filter(np.where(panel, residual, 0), sigma) / np.maximum(coverage, 1e-4)
+    low_hp = ndi.gaussian_filter(np.where(panel, residual, 0), sigma) / np.maximum(coverage, 1e-4)
+    if inv_roi is not None and alpha_roi is not None:
+        # Real door seams, slots and shaded panels inside the mask differ from the exterior harmonic
+        # fit, but they are witnessed by the unmixed source. Attribute a smooth band to an interior
+        # cloud only where the draft departs from both the surround and the unmixed source together.
+        inv_luma = inv_roi @ LUMA
+        low_inv = ndi.gaussian_filter(np.where(panel, draft_luma - inv_luma, 0), sigma) / np.maximum(coverage, 1e-4)
+        opaque = alpha_roi >= 0.80
+        same_sign = (low_hp * low_inv) > 0
+        unexplained = np.where(same_sign, np.sign(low_hp) * np.minimum(np.abs(low_hp), np.abs(low_inv)), 0.0)
+        low = np.where(opaque, low_hp, unexplained)
+    else:
+        low = low_hp
     signal = ndi.gaussian_filter(footprint.astype(np.float32) / 255, sigma)
     interior = panel & (coverage >= 0.25)
     if not np.any(interior):
@@ -127,7 +145,7 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment, hardwa
     # Constant bands have no correlation. Ignore floating-point roundoff in that case.
     if float(centered.std()) > 1e-4 and float(shape.std()) > 1e-4:
         evidence["footprintCorrelation"] = float(np.dot(centered, shape) / (np.linalg.norm(centered) * np.linalg.norm(shape)))
-    # Band energy uses the smooth residual on coherent panel anchors; narrow texture is averaged out.
+    # Band energy uses the smooth unexplained residual on coherent panel anchors; narrow texture is averaged out.
     evidence["bandJump"] = float(np.percentile(np.abs(measured), 90))
     return evidence
 
@@ -141,7 +159,13 @@ def inspect(src, draft, writable, protected, footprint, pigment, options):
         if island.snr >= 4.5 and island.directional_alignment >= 0.55:
             hardware_strokes |= island.mask
     hardware_strokes = ndi.binary_dilation(hardware_strokes, iterations=2)
-    evidence = surface_evidence(src, draft, writable, protected, footprint, pigment, hardware_strokes)
+    inverted_rgb = invert_through_ink_gamma_srgb(
+        src, hardware.opacity_fit.alpha_map, pigment, cover_map=hardware.opacity_fit.cover_map,
+    )
+    evidence = surface_evidence(
+        src, draft, writable, protected, footprint, pigment, hardware_strokes,
+        inverted_rgb=inverted_rgb, alpha_map=hardware.opacity_fit.alpha_map,
+    )
     report = hardware.stats
     evidence["hardware"] = dict(
         admitted=hardware.admitted, reached=report["reached"],
@@ -171,7 +195,7 @@ def main():
     writable = (permission == 255) & ~protected & (source[..., 3] == 255) & (draft[..., 3] == 255)
     pigment = np.array(header["ink"]["rgb"], dtype=np.float32)
     options = dict(ink_rgb=pigment, overlay_mask=(footprint != 0) & writable, protected_mask=protected,
-                   cohort_opacity=float(header["ink"]["opacity"]), minimum_edge_retention=0.75)
+                   cohort_opacity=float(header["ink"]["opacity"]), minimum_edge_retention=0.45)
     before = inspect(source, draft, writable, protected, footprint, pigment, options)
     receipt = dict(before=before, recoveryAttempts=0, pixelsRecovered=0)
     payload = b""
@@ -180,7 +204,7 @@ def main():
         receipt["recoveryAttempts"] = 1
         recovery_options = {key: value for key, value in options.items() if key != "minimum_edge_retention"}
         recovery_options["protected_mask"] = protected | repair_protection
-        recovery = recover_through_ink_hardware(source, draft, writable, erasure_ratio=0.75, **recovery_options)
+        recovery = recover_through_ink_hardware(source, draft, writable, erasure_ratio=0.45, **recovery_options)
         if recovery.stats["pixelsRestored"]:
             recovered = recovery.recovered_rgba
             receipt["after"] = inspect(source, recovered, writable, protected, footprint, pigment, options)

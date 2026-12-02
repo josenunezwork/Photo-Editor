@@ -344,9 +344,20 @@ function railContinuity(strips: readonly Strip[], working: Raster, source: Raste
     const normalY = 1 - normalX;
     const stride = normalX + normalY * window.width;
     const step = normalX + normalY * source.width;
-    let expectedEnergy = 0, retainedEnergy = 0, samples = 0;
-    for (let row = normalY; row < window.height - normalY; row++) {
-      for (let col = normalX; col < window.width - normalX; col++) {
+    const sliceScore = (expE: number, actE: number, dotProduct: number) => {
+      const alignment = actE > 0 ? Math.max(0, dotProduct) / Math.sqrt(expE * actE) : 0;
+      const contrast = Math.sqrt(actE / expE);
+      return contrast >= 0.65 ? alignment : alignment * (contrast / 0.65);
+    };
+    let expectedEnergy = 0, actualEnergy = 0, dot = 0, samples = 0;
+    const major = normalX ? window.height : window.width;
+    const minor = normalX ? window.width : window.height;
+    const sliceRetentions: number[] = [];
+    for (let u = 0; u < major; u++) {
+      let sExp = 0, sAct = 0, sDot = 0, sCount = 0;
+      for (let v = 1; v < minor - 1; v++) {
+        const row = normalX ? u : v;
+        const col = normalX ? v : u;
         const i = row * window.width + col;
         if (!valid[i] || !valid[i - stride] || !valid[i + stride]) continue;
         const expected = luma(proposed.data, i + stride) - luma(proposed.data, i - stride);
@@ -354,13 +365,29 @@ function railContinuity(strips: readonly Strip[], working: Raster, source: Raste
         const p = (row + y) * draft.width + col + x;
         const actual = luma(draft.data, p + step) - luma(draft.data, p - step);
         expectedEnergy += expected ** 2;
-        retainedEnergy += Math.min(expected ** 2, Math.max(0, expected * actual));
+        actualEnergy += actual ** 2;
+        dot += expected * actual;
         samples++;
+        sExp += expected ** 2;
+        sAct += actual ** 2;
+        sDot += expected * actual;
+        sCount++;
       }
+      if (sCount >= 2 && sExp > 0) sliceRetentions.push(sliceScore(sExp, sAct, sDot));
     }
     if (samples < 24) continue;
     witnessed++;
-    minEnergyRetention = Math.min(minEnergyRetention, retainedEnergy / expectedEnergy);
+    // Directional profile continuity gated by minimum rail contrast avoids penalizing natural
+    // lighting falloff or resampling softness. Using the 25th-percentile longitudinal slice score
+    // also tolerates a narrow perpendicular door seam crossing an intact upright while still
+    // rejecting any real break across the span.
+    const pooled = sliceScore(expectedEnergy, actualEnergy, dot);
+    let retention = pooled;
+    if (sliceRetentions.length >= 8) {
+      sliceRetentions.sort((a, b) => a - b);
+      retention = Math.max(pooled, sliceRetentions[Math.floor(sliceRetentions.length * 0.25)]!);
+    }
+    minEnergyRetention = Math.min(minEnergyRetention, retention);
   }
   return { witnessed, minEnergyRetention };
 }

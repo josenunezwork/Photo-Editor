@@ -13,6 +13,7 @@ from cohortHardwareRecovery import (
     PhotoOpacityFit,
     _ensure_bool_mask,
     _ensure_rgba,
+    _ink_chroma_unit,
     _nearest_clean_substrate,
     _linear_to_srgb,
     _rgb_gradients,
@@ -461,17 +462,18 @@ def detect_duplicated_donor_hardware(
         src_e = float(np.mean(g_inv[tight]))
         drf_e = float(np.mean(g_drf[tight]))
         del_e = float(np.mean(g_delta[tight]))
-        if del_e < 12.0 or drf_e <= src_e:
+        dot_g = float(np.sum(gx_inv[tight] * gx_drf[tight] + gy_inv[tight] * gy_drf[tight]))
+        dir_drf = dot_g / max(float(np.sum(gx_drf[tight] ** 2 + gy_drf[tight] ** 2)), 1e-6)
+        # Existing source rails and hardware edges can shift slightly or sharpen by a few percent;
+        # require genuinely introduced structure that is not already aligned with the unmixed source.
+        if del_e < 12.0 or drf_e <= 1.12 * src_e or dir_drf >= 0.65:
             continue
 
         height, width = y1 - y0, x1 - x0
-        if nullspace_snr is not None:
+        compact = max(height, width) <= 85 and max(height / width, width / height) <= 8
+        if nullspace_snr is not None and not compact:
             # Long connected rails and enclosure silhouettes are not hardware stamps.
-            if max(height, width) > 85 or max(height / width, width / height) > 8:
-                continue
-            snr_samples = nullspace_snr[tight & introduced]
-            if unsupported_centroids is not None and snr_samples.size and np.percentile(snr_samples, 90) < 2.0:
-                unsupported_centroids.append((float(xs.mean()), float(ys.mean())))
+            continue
 
         py0, py1 = max(0, y0 - 1), min(h, y1 + 1)
         px0, px1 = max(0, x0 - 1), min(w, x1 + 1)
@@ -520,6 +522,28 @@ def detect_duplicated_donor_hardware(
                 draft_energy=drf_e,
                 area=int(ys.size),
             ))
+        elif nullspace_snr is not None and unsupported_centroids is not None:
+            snr_samples = nullspace_snr[tight & introduced]
+            flat_source = snr_samples.size > 0 and float(np.percentile(snr_samples, 90)) < 2.0
+            # Detect compact 2D hardware invented in place of faint source features (e.g. a handle over rivets).
+            luma_crop = luma_drf[y0:y1, x0:x1]
+            lx = ndi.sobel(luma_crop, axis=1) / 4.0
+            ly = ndi.sobel(luma_crop, axis=0) / 4.0
+            local_mask = tight[y0:y1, x0:x1]
+            jxx = float(np.sum(lx[local_mask] ** 2))
+            jyy = float(np.sum(ly[local_mask] ** 2))
+            jxy = float(np.sum(lx[local_mask] * ly[local_mask]))
+            tr = jxx + jyy
+            disc = float(np.sqrt(max(0.0, (jxx - jyy) ** 2 + 4.0 * jxy * jxy)))
+            isotropy = 0.5 * (tr - disc) / max(0.5 * (tr + disc), 1e-6)
+            replaced_with_2d = (
+                drf_e >= 1.8 * src_e
+                and dir_drf < 0.25
+                and float(np.mean(diff_rgb[tight])) >= 20.0
+                and isotropy >= 0.20
+            )
+            if flat_source or replaced_with_2d:
+                unsupported_centroids.append((float(xs.mean()), float(ys.mean())))
 
     return tuple(matches)
 
@@ -554,21 +578,49 @@ def audit_hardware_inventory(
         shadow_cover=shadow_cover, shadow_rgb=shadow_rgb,
         protected_mask=prot, snr_threshold=snr_threshold,
     )
-    def loses_hardware(island):
-        if minimum_edge_retention is None:
-            return island.erased
-        return island.snr >= snr_threshold and island.energy_ratio < minimum_edge_retention
-
-    erased = tuple(island for island in islands if loses_hardware(island))
-    intact = tuple(island for island in islands if not loses_hardware(island))
     unsupported: list[tuple[float, float]] = []
     snr = None
+    overlay_rim = np.zeros(shape, dtype=bool)
+    sigma_non_rim = 2.2
+    null_grad = None
     writable = auth & ~prot & (src[..., 3] == 255) & (drf[..., 3] == 255)
     if minimum_edge_retention is not None and np.any(writable):
         alpha, cover = opacity_fit.alpha_map, opacity_fit.cover_map
         bg = _nearest_clean_substrate(src[..., :3], (alpha > 0.02) | (cover > 0.02) | prot | (src[..., 3] != 255))
         null_grad = compute_ink_nullspace_gradient(src, np.asarray(ink_rgb), alpha_map=alpha, cover_map=cover, local_bg_rgb=bg)
         snr = null_grad / max(2.2, float(np.percentile(null_grad[writable], 25)))
+        # Glyph-to-shadow rims carry steep ink/shadow transitions and 4:2:0 chroma ringing that do not
+        # represent underlying hardware. Tie erased-island SNR to the photo's non-rim noise floor.
+        u_ink = _ink_chroma_unit(np.asarray(ink_rgb, dtype=np.float32))
+        if u_ink is not None:
+            src_chroma = np.tensordot(src[..., :3].astype(np.float32), u_ink, axes=([-1], [0]))
+            g_chroma = np.hypot(ndi.sobel(src_chroma, axis=1) / 4.0, ndi.sobel(src_chroma, axis=0) / 4.0)
+        else:
+            g_chroma = np.zeros(shape, dtype=np.float32)
+        g_cover = np.hypot(ndi.sobel(cover, axis=1) / 4.0, ndi.sobel(cover, axis=0) / 4.0)
+        overlay_rim = ndi.binary_dilation((g_chroma > 10.0) | (g_cover > 0.06), iterations=2)
+        non_rim_w = writable & ~overlay_rim
+        if int(non_rim_w.sum()) >= 64:
+            sigma_non_rim = max(2.2, float(np.percentile(null_grad[non_rim_w], 50)))
+        else:
+            sigma_non_rim = max(2.2, float(np.percentile(null_grad[writable], 25)))
+
+    def loses_hardware(island):
+        if minimum_edge_retention is None:
+            return island.erased
+        if not island.erased:
+            return False
+        if island.energy_ratio >= minimum_edge_retention or island.directional_alignment >= 0.45:
+            return False
+        if null_grad is None:
+            return island.snr >= snr_threshold
+        non_rim = island.mask & ~overlay_rim
+        if int(non_rim.sum()) < 8:
+            return False
+        return float(np.percentile(null_grad[non_rim], 90)) / sigma_non_rim >= snr_threshold
+
+    erased = tuple(island for island in islands if loses_hardware(island))
+    intact = tuple(island for island in islands if not loses_hardware(island))
     duplicated = detect_duplicated_donor_hardware(
         src, drf, auth, ink_rgb=ink_rgb, glyph_cover=glyph_cover,
         overlay_mask=overlay_mask, cohort_opacity=cohort_opacity,

@@ -26,6 +26,7 @@ interface Evidence {
   readonly interiorSamples: number;
   readonly footprintCorrelation: number;
   readonly bandJump: number;
+  readonly exteriorBandNoise?: number;
   readonly boundarySamples: number;
   readonly boundaryP90: number;
   readonly hardware: HardwareEvidence;
@@ -75,11 +76,12 @@ export function catalogueWriteScope({ source, draft, permission, protectedPixels
 type Scope = ReturnType<typeof catalogueWriteScope>;
 
 export function shopReadyRubric(scope: Scope, evidence: Evidence | undefined, rails: RailContinuity) {
+  const bandLimit = Math.max(4.5, 1.5 * (evidence?.exteriorBandNoise ?? 0));
   const gates = {
     scopeAndAlpha: scope.outsideWrites === 0 && scope.alphaChanges === 0,
     residualInk: !!evidence && evidence.ringSamples >= 32 && evidence.inkExcess <= 25 && evidence.glyphClusters === 0,
     interiorCloud: !!evidence && evidence.interiorSamples > 0
-      && Math.abs(evidence.footprintCorrelation) < 0.25 && evidence.bandJump < 4.5,
+      && Math.abs(evidence.footprintCorrelation) < 0.25 && evidence.bandJump < bandLimit,
     seamAndRails: !!evidence && evidence.boundarySamples > 0 && evidence.boundaryP90 <= 3.5
       && (!rails.witnessed || rails.minEnergyRetention >= 0.90),
     hardwareAndLabels: evidence?.hardware.admitted === true,
