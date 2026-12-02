@@ -374,7 +374,6 @@ describe('modelContract LayerProgram integration', () => {
       scene,
       refusedRungs: [],
       currentProgram: {
-        schemaVersion: 1,
         programId: 'lp-diff-lines',
         sourceSha256: 'a'.repeat(64),
         steerEpoch: 0,
