@@ -6,9 +6,11 @@ import { generalImageFrameMarginPixels, generalImageFramePreviewSize } from './f
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { parseLayerProgram } from './layerProgramContract';
 import {
+  applyLayerBlend,
   applyLayerPhotoResize,
   applyLayerReframe,
   createLayerProgramRenderer,
+  renderNativeLayerRoi,
   createLayerRenderCache,
   emitFencedPartialPreview,
   executeLayerProgram,
@@ -17,7 +19,7 @@ import {
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
 } from './layerProgramRunner';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { buildLayerProgramOperationRaster, issueLayerProgramFrameKeep, renderLayerProgramPublication } from './layerProgramKeep';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { evaluateProgramMeasuredChecks, measureFrameMarginsCheck, REFRAME_LAYER_ID } from './measuredVerification';
 import {
@@ -37,7 +39,9 @@ import type {
   ResolveMatteFn,
   RunSourceFn,
 } from './layerProgramTypes';
-import { encodeGeneralImagePixels } from './pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
+import { useEditorStore } from '@/state/editorStore';
 import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
 import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
@@ -1404,4 +1408,186 @@ it('keeps a paid source-reverted cell unchanged at native size on fresh and cach
     expect(execution.retainedPatches[0]!.alpha[8 * 16 + 7]).toBe(255);
   }
   expect(producer).toHaveBeenCalledTimes(1);
+});
+
+it.each([1000, 4000])('keeps the measured blend at %i px with zero writes across a protected edge', async nativeWidth => {
+  const size = { width: 1000, height: 1000 };
+  const nativeSize = { width: nativeWidth, height: nativeWidth };
+  const working = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(170) };
+  const native = { ...nativeSize, data: new Uint8Array(nativeWidth * nativeWidth * 4).fill(170) };
+  for (const raster of [working, native]) {
+    for (let i = 3; i < raster.data.length; i += 4) raster.data[i] = 255;
+  }
+  const mark = rectMask(size.width, size.height, { x: 68, y: 64, width: 48, height: 40 });
+  const hardware = rectMask(size.width, size.height, { x: 68, y: 74, width: 3, height: 18 });
+  const scope = (ref: PartRef, grid: 'working' | 'native-roi', roi?: PixelRect) => {
+    const output = grid === 'working' ? size : nativeSize;
+    const mask = 'part' in ref && ref.part === 'hardware' ? hardware : mark;
+    return projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
+  };
+  const atlas: PartAtlas = {
+    workingSize: size, nativeSize, getMask: scope, getWriteScope: () => (grid, roi) => scope({ part: 'mark' }, grid, roi),
+    isReliable: () => true, listParts: () => ['mark', 'hardware'], listPicks: () => [],
+    getPartMeta: () => ({ id: 'mark', kind: 'mark', label: 'Mark', reliable: true, coverage: 0.00192,
+      nativeMarkGrounded: true, dominantRgb: [220, 20, 20], box: { left: 680, top: 640, right: 1160, bottom: 1040 } }),
+  };
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, protect: { part: 'hardware' },
+    source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+  const program: LayerProgram = { programId: 'test-blend', sourceSha256: 'a'.repeat(64), steerEpoch: 0, reframe: null,
+    queries: [], intent: [{ id: 'i', layerId: 'mark', say: 'Remove the mark.' }], attempts: [], pre: [patch], post: [] };
+  const blend = { ...program, pre: [{ ...patch, blend: { poissonSeam: true } }] } as const;
+  const port: RunSourceFn = (_source, crop) => ({ ...crop, data: crop.data.map((value, i) => i % 4 === 3 ? value : 150) });
+  const input = { atlas, program, workingSource: working, nativeSource: native, goal: 'Remove the mark.',
+    runSource: port, resolveMatte: adaptResolveMatteForRunner(), target: 'preview' as const };
+  const cache = createLayerRenderCache();
+  const control = await executeLayerProgram({ ...input, cache });
+  const preview = await executeLayerProgram({ ...input, program: blend, cache });
+  const warm = await executeLayerProgram({ ...input, program: blend, cache });
+  expect(warm.traces[0]?.fromCache).toBe(true);
+  expect(warm.raster.data).toEqual(preview.raster.data);
+  const boundary = (70 * size.width + 68) * 4;
+  expect(control.raster.data[boundary]).toBe(150);
+  expect(preview.raster.data[boundary]).toBeGreaterThan(150);
+  const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(preview).programSteps!).after;
+  const cold = await executeLayerProgram({ ...input, program: blend, workingSource: native, target: 'native-keep',
+    cache: createLayerRenderCache() });
+  const n = nativeWidth / size.width;
+  let changed = 0, maxDrift = 0, rejected = 0;
+  for (let y = 63 * n; y < 105 * n; y++) {
+    for (let x = 67 * n; x < 117 * n; x++) {
+      const p = (y * native.width + x) * 4;
+      const q = Math.floor(y / n) * size.width + Math.floor(x / n);
+      maxDrift = Math.max(maxDrift, Math.abs(kept.data[p]! - cold.raster.data[p]!));
+      if (kept.data[p] !== native.data[p]) changed++;
+      if (hardware[q] || !mark[q]) {
+        rejected++;
+        expect(kept.data.subarray(p, p + 4)).toEqual(native.data.subarray(p, p + 4));
+      }
+    }
+  }
+  const reduced = n === 1 ? kept.data : downsampleWholePhotoRgba(kept.data, nativeWidth, nativeWidth, size.width, size.height);
+  let previewDrift = 0;
+  for (let y = 63; y < 105; y++) for (let x = 67; x < 117; x++) {
+    const i = (y * size.width + x) * 4;
+    for (let channel = 0; channel < 4; channel++) {
+      previewDrift = Math.max(previewDrift, Math.abs(reduced[i + channel]! - preview.raster.data[i + channel]!));
+    }
+  }
+  expect(changed).toBeGreaterThan(0);
+  expect(rejected).toBeGreaterThan(0);
+  expect(maxDrift).toBeLessThanOrEqual(1);
+  expect(previewDrift).toBeLessThanOrEqual(1);
+  const host = createLargeDocumentHost(nativeWidth, nativeWidth, native.data);
+  const signal = new AbortController().signal;
+  try {
+    const capture = (await host.port.capture(signal))!;
+    const grid = { width: capture.asset.width, height: capture.asset.height };
+    const boundAtlas: PartAtlas = {
+      ...atlas, workingSize: grid,
+      getMask: (ref, gridName, roi) => {
+        const output = gridName === 'native-roi' ? nativeSize : grid;
+        const mask = 'part' in ref && ref.part === 'hardware' ? hardware : mark;
+        return projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
+      },
+      getWriteScope: () => (gridName, roi) => boundAtlas.getMask({ part: 'mark' }, gridName, roi)!,
+    };
+    const hostPreview = await executeLayerProgram({ ...input, program: blend, atlas: boundAtlas,
+      workingSource: { ...grid, data: decodeGeneralImagePixels(capture.asset)! }, cache: createLayerRenderCache() });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const issued = issueLayerProgramFrameKeep({ binding: capture.binding, sourcePixels: capture.asset,
+      execution: hostPreview, nativeSize })!;
+    const publish = (frameKeep: typeof issued.frameKeep) => host.port.publish({
+      binding: capture.binding, pixels: issued.pixels, frameKeep, signal, name: 'Blend patch', form: 'replacement',
+    });
+    await expect(publish({ ...issued.frameKeep })).resolves.toMatchObject({ status: 'invalid' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(publish(issued.frameKeep)).resolves.toMatchObject({ status: 'published' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toEqual(host.originalDoc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(host.installedRasters.size).toBe(0);
+  } finally {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ resourceBridge: null });
+  }
+  console.info('LayerProgram BlendSpec', { nativeWidth, reached: 1, triggered: changed, adversarialRejected: rejected, maxDrift, previewDrift,
+    keepHistory: 1, undoHistory: 0 });
+}, 45_000);
+
+it('refines a witnessed seam while preserving the adjacent denied cells byte for byte', () => {
+  const source = { width: 96, height: 48, data: new Uint8Array(96 * 48 * 4) };
+  const roi = { x: 8, y: 0, width: 88, height: source.height };
+  const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+  const limit = alpha.slice();
+  const draft = { ...source, data: source.data.slice() };
+  for (let y = 0; y < source.height; y++) {
+    for (let x = 0; x < source.width; x++) {
+      const i = (y * source.width + x) * 4;
+      source.data.set([170, 170, 170, 255], i);
+      draft.data.set(x < roi.x ? [170, 170, 170, 255] : [145, 145, 145, 255], i);
+    }
+    if (y >= 18 && y < 30) limit[y * roi.width] = 0;
+  }
+  const blended = applyLayerBlend(source, draft, roi, alpha, { poissonSeam: true }, limit);
+  let denied = 0, corrected = 0;
+  for (let y = 0; y < source.height; y++) {
+    const i = (y * source.width + roi.x) * 4;
+    if (limit[y * roi.width] === 0) {
+      denied++;
+      expect(blended.data.subarray(i, i + 4)).toEqual(draft.data.subarray(i, i + 4));
+    } else if (blended.data[i]! > draft.data[i]!) corrected++;
+  }
+  expect(corrected).toBeGreaterThan(0);
+  expect(applyLayerBlend(source, source, roi, alpha, { poissonSeam: true }, limit)).toBe(source);
+  console.info('Measured blend scope', { reached: 1, triggered: corrected, adversarialRejected: denied });
+});
+
+it('passes patchBlendDetail into renderNativeLayerRoi so detailTransfer activates preserve-hf on asset patches', async () => {
+  const nativeSize = { width: 32, height: 32 };
+  const workingSize = { width: 16, height: 16 };
+  const roi = { x: 4, y: 4, width: 24, height: 24 };
+  const workingRoi = { x: 2, y: 2, width: 12, height: 12 };
+  const windowData = new Uint8Array(nativeSize.width * nativeSize.height * 4);
+  for (let y = 0; y < nativeSize.height; y++) {
+    for (let x = 0; x < nativeSize.width; x++) {
+      const texture = (x + y) % 2 === 0 ? 200 : 120;
+      windowData.set([texture, texture, texture, 255], (y * nativeSize.width + x) * 4);
+    }
+  }
+  const working: Raster = { ...workingSize, data: new Uint8Array(workingSize.width * workingSize.height * 4).fill(160) };
+  for (let i = 3; i < working.data.length; i += 4) working.data[i] = 255;
+  const nativeAlpha = new Uint8Array(roi.width * roi.height).fill(255);
+  const workingAlpha = new Uint8Array(workingRoi.width * workingRoi.height).fill(255);
+  const atlas: PartAtlas = {
+    workingSize, nativeSize,
+    getMask: () => nativeAlpha,
+    isReliable: () => true, listParts: () => ['badge'], listPicks: () => [],
+  };
+  const native = {
+    window: { ...nativeSize, roi: { x: 0, y: 0, ...nativeSize }, data: windowData },
+    matte: { roi, alpha: nativeAlpha, band: new Uint8Array(nativeAlpha.length), reliable: true },
+  };
+  const workingMatte = { roi: workingRoi, alpha: workingAlpha, band: new Uint8Array(workingAlpha.length), reliable: true };
+  const flatAsset: RunSourceFn = (_source, crop) => {
+    const half = { width: crop.width / 2, height: crop.height / 2 };
+    return {
+      ...crop, ...half,
+      data: Uint8Array.from({ length: half.width * half.height * 4 }, (_, i) => i % 4 === 3 ? 255 : 150),
+    };
+  };
+  const baseLayer = { id: 'logo', kind: 'patch', where: { part: 'badge' },
+    source: { asset: 'logo-1', fit: 'contain' }, detail: 'none' } as const;
+  const plain = await renderNativeLayerRoi(baseLayer, native, working, workingMatte, atlas, flatAsset);
+  const withDetail = await renderNativeLayerRoi(
+    { ...baseLayer, blend: { detailTransfer: true } }, native, working, workingMatte, atlas, flatAsset,
+  );
+  expect(plain?.nativeRoi).toBeDefined();
+  expect(withDetail?.nativeRoi).toBeDefined();
+  // Plain detail='none' writes flat grey (all equal); blend.detailTransfer transfers the textured native HF.
+  const plainLinear = plain!.nativeRoi!.linear;
+  const detailLinear = withDetail!.nativeRoi!.linear;
+  const spread = (arr: Float32Array) => Math.max(...arr) - Math.min(...arr);
+  expect(spread(plainLinear)).toBeLessThan(0.01);
+  expect(spread(detailLinear)).toBeGreaterThan(0.05);
 });

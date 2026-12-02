@@ -1,3 +1,4 @@
+import type { BlendSpec } from './blendSpec';
 import type { NativeRoiPatch } from './nativeRoiExecution';
 import type { PaidPatchKind } from './paidPatchPrompt';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
@@ -104,6 +105,7 @@ export type Layer =
       over?: string;
       source: Source;
       detail: DetailTransferMode;
+      blend?: BlendSpec;
     }>;
 
 export type LayerFrameExpansion = Readonly<{ left: number; top: number; right: number; bottom: number }>;

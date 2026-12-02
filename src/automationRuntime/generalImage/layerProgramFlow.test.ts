@@ -3384,3 +3384,148 @@ it('escalates only substrate recovery with clean-plate when a removal layer prec
   }
   console.info('LayerProgram mark-replace clean-plate reached=1 triggered=1 adversarialRejected=0');
 });
+
+it('retains a safe draft with an unresolved surgical finding and skips unscoped repair', async () => {
+  const size = { width: 64, height: 48 };
+  const roi = { x: 0, y: 0, ...size };
+  const pixel = (x: number, y: number) => y * size.width + x;
+  const truth = makeSolidRaster(size.width, size.height, 150, 150, 150);
+  for (let y = 20; y <= 24; y++) for (let x = 6; x < 58; x++) truth.data.set([28, 30, 32, 255], pixel(x, y) * 4);
+  const source: Raster = { ...size, data: truth.data.slice() };
+  const draft: Raster = { ...size, data: truth.data.slice() };
+  const mask = makeBoxMask(size.width, size.height, 2, 2, size.width - 4, size.height - 4);
+  const markCore = new Uint8Array(size.width * size.height);
+  for (let y = 14; y <= 30; y++) for (let x = 24; x <= 40; x++) {
+    markCore[pixel(x, y)] = 255;
+    source.data.set([210, 42, 34, 255], pixel(x, y) * 4);
+  }
+  // Plant an occluded broken rail crossing markCore that local surgical repair cannot copy from source.
+  for (let y = 20; y <= 24; y++) for (let x = 18; x <= 46; x++) draft.data.set([150, 150, 150, 255], pixel(x, y) * 4);
+  const atlas: PartAtlas = {
+    ...makeAtlas(size.width, size.height, { mark: mask }, {}),
+    getMarkCore: (_part, _grid, box = roi) => projectWriteScope(markCore, size, size, box),
+  };
+  const program: LayerProgram = {
+    programId: 'occluded-rail-finding', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], reframe: null, attempts: [],
+    intent: [{ id: 'intent', layerId: 'mark', say: 'Remove the printed mark.' }],
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }],
+    post: [],
+  };
+  const propose = vi.fn(async () => null);
+  const arrived = vi.fn();
+  const outcome = await runLayerProgramFlow({
+    programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, goal: 'Remove the printed mark.',
+    atlas, workingSource: source, scene: { ...baseScene, working: size, native: size, parts: [], markRemoval: true, generativeEditAvailable: undefined },
+    sharePreviews: false, imageServicesAllowed: false,
+    runSource: (_step, crop) => {
+      const data = new Uint8Array(crop.width * crop.height * 4);
+      for (let y = 0; y < crop.height; y++) {
+        const srcRow = ((crop.roi.y + y) * size.width + crop.roi.x) * 4;
+        data.set(draft.data.subarray(srcRow, srcRow + crop.width * 4), y * crop.width * 4);
+      }
+      return { ...crop, data };
+    },
+    groundQuery: okGroundQuery, propose,
+    review: async () => ({ state: 'clean', doubts: [] }), pace: 'until-complete', steerEpoch: 0,
+    isSteerEpochCurrent: () => true, signal: new AbortController().signal, onDraftArrived: arrived,
+    deriveChecks: () => [], competitionConfig: { enabledKinds: { removal: false } },
+  });
+  expect(arrived).toHaveBeenCalledWith(expect.objectContaining({ measuredChecksPassed: true }));
+  expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true,
+    verdict: { state: 'partial', doubts: expect.arrayContaining([expect.objectContaining({ note: COPY.unresolvedRemovalDefect })]) } });
+  expect(propose).not.toHaveBeenCalled();
+});
+
+it('keeps the incumbent draft when a non-surgical removal fallback harms, and applies it strictly inside the collar when it improves', async () => {
+  const size = { width: 64, height: 48 };
+  const roi = { x: 0, y: 0, ...size };
+  const pixel = (x: number, y: number) => y * size.width + x;
+  const source = makeSolidRaster(size.width, size.height, 150, 150, 150);
+  const draft = makeSolidRaster(size.width, size.height, 150, 150, 150);
+  const mask = makeBoxMask(size.width, size.height, 2, 2, size.width - 4, size.height - 4);
+  const markCore = new Uint8Array(size.width * size.height);
+  for (let y = 14; y <= 26; y++) for (let x = 14; x <= 22; x++) {
+    markCore[pixel(x, y)] = 255;
+    source.data.set([210, 42, 34, 255], pixel(x, y) * 4);
+  }
+  // Protect a same-colour neighbour immediately touching the mark.
+  for (let y = 14; y <= 26; y++) for (let x = 23; x <= 25; x++) {
+    mask[pixel(x, y)] = 0;
+    source.data.set([210, 42, 34, 255], pixel(x, y) * 4);
+    draft.data.set([210, 42, 34, 255], pixel(x, y) * 4);
+  }
+  // Plant a 3-level tone step (below detectDamage noise floor) at [36..43, 16..23].
+  for (let y = 16; y <= 23; y++) for (let x = 36; x <= 43; x++) {
+    draft.data.set([153, 153, 153, 255], pixel(x, y) * 4);
+  }
+  const atlas: PartAtlas = {
+    ...makeAtlas(size.width, size.height, { mark: mask }, {}),
+    getMarkCore: (_part, _grid, box = roi) => projectWriteScope(markCore, size, size, box),
+  };
+  const program: LayerProgram = {
+    programId: 'scoped-fallback-flow', sourceSha256: 'b'.repeat(64), steerEpoch: 0, queries: [], reframe: null, attempts: [],
+    intent: [{ id: 'intent', layerId: 'mark', say: 'Remove the printed mark.' }],
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }],
+    post: [],
+  };
+  const reviewDoubt: Doubt = {
+    layerId: 'mark', primitive: 'surface', about: 'what', from: 'review', gating: true,
+    box: { left: 5312, top: 3125, right: 7032, bottom: 5209 }, note: 'Subtle residual tone step.',
+  };
+
+  // Case A: harmful donor and LaMa fallbacks -> both rejected, incumbent draft preserved byte-identical, Partial route handles leftover.
+  const proposeHarm = vi.fn(async () => null);
+  const harmFallbackKinds: string[] = [];
+  const harmOutcome = await runLayerProgramFlow({
+    programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, goal: 'Remove the printed mark.',
+    atlas, workingSource: source, scene: { ...baseScene, working: size, native: size, parts: [], inpaintDonorAvailable: true, markRemoval: true },
+    sharePreviews: true, imageServicesAllowed: false, writePermissionMask: { alpha: mask, size },
+    runSource: (step, crop, alpha) => {
+      if ('op' in step && step.op === 'remove-mark') return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
+      harmFallbackKinds.push('inpaint' in step ? `inpaint:${step.inpaint}` : 'other');
+      const data = crop.data.slice();
+      for (let p = 0; p < alpha.length; p++) if (alpha[p]) data.set([200, 200, 200], p * 4);
+      return { ...crop, data };
+    },
+    groundQuery: okGroundQuery, propose: proposeHarm,
+    review: async ({ after }) => after.data[pixel(39, 19) * 4] === 150 ? { state: 'clean', doubts: [] } : { state: 'partial', doubts: [reviewDoubt] },
+    pace: 'until-complete', steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+    competitionConfig: { enabledKinds: { removal: false } },
+  });
+  expect(harmFallbackKinds).toEqual(['inpaint:donor', 'inpaint:lama']);
+  expect(proposeHarm).not.toHaveBeenCalled();
+  expect(harmOutcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true });
+  if ('execution' in harmOutcome && harmOutcome.execution) {
+    expect(harmOutcome.execution.raster.data).toEqual(draft.data);
+  }
+
+  // Case B: improving donor fallback -> applied strictly inside defect collar, completes cleanly, Keep matches preview.
+  const proposeGood = vi.fn(async () => null);
+  let goodDonorCalls = 0;
+  const goodOutcome = await runLayerProgramFlow({
+    programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, goal: 'Remove the printed mark.',
+    atlas, workingSource: source, scene: { ...baseScene, working: size, native: size, parts: [], inpaintDonorAvailable: true, markRemoval: true },
+    sharePreviews: true, imageServicesAllowed: false, writePermissionMask: { alpha: mask, size },
+    runSource: (step, crop, alpha) => {
+      if ('op' in step && step.op === 'remove-mark') return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
+      goodDonorCalls++;
+      const data = crop.data.slice();
+      for (let p = 0; p < alpha.length; p++) if (alpha[p]) data.set([150, 150, 150], p * 4);
+      return { ...crop, data };
+    },
+    groundQuery: okGroundQuery, propose: proposeGood,
+    review: async ({ after }) => after.data[pixel(39, 19) * 4] === 150 ? { state: 'clean', doubts: [] } : { state: 'partial', doubts: [reviewDoubt] },
+    pace: 'until-complete', steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+    competitionConfig: { enabledKinds: { removal: false } },
+  });
+  expect(goodDonorCalls).toBe(1);
+  expect(proposeGood).not.toHaveBeenCalled();
+  expect(goodOutcome.status).toBe('completed');
+  if (goodOutcome.status === 'completed') {
+    expect(goodOutcome.execution.raster.data[pixel(39, 19) * 4]).toBe(150);
+    expect(goodOutcome.execution.raster.data[pixel(24, 20) * 4]).toBe(210);
+    const steps = buildLayerProgramOperationRaster(goodOutcome.execution).programSteps ?? [];
+    const kept = renderLayerProgramPublication(source, steps, mask).after;
+    expect(kept.data).toEqual(goodOutcome.execution.raster.data);
+  }
+});

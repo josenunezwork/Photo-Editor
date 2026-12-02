@@ -156,6 +156,26 @@ export function validatePaidSurgicalRepair(
   return { raster, changed: delta.changed };
 }
 
+/** Reject a scoped host-fallback candidate as a unit unless it stays in scope and improves the frozen witnesses. */
+export function validateScopedFallbackRepair(
+  checkpoint: Raster,
+  candidate: Raster,
+  inspection: DamageInspection,
+  defectSubMask: Uint8Array,
+  scope: Uint8Array,
+): { raster: Raster; changed: Uint8Array } | null {
+  const delta = boundedRepairDelta(checkpoint, candidate, scope);
+  if (!delta?.peak) return null;
+  let pixels = 0;
+  for (let p = 0; p < defectSubMask.length; p++) if (defectSubMask[p]) pixels++;
+  if (!pixels) return null;
+  const finding: DamageFinding = { kind: 'smooth-seam-step', defectSubMask, pixels };
+  if (!improvesWitness(checkpoint, candidate, inspection.reference, inspection.referenceMask, finding, delta.changed)) {
+    return null;
+  }
+  return { raster: { ...checkpoint, data: candidate.data.slice() }, changed: delta.changed };
+}
+
 /** Reject a candidate as a unit. The full checkpoint remains intact until all witnesses pass. */
 export function repairSurgicalDamage(input: DamageInput, options: SurgicalRepairOptions = {}): SurgicalRepairResult {
   const { authorizedWriteMask, draft } = input;

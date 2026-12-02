@@ -377,7 +377,8 @@ function stageTimes(rows: readonly TriagePhoto[]) {
   }));
 }
 
-export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[]): Promise<void> {
+export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[],
+  accounting = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
   await directory(join(root, '.batch-thumbnails'));
   const groups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
   const cleanSourceGroup = groups.find(group => group.status === 'needs-clean-source')!;
@@ -414,7 +415,7 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
     occlusionBox: row.occlusionCrop?.box ?? null,
   }));
   const metadata = {
-    schema: 'catalogue-batch-triage-v1', localOnly: true, providerRequests: 0, providerSpend: 0,
+    schema: 'catalogue-batch-triage-v1', localOnly: accounting.providerRequests === 0, ...accounting,
     thumbnail: { width: WIDTH, height: HEIGHT, crop: 'none', fit: 'contain' },
     counts: Object.fromEntries(groups.map(group => [group.status, group.rows.length])),
     ...(cleanSourceCsv !== null ? { cleanSourceCsv: './clean-source-requests.csv', cleanSourceRequests } : {}),

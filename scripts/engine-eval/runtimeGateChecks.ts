@@ -34,7 +34,7 @@ import { createOpenAIImageService, planOpenAIFocusWindow } from '../generalImage
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
-import { guardCounts, ratchetIssues, type GuardCeilings } from './guardRatchet';
+import { CENSUS_EXECUTION_TARGETS, guardCounts, ratchetIssues, type GuardCeilings } from './guardRatchet';
 import { fixtureFor, matrixRecipes } from './neighbourAttackCases';
 import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
 import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbourAttackHost';
@@ -285,6 +285,7 @@ export interface DamageRepairReceipt {
     keepPreviewMismatches: number;
     reviewedCases: number;
     fixtureFindingCases: number;
+    improvedCaseCount: number;
     hostSourceExecutions: number;
     rollbacks: number;
     rollbackPrecision: number | null;
@@ -297,8 +298,11 @@ export function evaluateDamageRepairReceipt(receipt: DamageRepairReceipt): strin
   if (t.cases !== DAMAGE_SUBSET_IDS.length || t.reviewedCases !== DAMAGE_SUBSET_IDS.length) {
     return `Expected ${DAMAGE_SUBSET_IDS.length} reviewed damage cases, got ${t.reviewedCases}/${t.cases}.`;
   }
-  if (t.fixtureFindingCases !== DAMAGE_SUBSET_IDS.length - 1 || t.hostSourceExecutions < 1) {
-    return `Damage repair ladder under-executed (findings=${t.fixtureFindingCases}, hostExecutions=${t.hostSourceExecutions}).`;
+  // Measured surgical repair can resolve a defect before review reports a finding, so every
+  // defective case must improve rather than every defective case producing a review finding.
+  const defective = DAMAGE_SUBSET_IDS.length - 1;
+  if (t.improvedCaseCount < defective || t.fixtureFindingCases < 1 || t.hostSourceExecutions < 1) {
+    return `Damage repair ladder under-executed (improved=${t.improvedCaseCount}/${defective}, findings=${t.fixtureFindingCases}, hostExecutions=${t.hostSourceExecutions}).`;
   }
   if (t.driftedShams > 0 || t.shamChangedPixels > 0) {
     return `Clean sham drifted (${t.driftedShams} cases, ${t.shamChangedPixels} px).`;
@@ -1309,7 +1313,7 @@ async function runGuardRatchetCheck(
           ...Array.from({ length: baseline.physicsCases }, () => ({ bank: 'physics-v2' })),
         ],
         predicates: [],
-        executedCells: { overlayStrokeFootprint: 1, evaluatePersonSafety: 1 },
+        executedCells: Object.fromEntries(CENSUS_EXECUTION_TARGETS.map(target => [target, 1])),
       },
     );
     const baselineIssues = ratchetIssues(sampleCounts, baseline);

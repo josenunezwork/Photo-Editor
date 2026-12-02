@@ -15,7 +15,7 @@ from cohortText import (
     FORBIDDEN, catalog_rows, child, digest, discover, estimate_study, native_box,
     nominal_placement, read_photo, safe, save_model, write_json,
 )
-from cohortTextModel import Placement, TextModel, alignment_taps, model_planes
+from cohortTextModel import MIN_SCENES, Placement, TextModel, alignment_taps, model_planes
 from cohortTextPhotoFit import prepare_photo_prior
 
 
@@ -49,11 +49,13 @@ def png(path, rgba):
         Image.fromarray(rgba).save(stream, format="PNG", compress_level=1)
 
 
-def make_priors(root, out, rows, artworks):
+def make_priors(root, out, rows, artworks, minimum_scenes=MIN_SCENES):
     cohorts, matches, ambiguous = {}, {}, set()
     for artwork in artworks:
         labelled = [row for row in rows if artwork in row.labels]
         for anchor, shape, fits, supported in discover(root, labelled, artwork):
+            if len(supported) < minimum_scenes:
+                continue
             try:
                 model = estimate_study(root, [(row, p) for row, p, _ in fits if row.path in supported], shape)
             except ValueError:
@@ -77,22 +79,25 @@ def case_row(index, row, artwork):
                      "seedBox": native_box(row, artwork), "grounding": "mark-stroke", "erodedSam": False}}
 
 
-def prepare(root, out, census, artworks):
+def prepare(root, out, census, artworks, minimum_scenes=MIN_SCENES, *, census_only=False):
     start = monotonic()
     if root == out or out.is_relative_to(root) or root.is_relative_to(out):
         raise ValueError("Output must be separate from input")
-    rows = catalog_rows(root, census, artworks)
+    rows = catalog_rows(root, census, artworks, census_only=census_only)
     out.mkdir()
     for name in ("cases", "estimates", "images"):
         safe(out / name, exists=False).mkdir()
-    cohorts, matches, ambiguous = make_priors(root, out, rows, artworks)
+    cohorts, matches, ambiguous = make_priors(root, out, rows, artworks, minimum_scenes)
     models = {key: model_from_record(out, record) for key, record in cohorts.items()}
     priors = {key: prepare_photo_prior(model, model_planes(model)) for key, model in models.items()}
     taps = {key: alignment_taps(model.glyph) for key, model in models.items()}
     manifest = []
     for index, row in enumerate(rows):
         if not row.labels:
-            manifest.append({"path": row.path, "sha": row.sha, "labelled": False, "reason": "unlabelled"})
+            entry = {"path": row.path, "sha": row.sha, "labelled": False, "reason": "unlabelled"}
+            if census_only:
+                entry["productHandles"] = row.products
+            manifest.append(entry)
             continue
         key = matches.get(row.path)
         artwork = cohorts[key]["artwork"] if key else next(iter(row.labels))
@@ -101,6 +106,8 @@ def prepare(root, out, census, artworks):
         directory.mkdir()
         raw, image = read_photo(root, row)
         png(directory / "source.png", image)
+        if census_only:
+            entry.update(productHandles=row.products, sourcePngSha256=digest((directory / "source.png").read_bytes()))
         with Image.open(BytesIO(raw)) as original:
             entry["sourceProfile"] = bool(original.info.get("icc_profile"))
             supported_profile = not entry["sourceProfile"] or original.mode in ("RGB", "RGBA")
@@ -113,10 +120,17 @@ def prepare(root, out, census, artworks):
             nominal = nominal_placement(row, artwork, cohorts[key]["canonicalBox"])
             entry["nominalRegistration"] = vars(nominal)
             fit_start = monotonic()
-            mask, _, stats = register_mask(image, model, priors[key], nominal, taps[key])
+            mask, _, stats = register_mask(image, model, priors[key], nominal, taps[key], observe_ink=census_only)
             entry.update(stats, maskSeconds=monotonic() - fit_start)
             if mask is not None:
                 png(directory / "cohort-mask.png", packed_mask(mask, image.shape))
+                if census_only:
+                    entry["maskSha256"] = digest((directory / "cohort-mask.png").read_bytes())
+                    evidence = np.zeros(image.shape[:2], dtype=np.uint8)
+                    x0, y0, x1, y1 = mask.box
+                    evidence[y0:y1, x0:x1] = mask.ink_evidence * 255
+                    png(directory / "cohort-ink-evidence.png", evidence)
+                    entry["inkEvidenceSha256"] = digest((directory / "cohort-ink-evidence.png").read_bytes())
         manifest.append(entry)
     write_json(out / "mask-plan.json", {"cohorts": cohorts, "rows": manifest,
                                        "preparationSeconds": monotonic() - start})
@@ -135,7 +149,8 @@ def validate(out, arm):
         case = row["case"]["id"]
         stats = engine.get(case)
         if not stats or row["reason"] or not stats["hardChecks"]:
-            results[case] = {"accepted": False, "reason": row["reason"] or "no-passing-engine-candidate"}
+            results[case] = {"accepted": False, "reason": row["reason"] or (stats or {}).get("refusal")
+                             or "no-passing-engine-candidate"}
             continue
         directory = safe(out / "cases" / case)
         with Image.open(child(directory, "source.png")) as img:
@@ -174,11 +189,47 @@ def validate(out, arm):
     write_json(out / f"{arm}-validation.json", results)
 
 
-def publish(root, out):
+CASCADE_ARMS = ("sibling", "cohort", "clean-plate")
+
+
+def cascade_candidate(out, row, decision):
+    case, arm = row.get("case", {}).get("id"), decision["selected"]
+    if not arm:
+        if decision["status"] not in ("review", "needs-clean-source"):
+            raise ValueError("Invalid held cascade result")
+        return None
+    feasibility = decision["feasibility"]["feasibilityClass"]
+    if not re.fullmatch(r"v2-catalogue-mask-\d{4}", case or "") or arm not in CASCADE_ARMS \
+            or decision["status"] != "completed" or feasibility not in ("plausible-surface", "evidence-recoverable"):
+        raise ValueError("Invalid accepted cascade result")
+    directory = safe(out / "cases" / case)
+    candidate = child(directory, "accepted.png").read_bytes()
+    source = child(directory, "source.png").read_bytes()
+    mask = child(directory, "cohort-mask.png").read_bytes()
+    if digest(candidate) != decision["candidateSha256"] or digest(source) != row["sourcePngSha256"] \
+            or digest(mask) != row["maskSha256"]:
+        raise ValueError("Cascade publication inputs changed after review")
+    with Image.open(BytesIO(source)) as src, Image.open(BytesIO(candidate)) as dst, Image.open(BytesIO(mask)) as packed:
+        src, dst, packed = np.asarray(src), np.asarray(dst), np.asarray(packed)
+        if src.shape != dst.shape or src.shape != packed.shape:
+            raise ValueError("Cascade publication requires matching native grids")
+        allowed = np.any(packed[..., :2], axis=-1) & (packed[..., 3] == 255) & (src[..., 3] == 255)
+        if np.any(src[..., 3] != dst[..., 3]) or np.any(np.any(src != dst, axis=-1) & ~allowed):
+            raise ValueError("Cascade candidate changed locked native pixels")
+    return candidate
+
+
+def publish(root, out, *, cascade=False):
     plan = load(out / "mask-plan.json")
-    arms = ("main", "cohort")
-    review = {arm: load(out / f"{arm}-validation.json") for arm in arms}
-    engine = {arm: load(out / f"{arm}-engine.json") for arm in arms}
+    if cascade:
+        routing = load(out / "cascade-routing.json")
+        decisions = routing["cases"]
+        if set(decisions) != {row["case"]["id"] for row in plan["rows"] if row["labelled"]}:
+            raise ValueError("Cascade result does not cover the labelled catalogue")
+    else:
+        arms = ("main", "cohort")
+        review = {arm: load(out / f"{arm}-validation.json") for arm in arms}
+        engine = {arm: load(out / f"{arm}-engine.json") for arm in arms}
     image_dir = safe(out / "images")
     names = {row["path"].lower() for row in plan["rows"]}
     counts = Counter(Path(row["path"]).stem.lower() for row in plan["rows"])
@@ -189,17 +240,25 @@ def publish(root, out):
         if digest(source) != row["sha"]:
             raise ValueError(f"Original changed during removal: {name}")
         case = row.get("case", {}).get("id")
-        chosen = next((arm for arm in arms if review[arm].get(case, {}).get("accepted")), None)
+        if cascade:
+            decision = decisions.get(case)
+            chosen = decision["selected"] if decision else None
+            candidate = cascade_candidate(out, row, decision) if decision else None
+            details = {"routing": decision, "approvedForRelease": chosen is not None}
+        else:
+            chosen = next((arm for arm in arms if review[arm].get(case, {}).get("accepted")), None)
+            candidate = child(safe(out / "cases" / case), f"{chosen}.png").read_bytes() if chosen else None
+            details = {"validation": {arm: review[arm].get(case) for arm in arms},
+                       "engine": {arm: engine[arm].get(case) for arm in arms}}
         output = name
-        if chosen:
-            raster = child(safe(out / "cases" / case), f"{chosen}.png")
+        if candidate is not None:
             if row.get("sourceProfile"):
-                with Image.open(BytesIO(source)) as original, Image.open(raster) as candidate:
+                with Image.open(BytesIO(source)) as original, Image.open(BytesIO(candidate)) as raster:
                     buffer = BytesIO()
-                    candidate.save(buffer, format="PNG", icc_profile=original.info["icc_profile"])
+                    raster.save(buffer, format="PNG", icc_profile=original.info["icc_profile"])
                     source = buffer.getvalue()
             else:
-                source = raster.read_bytes()
+                source = candidate
             stem = Path(name).stem
             if counts[stem.lower()] > 1:
                 stem += "--" + digest(name.encode())[:12]
@@ -209,22 +268,31 @@ def publish(root, out):
         with child(image_dir, output, exists=False).open("xb") as stream:
             stream.write(source)
         rows.append({**row, "output": f"images/{output}", "outputSha256": digest(source), "selected": chosen,
-                     "validation": {arm: review[arm].get(case) for arm in arms},
-                     "engine": {arm: engine[arm].get(case) for arm in arms}})
+                     **details})
     totals = Counter(row["selected"] or "abstained" for row in rows)
+    accounting = {"localOnly": True, "providerRequests": 0}
+    if cascade:
+        accounting = {"localOnly": routing["providerRequests"] == 0,
+                      "providerRequests": routing["providerRequests"], "spend": routing["spend"],
+                      "feasibilityCounts": routing["feasibilityCounts"],
+                      "maxPackedCharacters": routing["maxPackedCharacters"]}
+        totals["held"] = sum(decision["status"] == "review" for decision in decisions.values())
+        totals["needsCleanSource"] = sum(decision["status"] == "needs-clean-source" for decision in decisions.values())
     write_json(out / "cohort-removal.json", {**plan, "rows": rows, "totals": dict(totals),
-                                           "localOnly": True, "providerRequests": 0})
+                                           **accounting})
     print(json.dumps(dict(totals)))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "validate", "publish"))
+    parser.add_argument("phase", choices=("prepare", "validate", "publish", "siblings"))
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--census", type=Path)
     parser.add_argument("--artworks")
+    parser.add_argument("--minimum-scenes", type=int, default=MIN_SCENES)
     parser.add_argument("--arm", choices=("main", "cohort", "cohort-before"))
+    parser.add_argument("--class-cascade", action="store_true")
     args = parser.parse_args()
     for key, value in vars(args).items():
         if isinstance(value, Path):
@@ -236,13 +304,22 @@ def main():
             re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) and not FORBIDDEN.search(name) for name in artworks
         ):
             parser.error("Supply a census and distinct lower-case artwork labels")
-        prepare(root, out, args.census, artworks)
+        if args.minimum_scenes < MIN_SCENES:
+            parser.error(f"At least {MIN_SCENES} distinct scenes are required")
+        prepare(root, out, args.census, artworks, args.minimum_scenes, census_only=args.class_cascade)
+    elif args.phase == "siblings":
+        from siblingFill import run
+        plan = child(out, "mask-plan.json")
+        eligible = load(child(out, "cascade-eligible.json"))
+        if not args.class_cascade or not eligible or not all(re.fullmatch(r"v2-catalogue-mask-\d{4}", case) for case in eligible):
+            parser.error("Sibling routing requires classified catalogue case IDs")
+        run(root, out, None, safe(out / "siblings", exists=False), digest(plan.read_bytes()), eligible=set(eligible))
     elif args.phase == "validate":
         if not args.arm:
             parser.error("Choose an engine arm")
         validate(out, args.arm)
     else:
-        publish(root, out)
+        publish(root, out, cascade=args.class_cascade)
 
 
 if __name__ == "__main__":

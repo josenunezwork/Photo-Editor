@@ -1,14 +1,16 @@
 import { encodeLinear } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
-import { buildDamageSourceExclusion } from './damageDetectors';
-import { computeRasterDigest, type LayerProgramExecutionResult } from './layerProgramRunner';
+import { buildDamageSourceExclusion, detectDamage, dilateDamageMask, rgbDistance } from './damageDetectors';
+import { computeRasterDigest, LayerSourceRefusedError, type LayerProgramExecutionResult } from './layerProgramRunner';
 import { padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { isRemovalRequest } from './removalRequest';
 import { classifyCompetitionKind } from './sources/compete';
+import { SourceUnavailableError } from './sources/types';
 import { buildCandidateContactSheet } from './reviewContract';
 import {
   boundedRepairDelta, PAID_SURGICAL_TRACE_PREFIX, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair,
+  validateScopedFallbackRepair,
   type PaidSurgicalRepairEvidence,
 } from './surgicalRepair';
 import { isFrameExtensionMatte } from './frameExtensionMatte';
@@ -34,13 +36,14 @@ import type {
   ReframeSpec,
   RepairStep,
   RgbCrop,
+  RunSourceFn,
   Source,
 } from './layerProgramTypes';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
 import { normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { MARK_COLLAR_RUNG } from './markCollarRepair';
 
-import { NORM_RECT_GRID, pixelRectToNormRect, REFRAME_LAYER_ID } from './measuredVerification';
+import { NORM_RECT_GRID, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from './measuredVerification';
 
 /** Passing, distinct non-winning candidate retained from per-layer competition for $0 repair escalation. */
 export interface CompetitionAlternative {
@@ -1287,23 +1290,32 @@ function damageBounds(mask: Uint8Array, roi: PixelRect): PixelRect | null {
   return right < 0 ? null : { x: roi.x + left, y: roi.y + top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-/** A terminal removal can carry a source-bound repair as one more retained patch in the same Keep. */
-export async function repairLayerProgramDraft(
+export const FALLBACK_TRACE_PREFIX = '$fallback:';
+
+export type ScopedFallbackResult =
+  | Readonly<{ outcome: 'not-applicable' }>
+  | Readonly<{ outcome: 'applied'; execution: LayerProgramExecutionResult; changedPixels: number; scope?: SurgicalLayerScope }>
+  | Readonly<{ outcome: 'rejected'; reason: string; refused?: true; scope?: SurgicalLayerScope }>;
+
+function prepareRemovalWitnessContext(
   program: LayerProgram,
   execution: LayerProgramExecutionResult,
   atlas: PartAtlas,
   permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
   readPersonMask?: () => Uint8Array | null | undefined,
-): Promise<SurgicalLayerResult | null> {
+  expectedLayerId?: string,
+) {
   if (program.reframe || execution.aborted) return null;
   const layer = program.post.at(-1) ?? program.pre.at(-1);
+  if (expectedLayerId !== undefined && layer?.id !== expectedLayerId) return null;
   if (layer?.kind !== 'patch' || layer.over || isFrameExtensionMatte(layer.where)
     || classifyCompetitionKind(layer.source) !== 'removal') return null;
   const explicitMarkRemoval = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
   const intent = program.intent.find(item => item.layerId === layer.id)?.say;
   if (!explicitMarkRemoval && (!intent || !isRemovalRequest(intent))) return null;
   const patch = execution.retainedPatches.find(item => item.layerId === layer.id);
-  if (!patch?.workingSource || !patch.nativeWriteLimit) return null;
+  const workingSource = patch?.workingSource;
+  if (!patch || !workingSource || !patch.nativeWriteLimit) return null;
   const { raster } = execution;
   const native = raster.width !== atlas.nativeSize.width || raster.height !== atlas.nativeSize.height;
   const retained = native ? patch.nativeRoi : undefined;
@@ -1317,9 +1329,19 @@ export async function repairLayerProgramDraft(
   const source = { ...shape, data: retained?.before ?? patch.workingSource.data };
   const crop = { ...shape, data: retained ? retained.before.slice() : sliceDestinationRoi(raster, roi) };
   if (retained) {
-    for (let p = 0; p < retained.writes.length; p++) {
-      if (!retained.writes[p]) continue;
-      for (let c = 0; c < 3; c++) crop.data[p * 4 + c] = encodeLinear(retained.linear[p * 3 + c]!);
+    const applyNativeWrites = (nativePatch: NonNullable<typeof patch.nativeRoi>) => {
+      if (nativePatch.roi.x !== roi.x || nativePatch.roi.y !== roi.y
+        || nativePatch.roi.width !== roi.width || nativePatch.roi.height !== roi.height) return;
+      for (let p = 0; p < nativePatch.writes.length; p++) {
+        if (!nativePatch.writes[p]) continue;
+        for (let c = 0; c < 3; c++) crop.data[p * 4 + c] = encodeLinear(nativePatch.linear[p * 3 + c]!);
+      }
+    };
+    applyNativeWrites(retained);
+    for (const extra of execution.retainedPatches) {
+      if ((extra.layerId === `$surgical:${layer.id}` || extra.layerId.startsWith(`${FALLBACK_TRACE_PREFIX}${layer.id}:`)) && extra.nativeRoi) {
+        applyNativeWrites(extra.nativeRoi);
+      }
     }
   }
   // A native checkpoint already records exact permitted writes. On the working grid
@@ -1335,15 +1357,28 @@ export async function repairLayerProgramDraft(
     for (let p = 0; p < allowed.length; p++) if (projected[p] !== 255) allowed[p] = 0;
   }
   if (!allowed.some(Boolean)) return null;
-
   const sigmaFlat = computePhotoPhysicsProfile(source).sigmaFlat ?? 0;
   const sourceExclusion = buildDamageSourceExclusion(source, crop, markCore, allowed, sigmaFlat);
+  return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore, sigmaFlat, sourceExclusion };
+}
+
+/** A terminal removal can carry a source-bound repair as one more retained patch in the same Keep. */
+export async function repairLayerProgramDraft(
+  program: LayerProgram,
+  execution: LayerProgramExecutionResult,
+  atlas: PartAtlas,
+  permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
+  readPersonMask?: () => Uint8Array | null | undefined,
+): Promise<SurgicalLayerResult | null> {
+  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask);
+  if (!ctx) return null;
+  const { layer, patch, workingSource, raster, native, roi, size, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
   const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat };
   const repaired = repairSurgicalDamage(input);
   if (!repaired.triggered) return null;
   const nativeRollback = native && repaired.remaining.length > 0;
   const paid = repaired.paidRepair ? {
-    roi, sourceSize: size, workingRoi: patch.roi, workingSource: patch.workingSource,
+    roi, sourceSize: size, workingRoi: patch.roi, workingSource,
     checkpoint: nativeRollback ? crop : repaired.raster, evidence: repaired.paidRepair,
   } : undefined;
   if (nativeRollback) return paid ? { layerId: layer.id, execution, remaining: null, paid } : null;
@@ -1364,6 +1399,119 @@ export async function repairLayerProgramDraft(
     : repaired.raster;
   return { ...result, execution: await appendSurgicalPatch(execution, patch.section, patch.roi, preview,
     native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`) };
+}
+
+/**
+ * Scope a host fallback source to the finding's witness-backed defect region plus its blend collar
+ * on top of the incumbent draft, keeping it only when it measurably improves the surgical witnesses.
+ */
+export async function repairRemovalFallbackDraft(input: Readonly<{
+  program: LayerProgram;
+  execution: LayerProgramExecutionResult;
+  layerId: string;
+  attemptId: string;
+  fallbackSource: Source;
+  doubt: Doubt;
+  atlas: PartAtlas;
+  permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[];
+  readPersonMask?: () => Uint8Array | null | undefined;
+  runSource: RunSourceFn;
+  signal: AbortSignal;
+}>): Promise<ScopedFallbackResult> {
+  const { program, execution, layerId, attemptId, fallbackSource, doubt, atlas, permission, readPersonMask, runSource, signal } = input;
+  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, layerId);
+  if (!ctx) return { outcome: 'not-applicable' };
+  const { layer, patch, raster, native, roi, size, shape, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
+  if (!doubt.box) {
+    return { outcome: 'rejected', reason: 'The finding has no localized defect region to repair safely.' };
+  }
+  const box = normRectToPixelRect(doubt.box, size.width, size.height);
+  const bx0 = Math.max(0, box.x - roi.x);
+  const by0 = Math.max(0, box.y - roi.y);
+  const bx1 = Math.min(roi.width, box.x + box.width - roi.x);
+  const by1 = Math.min(roi.height, box.y + box.height - roi.y);
+  if (bx1 <= bx0 || by1 <= by0) {
+    return { outcome: 'rejected', reason: 'The finding region lies outside the editable removal area.' };
+  }
+  const inspection = detectDamage({ source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat });
+  const defectMask = new Uint8Array(roi.width * roi.height);
+  let defectPixels = 0;
+  for (let y = by0; y < by1; y++) {
+    for (let x = bx0; x < bx1; x++) {
+      const p = y * roi.width + x;
+      const i = p * 4;
+      if (allowed[p] !== 255 || !inspection.referenceMask[p]
+        || source.data[i + 3] !== 255 || crop.data[i + 3] !== 255) continue;
+      if (rgbDistance(crop.data, i, inspection.reference.data, i) > 0) {
+        defectMask[p] = 255;
+        defectPixels++;
+      }
+    }
+  }
+  if (!defectPixels) {
+    return { outcome: 'rejected', reason: 'No witness-backed defect pixels were found inside the finding region.' };
+  }
+  const scope = surgicalWriteMask(defectMask, allowed, roi.width, roi.height).map((coverage, p) =>
+    coverage === 255 && source.data[p * 4 + 3] === 255 && crop.data[p * 4 + 3] === 255 ? 255 : 0);
+  const bounds = damageBounds(defectMask, { x: 0, y: 0, width: roi.width, height: roi.height });
+  if (!bounds || !scope.some(Boolean)) {
+    return { outcome: 'rejected', reason: 'The scoped fallback region has no writable pixels.' };
+  }
+  const scopeBounds = damageBounds(scope, roi);
+  const workingScope: SurgicalLayerScope | undefined = !native && scopeBounds
+    ? { roi, alpha: scope, box: pixelRectToNormRect(scopeBounds, raster.width, raster.height) } : undefined;
+  const local = padPixelRect(bounds, shape, 16);
+  const subAlpha = projectWriteScope(defectMask, shape, shape, local);
+  const subRing = dilateDamageMask(subAlpha, local.width, local.height, 4).map((value, p) => subAlpha[p] ? 0 : value);
+  const subRoi = native ? local : { x: roi.x + local.x, y: roi.y + local.y, width: local.width, height: local.height };
+  const subCrop: RgbCrop = { width: local.width, height: local.height, roi: subRoi, data: sliceDestinationRoi(crop, local) };
+  const stage = {
+    raster: native ? crop : raster,
+    atlas,
+    grid: native ? 'native-roi' as const : 'working' as const,
+    frame: null,
+    where: layer.where,
+  };
+  let produced: RgbCrop;
+  try {
+    produced = await runSource(fallbackSource, subCrop, subAlpha.slice(), subRing, stage, signal);
+  } catch (error) {
+    if (error instanceof SourceUnavailableError || error instanceof LayerSourceRefusedError) {
+      return { outcome: 'rejected', reason: error.message, refused: true, ...(workingScope ? { scope: workingScope } : {}) };
+    }
+    throw error;
+  }
+  if (signal.aborted || produced.width !== local.width || produced.height !== local.height
+    || produced.data.length !== local.width * local.height * 4) {
+    return { outcome: 'rejected', reason: 'The scoped fallback returned an unexpected crop grid.', ...(workingScope ? { scope: workingScope } : {}) };
+  }
+  const candidate = { ...crop, data: crop.data.slice() };
+  const rowBytes = local.width * 4;
+  for (let y = 0; y < local.height; y++) {
+    candidate.data.set(produced.data.subarray(y * rowBytes, (y + 1) * rowBytes), ((local.y + y) * roi.width + local.x) * 4);
+  }
+  const checked = validateScopedFallbackRepair(crop, candidate, inspection, defectMask, scope);
+  if (!checked) {
+    return {
+      outcome: 'rejected',
+      reason: 'The scoped fallback did not measurably improve the physical witnesses.',
+      ...(workingScope ? { scope: workingScope } : {}),
+    };
+  }
+  const nativeRoi = retainNativeRoi(size, roi, crop.data, checked.raster, checked.changed);
+  const preview = native
+    ? previewNativeRoi({ ...patch.roi, roi: patch.roi, data: sliceDestinationRoi(raster, patch.roi) }, nativeRoi, raster, patch.alpha)
+    : checked.raster;
+  const nextExecution = await appendSurgicalPatch(
+    execution, patch.section, patch.roi, preview,
+    native ? new Uint8Array(patch.alpha.length) : checked.changed,
+    nativeRoi, `${FALLBACK_TRACE_PREFIX}${layer.id}:${attemptId}`,
+  );
+  if (nextExecution === execution) {
+    return { outcome: 'rejected', reason: 'The scoped fallback produced no pixel change.', ...(workingScope ? { scope: workingScope } : {}) };
+  }
+  const changedPixels = checked.changed.reduce((count, value) => count + Number(Boolean(value)), 0);
+  return { outcome: 'applied', execution: nextExecution, changedPixels, ...(workingScope ? { scope: workingScope } : {}) };
 }
 
 async function appendSurgicalPatch(

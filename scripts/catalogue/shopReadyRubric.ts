@@ -54,6 +54,15 @@ interface Evidence {
   readonly footprintCorrelation: number;
   readonly bandJump: number;
   readonly exteriorBandNoise?: number;
+  readonly shadeP90?: number;
+  readonly shadeP98?: number;
+  readonly exteriorShadeNoise?: number;
+  readonly colourShiftMax?: number;
+  readonly colourShiftCluster?: number;
+  readonly exteriorChromaNoise?: number;
+  readonly brokenEdgeCluster?: number;
+  readonly brokenEdgeSpan?: number;
+  readonly warpedEdgeCluster?: number;
   readonly boundarySamples: number;
   readonly boundaryP90: number;
   readonly hardware: HardwareEvidence;
@@ -104,14 +113,19 @@ type Scope = ReturnType<typeof catalogueWriteScope>;
 
 export function shopReadyRubric(scope: Scope, evidence: Evidence | undefined, rails: RailContinuity) {
   const bandLimit = Math.max(4.5, 1.5 * (evidence?.exteriorBandNoise ?? 0));
+  const shadeP90Limit = Math.max(1.6, 1.5 * (evidence?.exteriorShadeNoise ?? 0));
+  const shadeP98Limit = Math.max(2.8, 2.2 * (evidence?.exteriorShadeNoise ?? 0));
   const gates = {
     scopeAndAlpha: scope.outsideWrites === 0 && scope.alphaChanges === 0,
     residualInk: !!evidence && evidence.ringSamples >= 32 && evidence.inkExcess <= 25 && evidence.glyphClusters === 0,
     interiorCloud: !!evidence && evidence.interiorSamples > 0
-      && Math.abs(evidence.footprintCorrelation) < 0.25 && evidence.bandJump < bandLimit,
+      && Math.abs(evidence.footprintCorrelation) < 0.25 && evidence.bandJump < bandLimit
+      && (evidence.shadeP90 ?? 0) < shadeP90Limit && (evidence.shadeP98 ?? 0) < shadeP98Limit,
     seamAndRails: !!evidence && evidence.boundarySamples > 0 && evidence.boundaryP90 <= 3.5
       && (!rails.witnessed || rails.minEnergyRetention >= 0.90),
     hardwareAndLabels: evidence?.hardware.admitted === true,
+    hardwareColour: !!evidence && (evidence.colourShiftCluster ?? 0) < 16,
+    edgeContinuity: !!evidence && (evidence.brokenEdgeCluster ?? 0) < 8 && (evidence.warpedEdgeCluster ?? 0) < 12,
   };
   return { shopReady: Object.values(gates).every(Boolean), gates, ...scope, evidence, rails };
 }
@@ -177,19 +191,24 @@ function downsampleWholeContext(
   const srcLuma = new Uint8Array(width * height);
   const drfLuma = new Uint8Array(width * height);
   const excluded = new Uint8Array(width * height);
+  const srcRgb = new Uint8Array(width * height * 3);
   for (let cy = 0; cy < height; cy++) {
     const y0 = Math.floor(cy * fullHeight / height);
     const y1 = Math.max(y0 + 1, Math.floor((cy + 1) * fullHeight / height));
     for (let cx = 0; cx < width; cx++) {
       const x0 = Math.floor(cx * fullWidth / width);
       const x1 = Math.max(x0 + 1, Math.floor((cx + 1) * fullWidth / width));
-      let sSum = 0, dSum = 0, count = 0, excl = 0;
+      let sSum = 0, dSum = 0, rSum = 0, gSum = 0, bSum = 0, count = 0, excl = 0;
       for (let y = y0; y < y1; y++) {
         const row = y * fullWidth;
         for (let x = x0; x < x1; x++) {
           const p = row + x;
           const o = p * 4;
-          sSum += 0.299 * source.data[o]! + 0.587 * source.data[o + 1]! + 0.114 * source.data[o + 2]!;
+          const sr = source.data[o]!, sg = source.data[o + 1]!, sb = source.data[o + 2]!;
+          rSum += sr;
+          gSum += sg;
+          bSum += sb;
+          sSum += 0.299 * sr + 0.587 * sg + 0.114 * sb;
           dSum += 0.299 * draft.data[o]! + 0.587 * draft.data[o + 1]! + 0.114 * draft.data[o + 2]!;
           if (permission[p] === 255 || protectedPixels?.[p] || source.data[o + 3] !== 255) excl = 255;
           count++;
@@ -199,14 +218,18 @@ function downsampleWholeContext(
       srcLuma[idx] = Math.round(sSum / count);
       drfLuma[idx] = Math.round(dSum / count);
       excluded[idx] = excl;
+      srcRgb[idx * 3] = Math.round(rSum / count);
+      srcRgb[idx * 3 + 1] = Math.round(gSum / count);
+      srcRgb[idx * 3 + 2] = Math.round(bSum / count);
     }
   }
   return {
     spec: {
       width, height, fullWidth, fullHeight,
       roiX: roi.x, roiY: roi.y, roiWidth: roi.width, roiHeight: roi.height,
+      hasRgb: true,
     },
-    planes: [srcLuma, drfLuma, excluded] as const,
+    planes: [srcLuma, drfLuma, excluded, srcRgb] as const,
   };
 }
 

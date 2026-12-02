@@ -1,3 +1,4 @@
+import { BLEND_SPEC_OPERATORS, parseBlendSpec, sameBlendSpec } from './blendSpec';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { isPaidPatchKind } from './paidPatchPrompt';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -715,13 +716,14 @@ export function parseLayer(
     });
   }
   if (value.kind === 'patch') {
-    const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'source', 'detail'], optional: ['protect', 'over'] });
+    const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'source', 'detail'], optional: ['protect', 'over', 'blend'] });
     if (!v || !safeId(v.id)) return null;
     const where = parseMatteExpr(v.where);
     const protect = v.protect === undefined || v.protect === null ? undefined : parseMatteExpr(v.protect);
     const over = v.over === undefined || v.over === null ? undefined : safeId(v.over) ? v.over : null;
     const source = parseSource(v.source);
-    if (!where || (v.protect !== undefined && v.protect !== null && !protect) || over === null || !source
+    const blend = v.blend === undefined || v.blend === null ? undefined : parseBlendSpec(v.blend);
+    if (blend === null || !where || (v.protect !== undefined && v.protect !== null && !protect) || over === null || !source
       || typeof v.detail !== 'string' || !DETAIL_MODES.includes(v.detail as DetailTransferMode)) return null;
     return Object.freeze({
       id: v.id,
@@ -731,6 +733,7 @@ export function parseLayer(
       ...(over ? { over } : {}),
       source,
       detail: v.detail as DetailTransferMode,
+      ...(blend ? { blend: Object.freeze(blend) } : {}),
     });
   }
   return null;
@@ -1811,7 +1814,8 @@ export function generalImageLayerProgramReplyAllowed(
       && replacement?.kind === 'patch' && replacement.detail === target.detail && reply.queries.length === 0
       && reply.reframe === null && JSON.stringify(replacement.source) === JSON.stringify(target.source)
       && JSON.stringify(replacement.where) === JSON.stringify(target.where)
-      && JSON.stringify(replacement.protect) === JSON.stringify(target.protect)) return false;
+      && JSON.stringify(replacement.protect) === JSON.stringify(target.protect)
+      && sameBlendSpec(replacement.blend, target.blend)) return false;
     const effectiveFrame = reply.reframe ?? repairProgram.reframe;
     if (effectiveFrame?.kind === 'perspective') return false;
     if (effectiveFrame && repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]).some(isReferenceLookLayer)) return false;
@@ -2084,6 +2088,12 @@ function buildAdjustNodeSchema(narrowAdjustSubset?: true): Record<string, unknow
   };
 }
 
+const BLEND_SPEC_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: Object.fromEntries(BLEND_SPEC_OPERATORS.map(op => [op, { type: 'boolean', enum: [true] }])),
+};
+
 function buildLayerSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
@@ -2115,6 +2125,7 @@ function buildLayerSchema(
           over: { anyOf: [{ type: 'null' }, { type: 'string' }] },
           source: buildSourceSchema(context, imageServicesAllowed),
           detail: { type: 'string', enum: [...DETAIL_MODES] },
+          blend: { anyOf: [{ type: 'null' }, BLEND_SPEC_SCHEMA] },
         },
       },
     ],

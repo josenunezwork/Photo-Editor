@@ -50,6 +50,7 @@ import {
   type SceneGroundingChoice,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import {
+  COMPETITION_ALT_RUNG_PREFIX,
   applyHostRepairStep,
   applyLayerProgramDiff,
   describeConcreteFixForDoubt,
@@ -61,6 +62,7 @@ import {
   recordLayerProgramAttempt,
   repairLayerLineage,
   repairLayerProgramDraft,
+  repairRemovalFallbackDraft,
   surgicalCandidateWins,
   surgicalScopeAt,
   stageSurgicalServiceResult,
@@ -1183,6 +1185,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let evaluatingNamedRepair = false;
   let surgery: SurgicalLayerResult | null = null;
   let surgicalModelCheck: SurgicalLayerScope | null = null;
+  let stagedScopedExecution: LayerProgramExecutionResult | null = null;
+  const scopedFallbackScopes = new Map<string, SurgicalLayerScope | null>();
   const attemptedSurgicalModels = new Set<string>();
   interface RemovalEvidence {
     readonly layer: Extract<Layer, { kind: 'patch' }>;
@@ -2033,31 +2037,36 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       onPhase?.('experimenting', COPY.renderingStatus);
       verdict = Object.freeze({ state: 'partial' as const, doubts: Object.freeze([]) });
       repairDoubt = null;
-      try {
-        execution = await executeLayerProgram({
-          program: activeProgram,
-          atlas,
-          // An unreviewed paid render must not seed the session layer cache.
-          cache: pendingPaidRepair ? createLayerRenderCache() : cache,
-          target: 'preview',
-          goal: input.goal,
-          recolorTargets,
-          workingSource,
-          nativeSource,
-          readNativeRoi,
-          resolveMatte,
-          runSource,
-          readToneReference: input.readToneReference,
-          requireGenerativeProtection,
-          userPermissionMask,
-          writePermissionMask: input.writePermissionMask,
-          retainedReframe: input.retainedReframe,
-          upscaleReframe: input.upscaleReframe,
-          onPartialPreview: replayingRecipe || pendingPaidRepair || surgicalModelCheck || resumedLocalExecution ? undefined : onPartialPreview,
-          signal,
-          isSteerEpochCurrent,
-        });
-      } catch (error) {
+      const usedStagedScoped = stagedScopedExecution !== null;
+      if (stagedScopedExecution) {
+        execution = stagedScopedExecution;
+        stagedScopedExecution = null;
+      } else {
+        try {
+          execution = await executeLayerProgram({
+            program: activeProgram,
+            atlas,
+            // An unreviewed paid render must not seed the session layer cache.
+            cache: pendingPaidRepair ? createLayerRenderCache() : cache,
+            target: 'preview',
+            goal: input.goal,
+            recolorTargets,
+            workingSource,
+            nativeSource,
+            readNativeRoi,
+            resolveMatte,
+            runSource,
+            readToneReference: input.readToneReference,
+            requireGenerativeProtection,
+            userPermissionMask,
+            writePermissionMask: input.writePermissionMask,
+            retainedReframe: input.retainedReframe,
+            upscaleReframe: input.upscaleReframe,
+            onPartialPreview: replayingRecipe || pendingPaidRepair || surgicalModelCheck || resumedLocalExecution ? undefined : onPartialPreview,
+            signal,
+            isSteerEpochCurrent,
+          });
+        } catch (error) {
         if (!(error instanceof LayerSourceRefusedError) && !(error instanceof SourceUnavailableError)) {
           throw error;
         }
@@ -2163,11 +2172,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }
         }
       }
+      }
 
       if (execution !== null) {
         const retained = resumedLocalExecution;
         resumedLocalExecution = undefined;
-        if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !execution.aborted && isLive()) {
+        surgery = null;
+        if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
           surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
             [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
             () => input.resolvePersonMask?.() ?? personMask);
@@ -2371,7 +2382,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         let visualReview: Verdict | null = null;
         let reviewSnapshot: readonly Doubt[] | undefined;
-        const measuredDoubts = (): readonly Doubt[] => Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
+        let surgeryDoubt: Doubt | null = surgery?.remaining ? {
+          layerId: surgery.layerId, primitive: 'seam', about: 'what', from: 'measured',
+          gating: true, box: surgery.remaining.box, note: COPY.unresolvedRemovalDefect,
+        } : null;
+        const measuredDoubts = (): readonly Doubt[] => Object.freeze([
+          ...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts, ...(surgeryDoubt ? [surgeryDoubt] : []),
+        ]);
         let initialMeasuredDoubts = measuredDoubts();
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
@@ -2379,7 +2396,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const measuredVerdict = synthesizeVerdict({ measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true });
           await onDraftArrived?.(Object.freeze({
             program: activeProgram, execution, verdict: withProductReviewConcerns(measuredVerdict, measured.productFacts), steerEpoch,
-            measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
+            measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating && doubt !== surgeryDoubt),
             ...(initialMeasuredDoubts.length === 0 && replayChecks ? { replayChecks } : {}),
           }));
           if ((localAlternatives.length > 0 || deferredAlternative) && isLive()) {
@@ -2478,6 +2495,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               activeProgram = recordLayerProgramAttempt(activeProgram, attempt);
               onProgram?.(program);
               if (accepted) {
+                surgery = null;
+                surgeryDoubt = null;
                 execution = result.execution!;
                 ({ measured, mattes, postMattes } = checked);
                 initialMeasuredDoubts = measuredDoubts();
@@ -2686,7 +2705,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (reviewVerdict.reviewIncomplete) verdict = Object.freeze({ ...verdict, reviewIncomplete: true });
         }
 
-        if (verdict.state !== 'partial' && verdict.doubts.some(doubt => doubt.from === 'review' && doubt.gating)) {
+        if (verdict.state !== 'partial' && (surgeryDoubt || verdict.doubts.some(doubt => doubt.from === 'review' && doubt.gating))) {
           verdict = { ...verdict, state: 'partial' };
         }
         verdict = withProductReviewConcerns(verdict, measured.productFacts);
@@ -2851,11 +2870,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const targetedSurgery = surgicalScope && sharePreviews && input.rankLayerCandidates
       && !attemptedSurgicalModels.has(repairDoubt.layerId)
       && (!namedRepair || namedRepair.targetLayerId === repairDoubt.layerId);
-    const proposedStep = targetedSurgery
+    const fallbackScope = scopedFallbackScopes.get(repairDoubt.layerId);
+    const targetedFallback = Boolean(fallbackScope) && sharePreviews && input.rankLayerCandidates
+      && !attemptedSurgicalModels.has(repairDoubt.layerId)
+      && (!namedRepair || namedRepair.targetLayerId === repairDoubt.layerId);
+    const rawStep = targetedSurgery
       ? { kind: 'model-prompt' as const, layerId: repairDoubt.layerId, mode: 'repair-layer' as const,
           doubt: { ...repairDoubt, box: surgicalScope.box }, rung: 'model:repair-layer' }
       : surgicalScope
-      ? { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.markRemovalRepairRegressed }
+      ? { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.unresolvedRemovalDefect }
       : namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,
           doubt: repairDoubt, rung: 'model:repair-layer' }
@@ -2870,6 +2893,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           triedForFinding: findings.tried(repairDoubt),
           markCollar: measureCollarForTarget,
         });
+    const proposedStep = rawStep.kind === 'model-prompt' && scopedFallbackScopes.has(repairDoubt.layerId)
+      ? (targetedFallback && fallbackScope
+          ? { ...rawStep, doubt: { ...repairDoubt, box: fallbackScope.box } }
+          : { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.unresolvedRemovalDefect })
+      : rawStep;
+    const scopedModelScope = targetedSurgery
+      ? surgicalScope
+      : targetedFallback && proposedStep.kind === 'model-prompt' && scopedFallbackScopes.has(repairDoubt.layerId)
+        ? fallbackScope ?? null
+        : null;
     const step = !namedRepair && proposedStep.kind !== 'cannot-meet' && findings.tried(repairDoubt).has(proposedStep.rung)
       ? { kind: 'cannot-meet' as const, layerId: proposedStep.layerId, reason: 'The proposed repair has already been tried for this finding.' }
       : proposedStep;
@@ -2933,6 +2966,80 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         continue;
       }
       const attemptId = nextAttemptId();
+      const incumbentExecution = execution ?? bestExecution;
+      const fallbackSource = step.action === 'retry-source' && !step.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX) && 'source' in step.patch
+        ? step.patch.source
+        : undefined;
+      if (incumbentExecution && fallbackSource) {
+        const scoped = await repairRemovalFallbackDraft({
+          program,
+          execution: incumbentExecution,
+          layerId: step.layerId,
+          attemptId,
+          fallbackSource,
+          doubt: repairDoubt,
+          atlas,
+          permission: [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
+          readPersonMask: () => input.resolvePersonMask?.() ?? personMask,
+          runSource,
+          signal,
+        });
+        const fallbackHalted = checkLive(program);
+        if (fallbackHalted) return fallbackHalted;
+        if (scoped.outcome !== 'not-applicable') {
+          const sourceKind = canonicalSourceRefusalKind(describeSourceKind(fallbackSource));
+          if (scoped.outcome === 'applied') {
+            const checked = measureLayerProgramExecution({
+              program,
+              goal: input.goal,
+              recolorGoal,
+              execution: scoped.execution,
+              workingSource,
+              scene,
+              atlas,
+              resolveMatte: baseResolveMatte,
+              userPermissionMask,
+              writePermissionMask: input.writePermissionMask,
+              personMask,
+              resolvePersonMask: input.resolvePersonMask,
+            });
+            if (!checked.measured.fastFailed) {
+              program = recordLayerProgramAttempt(program, {
+                attemptId,
+                layerId: step.layerId,
+                rung: step.rung,
+                sourceKind,
+                outcome: 'applied',
+                costMicros: 0,
+              });
+              bestExecution = scoped.execution;
+              bestProgram = program;
+              stagedScopedExecution = scoped.execution;
+              evaluatingRepair = false;
+              scopedFallbackScopes.set(step.layerId, scoped.scope ?? null);
+              onProgram?.(program);
+              continue;
+            }
+          }
+          const reason = scoped.outcome === 'rejected' ? scoped.reason : COPY.markRemovalRepairRegressed;
+          const outcome = scoped.outcome === 'rejected' && scoped.refused ? 'refused' as const : 'superseded' as const;
+          program = recordLayerProgramAttempt(program, {
+            attemptId,
+            layerId: step.layerId,
+            rung: step.rung,
+            sourceKind,
+            outcome,
+            reason,
+            costMicros: 0,
+          });
+          const root = [...repairLayerLineage(program, step.layerId)].at(-1) ?? step.layerId;
+          findings.failSource(root, sourceKind);
+          scopedFallbackScopes.set(step.layerId, scoped.outcome === 'rejected' ? scoped.scope ?? null : null);
+          onProgram?.(program);
+          pendingForcedDoubt = repairDoubt;
+          continue;
+        }
+      }
       const repaired = applyHostRepairStep(program, step, repairDoubt, attemptId);
       const collar = step.rung === MARK_COLLAR_RUNG ? collars.get(step.layerId) : undefined;
       if (repaired === program || !parseLayerProgram(repaired) || (step.rung === MARK_COLLAR_RUNG && !collar)) {
@@ -2990,8 +3097,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     };
     const partition = partitionProgramAroundLayer(currentProgram, step.layerId);
     const primary = describeFinding(step.doubt, step.layerId);
-    if (targetedSurgery) attemptedSurgicalModels.add(step.layerId);
-    const openFindings = !targetedSurgery && !groupedRepairRejected && !namedRepair && bestExecution && !input.nextRepair && input.repairFindingFeasibility !== false
+    if (scopedModelScope) attemptedSurgicalModels.add(step.layerId);
+    const openFindings = !scopedModelScope && !groupedRepairRejected && !namedRepair && bestExecution && !input.nextRepair && input.repairFindingFeasibility !== false
       && repairDoubt.findingId
       ? openDoubts(verdict, currentProgram).flatMap(doubt => {
           const target = layerProgramFindingTarget(currentProgram, doubt.layerId);
@@ -3075,6 +3182,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         costMicros: 0,
       });
       onProgram?.(program);
+      if (scopedModelScope) {
+        if (repairDoubt.findingId && !input.nextRepair) {
+          findings.exhaust(repairDoubt);
+          pendingForcedDoubt = nextDoubt(verdict, program);
+          if (pendingForcedDoubt) {
+            resumedLocalExecution = execution ?? undefined;
+            continue;
+          }
+        }
+        const retained = retainDraft(COPY.unresolvedRemovalDefect);
+        if (retained) return retained;
+      }
       if (assessTogether) resumeSingleFinding();
       if (named) pendingForcedDoubt = repairDoubt;
       continue;
@@ -3189,7 +3308,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       program = repaired;
       evaluatingRepair = bestExecution !== null;
       evaluatingNamedRepair = named !== undefined;
-      surgicalModelCheck = targetedSurgery ? surgicalScope : null;
+      surgicalModelCheck = scopedModelScope;
       repairAttemptId = repaired.attempts.at(-1)?.attemptId ?? null;
       onProgram?.(program);
     }

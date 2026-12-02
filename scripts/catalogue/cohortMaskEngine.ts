@@ -1,3 +1,4 @@
+import { finishCohortFill } from './cohortFill';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -30,6 +31,7 @@ interface CatalogueRemovalOptions {
   readonly railExtrusion?: boolean;
   readonly ghostSuppression?: boolean;
   readonly toneHarmonisation?: boolean;
+  readonly verifyCohortFill?: boolean;
   readonly shopReadyReview?: CohortSupport & { readonly ink: CohortInk };
 }
 
@@ -57,6 +59,8 @@ export async function runCatalogueRemoval(
   let ghostSuppression: { preview: GhostMetrics; native: GhostMetrics } | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
   let toneHarmonisation: { preview: ToneMetrics; native: ToneMetrics; seconds: number } | undefined;
+  let cohortFinish: { preview: GhostMetrics; native: GhostMetrics } | undefined;
+  let cohortRefusal: string | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
   let previewAudits = 0, nativeAudits = 0, nativeReplays = 0;
@@ -146,7 +150,7 @@ export async function runCatalogueRemoval(
           previewResult = preview;
           result = repaired;
         }
-        if (options.ghostSuppression && options.railExtrusion && support?.ink) {
+        if (!options.verifyCohortFill && options.ghostSuppression && options.railExtrusion && support?.ink) {
           const preview = suppressCatalogueInkGhosts(working, previewResult, atlases.work, support.ink, atlases.workProtected);
           const nativeGhost = fullSize && previewResult === result ? preview
             : suppressCatalogueInkGhosts(native, result, atlases.limit, support.ink, support.protectedPixels);
@@ -172,6 +176,18 @@ export async function runCatalogueRemoval(
           reference ??= result;
           previewResult = preview.raster;
           result = nativeTone.raster;
+        }
+        if (options.verifyCohortFill && support?.ink && hardChecks) {
+          const preview = finishCohortFill(working, previewResult, atlases.work, support.ink, atlases.workProtected);
+          const full = fullSize && previewResult === result ? preview
+            : finishCohortFill(native, result, atlases.limit, support.ink, support.protectedPixels);
+          if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, full.raster, atlases.limit)) {
+            throw new Error('Cohort blend exceeded the authorized write scope.');
+          }
+          reference ??= result;
+          previewResult = preview.raster;
+          result = full.raster;
+          cohortFinish = { preview: preview.stats, native: full.stats };
         }
       }
       if (reviewSupport && reviewAtlases) {
@@ -213,10 +229,18 @@ export async function runCatalogueRemoval(
     result = nativeRaster;
     shopReady = { preview: previewReview, native: nativeReview };
   }
+  if (options.verifyCohortFill && hardChecks && result
+    && (!cohortFinish || !shopReady?.preview.reached || !shopReady.native.reached
+      || !shopReady.preview.final.gates.hardwareAndLabels || !shopReady.native.final.gates.hardwareAndLabels)) {
+    cohortRefusal = 'The finished fill did not pass the hardware inventory check.';
+    hardChecks = false;
+    result = undefined;
+  }
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
     excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, ghostSuppression,
-    ...(toneHarmonisation ? { toneHarmonisation } : {}), ...(shopReady ? { shopReady } : {}), refusal: attempts.routed?.reason };
+    ...(toneHarmonisation ? { toneHarmonisation } : {}), ...(shopReady ? { shopReady } : {}),
+    ...(cohortFinish ? { cohortFinish } : {}), refusal: cohortRefusal ?? attempts.routed?.reason };
   return { result, reference, stats };
 }
 

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parseLayer } from './layerProgramContract';
 import type {
   Attempt,
   Check,
@@ -143,4 +144,12 @@ describe('layerProgramTypes contract', () => {
     const _unusedTypes: [Check | null, CropPair | null, ForgedCase | null] = [null, null, null];
     expect(_unusedTypes).toHaveLength(3);
   });
+});
+
+it('admits explicit blend operators and rejects a caller-supplied repair receipt', () => {
+  const patch = { id: 'patch', kind: 'patch', source: { fill: 'match-ring' },
+    where: { pick: 1 }, detail: 'none', blend: { poissonSeam: true } };
+  expect(parseLayer(patch)?.kind === 'patch' && parseLayer(patch)).toMatchObject({ blend: { poissonSeam: true } });
+  expect(parseLayer({ ...patch, blend: { poissonSeam: true, unscoped: true } })).toBeNull();
+  expect(parseLayer({ ...patch, repairReceipt: { repairedPixels: 1 } })).toBeNull();
 });

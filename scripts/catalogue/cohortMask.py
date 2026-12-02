@@ -19,19 +19,21 @@ class RegisteredMask:
     matte: np.ndarray
     protected: np.ndarray
     placement: Placement
+    ink_evidence: np.ndarray | None = None
 
     @property
     def support(self):
         return self.ink | self.shadow
 
 
-def mask_at(image, model, prior, placement, params):
+def mask_at(image, model, prior, placement, params, *, observe_ink=False):
     box = region(image.shape, placement, model.glyph.shape)
     x0, y0, x1, y1 = box
     crop = image[y0:y1, x0:x1]
     ink_support = np.zeros(crop.shape[:2], bool)
     cast_support = np.zeros_like(ink_support)
     protected = np.zeros_like(ink_support)
+    ink_evidence = np.zeros_like(ink_support) if observe_ink else None
     matte = np.zeros(crop.shape[:2], np.float32)
     # Keep temporary channel arrays bounded on native-sized photos.
     for y in range(0, crop.shape[0], 192):
@@ -48,13 +50,15 @@ def mask_at(image, model, prior, placement, params):
         # Translucent ink on a same-colour substrate can be indistinguishable from product print.
         excluded = (np.max(np.abs(slab[..., :3] - model.colour), axis=-1) < 12) | (slab[..., 3] != 255)
         protected[band] = excluded
+        if ink_evidence is not None:
+            ink_evidence[band] = (ink_peak >= MIN_INK) & (slab[..., 3] == 255)
         ink_support[band] = (ink_peak >= MIN_INK) & ~excluded
         cast_support[band] = (cast_peak >= MIN_SHADOW) & ~excluded
         matte[band] = np.where(ink_support[band] | cast_support[band], np.maximum(ink_peak, cast_peak), 0)
-    return RegisteredMask(box, ink_support, cast_support, matte, protected, placement)
+    return RegisteredMask(box, ink_support, cast_support, matte, protected, placement, ink_evidence)
 
 
-def register_mask(image, model, prior, nominal, taps=None):
+def register_mask(image, model, prior, nominal, taps=None, *, observe_ink=False):
     """A fit for coverage can succeed even when inverse rendering leaves a readable rim."""
     placement, confidence = register(image, nominal, alignment_taps(model.glyph) if taps is None else taps)
     stats = {"enteredRegistration": True, "registrationConfidence": confidence,
@@ -82,11 +86,12 @@ def register_mask(image, model, prior, nominal, taps=None):
     params[3:5] = np.maximum(params[3:5], 0)
     params[5:7] = 1
     params[9:] = 0
-    registered = mask_at(image, model, prior, placement, IDENTITY)
-    expanded = mask_at(image, model, prior, placement, params)
+    registered = mask_at(image, model, prior, placement, IDENTITY, observe_ink=observe_ink)
+    expanded = mask_at(image, model, prior, placement, params, observe_ink=observe_ink)
     mask = RegisteredMask(
         expanded.box, expanded.ink | registered.ink, expanded.shadow | registered.shadow,
         np.maximum(expanded.matte, registered.matte), expanded.protected, placement,
+        expanded.ink_evidence | registered.ink_evidence if observe_ink else None,
     )
     stats.update(enteredSupport=True, registration=vars(placement),
                  spreadSigmaPx={"luma": float(params[3] * placement.scale),
@@ -94,7 +99,7 @@ def register_mask(image, model, prior, nominal, taps=None):
                  registeredPixels=int(registered.support.sum()), supportPixels=int(mask.support.sum()),
                  protectedPixels=int(mask.protected.sum()))
     if not mask.support.any():
-        return None, None, {**stats, "reason": "empty-cohort-support"}
+        return (mask if observe_ink and mask.ink_evidence.any() else None), None, {**stats, "reason": "empty-cohort-support"}
     return mask, registered, {**stats, "reason": None}
 
 

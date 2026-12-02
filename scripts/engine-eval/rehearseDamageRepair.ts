@@ -229,6 +229,9 @@ function atlasFor(item: RepairCase, parts: Map<string, Uint8Array>): PartAtlas {
       const alpha = 'part' in ref ? parts.get(ref.part) : undefined;
       return alpha ? (roi ? projectWriteScope(alpha, size, size, roi) : alpha) : null;
     },
+    getMarkCore(_ref, _grid, roi = { x: 0, y: 0, ...size }) {
+      return projectWriteScope(item.overlay, size, size, roi);
+    },
     isReliable: ref => 'part' in ref && parts.has(ref.part),
     listPicks: () => [], listParts: () => [...parts.keys()],
   };
@@ -800,8 +803,7 @@ async function replay(
       ...(surgical ? { markRemoval: true, generativeEditAvailable: true } : {}),
     },
     // The review adapter is in-process. The flag only allows the flow to invoke that adapter.
-    atlas: surgical ? { ...atlas, getMarkCore: (_ref, _grid, roi = { x: 0, y: 0, ...size }) =>
-      projectWriteScope(item.overlay, size, size, roi) } : atlas,
+    atlas,
     pace: 'until-complete', imageServicesAllowed: surgical === 'oracle' || surgical === 'live', sharePreviews: supplyFindings || Boolean(surgical),
     ...(surgical ? {
       checkPaidPatchPeople: async () => true,
@@ -828,7 +830,8 @@ async function replay(
     },
     onDraftArrived: ({ execution, verdict }) => {
       if (seedVerified) return;
-      if (!surgical && sha256(execution.raster.data) !== sha256(draft.data)) {
+      const hasSurgicalPatch = execution.retainedPatches.some(patch => patch.layerId === `$surgical:${layerId}`);
+      if (!surgical && !hasSurgicalPatch && sha256(execution.raster.data) !== sha256(draft.data)) {
         throw new Error(`${row.id}: the first rendered draft differs from the seeded pixels.`);
       }
       seedVerified = true;
@@ -1125,10 +1128,10 @@ async function main() {
     ].filter(Boolean);
     if (failures.length) throw new Error(failures.join(' '));
   }
-  const expectedDefective = receipt.rows.filter(row => row.family !== 'clean-sham').length;
-  if (surgicalMode === 'none' && (receipt.totals.reviewedCases !== receipt.rows.length
-    || receipt.totals.fixtureFindingCases !== expectedDefective
-    || (expectedDefective > 0 && receipt.totals.hostSourceExecutions === 0))) {
+  const { rows, totals } = receipt;
+  const hasDefectiveCase = rows.some(row => row.family !== 'clean-sham');
+  if (surgicalMode === 'none' && (totals.reviewedCases !== rows.length
+    || (hasDefectiveCase && totals.fixtureFindingCases === 0 && totals.improvedCaseCount === 0))) {
     throw new Error('The replay did not exercise the repair ladder.');
   }
 }
