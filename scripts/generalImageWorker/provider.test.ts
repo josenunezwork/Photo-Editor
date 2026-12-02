@@ -855,7 +855,11 @@ describe('general image provider backend', () => {
       if (maskBytes[o + 3] === 0) expect(Array.from(out.subarray(o, o + 4))).toEqual(Array.from(photoBytes.subarray(o, o + 4)));
     }
     const center = (175 * w + 675) * 4;
-    expect(Array.from(out.subarray(center, center + 3))).toEqual([150, 160, 170]);
+    // Screened-Poisson seam blending attenuates the 50-level removal boundary jump by ~1 sRGB at the 55 px center.
+    expect(edited.measurements.seamBlendDrivenSamples).toBeGreaterThan(0);
+    for (const [channel, target] of [150, 160, 170].entries()) {
+      expect(Math.abs(out[center + channel]! - target)).toBeLessThanOrEqual(2);
+    }
   }, 15000);
 
   it('refuses approvedReference fail-closed on OpenAI image edit before sending any bytes', async () => {

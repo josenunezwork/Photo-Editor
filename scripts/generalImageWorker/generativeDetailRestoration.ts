@@ -1,5 +1,6 @@
-import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
+import { applyExteriorRingGrain, type ExteriorGrainResult } from '@/lib/automation/generalImage/detailTransfer';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
+import type { PhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { inwardFeatherWeights, PIXEL_LOCK_INWARD_FEATHER_PX } from '@/lib/automation/generalImage/pixelLock';
 
 /** Generative re-rendering softens detail it was never asked to edit; source detail returns wherever no structural change is measured. */
@@ -8,10 +9,17 @@ export type DetailRestorationIntent = 'removal' | 'uniform-fill' | 'recolor' | '
 export interface GenerativeDetailRestorationOptions {
   readonly prompt?: string;
   readonly intent?: DetailRestorationIntent;
+  readonly physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'>;
+  readonly grainSeed?: number;
+  /** Defer exterior ring grain to a post-feather pass (`inwardFeatherPx: 0`) so feathering does not damp boundary grain. */
+  readonly skipGrain?: boolean;
 }
 export interface GenerativeDetailRestoration {
   readonly pixels: Uint8Array;
   readonly measurements: Readonly<{ detailRestorationVersion: number; detailSourceFraction: number; detailCandidateFraction: number }>;
+  readonly grain?: ExteriorGrainResult;
+  readonly grainEligible?: boolean;
+  readonly generatedWeight?: Float32Array;
 }
 
 const MIN_ACTIVE_PIXELS = 1024;
@@ -113,8 +121,10 @@ function sharedShift(delta: Float64Array, valid: Int32Array, weights: Float64Arr
 export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, mode: 'local' | 'tone' | 'structural' = 'structural', options?: GenerativeDetailRestorationOptions): GenerativeDetailRestoration {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative detail restoration dimensions are invalid.');
   const intent = options?.intent ?? (options?.prompt ? classifyDetailRestorationIntent(options.prompt) : null);
-  if (intent !== null && isNoSourceRestoreIntent(intent) && mask !== null) {
-    // Only the clean exterior can supply texture for an edit that removes or replaces source structure.
+  const repairOrNoSourceRestore = (intent !== null && isNoSourceRestoreIntent(intent))
+    || (options?.prompt ? isContourColourSeamIntent(options.prompt, intent ?? undefined) : false);
+  if (repairOrNoSourceRestore && mask !== null) {
+    // Only the clean exterior can supply texture for an edit that removes, relights, harmonizes or repairs source structure.
     const output = new Uint8Array(candidate);
     let active = 0;
     for (let offset = 0; offset < output.length; offset += 4) {
@@ -128,8 +138,15 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
         if (source[offset + 3] !== 0) active++;
       }
     }
-    if (active >= GRAIN_MIN_GEN_PIXELS) applySourceRingGrain(source, output, mask, width, height);
-    return { pixels: output, measurements: summary(0, active ? 1 : 0) };
+    const grainEligible = active >= GRAIN_MIN_GEN_PIXELS;
+    const grain = !options?.skipGrain && grainEligible
+      ? applyGenerativeRingGrain(source, output, mask, width, height, {
+        physics: options?.physics,
+        seed: options?.grainSeed,
+        exposureShift: intent === 'relight',
+      })
+      : undefined;
+    return { pixels: output, measurements: summary(0, active ? 1 : 0), grainEligible, ...(grain ? { grain } : {}) };
   }
   if (mode === 'local' && mask !== null) mode = 'structural';
   if (mode === 'tone') return transferTone(source, candidate, mask, width, height);
@@ -161,7 +178,16 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
       for (let channel = 0; channel < 3; channel++) { means[at + channel] += alpha * source[offset + channel]!; means[at + 3 + channel] += alpha * candidate[offset + channel]!; }
     }
   }
-  if (active < MIN_ACTIVE_PIXELS || gw < 4 || gh < 4) return { pixels: output, measurements: summary(0, active ? 1 : 0) };
+  if (active < MIN_ACTIVE_PIXELS || gw < 4 || gh < 4) {
+    const grainEligible = mask !== null && active >= GRAIN_MIN_GEN_PIXELS;
+    const grain = !options?.skipGrain && grainEligible
+      ? applyGenerativeRingGrain(source, output, mask, width, height, {
+        physics: options?.physics,
+        seed: options?.grainSeed,
+      })
+      : undefined;
+    return { pixels: output, measurements: summary(0, active ? 1 : 0), grainEligible, ...(grain ? { grain } : {}) };
+  }
   for (let index = 0; index < cells; index++) if (weights[index]! > 0) for (let channel = 0; channel < 6; channel++) means[index * 6 + channel] /= weights[index]! * 255;
   const detection = smooth(smooth(means, weights, 6, gw, gh), weights, 6, gw, gh), tone = smooth(detection, weights, 6, gw, gh);
   const reference = new Float64Array(cells * 2);
@@ -270,29 +296,56 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
       }
     }
   }
-  if (mask !== null && grainCandidatePixels >= GRAIN_MIN_GEN_PIXELS) {
-    applySourceRingGrain(source, output, mask, width, height, generatedWeight);
-  }
-  return { pixels: output, measurements: summary(restored / active, generated / active) };
+  const grainEligible = mask !== null && grainCandidatePixels >= GRAIN_MIN_GEN_PIXELS;
+  const grain = !options?.skipGrain && grainEligible
+    ? applyGenerativeRingGrain(source, output, mask, width, height, {
+      generatedWeight,
+      physics: options?.physics,
+      seed: options?.grainSeed,
+    })
+    : undefined;
+  return {
+    pixels: output,
+    measurements: summary(restored / active, generated / active),
+    grainEligible,
+    ...(grainEligible && options?.skipGrain ? { generatedWeight } : {}),
+    ...(grain ? { grain } : {}),
+  };
 }
 
-function applySourceRingGrain(
-  source: Uint8Array, output: Uint8Array, mask: Uint8Array, width: number, height: number, generatedWeight?: Float32Array,
-): void {
+/**
+ * Applies exterior-ring spectral/quilt grain strictly inside `mask` with `inwardFeatherPx: 0` so
+ * a prior single inward feather is never stacked or variance-damped along thin masks.
+ */
+export function applyGenerativeRingGrain(
+  source: Uint8Array,
+  output: Uint8Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  options?: {
+    readonly generatedWeight?: Float32Array;
+    readonly physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'>;
+    readonly seed?: number;
+    readonly exposureShift?: boolean;
+  },
+): ExteriorGrainResult {
   let left = width, top = height, right = -1, bottom = -1;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (mask[(y * width + x) * 4 + 3] === 0) continue;
     left = Math.min(left, x); top = Math.min(top, y);
     right = Math.max(right, x); bottom = Math.max(bottom, y);
   }
+  const generatedWeight = options?.generatedWeight;
   const excludedAt = (x: number, y: number) => mask[(y * width + x) * 4 + 3] !== 0;
-  applyExteriorRingGrain({
+  return applyExteriorRingGrain({
     source: { data: source, width, height },
     output,
     bounds: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 },
     excludedAt,
-    exposureShift: generatedWeight !== undefined,
-    // The caller applies the inward pixel lock after restoration, including the soft-mask weight.
+    exposureShift: options?.exposureShift ?? generatedWeight !== undefined,
+    physics: options?.physics,
+    seed: options?.seed,
     weightAt: (x, y) => !excludedAt(x, y) ? 0 : generatedWeight
       ? smoothstep(0.75, 0.9, generatedWeight[y * width + x]!) : 1,
   });
@@ -329,12 +382,13 @@ function cleanLocalChanges(score: Float64Array, magnitude: Float64Array, width: 
 
 const PRESERVATION_SENTENCE_RE = /^\s*(?:keep|preserve|retain|leave|maintain|do not|don't|never|without|no\s+objects?\b)/i;
 const NEGATED_EDIT_RE = /\b(?:do not|don't|never|without|no\s+\w+(?:\s+\w+){0,3}\s+needs?)\s+(?:remove|removing|removal|erase|erasing|delete|recolou?r\w*|repaint\w*|fill\w*|relight\w*|change|changing|alter|altering)(?:\s+(?:the|its|their)\s+(?:lighting|light|glass|shading|reflections?))?/gi;
-const REMOVAL_INTENT_RE = /\b(?:remove|removing|removed|erase|erasing|erased|delete|deleting|deleted|strip|stripping|eliminate|eliminating|wipe\s+out|clear\s+(?:the\s+)?(?:text|watermark|overlay|badge|logo|label|sticker|mark|caption|stamp))\b/i;
+const REMOVAL_INTENT_RE = /\b(?:remove|removing|removed|erase|erasing|erased|delete|deleting|deleted|strip(?:ping)?\s+(?:away|off|out|the|this|these|that|all|any)|eliminate|eliminating|wipe\s+out|clear\s+(?:the\s+)?(?:text|watermark|overlay|badge|logo|label|sticker|mark|caption|stamp))\b/i;
 const UNIFORM_FILL_INTENT_RE = /\b(?:fill(?:ed|ing)?\s+(?:[\w\s'-]{0,30})?\bwith\s+(?:a\s+)?(?:solid|flat|uniform|clean|sampled|surrounding|white|black|grey|gray)|replace(?:d|ing)?\s+(?:[\w\s'-]{0,40})?\bwith\s+(?:the\s+)?(?:surrounding|sampled|clean|solid|flat|uniform)\s+(?:backdrop|background|white|colou?r)|solid\s+(?:white|black|grey|gray|colou?r)\s+(?:fill|background|backdrop))\b/i;
 const RECOLOR_INTENT_RE = /\b(?:recolou?r\w*|re-?paint\w*|colou?r[- ]variant|change\s+(?:the\s+|its\s+|their\s+)?colou?r|dye(?:d|ing)?)\b/i;
 const MAKE_COLOUR_INTENT_RE = /\b(?:make|turn|paint|tint)\s+(?:the\s+|this\s+|these\s+|that\s+|it\s+)?(?!(?:a\s+)?(?:tightly|localized|subtle|smooth|lighting|tone|shadow|contact)\b)(?:[\w'-]+\s+){0,3}(?:dark|light|deep|bright|pale|matte|gloss|satin|royal|navy|forest|crimson|burnt)?\s*(?:red|blue|green|yellow|orange|purple|violet|pink|black|white|grey|gray|brown|tan|beige|navy|teal|cyan|magenta|gold|silver|bronze|burgundy|maroon|olive|cream|ivory|charcoal|crimson)\b/i;
 const LOCALIZED_SHADOW_OR_GROUNDING_RE = /\b(?:contact\s+shadow|cast\s+shadow|floor\s+shadow|drop\s+shadow|ground\s+(?:the|this|these|it)\b|sit\s+in\s+the\s+room|shadow\s+where\b|add\s+(?:a\s+)?(?:[\w,\s-]{0,30})?shadow)\b/i;
-const INTERIOR_RECESS_OR_RELIGHT_INTENT_RE = /\b(?:through\s+(?:the\s+|all\s+)?(?:[\w-]+\s+){0,2}(?:glass|windows?|panes?|glazing)|(?:behind|inside)\s+(?:the\s+|all\s+)?(?:[\w-]+\s+){0,2}(?:glass|windows?|panes?|lockers?|cubbies|cubby|recess(?:es)?|compartments?)|recess(?:ed|ing|es)?\s+(?:interiors?|compartments?|cubbies|cubby|side|back|shading|shadows?|lighting|depth|items?|objects?|contents?)|interior\s+(?:recess(?:es)?|depth|shading|lighting|shadows?|falloff)|(?:glass|window|pane|glazing)\s+(?:reflections?|refractions?|sheen|glare|haze|veil)|pasted[- ]in|pasted\s+onto|relight(?:ing|ed)?|(?:rebuild|rework|rematch|match(?:ing)?|adjust(?:ing|ed)?|harmoniz\w*)\s+(?:the\s+|their\s+|its\s+)?(?:[\w-]+\s+){0,2}(?:lighting|light|shading|illumination|ambient\s+light)|light(?:ing)?\s+(?:that\s+matches|matching|falloff|integration)|ambient\s+light\s+falloff|shelf\s+contact|contact\s+shading)\b/i;
+const INTERIOR_RECESS_OR_RELIGHT_INTENT_RE = /\b(?:through\s+(?:the\s+|all\s+)?(?:[\w-]+\s+){0,2}(?:glass|windows?|panes?|glazing)|(?:behind|inside)\s+(?:the\s+|all\s+)?(?:[\w-]+\s+){0,2}(?:glass|windows?|panes?|lockers?|cubbies|cubby|recess(?:es)?|compartments?)|recess(?:ed|ing|es)?\s+(?:interiors?|compartments?|cubbies|cubby|side|back|shading|shadows?|lighting|depth|items?|objects?|contents?)|interior\s+(?:recess(?:es)?|depth|shading|lighting|shadows?|falloff)|(?:glass|window|pane|glazing)\s+(?:reflections?|refractions?|sheen|glare|haze|veil)|pasted[- ]in|pasted\s+(?:onto|layer)|harmoniz(?:e|ed|ing)|relight(?:ing|ed)?|(?:rebuild|rework|rematch|match(?:ing)?|adjust(?:ing|ed)?|harmoniz\w*)\s+(?:the\s+|their\s+|its\s+)?(?:[\w-]+\s+){0,2}(?:lighting|light|shading|illumination|ambient\s+light)|light(?:ing)?\s+(?:that\s+matches|matching|falloff|integration)|ambient\s+light\s+falloff|shelf\s+contact|contact\s+shading)\b/i;
+const CONTOUR_REPAIR_SEAM_RE = /\b(?:harmoniz(?:e|ed|ing)|repair(?:ed|ing)?|reconstruct(?:ed|ing)?|seam\s+step|seam\s+blend|blend\s+(?:the\s+)?(?:seam|pasted|layer)|pasted[- ]in|pasted\s+(?:onto|layer)|relight(?:ing|ed)?|match\s+(?:the\s+)?(?:surrounding\s+)?(?:tone|colou?r|lighting|shading))\b/i;
 
 function actionableClauses(text: string): string {
   const stripped = text.replace(/^\s*(?:LOCAL|TONE|STRUCTURAL)\s+EDIT:\s*/i, '');
@@ -349,6 +403,18 @@ function actionableClauses(text: string): string {
 /** True for edit intents where detail restoration must never reintroduce source structure inside the target mask. */
 export function isNoSourceRestoreIntent(intent: DetailRestorationIntent): boolean {
   return intent === 'removal' || intent === 'uniform-fill' || intent === 'recolor' || intent === 'relight';
+}
+
+/**
+ * True when screened-Poisson seam integration should use `{ kind: 'contour-colour' }` (relight, harmonize, repair)
+ * rather than standard edge-stopped Poisson (removal, add, uniform-fill, recolor).
+ */
+export function isContourColourSeamIntent(prompt: string, intent?: DetailRestorationIntent): boolean {
+  const resolved = intent ?? (prompt.trim().length > 0 ? classifyDetailRestorationIntent(prompt) : 'structural');
+  if (resolved === 'removal' || resolved === 'uniform-fill' || resolved === 'recolor') return false;
+  if (resolved === 'relight') return true;
+  const clauses = actionableClauses(prompt);
+  return clauses.length > 0 && CONTOUR_REPAIR_SEAM_RE.test(clauses);
 }
 
 /** Classifies request/prompt/summary text into the edit intent class governing detail restoration and guards. */
