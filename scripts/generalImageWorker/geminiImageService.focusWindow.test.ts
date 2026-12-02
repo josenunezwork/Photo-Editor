@@ -107,7 +107,7 @@ describe('Gemini focus window edits', () => {
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]!)).toMatchObject({
       response_format: { image_size: '1K' },
-      generation_config: { max_output_tokens: 2048 },
+      generation_config: { max_output_tokens: 3072, thinking_level: 'medium', tool_choice: 'none' },
     });
   });
 
