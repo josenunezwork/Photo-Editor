@@ -173,6 +173,142 @@ describe('detectImageSurfacePanel', () => {
     expect(detectImageSurfacePanel(scene.image, scene.mask, scene.box)).toBeNull();
   });
 
+  it('ignores strong background frame lines around a tilted panel and detects dark-on-light panels too', () => {
+    // 1. Cluttered frame-line surround (horizontal + vertical door frame bars right outside the tilted panel).
+    const cluttered = renderTiltedPanelInBox({
+      scale: 1,
+      corners: [{ x: 46, y: 52 }, { x: 180, y: 70 }, { x: 168, y: 146 }, { x: 58, y: 132 }],
+      panelRgb: [216, 214, 208],
+      bgRgb: [108, 112, 118],
+    });
+    const { width, height, data } = cluttered.image;
+    const inverse = invertHomography(homographyFromUnitSquare(cluttered.corners)!)!;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 });
+        if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) continue;
+        // Strong horizontal frame step at y = 26 and vertical frame bar at x = 28, mimicking mailbox frames.
+        if (y < 26) data.set([168, 170, 174, 255], (y * width + x) * 4);
+        else if (x < 28) data.set([42, 46, 52, 255], (y * width + x) * 4);
+      }
+    }
+    const detected = detectImageSurfacePanel(cluttered.image, cluttered.mask, cluttered.box);
+    expect(detected).not.toBeNull();
+    expect(maxCornerError(cluttered.corners, detected!)).toBeLessThan(1.0);
+
+    // 2. Dark panel on bright surround with strong linear gradient (polarity-agnostic check).
+    const darkPanel = renderTiltedPanelInBox({
+      scale: 1,
+      panelRgb: [58, 64, 74],
+      bgRgb: [224, 220, 214],
+      gradientSpan: 44,
+    });
+    const detectedDark = detectImageSurfacePanel(darkPanel.image, darkPanel.mask, darkPanel.box);
+    expect(detectedDark).not.toBeNull();
+    expect(maxCornerError(darkPanel.corners, detectedDark!)).toBeLessThan(1.0);
+
+    // 3. Light panel on an equally bright studio backdrop separated by a narrow contact shadow
+    // (opposite-polarity shadow falloff 4 px outside must not suppress the true panel edges in Hough).
+    const swW = 220, swH = 176;
+    const swCorners: QuadCorners = [{ x: 42, y: 40 }, { x: 182, y: 54 }, { x: 170, y: 136 }, { x: 52, y: 146 }];
+    const swInv = invertHomography(homographyFromUnitSquare(swCorners)!)!;
+    const swD = new Uint8Array(swW * swH * 4);
+    for (let y = 0; y < swH; y++) {
+      for (let x = 0; x < swW; x++) {
+        let cov = 0;
+        for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
+          const sp = applyHomography(swInv, { x: x + (sx + 0.5) / 4, y: y + (sy + 0.5) / 4 });
+          if (sp && sp.x >= 0 && sp.x <= 1 && sp.y >= 0 && sp.y <= 1) cov += 1 / 16;
+        }
+        const p = applyHomography(swInv, { x: x + 0.5, y: y + 0.5 })!;
+        const inside = p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+        const dist = inside ? 0 : Math.hypot(Math.max(0, -p.x, p.x - 1) * 140, Math.max(0, -p.y, p.y - 1) * 100);
+        const ao = inside ? 1 : 1 - 0.65 * Math.exp(-((dist / 5.5) ** 2));
+        const grad = ((x / swW) - 0.5) * 12;
+        const bg = 224 * ao;
+        const fg = 216 + grad;
+        const v = Math.max(0, Math.min(255, Math.round(bg * (1 - cov) + fg * cov)));
+        swD.set([v, v, v, 255], (y * swW + x) * 4);
+      }
+    }
+    const swBox = { x: 16, y: 16, width: swW - 32, height: swH - 32 };
+    const swMask = new Uint8Array(swW * swH);
+    for (let y = swBox.y; y < swBox.y + swBox.height; y++) {
+      swMask.fill(255, y * swW + swBox.x, y * swW + swBox.x + swBox.width);
+    }
+    const detectedStudio = detectImageSurfacePanel({ width: swW, height: swH, data: swD }, swMask, swBox);
+    expect(detectedStudio).not.toBeNull();
+    expect(maxCornerError(swCorners, detectedStudio!)).toBeLessThan(1.0);
+
+    // 4. Heavy parallel horizontal louvers/slats in the surround must not starve the vertical edge buckets.
+    const louvered = renderTiltedPanelInBox({
+      scale: 1,
+      corners: [{ x: 46, y: 52 }, { x: 180, y: 70 }, { x: 168, y: 146 }, { x: 58, y: 132 }],
+      panelRgb: [216, 214, 208],
+      bgRgb: [110, 114, 120],
+    });
+    const lvInv = invertHomography(homographyFromUnitSquare(louvered.corners)!)!;
+    for (let y = 0; y < louvered.image.height; y++) {
+      for (let x = 0; x < louvered.image.width; x++) {
+        const p = applyHomography(lvInv, { x: x + 0.5, y: y + 0.5 });
+        if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) continue;
+        const slat = Math.floor(y / 12) % 2 === 0 ? 156 : 52;
+        louvered.image.data.set([slat, slat, slat, 255], (y * louvered.image.width + x) * 4);
+      }
+    }
+    const detectedLouvered = detectImageSurfacePanel(louvered.image, louvered.mask, louvered.box);
+    expect(detectedLouvered).not.toBeNull();
+    expect(maxCornerError(louvered.corners, detectedLouvered!)).toBeLessThan(1.0);
+  });
+
+  it('rejects a false background frame-line lock and thin wireframe lines fail-closed', () => {
+    // 1. Frame-line trap: top panel edge blends smoothly into a mid-tone upper band while a sharp
+    // horizontal background frame line sits 24 px higher. Locking onto that frame line would swallow
+    // a contrasting background wedge; the planar surface coherence guard must return null.
+    const trap = renderTiltedPanelInBox({
+      scale: 1,
+      corners: [{ x: 48, y: 58 }, { x: 178, y: 74 }, { x: 168, y: 146 }, { x: 58, y: 134 }],
+      panelRgb: [215, 213, 208],
+      bgRgb: [115, 118, 124],
+    });
+    const { width, height, data } = trap.image;
+    const inverse = invertHomography(homographyFromUnitSquare(trap.corners)!)!;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 });
+        const o = (y * width + x) * 4;
+        if (y < 32) {
+          // Sharp horizontal background frame edge at y = 32.
+          data.set([52, 56, 64, 255], o);
+        } else if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y < 0.25) {
+          // Fade the true top edge into the mid-tone surround so only the y = 32 frame edge is crisp.
+          const t = p.y / 0.25;
+          data.set([
+            Math.round(115 * (1 - t) + 215 * t),
+            Math.round(118 * (1 - t) + 213 * t),
+            Math.round(124 * (1 - t) + 208 * t),
+            255,
+          ], o);
+        }
+      }
+    }
+    expect(detectImageSurfacePanel(trap.image, trap.mask, trap.box)).toBeNull();
+
+    // 2. Thin wireframe tilted quad over uniform background (no sustained interior-vs-exterior step).
+    const wireData = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) wireData.set([185, 185, 185, 255], i * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 });
+        if (!p || p.x < -0.02 || p.x > 1.02 || p.y < -0.02 || p.y > 1.02) continue;
+        const onBorder = p.x < 0.02 || p.x > 0.98 || p.y < 0.02 || p.y > 0.98;
+        if (onBorder) wireData.set([40, 40, 40, 255], (y * width + x) * 4);
+      }
+    }
+    expect(detectImageSurfacePanel({ width, height, data: wireData }, trap.mask, trap.box)).toBeNull();
+    console.log('detectImageSurfacePanel frame-line guards reached=2 triggered=0 adversarialRejected=2');
+  });
+
   it('routes an axis-aligned box over a tilted planar surface to surface-quad with exact Keep-vs-cold-native parity', async () => {
     const working = renderTiltedPanelInBox({ scale: 1, gradientSpan: 42 });
     const native = renderTiltedPanelInBox({ scale: 2.15, gradientSpan: 42 });
@@ -267,11 +403,11 @@ describe('detectImageSurfacePanel', () => {
     }
 
     // Verify rendered output matches the true surface-quad homography projection to < 0.5 MAE
-    // (confirming it took the surface-quad path rather than fillMatchRing fallback).
+    // (confirming it took the surface-quad path with panel-only illumination rather than box-averaged shading).
     const oracleCorners = fitSurfaceArtwork(asset, native.corners, 2)!;
     const oracle = paintBrandMark(native.image, asset, { kind: 'surface-quad', corners: oracleCorners }, {
       allowed: native.mask,
-      surface: { finish: 'print', panel: native.box },
+      surface: { finish: 'print', panel: native.box, panelCorners: native.corners },
     })!;
     let absErr = 0, changedCount = 0;
     for (let i = 0; i < native.mask.length; i++) {

@@ -3,7 +3,7 @@ import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadC
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
-  measurePlacedArtworkGradientCorrelation, measureSurfacePanel, paintBrandMark, prepareBrandMark, projectReplacementMarkOntoCleanPlate,
+  fitSurfaceArtwork, measurePlacedArtworkGradientCorrelation, measureSurfacePanel, paintBrandMark, prepareBrandMark, projectReplacementMarkOntoCleanPlate,
   replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 
 function flat(width: number, height: number, rgba: readonly number[]): RgbaImage {
@@ -192,6 +192,56 @@ describe('brand mark placement', () => {
     // unclipped linear radiance 0.5*0.5 + 0.72*2.5*0.5 saturates at 255, whereas pre-clamping caps near 225.
     const highlightSample = out.data[(32 * width + 75) * 4]!;
     expect(highlightSample).toBeGreaterThan(245);
+  });
+
+  it('measures panel light strictly inside panelCorners so a dark surround does not over-brighten ink', () => {
+    const width = 180, height = 140;
+    const box = { x: 10, y: 10, width: 160, height: 120 };
+    const panelCorners: QuadCorners = [
+      { x: 40, y: 36 },
+      { x: 142, y: 28 },
+      { x: 136, y: 104 },
+      { x: 46, y: 112 },
+    ];
+    const source = flat(width, height, [18, 20, 24, 255]);
+    const allowed = new Uint8Array(width * height);
+    const panelOnlyMask = new Uint8Array(width * height);
+    const edges = [0, 1, 2, 3].map(i => {
+      const a = panelCorners[i]!, b = panelCorners[(i + 1) % 4]!;
+      return { ax: a.x, ay: a.y, dx: b.x - a.x, dy: b.y - a.y };
+    });
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let x = box.x; x < box.x + box.width; x++) {
+        const i = y * width + x;
+        allowed[i] = 255;
+        const px = x + 0.5, py = y + 0.5;
+        if (edges.every(e => e.dx * (py - e.ay) - e.dy * (px - e.ax) >= 0)) {
+          panelOnlyMask[i] = 255;
+          const ramp = encodeLinear(0.50 + ((x - 90) / 100) * 0.08);
+          source.data.set([ramp, ramp, ramp, 255], i * 4);
+        }
+      }
+    }
+    const asset = flat(32, 16, [120, 90, 70, 255]);
+    const corners = fitSurfaceArtwork(asset, panelCorners, 2)!;
+    const boxAveraged = paintBrandMark(source, asset, { kind: 'surface-quad', corners }, {
+      allowed,
+      surface: { finish: 'print', panel: box },
+    })!;
+    const panelScoped = paintBrandMark(source, asset, { kind: 'surface-quad', corners }, {
+      allowed,
+      surface: { finish: 'print', panel: box, panelCorners },
+    })!;
+    const oracleMask = paintBrandMark(source, asset, { kind: 'surface-quad', corners }, {
+      allowed: panelOnlyMask,
+      surface: { finish: 'print', panel: { x: 40, y: 28, width: 102, height: 84 } },
+    })!;
+    // At the panel center, panel-scoped shade ≈ 1.0 (matches oracle panel-only mask and ink ~[120,90,70]),
+    // whereas box-averaged includes the dark surround and pulls the reference down, over-brightening ink.
+    const center = (70 * width + 90) * 4;
+    expect(Math.abs(panelScoped.data[center]! - 120)).toBeLessThanOrEqual(2);
+    expect(Math.abs(panelScoped.data[center]! - oracleMask.data[center]!)).toBeLessThanOrEqual(1);
+    expect(boxAveraged.data[center]!).toBeGreaterThan(150);
   });
 
   it('keeps a horizontal wordmark level when its trademark is the only right-edge ink', () => {
