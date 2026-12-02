@@ -132,7 +132,14 @@ for (const label of labels) {
   rows.push(row);
   console.info(JSON.stringify(row));
 }
-const receipt = { providerRequests: 0, spendMicros: 0, registerCleanPlateReached: rows.length, pathChecks: guard.counters, rows };
+const cloudCases = rows.filter(row => ['0239', '0534', '0046'].some(suffix => row.id.endsWith(suffix)))
+  .map(row => ({ id: row.id, passed: row.after.gates.interiorCloud && row.before.shadeP90 !== undefined
+    && row.after.shadeP90 !== undefined && row.after.shadeP90 < row.before.shadeP90 }));
+const keeper = rows.find(row => row.id.endsWith('0291'))!;
+const keeperPassed = keeper.after.shopReady && keeper.sameArchivedNative;
+const passed = keeperPassed && cloudCases.every(row => row.passed);
+const receipt = { verdict: passed ? 'ready' : 'blocked', cloudCases, keeperPassed,
+  providerRequests: 0, spendMicros: 0, registerCleanPlateReached: rows.length, pathChecks: guard.counters, rows };
 await writeFile(join(out, 'replay.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
 const sections = rows.map(({ id }) => {
   const folder = 'cases/' + id;
@@ -145,3 +152,5 @@ const sections = rows.map(({ id }) => {
 await writeFile(join(out, 'review.html'), `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Clean-plate drift replay</title><h1>Clean-plate drift replay</h1>
 <p>Native crop columns show the input, baseline result, and replay result.</p>${sections.join('\n')}</html>\n`, { flag: 'wx' });
+console.info(JSON.stringify({ verdict: receipt.verdict, cloudCases, keeperPassed }));
+if (!passed) process.exitCode = 2;
