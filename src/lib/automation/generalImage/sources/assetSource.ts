@@ -790,6 +790,26 @@ function localSurfacePanelBox(corners: QuadCorners, outerBox: PixelRect, padPx =
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
+/**
+ * Converts a crop-local placement extent into a `0..10000` full-frame rect, the same grid as `Source.box`,
+ * so a steer of a box-less mark starts from the placement this execution used.
+ */
+function placedNormRect(x0: number, y0: number, x1: number, y1: number, roi: PixelRect, photoSize: Size): NormRect | undefined {
+  if (photoSize.width <= 0 || photoSize.height <= 0) return undefined;
+  const toGrid = (value: number, span: number) => Math.max(0, Math.min(10_000, Math.round(value / span * 10_000)));
+  const left = toGrid(x0 + roi.x, photoSize.width);
+  const top = toGrid(y0 + roi.y, photoSize.height);
+  const right = toGrid(x1 + roi.x, photoSize.width);
+  const bottom = toGrid(y1 + roi.y, photoSize.height);
+  return right > left && bottom > top ? { left, top, right, bottom } : undefined;
+}
+
+function placedQuadNormRect(corners: QuadCorners, roi: PixelRect, photoSize: Size): NormRect | undefined {
+  const xs = corners.map(point => point.x);
+  const ys = corners.map(point => point.y);
+  return placedNormRect(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), roi, photoSize);
+}
+
 function renderMarkOnFlatSurface(
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
@@ -797,6 +817,7 @@ function renderMarkOnFlatSurface(
   box: PixelRect,
   finish: 'print' | 'decal',
   targetRect: PixelRect | null,
+  onPlaced?: (placed: PixelRect) => void,
 ): RgbCrop | null {
   const desired = targetRect ?? computeDefaultMarkTargetRect(box, asset);
   const clearance = Math.max(3, Math.round(Math.min(box.width, box.height) * 0.03));
@@ -817,6 +838,7 @@ function renderMarkOnFlatSurface(
     { allowed: alpha, surface: { finish, panel: lightPanel } },
   );
   if (!painted) return null;
+  onPlaced?.(clear);
   return clampCropToMatte(
     rgbCrop,
     { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: painted.data },
@@ -1048,6 +1070,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
             surface: { finish, panel: lightPanel, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
           });
           if (surface) {
+            const placedBox = placedQuadNormRect(corners, rgbCrop.roi, photoSize);
             return {
               ...rgbCrop,
               data: surface.data,
@@ -1055,6 +1078,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
                 asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
                 ...(source.fit === 'mark' ? { fit: 'mark' as const } : {}),
                 ...(source.box ? { box: { ...source.box } } : {}),
+                ...(placedBox ? { placedBox } : {}),
                 finish,
                 insetPx: 2,
               },
@@ -1066,7 +1090,10 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
         }
       }
       if (source.fit === 'mark' || targetRect) {
-        const placed = renderMarkOnFlatSurface(rgbCrop, alpha, asset, box, finish, targetRect);
+        let placedBox: NormRect | undefined;
+        const placed = renderMarkOnFlatSurface(rgbCrop, alpha, asset, box, finish, targetRect, rect => {
+          placedBox = placedNormRect(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height, rgbCrop.roi, photoSize);
+        });
         if (!placed) {
           throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
         }
@@ -1076,6 +1103,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
             asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
             fit: source.fit,
             ...(source.box ? { box: { ...source.box } } : {}),
+            ...(placedBox ? { placedBox } : {}),
             finish,
             insetPx: 2,
           },
