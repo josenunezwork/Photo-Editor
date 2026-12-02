@@ -237,6 +237,13 @@ function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBo
   return { gw, gh, scale, lum, valid, interior, gxArr, gyArr, magArr, strongMags };
 }
 
+interface DirectionalLineBuckets {
+  readonly top: readonly NormalLine[];
+  readonly bottom: readonly NormalLine[];
+  readonly left: readonly NormalLine[];
+  readonly right: readonly NormalLine[];
+}
+
 function extractOrientedHoughLines(
   gw: number,
   gh: number,
@@ -245,7 +252,7 @@ function extractOrientedHoughLines(
   gyArr: Float32Array,
   magArr: Float32Array,
   magThresh: number,
-): readonly NormalLine[] {
+): DirectionalLineBuckets {
   const cx = gw * 0.5;
   const cy = gh * 0.5;
   const maxRho = Math.ceil(Math.hypot(gw, gh) * 0.5) + 2;
@@ -342,18 +349,41 @@ function extractOrientedHoughLines(
   peaks.sort((u, v) => v.weight - u.weight);
 
   const minRhoSep = Math.max(8, Math.min(gw, gh) * 0.08);
-  const selected: NormalLine[] = [];
-  for (const candidate of peaks) {
-    if (selected.length >= 32) break;
-    const tooClose = selected.some(existing => {
+  const maxPerBucket = 10;
+  const top: NormalLine[] = [];
+  const bottom: NormalLine[] = [];
+  const left: NormalLine[] = [];
+  const right: NormalLine[] = [];
+  // Fill each side bucket independently and cap parallel lines per orientation cluster so
+  // repeating background bars (door slats, louvers, shelves) cannot starve tilted panel edges.
+  const tryPush = (bucket: NormalLine[], candidate: NormalLine): void => {
+    if (bucket.length >= maxPerBucket) return;
+    let sameOrientCount = 0;
+    for (const existing of bucket) {
       const rawDiff = Math.abs(existing.angleDeg - candidate.angleDeg);
       const angleDiff = Math.min(rawDiff, ANGLE_BINS - rawDiff);
       const rhoDiff = Math.abs(existing.rho - candidate.rho);
-      return angleDiff < 7 && rhoDiff < minRhoSep;
-    });
-    if (!tooClose) selected.push(candidate);
+      if (angleDiff < 7 && rhoDiff < minRhoSep) return;
+      const mod180 = Math.min(angleDiff, Math.abs(180 - angleDiff));
+      if (mod180 < 4) sameOrientCount++;
+    }
+    if (sameOrientCount >= 4) return;
+    bucket.push(candidate);
+  };
+  for (const candidate of peaks) {
+    if (top.length >= maxPerBucket && bottom.length >= maxPerBucket
+      && left.length >= maxPerBucket && right.length >= maxPerBucket) break;
+    if (Math.abs(candidate.ny) >= Math.abs(candidate.nx)) {
+      const yAtCenter = cy + candidate.rho / candidate.ny;
+      if (yAtCenter < cy) tryPush(top, candidate);
+      else tryPush(bottom, candidate);
+    } else {
+      const xAtCenter = cx + candidate.rho / candidate.nx;
+      if (xAtCenter < cx) tryPush(left, candidate);
+      else tryPush(right, candidate);
+    }
   }
-  return selected;
+  return { top, bottom, left, right };
 }
 
 function scoreCoarseEdge(
@@ -862,31 +892,13 @@ export function detectImageSurfacePanel(
   const p80 = grid.strongMags[Math.floor(grid.strongMags.length * 0.8)]!;
   const magThresh = Math.max(14, Math.min(32, p80 * 0.35));
 
-  const lines = extractOrientedHoughLines(
+  const { top: topLines, bottom: bottomLines, left: leftLines, right: rightLines } = extractOrientedHoughLines(
     grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, magThresh,
   );
-  if (lines.length < 4) return null;
+  if (!topLines.length || !bottomLines.length || !leftLines.length || !rightLines.length) return null;
 
   const cx = grid.gw * 0.5;
   const cy = grid.gh * 0.5;
-  const topLines: NormalLine[] = [];
-  const bottomLines: NormalLine[] = [];
-  const leftLines: NormalLine[] = [];
-  const rightLines: NormalLine[] = [];
-
-  for (const line of lines) {
-    if (Math.abs(line.ny) >= Math.abs(line.nx)) {
-      const yAtCenter = cy + line.rho / line.ny;
-      if (yAtCenter < cy && topLines.length < 8) topLines.push(line);
-      else if (yAtCenter >= cy && bottomLines.length < 8) bottomLines.push(line);
-    } else {
-      const xAtCenter = cx + line.rho / line.nx;
-      if (xAtCenter < cx && leftLines.length < 8) leftLines.push(line);
-      else if (xAtCenter >= cx && rightLines.length < 8) rightLines.push(line);
-    }
-  }
-  if (!topLines.length || !bottomLines.length || !leftLines.length || !rightLines.length) return null;
-
   const minSupportMag = Math.max(12, Math.min(24, magThresh * 0.6));
   const sampleGridLuma = (x: number, y: number) => grid.lum[y * grid.gw + x]!;
   let bestScore = -1;
@@ -898,6 +910,8 @@ export function detectImageSurfacePanel(
         const tl = intersectNormalLines(left, top, cx, cy);
         const bl = intersectNormalLines(bottom, left, cx, cy);
         if (!tl || !bl) continue;
+        if (tl.x < 1 || tl.x > grid.gw - 1 || tl.y < 1 || tl.y > grid.gh - 1
+          || bl.x < 1 || bl.x > grid.gw - 1 || bl.y < 1 || bl.y > grid.gh - 1) continue;
         for (const right of rightLines) {
           const tr = intersectNormalLines(top, right, cx, cy);
           const br = intersectNormalLines(right, bottom, cx, cy);
@@ -906,8 +920,6 @@ export function detectImageSurfacePanel(
           const geom = validateQuadGeometry(candidate, grid.gw, grid.gh, 0, 0);
           if (!geom) continue;
           if (!quadClearsMask(candidate, grid.valid, { width: grid.gw, height: grid.gh })) continue;
-          if (!interiorHasPlanarCoherence(candidate, grid.gw, grid.gh, grid.magArr)) continue;
-          if (!quadHasCoherentPlanarSurface(candidate, grid.gw, grid.gh, sampleGridLuma)) continue;
 
           const eTop = scoreCoarseEdge(grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, tl, tr, minSupportMag);
           if (!eTop) continue;
@@ -917,6 +929,9 @@ export function detectImageSurfacePanel(
           if (!eBottom) continue;
           const eLeft = scoreCoarseEdge(grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, bl, tl, minSupportMag);
           if (!eLeft) continue;
+
+          if (!interiorHasPlanarCoherence(candidate, grid.gw, grid.gh, grid.magArr)) continue;
+          if (!quadHasCoherentPlanarSurface(candidate, grid.gw, grid.gh, sampleGridLuma)) continue;
 
           const minCov = Math.min(eTop.coverage, eRight.coverage, eBottom.coverage, eLeft.coverage);
           const meanContrast = (eTop.meanContrast + eRight.meanContrast + eBottom.meanContrast + eLeft.meanContrast) * 0.25;

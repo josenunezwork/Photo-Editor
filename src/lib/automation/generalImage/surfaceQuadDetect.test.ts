@@ -239,6 +239,26 @@ describe('detectImageSurfacePanel', () => {
     const detectedStudio = detectImageSurfacePanel({ width: swW, height: swH, data: swD }, swMask, swBox);
     expect(detectedStudio).not.toBeNull();
     expect(maxCornerError(swCorners, detectedStudio!)).toBeLessThan(1.0);
+
+    // 4. Heavy parallel horizontal louvers/slats in the surround must not starve the vertical edge buckets.
+    const louvered = renderTiltedPanelInBox({
+      scale: 1,
+      corners: [{ x: 46, y: 52 }, { x: 180, y: 70 }, { x: 168, y: 146 }, { x: 58, y: 132 }],
+      panelRgb: [216, 214, 208],
+      bgRgb: [110, 114, 120],
+    });
+    const lvInv = invertHomography(homographyFromUnitSquare(louvered.corners)!)!;
+    for (let y = 0; y < louvered.image.height; y++) {
+      for (let x = 0; x < louvered.image.width; x++) {
+        const p = applyHomography(lvInv, { x: x + 0.5, y: y + 0.5 });
+        if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) continue;
+        const slat = Math.floor(y / 12) % 2 === 0 ? 156 : 52;
+        louvered.image.data.set([slat, slat, slat, 255], (y * louvered.image.width + x) * 4);
+      }
+    }
+    const detectedLouvered = detectImageSurfacePanel(louvered.image, louvered.mask, louvered.box);
+    expect(detectedLouvered).not.toBeNull();
+    expect(maxCornerError(louvered.corners, detectedLouvered!)).toBeLessThan(1.0);
   });
 
   it('rejects a false background frame-line lock and thin wireframe lines fail-closed', () => {
