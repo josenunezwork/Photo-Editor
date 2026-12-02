@@ -79,6 +79,7 @@ import {
   buildBoxMaskRgba,
   computeOutsideChangeReport,
   readImageRgba,
+  resizeAlpha8Bilinear,
   writePngRgba,
   type RgbaImage,
 } from './imageIo';
@@ -479,12 +480,13 @@ function assertCaptureFileInsideRunDir(runDir: string, subdir: 'programs' | 'mat
   return target;
 }
 
-function expandRoiMaskToFullFrame(
+export function expandRoiMaskToFullFrame(
   width: number,
   height: number,
   roi: EvalBox,
   alpha: Uint8Array,
 ): Uint8Array {
+  if (alpha.length === width * height) return alpha.slice();
   const full = new Uint8Array(width * height);
   for (let row = 0; row < roi.height; row += 1) {
     const dy = roi.y + row;
@@ -498,36 +500,7 @@ function expandRoiMaskToFullFrame(
   return full;
 }
 
-/** Bilinearly resamples an 8-bit alpha mask when native Keep dimensions differ from a retained adjustment mask. */
-export function resizeAlpha8Bilinear(
-  alpha: Uint8Array,
-  srcW: number,
-  srcH: number,
-  dstW: number,
-  dstH: number,
-): Uint8Array {
-  const out = new Uint8Array(dstW * dstH);
-  if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return out;
-  for (let dy = 0; dy < dstH; dy += 1) {
-    const sy = ((dy + 0.5) * srcH) / dstH - 0.5;
-    const y0 = Math.max(0, Math.min(srcH - 1, Math.floor(sy)));
-    const y1 = Math.max(0, Math.min(srcH - 1, y0 + 1));
-    const fy = Math.max(0, Math.min(1, sy - y0));
-    const row0 = y0 * srcW;
-    const row1 = y1 * srcW;
-    const dstRow = dy * dstW;
-    for (let dx = 0; dx < dstW; dx += 1) {
-      const sx = ((dx + 0.5) * srcW) / dstW - 0.5;
-      const x0 = Math.max(0, Math.min(srcW - 1, Math.floor(sx)));
-      const x1 = Math.max(0, Math.min(srcW - 1, x0 + 1));
-      const fx = Math.max(0, Math.min(1, sx - x0));
-      const top = alpha[row0 + x0]! * (1 - fx) + alpha[row0 + x1]! * fx;
-      const bottom = alpha[row1 + x0]! * (1 - fx) + alpha[row1 + x1]! * fx;
-      out[dstRow + dx] = Math.max(0, Math.min(255, Math.round(top * (1 - fy) + bottom * fy)));
-    }
-  }
-  return out;
-}
+export { resizeAlpha8Bilinear } from './imageIo';
 
 export interface CliOptions {
   readonly tasksPath: string;
@@ -2891,7 +2864,10 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
           );
           const patchStep = patchSteps[patchCursor];
           if (patchStep) patchCursor += 1;
-          if (patchStep?.patch.mask && patchStep.patch.sourceSize.width === workingWidth && patchStep.patch.sourceSize.height === workingHeight) {
+          // A recolour's retained mask can already encode the worker's hardware decisions.
+          // Rehearse both solvers against the authored matte when it is available.
+          const useObserved = observed && 'op' in layer.source && layer.source.op === 'recolor-surface';
+          if (!useObserved && patchStep?.patch.mask && patchStep.patch.sourceSize.width === workingWidth && patchStep.patch.sourceSize.height === workingHeight) {
             const stepRoi = patchStep.patch.roi ?? { x: 0, y: 0, width: workingWidth, height: workingHeight };
             fullAlpha = expandRoiMaskToFullFrame(workingWidth, workingHeight, stepRoi, patchStep.patch.mask);
             roi = stepRoi;
