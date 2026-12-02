@@ -270,6 +270,25 @@ describe('general image protocol', () => {
     ]) {
       expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
     }
+    // samePhotoReference is admitted on masked requests (including cropOnly: true) when bounded to <=256px inside source.
+    const samePhotoAsset = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([1, 2, 3, 255]))!, id: 'same-ref', role: 'reference' as const, name: 'Donor' };
+    const samePhotoReference = {
+      rect: { x: 0, y: 0, width: 1, height: 1 },
+      asset: samePhotoAsset,
+      sourcePixelSha256: 'a'.repeat(64),
+      pixelSha256: 'b'.repeat(64),
+    };
+    expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, quality: 'low', patchKind: 'remove', samePhotoReference }))
+      .toMatchObject({ cropOnly: true, samePhotoReference });
+    for (const invalid of [
+      { mask: null, samePhotoReference },
+      { cropOnly: true, samePhotoReference: { ...samePhotoReference, rect: { x: 2, y: 0, width: 1, height: 1 } } },
+      { cropOnly: true, samePhotoReference: { ...samePhotoReference, sourcePixelSha256: 'bad' } },
+      { cropOnly: true, samePhotoReference: { ...samePhotoReference, pixelSha256: 'bad' } },
+      { samePhotoReference, approvedReference: { asset: samePhotoAsset, purpose: 'Ref', disclosed: true as const } },
+    ]) {
+      expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
+    }
   });
   it('admits target rects only as one to four whole-pixel boxes inside the source', () => {
     const wide = { ...encodeGeneralImagePixels(8, 4, new Uint8Array(8 * 4 * 4).fill(255))!, id: 'source', role: 'source', name: 'Photo' };

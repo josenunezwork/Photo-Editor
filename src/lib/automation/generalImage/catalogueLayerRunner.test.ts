@@ -508,4 +508,100 @@ describe('catalogueLayerRunner', () => {
     console.log(`catalogue markReplace reached=1 greenPx=${greenPixels} residualRed=${residualRed} protectedDelta=0`);
   });
 
+  it('passes fullPhoto into mark-replace so preview matches cold native-keep byte-for-byte', async () => {
+    const width = 220, height = 180;
+    const sourceData = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        // Vertical brushed stripe texture + lighting ramp so donor search depends on fullPhoto context.
+        const stripe = ((x % 6) - 2.5) * 4;
+        const ramp = Math.round((x / width) * 18);
+        const v = Math.max(0, Math.min(255, Math.round(178 + stripe + ramp)));
+        sourceData.set([v, v - 2, v - 4, 255], (y * width + x) * 4);
+      }
+    }
+    const slotMask = new Uint8Array(width * height);
+    const oldMarkMask = new Uint8Array(width * height);
+    const protectMask = new Uint8Array(width * height);
+    for (let y = 24; y < 156; y++) {
+      for (let x = 24; x < 196; x++) {
+        if (x < 36 && y < 44) {
+          protectMask[y * width + x] = 255;
+        } else {
+          slotMask[y * width + x] = 255;
+        }
+      }
+    }
+    // Place an old mark near the top edge of the slot where the 12 px preview pad changes donor availability
+    // unless fullPhoto is passed through runCatalogueSource.
+    for (let y = 30; y < 62; y++) {
+      for (let x = 44; x < 116; x++) {
+        oldMarkMask[y * width + x] = 255;
+        sourceData.set([205, 42, 36, 255], (y * width + x) * 4);
+      }
+    }
+    const artW = 40, artH = 20;
+    const artData = new Uint8Array(artW * artH * 4);
+    for (let y = 2; y < artH - 2; y++) {
+      for (let x = 2; x < artW - 2; x++) {
+        if (x < 12 || y < 6 || y >= artH - 6) artData.set([32, 92, 168, 255], (y * artW + x) * 4);
+      }
+    }
+    const sourceRaster = { width, height, data: sourceData };
+    const ports = createFallbackCataloguePorts('browser-only', {
+      resolveAsset: id => id === 'shop-logo' ? { width: artW, height: artH, data: artData } : null,
+    });
+    const parts: Record<string, Uint8Array> = {
+      'brand-mark-slot': slotMask,
+      'learned-brand-marks': oldMarkMask,
+      protected: protectMask,
+    };
+    const atlas = Object.assign({
+      workingSize: { width, height },
+      nativeSize: { width, height },
+      listParts: () => Object.keys(parts),
+      listPicks: () => [],
+      isReliable: () => true,
+      getMask: (ref: { part: string } | { pick: number }, _grid: 'working' | 'native-roi', roi?: { x: number; y: number; width: number; height: number }) => {
+        if (!('part' in ref)) return null;
+        const m = parts[ref.part];
+        if (!m) return null;
+        if (!roi) return m;
+        const out = new Uint8Array(roi.width * roi.height);
+        for (let y = 0; y < roi.height; y++) {
+          const start = (roi.y + y) * width + roi.x;
+          out.set(m.subarray(start, start + roi.width), y * roi.width);
+        }
+        return out;
+      },
+    }, { __sourceRaster: sourceRaster });
+    const program = {
+      programId: 'catalogue-fullphoto-parity',
+      sourceSha256: 'f'.repeat(64),
+      steerEpoch: 0,
+      intent: [] as const,
+      queries: [] as const,
+      attempts: [] as const,
+      reframe: null,
+      post: [] as const,
+      pre: [{
+        id: 'replace-in-place',
+        kind: 'patch' as const,
+        where: { part: 'brand-mark-slot' },
+        protect: { part: 'protected' },
+        source: { asset: 'shop-logo', fit: 'contain' as const },
+        detail: 'none' as const,
+      }],
+    };
+    const preview = await ports.render(program, atlas, new InMemoryLayerRenderCache(), 'preview');
+    const nativeKeep = await ports.render(program, atlas, new InMemoryLayerRenderCache(), 'native-keep');
+    expect(preview.data).toEqual(nativeKeep.data);
+    for (let i = 0; i < width * height; i++) {
+      if (!slotMask[i] || protectMask[i]) {
+        const p = i * 4;
+        expect(nativeKeep.data.subarray(p, p + 4)).toEqual(sourceData.subarray(p, p + 4));
+      }
+    }
+  });
+
 });

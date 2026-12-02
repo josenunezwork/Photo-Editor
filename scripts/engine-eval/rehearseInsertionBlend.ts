@@ -956,7 +956,7 @@ function observeDefaultRoutePlacement(input: {
   readonly old: Uint8Array | null;
   readonly caller: 'ask-default' | 'catalogue-default';
 }): { readonly mode: DefaultRouteObservedMode; readonly placedCorners: readonly Point[] } {
-  const { source, rendered, asset, atlas, fullAllowed, old, caller } = input;
+  const { source, rendered, asset, atlas, fullAllowed, old } = input;
   const resolved = adaptResolveMatteForRunner()({ part: 'selection-box' }, { part: 'protected' }, atlas, 'native-roi');
   const { roi, alpha: cropAlpha, band: cropBand } = resolved;
   const crop = sliceRgbaCrop(source, roi);
@@ -967,9 +967,8 @@ function observeDefaultRoutePlacement(input: {
 
   // Compatibility with older revisions that export measureSurfacePanel only.
   const lp = logoPlacement as typeof logoPlacement & {
-    readonly resolveSurfacePanel?: typeof logoPlacement.measureSurfacePanel;
+    readonly detectImageSurfacePanel?: typeof logoPlacement.detectImageSurfacePanel;
   };
-  const resolvePanel = lp.resolveSurfacePanel ?? lp.measureSurfacePanel;
   const shiftCorners = (corners: readonly { readonly x: number; readonly y: number }[]) =>
     corners.map(({ x, y }) => [x + roi.x, y + roi.y] as const);
 
@@ -986,17 +985,18 @@ function observeDefaultRoutePlacement(input: {
     let cleanPlate: RgbCrop = { ...crop, roi: { ...crop.roi }, data: crop.data.slice() };
     if (activeOld > 0) {
       const oldRing = computeRing(effectiveOld, crop.width, crop.height, 8);
-      const donorFull = caller === 'ask-default' ? source : crop;
       let removed: RgbCrop;
       try {
-        removed = runDeviceDonorInpaint(crop, effectiveOld, oldRing, donorFull);
+        removed = runDeviceDonorInpaint(crop, effectiveOld, oldRing, source);
       } catch (error) {
         if (!(error instanceof SourceUnavailableError)) throw error;
         removed = fillMatchRing(crop, effectiveOld, oldRing);
       }
       cleanPlate = clampCropToMatte(crop, removed, effectiveOld, { preserveAlpha: true, linearBlend: true });
     }
-    const panel = resolvePanel?.(cleanPlate, cropAlpha, box) ?? null;
+    const mattePanel = logoPlacement.measureSurfacePanel?.(cleanPlate, cropAlpha, box) ?? null;
+    const imagePanel = mattePanel ? null : lp.detectImageSurfacePanel?.(cleanPlate, cropAlpha, box) ?? null;
+    const panel = mattePanel ?? imagePanel;
     const usedMeasuredPanel = panel !== null;
     const oldBox = activeOld > 0 ? maskBoundingBox(effectiveOld, crop.width, crop.height, 1) : null;
     const oldQuad = oldBox ? logoPlacement.measureSurfacePanel?.(cleanPlate, effectiveOld, oldBox) ?? null : null;
@@ -1013,6 +1013,7 @@ function observeDefaultRoutePlacement(input: {
         allowed: cropAlpha,
         ring: usedMeasuredPanel ? undefined : exteriorRing,
         panelBox: box,
+        ...(imagePanel ? { panelCorners: imagePanel } : {}),
         finish: usedMeasuredPanel ? 'print' : 'decal',
         gamma: usedMeasuredPanel ? undefined : 0.75,
         shadeRange: usedMeasuredPanel ? undefined : [0.55, 1.35],
@@ -1033,12 +1034,14 @@ function observeDefaultRoutePlacement(input: {
       }
     }
   } else {
-    const panel = resolvePanel?.(crop, cropAlpha, box) ?? null;
+    const mattePanel = logoPlacement.measureSurfacePanel?.(crop, cropAlpha, box) ?? null;
+    const imagePanel = mattePanel ? null : lp.detectImageSurfacePanel?.(crop, cropAlpha, box) ?? null;
+    const panel = mattePanel ?? imagePanel;
     const fitted = panel && logoPlacement.fitSurfaceArtwork?.(asset, panel, 2);
     if (fitted) {
       const witness = logoPlacement.paintBrandMark(crop, asset, { kind: 'surface-quad', corners: fitted }, {
         allowed: cropAlpha,
-        surface: { finish: 'print', panel: box },
+        surface: { finish: 'print', panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
       });
       if (witness && cropMatchesRenderedOnMatte(witness, rendered, roi, cropAlpha)) {
         return { mode: 'surface', placedCorners: shiftCorners(fitted) };

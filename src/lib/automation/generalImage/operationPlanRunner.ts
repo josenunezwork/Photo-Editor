@@ -10,7 +10,7 @@ import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGen
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
-import { fitSurfaceArtwork, paintBrandMark, resolveSurfacePanel } from './logoPlacement';
+import { detectImageSurfacePanel, fitSurfaceArtwork, measureSurfacePanel, paintBrandMark } from './logoPlacement';
 import { maskBoundingBox } from './sceneModelAnalysis';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { replayLocalMarkReplaceCrop } from './sources/assetSource';
@@ -300,12 +300,15 @@ export function applyRetainedMaskedPatch(
       }
       const box = maskBoundingBox(alpha, crop.width, crop.height, 1);
       if (!box) return current;
-      const panel = resolveSurfacePanel(crop, alpha, box);
+      const mattePanel = measureSurfacePanel(crop, alpha, box);
+      const imagePanel = mattePanel ? null : detectImageSurfacePanel(crop, alpha, box);
+      const panel = mattePanel ?? imagePanel;
       if (!panel) return current;
       const corners = fitSurfaceArtwork(replay.asset, panel, replay.insetPx);
       if (!corners) return current;
       const surface = paintBrandMark(crop, replay.asset, { kind: 'surface-quad', corners }, {
-        allowed: alpha, surface: { finish: replay.finish, panel: box },
+        allowed: alpha,
+        surface: { finish: replay.finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
       });
       if (!surface) return current;
       const composited = compositeDetailTransferPatch({

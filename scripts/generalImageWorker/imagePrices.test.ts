@@ -60,6 +60,16 @@ it('prices both crop tiers at the bounded output limit, including carrier size a
   expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'high' as 'medium')).toBeNull();
 });
 
+it('adds one same-photo reference tile to the bound at either thinking level and rejects invalid counts', () => {
+  const referenceInputMicros = 2 * 258 * 1.5;
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal', 1)).toBe(134_688 + referenceInputMicros);
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium', 1)).toBe(146_208 + referenceInputMicros);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'minimal', 1)).toBe(163_872 + referenceInputMicros);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'medium', 1)).toBe(175_392 + referenceInputMicros);
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium', 2)).toBeNull();
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium', -1)).toBeNull();
+});
+
 it('enforces regional price-bound monotonicity, ceiling fit, and zero under-reservation against worst-case actual cost', () => {
   const focus1KCarriers = [
     [1024, 1024], [848, 1264], [1264, 848], [896, 1200], [1200, 896],

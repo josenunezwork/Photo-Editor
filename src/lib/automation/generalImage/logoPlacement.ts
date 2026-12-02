@@ -511,24 +511,56 @@ function gaussianBlurSeparable(field: Float32Array, width: number, height: numbe
 
 type SurfaceFinish = 'print' | 'decal';
 
-function measureSurfaceLight(source: RgbaImage, box: BrandMarkBox, allowed: Uint8Array) {
+function measureSurfaceLight(
+  source: RgbaImage,
+  box: BrandMarkBox,
+  allowed: Uint8Array,
+  panelCorners?: QuadCorners,
+) {
   const { x, y, width, height } = box;
   const valid = new Float32Array(width * height);
   const observed = new Float32Array(valid.length);
+  const edges = panelCorners
+    ? [0, 1, 2, 3].map(i => {
+        const a = panelCorners[i]!;
+        const b = panelCorners[(i + 1) % 4]!;
+        return { ax: a.x, ay: a.y, dx: b.x - a.x, dy: b.y - a.y };
+      })
+    : null;
   let sum = 0, count = 0;
+  let minU = width, maxU = -1, minV = height, maxV = -1;
   for (let v = 0; v < height; v++) for (let u = 0; u < width; u++) {
     const i = v * width + u;
     const pixel = (y + v) * source.width + x + u;
     if (allowed[pixel] !== 255 || source.data[pixel * 4 + 3] !== 255) continue;
+    if (edges) {
+      const px = x + u + 0.5;
+      const py = y + v + 0.5;
+      let inside = true;
+      for (let e = 0; e < 4; e++) {
+        const edge = edges[e]!;
+        if (edge.dx * (py - edge.ay) - edge.dy * (px - edge.ax) < 0) {
+          inside = false;
+          break;
+        }
+      }
+      if (!inside) continue;
+    }
     valid[i] = 1;
     const l = linearPixelLuma(source, x + u, y + v);
     observed[i] = l;
     sum += l;
     count++;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
   }
   // Smooth incident illumination across the panel without edge-locking onto
   // underlying print or scratches, and isolate pixel-scale micro-grain separately.
-  const lightSigma = Math.max(2, Math.min(width, height) / 24);
+  const panelWidth = edges && maxU >= minU ? maxU - minU + 1 : width;
+  const panelHeight = edges && maxV >= minV ? maxV - minV + 1 : height;
+  const lightSigma = Math.max(2, Math.min(panelWidth, panelHeight) / 24);
   const smooth = gaussianBlurSeparable(observed, width, height, lightSigma);
   const density = gaussianBlurSeparable(valid, width, height, lightSigma);
   const fine = gaussianBlurSeparable(observed, width, height, 1);
@@ -536,7 +568,7 @@ function measureSurfaceLight(source: RgbaImage, box: BrandMarkBox, allowed: Uint
   const grain = new Float32Array(valid.length);
   for (let i = 0; i < valid.length; i++) {
     if (!valid[i]) {
-      smooth[i] = 0;
+      smooth[i] = edges && density[i]! > 1e-6 ? smooth[i]! / density[i]! : 0;
       continue;
     }
     smooth[i] = smooth[i]! / Math.max(density[i]!, 1e-6);
@@ -626,6 +658,7 @@ export function paintBrandMark(
     readonly surface?: {
       readonly finish: SurfaceFinish;
       readonly panel: BrandMarkBox;
+      readonly panelCorners?: QuadCorners;
       readonly ring?: Uint8Array;
       readonly gamma?: number;
       readonly shadeRange?: readonly [number, number];
@@ -650,7 +683,9 @@ export function paintBrandMark(
   if (panel && (!options.allowed || panel.x < 0 || panel.y < 0 || panel.x + panel.width > source.width
     || panel.y + panel.height > source.height || x0 < panel.x || y0 < panel.y
     || x1 > panel.x + panel.width || y1 > panel.y + panel.height)) return null;
-  const surface = panel && options.allowed ? measureSurfaceLight(source, panel, options.allowed) : null;
+  const surface = panel && options.allowed
+    ? measureSurfaceLight(source, panel, options.allowed, options.surface?.panelCorners)
+    : null;
   const ringGrain = surface && panel && options.allowed && options.surface?.ring
     ? measureRingGrain(source, options.surface.ring, options.allowed, panel)
     : null;
@@ -750,6 +785,7 @@ export interface ProjectReplacementMarkOptions {
   readonly allowed: Uint8Array;
   readonly ring?: Uint8Array;
   readonly panelBox?: BrandMarkBox;
+  readonly panelCorners?: QuadCorners;
   readonly finish?: SurfaceFinish;
   readonly gamma?: number;
   readonly shadeRange?: readonly [number, number];
@@ -787,7 +823,7 @@ function maskBounds(mask: Uint8Array, width: number, height: number): BrandMarkB
 export function projectReplacementMarkOntoCleanPlate(
   options: ProjectReplacementMarkOptions,
 ): ProjectReplacementMarkResult | null {
-  const { cleanPlate, asset, corners, allowed, ring, finish = 'print', gamma, shadeRange, opacity } = options;
+  const { cleanPlate, asset, corners, allowed, ring, panelCorners, finish = 'print', gamma, shadeRange, opacity } = options;
   if (allowed.length !== cleanPlate.width * cleanPlate.height) return null;
   if (ring && ring.length !== allowed.length) return null;
   if (!homographyFromUnitSquare(corners)) return null;
@@ -800,6 +836,7 @@ export function projectReplacementMarkOntoCleanPlate(
     surface: {
       finish,
       panel: panelBox,
+      ...(panelCorners ? { panelCorners } : {}),
       ...(ring ? { ring } : {}),
       ...(gamma !== undefined ? { gamma } : {}),
       ...(shadeRange ? { shadeRange } : {}),
@@ -826,12 +863,13 @@ export function measurePlacedArtworkGradientCorrelation(input: {
   readonly asset: RgbaImage;
   readonly corners: QuadCorners;
   readonly allowed?: Uint8Array;
+  readonly panelCorners?: QuadCorners;
   readonly reference?: RgbaImage;
   readonly finish?: SurfaceFinish;
   readonly gamma?: number;
   readonly shadeRange?: readonly [number, number];
 }): PlacedArtworkGradientCorrelation {
-  const { placed, cleanPlate, asset, corners, allowed, finish = 'print', gamma, shadeRange } = input;
+  const { placed, cleanPlate, asset, corners, allowed, panelCorners, finish = 'print', gamma, shadeRange } = input;
   const { width, height } = placed;
   if (cleanPlate.width !== width || cleanPlate.height !== height) {
     return { correlation: 0, sampleCount: 0, strokePixels: 0 };
@@ -846,6 +884,7 @@ export function measurePlacedArtworkGradientCorrelation(input: {
         ? {
             finish,
             panel: maskBounds(allowed, width, height) ?? { x: 0, y: 0, width, height },
+            ...(panelCorners ? { panelCorners } : {}),
             ...(gamma !== undefined ? { gamma } : {}),
             ...(shadeRange ? { shadeRange } : {}),
             grainScale: 0,

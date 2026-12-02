@@ -40,6 +40,7 @@ import { isRecord } from '@/lib/guards';
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
 import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';
+import { verifySamePhotoReferenceAgainstSource } from './geminiSelectedReferenceContext';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
@@ -2650,6 +2651,33 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
             return;
           }
+        }
+      }
+      if (parsed.samePhotoReference !== undefined) {
+        if (child || parsed.reference || parsed.method || parsed.workingInput || parsed.repairInput || parsed.framedInput || approvedRefs.length > 0) {
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+          return;
+        }
+        const samePhotoSource = parsed.surgicalCheckpoint ?? parsed.source;
+        const sourcePixels = decodeGeneralImagePixels(samePhotoSource);
+        if (!sourcePixels) {
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+          return;
+        }
+        let verifiedSamePhoto = false;
+        try {
+          verifiedSamePhoto = verifySamePhotoReferenceAgainstSource(
+            parsed.samePhotoReference,
+            samePhotoSource.width,
+            samePhotoSource.height,
+            sourcePixels,
+          ) !== null;
+        } finally {
+          sourcePixels.fill(0);
+        }
+        if (!verifiedSamePhoto) {
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+          return;
         }
       }
       const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);

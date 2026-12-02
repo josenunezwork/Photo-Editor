@@ -48,9 +48,18 @@ export {
   measureRegionGrainSigma,
   measureRetainedMarkContour,
   measureSymmetricBoundarySeam,
+  REMOVAL_SELECTION_MIN_IMPROVEMENT,
   type EvaluateGeneratedVsLocalInput,
   type GeneratedDraftTaskKind,
   type GeneratedSelectionRejectReason,
   type GeneratedVsLocalSelection,
   type TruthFreeDraftSignals,
 } from './generatedDraftSelection';
+export {
+  evaluateRemovalFloorTrigger,
+  measureRemovalFloorSignals,
+  type RemovalFloorSignals,
+  type RemovalFloorTriggerDecision,
+  type RemovalFloorTriggerInput,
+  type RemovalFloorTriggerReason,
+} from './removalFloorTrigger';
