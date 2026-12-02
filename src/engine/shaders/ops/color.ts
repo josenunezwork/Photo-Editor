@@ -358,6 +358,7 @@ uniform sampler2D uSource;
 uniform vec3 uShadow;
 uniform vec3 uMidtone;
 uniform vec3 uHighlight;
+uniform vec3 uSourceFinish;
 uniform float uAmount;
 out vec4 outColor;
 ${colorManagementGLSL}
@@ -365,6 +366,20 @@ void main() {
   vec4 src = texture(uSource, vUv);
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
   float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  if (any(greaterThan(uSourceFinish, vec3(0.0)))) {
+    // Replace codec chroma with the measured diffuse finish while retaining the pixel's luma detail.
+    const vec3 w = vec3(0.2126, 0.7152, 0.0722);
+    float encodedReference = dot(uSourceFinish, w);
+    float reference = clamp(dot(srgb_to_linear(uSourceFinish), w), 1e-6, 1.0 - 1e-6);
+    vec3 diffuse = clamp(uSourceFinish + (luma - encodedReference), 0.0, 1.0);
+    float light = dot(srgb_to_linear(diffuse), w);
+    vec3 mid = srgb_to_linear(uMidtone);
+    vec3 mapped = light <= reference
+      ? mix(srgb_to_linear(uShadow), mid, light / reference)
+      : mix(mid, srgb_to_linear(uHighlight), (light - reference) / (1.0 - reference));
+    outColor = vec4(mix(src.rgb, mapped, uAmount), src.a);
+    return;
+  }
   // Branchless piecewise map: shadows -> midtones over [0, 0.5], midtones -> highlights over [0.5, 1].
   float hi = step(0.5, luma);
   vec3 lowMap = mix(uShadow, uMidtone, clamp(luma * 2.0, 0.0, 1.0));

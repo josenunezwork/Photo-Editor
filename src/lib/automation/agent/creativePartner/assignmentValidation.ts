@@ -133,10 +133,11 @@ function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PAR
   const optional = value.kind === 'invert' ? 'enabled' : ranges !== OP_PARAMS ? ''
     : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
       : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille'
-        : value.kind === 'crop' ? 'outputSquarePixels' : '';
+        : value.kind === 'crop' ? 'outputSquarePixels' : value.kind === 'recolor' ? 'sourceFinishRgb24' : '';
   return fields(value, ['kind', ...requiredParams, ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
     && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
     && (!Object.hasOwn(value, 'softnessPermille') || integer(value.softnessPermille, 500, 2200))
+    && (!Object.hasOwn(value, 'sourceFinishRgb24') || integer(value.sourceFinishRgb24, 1, 0xffffff))
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))

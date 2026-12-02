@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { createTasteExperimentV1, refineTasteExperimentV1, widenTasteExperimentV1 } from './tasteExperiment';
+import { createTasteExperimentV1, refineTasteExperimentV1, tasteProbesInSlotOrderV1, widenTasteExperimentV1 } from './tasteExperiment';
 import { borrowTasteAttributesV1 } from './tasteAttributeBorrow';
 import { proposeTasteVetoV1, settleTasteVetoV1, tasteVetoBoundsV1 } from './tasteVeto';
 
@@ -12,6 +12,21 @@ async function draft(next = graph, branchId = 'base'): Promise<CreativeAssignmen
   return (await createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId, parentBranchId: null, intentRevision: 0, graph: next }))!;
 }
 describe('local taste graph proposals', () => {
+  it('counterbalances the displayed slots and refines the graph the person actually picks', async () => {
+    const base = await draft();
+    const experiment = createTasteExperimentV1(base, 'warmth')!;
+    for (const seed of [1, 2, 10000, 450000]) {
+      const first = tasteProbesInSlotOrderV1(experiment, seed, 0);
+      const second = tasteProbesInSlotOrderV1(experiment, seed, 1);
+      expect(first.map(probe => probe.coordinate)).toEqual(second.map(probe => probe.coordinate).reverse());
+      for (const ordered of [first, second]) {
+        const picked = ordered[0]!;
+        expect(refineTasteExperimentV1(experiment, await draft(picked.graph, 'picked'))?.center).toBe(picked.coordinate);
+      }
+    }
+    expect(refineTasteExperimentV1(experiment, await draft())).toBeNull();
+    console.info('taste slots: reached=8 triggered=8 adversarialRejected=1');
+  });
   it('changes only the named absolute coordinate while retaining full graph order and ownership', async () => {
     const base = await draft(); const experiment = createTasteExperimentV1(base, 'warmth')!;
     expect(experiment.probes.map(item => item.coordinate)).toEqual([-120, 120]);

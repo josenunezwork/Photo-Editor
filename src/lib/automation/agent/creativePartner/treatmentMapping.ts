@@ -4,6 +4,7 @@ import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
@@ -70,6 +71,7 @@ export function mapCreativeAssignmentTreatmentV1(
   if (!admitted || typeof effectId !== 'string' || effectId.length === 0 || effectId.length > 128) return null;
   let type: AdjustmentNode['type'] = admitted.kind as AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
+  let sourceFinish: string | undefined;
   switch (admitted.kind) {
     case 'color-range':
       type = 'hue-saturation';
@@ -78,10 +80,20 @@ export function mapCreativeAssignmentTreatmentV1(
         lightness: [0, ...COLOR_RANGES.map(r => unit(admitted[`${r}LightnessPermille`]))], overlap: 0 };
       break;
     case 'recolor': {
-      // A Tritone map from the photo's luma: the measured finish luma lands on the named colour.
-      const knots = recolorTritoneKnots([admitted.redByte, admitted.greenByte, admitted.blueByte], unit(admitted.referenceLumaPermille));
       const hexOf = (rgb: readonly number[]) => `#${rgb.map(v => Math.round(clamp01(v) * 255).toString(16).padStart(2, '0')).join('')}`;
       type = 'tritone';
+      if (admitted.sourceFinishRgb24 !== undefined) {
+        const rgb = admitted.sourceFinishRgb24;
+        const reference = 0.2126 * SRGB8_TO_LINEAR[rgb >> 16]! + 0.7152 * SRGB8_TO_LINEAR[(rgb >> 8) & 255]!
+          + 0.0722 * SRGB8_TO_LINEAR[rgb & 255]!;
+        const swatch = [admitted.redByte, admitted.greenByte, admitted.blueByte];
+        sourceFinish = `#${rgb.toString(16).padStart(6, '0')}`;
+        params = { shadow: '#000000', midtone: hexOf(swatch.map(v => v / 255)),
+          highlight: hexOf(swatch.map(v => encodeLinear(SRGB8_TO_LINEAR[v]! / reference) / 255)), amount: unit(admitted.amountPermille) };
+        break;
+      }
+      // A Tritone map from the photo's luma: the measured finish luma lands on the named colour.
+      const knots = recolorTritoneKnots([admitted.redByte, admitted.greenByte, admitted.blueByte], unit(admitted.referenceLumaPermille));
       params = { shadow: hexOf(knots.shadow), midtone: hexOf(knots.midtone), highlight: hexOf(knots.highlight), amount: unit(admitted.amountPermille) };
       break;
     }
@@ -168,7 +180,8 @@ export function mapCreativeAssignmentTreatmentV1(
       && value.length === spec.defaultValue.length && value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= spec.min && item <= spec.max)) continue;
     if (spec.kind !== 'slider' || typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) return null;
   }
-  return { id: effectId, type, params, enabled: admitted.kind !== 'invert' || admitted.enabled !== false, opacity: 1 };
+  return { id: effectId, type, params: sourceFinish === undefined ? params : { ...params, sourceFinish },
+    enabled: admitted.kind !== 'invert' || admitted.enabled !== false, opacity: 1 };
 }
 
 /**

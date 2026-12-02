@@ -2046,6 +2046,9 @@ export class OpExecutor {
     program.setUniform('uMidtone', colorParam(node, 'midtone', '#9c5f86'));
     program.setUniform('uHighlight', colorParam(node, 'highlight', '#f4dbaa'));
     program.setUniform('uAmount', numberParam(node, 'amount', 1));
+    const sourceFinish = node.params.sourceFinish;
+    const hasSourceFinish = typeof sourceFinish === 'string' && /^#[\da-f]{6}$/iu.test(sourceFinish) && sourceFinish !== '#000000';
+    program.setUniform('uSourceFinish', hasSourceFinish ? colorParam(node, 'sourceFinish', '#808080') : [0, 0, 0]);
     this.quad.drawFullscreen(program);
     return target;
   }
