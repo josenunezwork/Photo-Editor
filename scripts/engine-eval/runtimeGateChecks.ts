@@ -1,6 +1,5 @@
 /** Core checks and pure evaluators for the pre-merge offline runtime gate. */
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { lstat, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse, resolve, sep } from 'node:path';
@@ -25,6 +24,7 @@ import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/g
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentOutcome } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { srgbLuma709 } from '@/lib/marketplace/color';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarrierResult';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame } from '../generalImageWorker/geminiFrameMapping';
 import { createGeminiFullFrameImageService, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
@@ -138,12 +138,7 @@ export async function assertDevelopmentPath(raw: string, newLeaf = false): Promi
 }
 
 export function resolvePython311(): string {
-  const configured = process.env.ENGINE_GUARD_PYTHON;
-  if (configured) return configured;
-  for (const candidate of ['/opt/homebrew/bin/python3.11', '/usr/local/bin/python3.11']) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return 'python3.11';
+  return resolveIsolatedPython();
 }
 
 function childEnv(python: string): NodeJS.ProcessEnv {

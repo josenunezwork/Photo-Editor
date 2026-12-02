@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { parseGeneralImageLayerSourceRequest } from '@/lib/automation/generalImage/layerSourceProtocol';
@@ -135,7 +136,7 @@ it('retains a measured colour-line repair and casts only with a protected room r
     async experiment(request) {
       const packed = prepareGeneralImageProgram(request.program);
       expect(packed).not.toBeNull();
-      const stdout = execFileSync('python3.11', ['-I', '-c', `
+      const stdout = execFileSync(resolveIsolatedPython(), ['-I', '-c', `
 import base64, json, sys
 import numpy as np
 request = json.load(sys.stdin)

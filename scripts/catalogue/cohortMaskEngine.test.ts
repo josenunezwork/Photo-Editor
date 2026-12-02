@@ -10,6 +10,7 @@ import * as rails from '@/lib/automation/generalImage/sources/railExtrusion';
 import * as candidates from '@/lib/automation/generalImage/sources/compete';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { writePngRgba } from '../engine-eval/imageIo';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { outsideWrites } from '../engine-eval/removalMaskAtlas';
 import { groundCatalogueRemoval, runCatalogueRemoval } from './cohortMaskEngine';
 import { cohortMaskPython } from './cohortMaskIO';
@@ -172,7 +173,7 @@ it('enforces the six-scene cohort minimum by rejecting 5 distinct scenes and adm
   const directory = await mkdtemp(join('.tmp', 'catalogue-scenes-test-'));
   try {
     const helper = fileURLToPath(new URL('./cohortTextTests.py', import.meta.url));
-    await exec('python3', [helper, '--prepare', directory]);
+    await exec(resolveIsolatedPython(), ['-B', helper, '--prepare', directory]);
     const input = join(directory, 'input');
     const allRows = JSON.parse(await readFile(join(directory, 'census.json'), 'utf8')) as Array<{
       sourceName: string; marks: Record<string, unknown>;

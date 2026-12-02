@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -137,10 +138,11 @@ describe('host-shipped Python helper preludes', () => {
       expect(decodePythonBase85(encodePythonBase85(sample))).toEqual(sample);
     }
     const prog = prepareGeneralImageProgram('def edit(images, context):\n    return (defringe_subject_edges, harmonize_subject_to_scene, add_contact_shadow, refine_mask_edges, composite_floor_shadow, merge_candidate_regions)\n')!;
-    const out = execFileSync('python3', ['-I', '-c', `${prog.program}\nassert callable(defringe_subject_edges) and callable(harmonize_subject_to_scene) and callable(add_contact_shadow) and callable(refine_mask_edges) and callable(composite_floor_shadow) and callable(merge_candidate_regions)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
+    const python = resolveIsolatedPython();
+    const out = execFileSync(python, ['-I', '-c', `${prog.program}\nassert callable(defringe_subject_edges) and callable(harmonize_subject_to_scene) and callable(add_contact_shadow) and callable(refine_mask_edges) and callable(composite_floor_shadow) and callable(merge_candidate_regions)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
     expect(out.trim()).toBe('OK');
     const overlayProg = prepareGeneralImageProgram('def edit(images, context):\n    return (unmix_overlay_text, refine_overlay_residue)\n')!;
-    const overlayOut = execFileSync('python3', ['-I', '-c', `${overlayProg.program}\nassert callable(unmix_overlay_text) and callable(refine_overlay_residue)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
+    const overlayOut = execFileSync(python, ['-I', '-c', `${overlayProg.program}\nassert callable(unmix_overlay_text) and callable(refine_overlay_residue)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
     expect(overlayOut.trim()).toBe('OK');
   });
 

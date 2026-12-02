@@ -3,6 +3,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { availableParallelism, totalmem, cpus } from 'node:os';
 import { shardCapacity, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
+import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { dirname, resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -116,10 +118,16 @@ export const TEST_GROUPS = [
 /** @param {string} file @param {string} pattern */
 const matches = (file, pattern) => pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern || file.startsWith(`${pattern}.`);
 
+const mandatoryEditorGuards = new Set([
+  'scripts/featureProjects/workingSet/entry.process.test.ts',
+  'scripts/productFeatures/implementation.process.test.ts',
+  'scripts/campaignEditions/core/installation.contract.test.ts',
+]);
+
 /** @param {string} file */
 export function classifyUnitTest(file) {
   if (!/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) throw new Error(`Not a test file: ${file}`);
-  if (file === 'scripts/featureProjects/workingSet/entry.process.test.ts') return 'editor-unit';
+  if (mandatoryEditorGuards.has(file)) return 'editor-unit';
   const groups = TEST_GROUPS.filter(group => group.testPrefixes.some(prefix => file.startsWith(prefix)) || group.testFiles.includes(file));
   // A test beside the repository's own scripts (not under a pipeline directory) guards the editor's tooling: it
   // runs with the editor units by default, so a new one never stops the gate before it starts.
@@ -393,6 +401,7 @@ export function competingJobs(output, pid) {
 export const UNIT_GUARDS = [
   ['scripts/refresh-pins.test.ts', 'Protect deterministic pin refresh and read-only checks.'],
   ['scripts/gate-unit-shards.test.ts', 'Protect exact shard unions, sizing, pool routing and completed reports.'],
+  ['scripts/gate-python-runtime.test.ts', 'Protect isolated Python resolution and fail-loud preflight.'],
   ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
   ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
   ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
@@ -414,6 +423,12 @@ export const UNIT_GUARDS = [
   ['src/lib/automation/provider/agentBrowserProviderTurn.test.ts', 'Protect browser provider admission.'],
   ['src/engine/shaders/ops/composite.parity.browser.test.ts', 'Smoke-test real GPU parity.'],
   ['scripts/featureProjects/workingSet/entry.process.test.ts', 'Keep native-entry refusal tests in every landing.'],
+  ['src/lib/automation/generalImage/methodLocalCatalog.test.ts', 'Protect saved-Look source digests read from disk.'],
+  ['scripts/productFeatures/implementation.process.test.ts', 'Protect product-features runtime source closure read from disk.'],
+  ['scripts/campaignEditions/core/installation.contract.test.ts', 'Protect campaign-editions runtime source closure read from disk.'],
+  ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
+  ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
+  ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
@@ -648,9 +663,25 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   return { results, skipped };
 }
 
+export { findInstalledNode, resolveQualifiedNodeAction };
+
+/** Read the exact qualified Node version pinned by the working-set runtime contract.
+ * @param {string} [root]
+ */
+export function qualifiedNodeVersion(root = ROOT) {
+  return readQualifiedNodeVersion(root);
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
   if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
+  if (!options.plan && !options.checkJobs) {
+    const nodeCheck = ensureQualifiedNode({ root: ROOT, scriptPath: fileURLToPath(import.meta.url), argv, label: 'The gate' });
+    if (nodeCheck.reexeced) {
+      process.exitCode = nodeCheck.status;
+      return;
+    }
+  }
   if (!options.plan) {
     const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
     if (processes.status !== 0 && options.checkJobs) throw new Error('Cannot inspect active jobs.');
@@ -660,6 +691,8 @@ export async function main(argv = process.argv.slice(2)) {
     else if (conflicts.length) console.warn(`Warning: ${conflicts.length} competing gate/test job(s); timings may include contention (use --check-jobs for strict admission).`);
     if (options.checkJobs) { console.log('No competing gate/test jobs.'); return; }
   }
+  const pythonExecutable = options.plan ? null : resolveIsolatedPython();
+  if (pythonExecutable) console.log(`PYTHON_RUNTIME=${pythonExecutable}`);
   const files = listFiles();
   assertClassified(files);
   const dependencies = new Map(TEST_GROUPS.filter(group => !group.always).map(group => {
@@ -740,7 +773,12 @@ export async function main(argv = process.argv.slice(2)) {
   console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
   const hosted = Boolean(fallback || needsHostedCheck(changed));
   const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: parallelUnits });
-  const unitEnvironment = { GATE_UNIT_GROUPS: unitGroupsSelected.join(','), GATE_SCOPE: options.full ? 'full' : 'scoped' };
+  const unitEnvironment = {
+    GATE_UNIT_GROUPS: unitGroupsSelected.join(','),
+    GATE_SCOPE: options.full ? 'full' : 'scoped',
+    GATE_NODE_REEXECED: '',
+    ...(pythonExecutable ? { ENGINE_GUARD_PYTHON: pythonExecutable } : {}),
+  };
   const unitReportArgs = (/** @type {string} */ report) => ['--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${report}`];
   const unitSteps = shards.map(shard => ({
     name: `unit:${shard.id}`, command: NPM,

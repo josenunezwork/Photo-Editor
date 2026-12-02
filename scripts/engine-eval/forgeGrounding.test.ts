@@ -8,6 +8,7 @@ import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import type { NormRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModelTypes';
 import { resolveSafeDevPhotoPath } from './forge';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 
 const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
 const photoRoot = process.env.GIMPSHOP_DEV_PHOTOS ?? resolve(dirname(common), 'tests/fixtures/photos/smb');
@@ -71,7 +72,7 @@ function inside(x: number, y: number, polygon: Polygon): boolean {
 async function replay(fixtureId: FixtureId) {
   const fixture = fixtures[fixtureId];
   const file = await resolveSafeDevPhotoPath(resolve(photoRoot, fixture.file));
-  const bytes = execFileSync('python3', ['-c', [
+  const bytes = execFileSync(resolveIsolatedPython(), ['-I', '-c', [
     'import struct, sys',
     'from PIL import Image',
     'im = Image.open(sys.argv[1]).convert("RGBA")',

@@ -200,6 +200,7 @@ describe('installed local helper and check identities', () => {
     { runner: 'pre-recovery SAM', implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1', op: 'subject-evidence' },
     { runner: 'earlier logo clearance', implementationDigest: 'ae75d6b0d4a8eee96c71361ff098a02cc8d770376e70714d6e82bfef0ede8c56', op: 'frame-subject' },
     { runner: 'earlier encoded-mark verdict', implementationDigest: 'a1a3831aa0719d3111000eba3b1f782e2fedc105339fe589319c6e1101a91453', op: 'frame-subject' },
+    { runner: 'pre-closure local-method imports', implementationDigest: '443c15f62d2c7dcbec71a3a52922626ff72cc0a0c2889bae55311d98949b66c7', op: 'frame-subject' },
   ] as const)('requires fresh qualification of Looks bound to $runner', async ({ implementationDigest, op }) => {
     const catalog = await localMethodCatalog();
     const helper = await localMethodIdentity(op);

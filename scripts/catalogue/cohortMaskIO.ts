@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { readImageRgba, writePngRgba } from '../engine-eval/imageIo';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { developmentPath } from '../engine-eval/removalPhysicsBank';
 import { offlineWorker, startOfflineRunner, type RehearsalCase } from '../engine-eval/rehearseStructuredRemoval';
 import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from './cohortMaskEngine';
@@ -16,7 +17,7 @@ const context = 'colima-gimpshop-image-agent';
 const localEnv = { PATH: process.env.PATH, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1', MKL_NUM_THREADS: '1' };
 
 export async function cohortMaskPython(args: string[]) {
-  const result = await exec('python3', [
+  const result = await exec(resolveIsolatedPython(), [
     '-I', '-B', '-c',
     'import pathlib,runpy,sys; p=sys.argv.pop(1); sys.path.insert(0,str(pathlib.Path(p).parent)); runpy.run_path(p,run_name="__main__")',
     helper, ...args,

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 
 const execute = promisify(execFile);
 const pythonTests = 'scripts/catalogue/cohortTextTests.py';
@@ -11,7 +12,7 @@ const env = { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' };
 
 it('identifies both layers in varied scenes and retains touching colour at both raster scales', async () => {
   await mkdir('.tmp', { recursive: true });
-  await execute('python3', ['-B', pythonTests], { timeout: 30_000, env });
+  await execute(resolveIsolatedPython(), ['-B', pythonTests], { timeout: 30_000, env });
 }, 35_000);
 
 it('runs text estimation only by explicit opt-in and copies unlabelled source bytes', async () => {
@@ -21,7 +22,7 @@ it('runs text estimation only by explicit opt-in and copies unlabelled source by
   const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', input, '--out', out];
   const flags = ['--text-census', census, '--text-artwork', 'example-text'];
   try {
-    await execute('python3', ['-B', pythonTests, '--prepare', base], { timeout: 15_000, env });
+    await execute(resolveIsolatedPython(), ['-B', pythonTests, '--prepare', base], { timeout: 15_000, env });
     await expect(execute(process.execPath, [...args, ...flags], { env })).rejects.toThrow('requires --remove-shared-overlay');
     const { stdout } = await execute(process.execPath, [...args, '--remove-shared-overlay', ...flags], { env, timeout: 30_000 });
     const report = JSON.parse(await readFile(join(out, 'shared-overlay.json'), 'utf8'));

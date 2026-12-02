@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { jpegFrameInfo } from '../marketplaceBatch/decode';
 import type { EvalBox, OutsideChangeReport, PixelDiffMetrics } from './types';
 
@@ -67,7 +68,7 @@ with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=['JPEG']) as image:
             strip = ImageCms.applyTransform(strip, transform)
         output.write(strip.convert('RGBA').tobytes())
 `;
-  const child = exec('python3', ['-I', '-c', script, String(JPEG_MAX_PIXELS)], {
+  const child = exec(resolveIsolatedPython(), ['-I', '-c', script, String(JPEG_MAX_PIXELS)], {
     encoding: 'buffer', maxBuffer: 8 + JPEG_MAX_PIXELS * 4,
   });
   const [{ stdout }] = await Promise.all([child, pipeline([raw], child.child.stdin!)]);
@@ -108,7 +109,7 @@ export async function readImageRgba(filePath: string, expectedSha256?: string): 
       'im.save(buf, format="PNG")',
       'sys.stdout.buffer.write(buf.getvalue())',
     ].join('\n');
-    const { stdout } = await exec('python3', ['-c', py, filePath], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
+    const { stdout } = await exec(resolveIsolatedPython(), ['-I', '-c', py, filePath], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
     return decodePngBytes(new Uint8Array(stdout.buffer, stdout.byteOffset, stdout.byteLength));
   }
   throw new Error(`Unsupported image format: ${filePath}`);

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,8 +11,8 @@ import {
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
 } from './gate.mjs';
 
-// A landing gate started with a named base exports it to this process; the fixtures below test the default base.
-beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; });
+// A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
+beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; delete process.env.GATE_NODE_REEXECED; });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
 const unitIds = TEST_GROUPS.map(group => group.id);
@@ -170,11 +170,16 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
 
 const realCatalogue = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string } = {}) {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string } = {}) {
   const root = temporaryRoot();
-  for (const folder of ['scripts', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'package.json', 'tests/runner/dependency-qualification.json'];
+  for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
+  if (options.requiredNode) {
+    const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');
+    const runtime = JSON.parse(readFileSync(runtimePath, 'utf8'));
+    writeFileSync(runtimePath, JSON.stringify({ ...runtime, node: options.requiredNode }, null, 2) + '\n');
+  }
   const testFiles = [...new Set([...UNIT_GUARDS.map(([file]) => file), realCatalogue])];
   if (options.changedPath) {
     testFiles.push(...Array.from({ length: 6 }, (_, index) => `src/unrelated${index}.test.ts`));
@@ -211,9 +216,15 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     git('-c', 'user.name=Gate fixture', '-c', 'user.email=gate@example.test', 'commit', '--no-gpg-sign', '-qm', 'Baseline');
     writeFileSync(changedFile, '\nchanged', { flag: 'a' });
   }
-  return spawnSync(process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
+  return spawnSync(options.nodePath ?? process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
     cwd: root, encoding: 'utf8',
-    env: { ...process.env, ...options.env, ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}), PATH: `${root}:${process.env.PATH}` },
+    env: {
+      ...process.env,
+      GATE_NODE_REEXECED: '',
+      ...options.env,
+      ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
+      PATH: `${root}:${options.env?.PATH ?? process.env.PATH ?? ''}`,
+    },
   });
 }
 
@@ -399,7 +410,7 @@ it('uses exact unit paths without accidentally including similarly prefixed file
 
 it('pins mandatory safety families independently of the production table', () => {
   expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
-    'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
+    'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/gate-python-runtime.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
     'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
     'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
@@ -412,7 +423,16 @@ it('pins mandatory safety families independently of the production table', () =>
     'src/lib/automation/provider/agentBrowserProviderTurn.test.ts',
     'src/engine/shaders/ops/composite.parity.browser.test.ts',
     'scripts/featureProjects/workingSet/entry.process.test.ts',
+    'src/lib/automation/generalImage/methodLocalCatalog.test.ts',
+    'scripts/productFeatures/implementation.process.test.ts',
+    'scripts/campaignEditions/core/installation.contract.test.ts',
+    'scripts/source-closure.test.ts',
+    'src/lib/automation/recipe/recipes.surfacePin.test.ts',
+    'src/state/editorStore.publicSurface.test.ts',
   ]));
+  for (const [guard] of UNIT_GUARDS) {
+    expect(classifyUnitTest(guard), guard).toBe('editor-unit');
+  }
 });
 
 it('the actual parallel config preserves exact file selection across source and process projects', () => {
@@ -772,5 +792,54 @@ describe('narrow reruns after a failure', () => {
     // A repeated failure stays red only after its own rerun.
     const repeated = await runSteps([staticStep, { ...staticStep, name: 'peer' }], false, async step => ({ code: step.name === 'peer' ? 0 : 1, output: 'Error: fixture' }));
     expect(repeated.results.map(row => row.code)).toEqual([1, 0]);
+  });
+});
+
+describe('gate runtime preflight (Node and isolated Python)', () => {
+  it('fails loudly at start with a one-line remedy when no isolated Python qualifies', () => {
+    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo unit-groups=$GATE_UNIT_GROUPS', undefined, {
+      env: { ENGINE_GUARD_PYTHON: '/nonexistent/python-missing' },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ENGINE_GUARD_PYTHON=/nonexistent/python-missing');
+    expect(result.stderr).toContain('GATE_RESULT=RED:preflight');
+    expect(result.stdout).not.toContain('=== unit:');
+  });
+
+  it('resolves isolated Python once and exports ENGINE_GUARD_PYTHON to unit shards', () => {
+    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'printf "shard-python=%s\\n" "$ENGINE_GUARD_PYTHON"');
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    expect(result.stdout).toMatch(/^PYTHON_RUNTIME=\S+/m);
+    const resolved = /^PYTHON_RUNTIME=(\S+)/m.exec(result.stdout)?.[1];
+    expect(resolved).toBeTruthy();
+    expect(result.stdout).toContain(`shard-python=${resolved}`);
+  });
+
+  it('fails loudly at start when the required Node version is not installed', () => {
+    const emptyHome = temporaryRoot();
+    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo ran', undefined, {
+      requiredNode: 'v24.99.0',
+      env: { HOME: emptyHome },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('requires Node v24.99.0');
+    expect(result.stderr).toContain('npx -y node@24.99.0 -v');
+    expect(result.stderr).toContain('GATE_RESULT=RED:preflight');
+    expect(result.stdout).not.toContain('=== unit:');
+  });
+
+  it('re-executes under the cached qualified Node when launched from another Node version', () => {
+    const altNode = '/opt/homebrew/bin/node';
+    if (!existsSync(altNode)) return;
+    const altVersion = execFileSync(altNode, ['-v'], { encoding: 'utf8' }).trim();
+    if (altVersion === process.version) return;
+    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'printf "child-node=%s\\n" "$(node -v)"', undefined, {
+      nodePath: altNode,
+      env: { PATH: '/opt/homebrew/bin:/usr/bin:/bin' },
+    });
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    expect(result.stdout).toContain(`re-executing under`);
+    expect(result.stdout).toContain('child-node=v24.20.0');
+    expect(result.stdout).toContain('GATE_RESULT=GREEN');
   });
 });

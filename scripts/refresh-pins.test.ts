@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   formatBundleBaselineDiff,
@@ -5,6 +9,7 @@ import {
   menuCheckEnvironment,
   pinRevision,
   pruneConsumedAllowancesDocument,
+  recipeSurfaceCheckEnvironment,
   sourcePaths,
   sourceRow,
   standaloneBuildEnvironment,
@@ -62,10 +67,17 @@ describe('mechanical source pin planning', () => {
   });
 
 
-  it('disables inherited menu update mode in checks while preserving other environment', () => {
+  it('disables inherited menu and recipe surface update modes in checks while preserving other environment', () => {
     expect(menuCheckEnvironment({ UPDATE_MENU_TREE_PIN: '1', PATH: '/bin' }))
       .toEqual({ UPDATE_MENU_TREE_PIN: '0', PATH: '/bin' });
     expect(menuCheckEnvironment({}).UPDATE_MENU_TREE_PIN).toBe('0');
+    expect(recipeSurfaceCheckEnvironment({ UPDATE_RECIPE_SURFACE_PIN: '1', PATH: '/bin' }))
+      .toEqual({ UPDATE_RECIPE_SURFACE_PIN: '0', PATH: '/bin' });
+    expect(recipeSurfaceCheckEnvironment({}).UPDATE_RECIPE_SURFACE_PIN).toBe('0');
+    const source = readFileSync('scripts/refresh-pins.mjs', 'utf8');
+    expect(source).toContain('src/lib/automation/recipe/recipes.surfacePin.json');
+    expect(source).toContain("UPDATE_RECIPE_SURFACE_PIN: '1'");
+    expect(source).toContain("showDiff('recipe surface pin'");
   });
 
   it('forces standalone mode by deleting hosted and agentic flags when building the bundle baseline pin', () => {
@@ -123,6 +135,24 @@ describe('mechanical source pin planning', () => {
     expect(pruned.nextDocument.allowances).toEqual([
       expect.objectContaining({ baseCommit: activeCommit, group: 'entry' }),
     ]);
+  });
+
+  it('refuses to run under a non-qualified Node version when the pinned Node is unavailable', () => {
+    const altNode = '/opt/homebrew/bin/node';
+    if (!existsSync(altNode)) return;
+    const emptyHome = mkdtempSync(resolve(tmpdir(), 'pins-node-'));
+    try {
+      const result = spawnSync(altNode, ['scripts/refresh-pins.mjs', '--check'], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        env: { ...process.env, HOME: emptyHome, PATH: '/opt/homebrew/bin:/usr/bin:/bin', GATE_NODE_REEXECED: '' },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('requires Node v24.20.0');
+      expect(result.stderr).toContain('npx -y node@24.20.0 -v');
+    } finally {
+      rmSync(emptyHome, { recursive: true, force: true });
+    }
   });
 
 });

@@ -44,3 +44,11 @@ export function scopeLine(scope: string, units: {related: boolean; selected: num
 export function relatedCoversCorpus(selected: number, total: number): boolean;
 
 export function discoverUnitInventory(groups: string[], base?: string): {file: string; projectName?: string}[];
+export function qualifiedNodeVersion(root?: string): string;
+export function findInstalledNode(version: string, options?: { home?: string; probe?: (binary: string) => string | null }): string | null;
+export function resolveQualifiedNodeAction(options: {
+  currentVersion: string;
+  requiredVersion: string;
+  env?: NodeJS.ProcessEnv;
+  findNode?: (version: string) => string | null;
+}): { kind: 'ok' } | { kind: 'reexec'; nodePath: string; pathPrefix: string } | { kind: 'error'; message: string };
