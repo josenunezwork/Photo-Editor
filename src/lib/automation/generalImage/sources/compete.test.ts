@@ -221,7 +221,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       getMask: () => limit, isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
     };
     const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
-      source: { op: 'remove-mark' }, detail: 'none' } as const;
+      source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
     const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false, inpaintDonorAvailable: false })
       .filter(({ sourceKind }) => sourceKind === 'fill:match-ring');
     const runFill = vi.fn(() => flat);
@@ -240,6 +240,28 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(outsideSurfaceWrites(native, after, limit)).toBe(0);
     expect(alpha.filter((weight, i) => weight && !limit[i])).toHaveLength(88);
     expect(after.data.filter((value, i) => i % 4 === 0 && limit[i / 4] && value !== flat.data[i]).length).toBeGreaterThan(100);
+  });
+
+  it('keeps a passing plain fill if the finished fill fails the permission check', async () => {
+    const { base, matte, flat } = grainCompetitionFixture();
+    const permission = matte.alpha.slice();
+    for (let y = 26; y < 70; y++) for (let x = 34; x < 40; x++) {
+      const pixel = y * base.width + x;
+      permission[pixel] = 0;
+      base.data.set(flat.data.subarray(pixel * 4, pixel * 4 + 4), pixel * 4);
+    }
+    const userPermissionMask = { alpha: permission, size: base };
+    const source = { fill: 'match-ring' } as const;
+    const textured = await renderLayerSource(source, { ...base, roi: matte.roi }, matte, undefined, () => flat, base, 'match-grain');
+    const finishedScore = scoreLayerCandidate({ kind: 'removal', before: base, after: textured.raster, matte, userPermissionMask });
+    expect(finishedScore.outsideMatte.violatedPixels).toBeGreaterThan(0);
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source, detail: 'match-grain' } as const;
+    const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false, maxCandidates: 1 });
+    const result = await runLayerCompetition({ layer, intent: 'Remove the mark.', baseRaster: base, matte, proposals,
+      runSource: () => flat, userPermissionMask, sharePreviews: false });
+    expect(result?.winner.score.passedHardChecks).toBe(true);
+    expect(result?.winner.proposal.detail).toBe('none');
+    expect(outsideSurfaceWrites(base, result!.winner.raster, permission)).toBe(0);
   });
 
   it.each(['gentle', 'steep'] as const)('recovers a %s two-axis slope after exact-flat fill declines', async control => {
