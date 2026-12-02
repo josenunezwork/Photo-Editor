@@ -1791,7 +1791,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     && view.terminalReason === 'provider-unavailable' && !view.modelRefusalCause;
   const canRetry = !lostWorkerConnection && generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
-  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff }) : null;
+  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff, withoutImageService: !allowImageServices }) : null;
   const canKeepAndFinish = !!editorDocument && !revisionHandoff && !activeCollectionHandoff
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   const retryRecipient = state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a987f7b3752260bebba241cff2f0e05ee0e8c60",
-  "editorRevision": "9a987f7b3752260bebba241cff2f0e05ee0e8c60",
+  "qualifiedBase": "7cc714d3527d884a360f6bad4ab5263611bf58e0",
+  "editorRevision": "7cc714d3527d884a360f6bad4ab5263611bf58e0",
   "files": [
     {
       "path": "index.html",
@@ -1496,8 +1496,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiFrameMapping.ts",
-      "sha256": "351b7032d7bfb634a9cd7d82634df119e198e6773816f532d9b2e7e2e4dae65d",
-      "bytes": 50941
+      "sha256": "f375e9da3e0a02149fa4590e20d139a0d0ec9643bda47659042be994dd37b7ef",
+      "bytes": 62605
     },
     {
       "path": "scripts/generalImageWorker/geminiImageContext.ts",
@@ -5511,8 +5511,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "cf85af7aae798b8a55c8bbd3adfb0eb99078151f5f40f0b1b2c097a16f72d8df",
-      "bytes": 5883
+      "sha256": "3d34177f8e0ad9c446f457acbf3f9221ffceffa509475783a66d41c24946e111",
+      "bytes": 5956
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
@@ -5531,8 +5531,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "7567296f8afce5ea44ef3ef690215fb1c4218180182946112dbad6efe777357a",
-      "bytes": 75927
+      "sha256": "3141de5877f587b4951b81166cbacae4389c1d07ee3f343b65878db2814faa31",
+      "bytes": 76309
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6411,13 +6411,18 @@
     },
     {
       "path": "src/lib/automation/generalImage/surgicalRepair.ts",
-      "sha256": "9bd26ac150dad923c1757037b6a9cfb99209ed79e1696022424228fba459abfc",
-      "bytes": 13123
+      "sha256": "a0f467570c96e7866a6437f91bb5fa979f3384d475d07e3af50c529ab17f30b8",
+      "bytes": 20684
     },
     {
       "path": "src/lib/automation/generalImage/targetColorResolver.ts",
       "sha256": "0d0064336910177caf7a8f16166da923a539a5b9ef728741b8ca0d32847e3c04",
       "bytes": 8784
+    },
+    {
+      "path": "src/lib/automation/generalImage/throughInkHardware.ts",
+      "sha256": "42d725462a535d016055af32e9d18c57676c68949b72e6e83610f25637daf59c",
+      "bytes": 89333
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
@@ -11476,8 +11481,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageLayerProgramPanel.tsx",
-      "sha256": "88062ba8a9f9440d7ee8340176ab2463b1a29d586a2a2a9864d07c0ded9312d5",
-      "bytes": 14524
+      "sha256": "27b92e6b6498ff7be4609eff9732597fb661840a8a12530f514d7b043c178d95",
+      "bytes": 15189
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageMethodCompatibility.tsx",
@@ -11576,8 +11581,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "1f224612b23a9ef9f3f89753c8d5cfd60337655fc788fb4d0d170d9155dea559",
-      "bytes": 188576
+      "sha256": "815e93eb6690db353b980f89ef70463a63277f27805d4a07890a34f461054434",
+      "bytes": 188618
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
@@ -11861,8 +11866,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts",
-      "sha256": "74d0873155190b1a22db58df76043e0ca71942625d796fef4a90fa8620b8cc2a",
-      "bytes": 9129
+      "sha256": "87e28a26a9e53ed89115376476f832893015f21b77a5bbee0b4ee6f603b297d5",
+      "bytes": 9707
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts",
@@ -11936,8 +11941,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts",
-      "sha256": "5523622652ba623aa821d863acf14bdbe9879282ca31ba1c4ecde4d677b1a37f",
-      "bytes": 6591
+      "sha256": "fe17d62fd5b425147a9bd3c619bed4c08e7c27f65defb509a3d0ffdb2c8eef8a",
+      "bytes": 7158
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts",

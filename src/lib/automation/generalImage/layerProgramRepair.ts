@@ -13,6 +13,7 @@ import {
   validateScopedFallbackRepair,
   type PaidSurgicalRepairEvidence,
 } from './surgicalRepair';
+import type { HardwareInventoryAudit } from './throughInkHardware';
 import { isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   Attempt,
@@ -1266,6 +1267,8 @@ export interface SurgicalLayerResult {
   readonly layerId: string;
   readonly remaining: SurgicalLayerScope | null;
   readonly paid?: PaidSurgicalLayerScope;
+  readonly hardwareInventory?: HardwareInventoryAudit;
+  readonly throughInkRecoveredPixels?: number;
 }
 
 interface PaidSurgicalLayerScope {
@@ -1390,6 +1393,8 @@ export async function repairLayerProgramDraft(
   const result = {
     layerId: layer.id, remaining,
     ...(paid ? { paid } : {}),
+    ...(repaired.hardwareInventory ? { hardwareInventory: repaired.hardwareInventory } : {}),
+    ...(repaired.throughInkRecoveredPixels ? { throughInkRecoveredPixels: repaired.throughInkRecoveredPixels } : {}),
   };
   if (repaired.raster === crop) return { ...result, execution };
 

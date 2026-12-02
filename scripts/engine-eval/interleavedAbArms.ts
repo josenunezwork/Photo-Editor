@@ -17,6 +17,8 @@ import type { probeArmPrograms, sealAbInputs } from './interleavedAbWorkerEntry'
 const exec = promisify(execFile);
 const ENTRY = 'scripts/engine-eval/interleavedAbWorkerHarness.entry.ts';
 const PROBE = 'scripts/engine-eval/interleavedAbWorkerEntry.ts';
+const TRIAL_RUNNER_SRC = 'scripts/engine-eval/run.ts';
+const TRIAL_RUNNER_ENTRY = 'scripts/engine-eval/interleavedAbTrialRunner.entry.ts';
 const WORKER = 'scripts/generalImageWorker/';
 const RUNTIME = 'runtime/general-image-worker';
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -55,6 +57,13 @@ async function copyTree(source: string, target: string, signal: AbortSignal) {
   await exec('cp', [...options, source, target], { signal });
 }
 
+export async function prepareArmScratch(checkout: string) {
+  // Revisions with tracked files under .tmp already create that directory on checkout.
+  const scratch = join(checkout, '.tmp', 'ab-scratch');
+  await mkdir(scratch, { recursive: true, mode: 0o700 });
+  return scratch;
+}
+
 async function snapshot(root: string, name: ArmName, revision: string, signal: AbortSignal) {
   const checkout = join(root, 'arms', name);
   await exec('git', ['clone', '--quiet', '--shared', '--no-checkout', process.cwd(), checkout], { signal });
@@ -65,8 +74,8 @@ async function snapshot(root: string, name: ArmName, revision: string, signal: A
   if (!engineLock.equals(evalLock)) throw new Error(`Arm ${name} needs dependencies from a different lockfile.`);
   await copyTree(dependencies, join(checkout, 'node_modules'), signal);
   await copyFile(PROBE, join(checkout, ENTRY));
-  const scratch = join(checkout, '.tmp');
-  await mkdir(scratch, { mode: 0o700 });
+  await copyFile(TRIAL_RUNNER_SRC, join(checkout, TRIAL_RUNNER_ENTRY));
+  const scratch = await prepareArmScratch(checkout);
   return { checkout, scratch };
 }
 

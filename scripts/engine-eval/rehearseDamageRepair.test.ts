@@ -641,4 +641,149 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     const outA = synthesizeHonestSurgicalCarrier(srcA, maskRaster);
     expect(outA.data[(8 * 16 + 8) * 4]).toBe(40);
   });
+
+  it('registers shifted and scaled cropOnly surgical replies on real locker context while rejecting rotated replies', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    // Use the real development locker photo when present; fall back to a deterministic studio-white frame otherwise.
+    const devLockerPath = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/06-66016TN-A_f.jpg';
+    let ctxData: Uint8Array;
+    let ctxW = 1000;
+    let ctxH = 1000;
+    let offX = 312;
+    let offY = 302;
+    if (existsSync(devLockerPath)) {
+      const decoded = jpeg.decode(readFileSync(devLockerPath), { useTArray: true });
+      ctxW = decoded.width;
+      ctxH = decoded.height;
+      ctxData = new Uint8Array(decoded.data);
+    } else {
+      ctxData = new Uint8Array(ctxW * ctxH * 4).fill(255);
+      for (let y = 0; y < ctxH; y++) for (let x = 0; x < ctxW; x++) {
+        if (x < 312) ctxData.set([188, 174, 152, 255], (y * ctxW + x) * 4);
+        else if (y < 240 && y >= 220) ctxData.set([110, 110, 110, 255], (y * ctxW + x) * 4);
+      }
+    }
+    const contextFrame: DevelopmentContextFrame = { width: ctxW, height: ctxH, data: ctxData, roiOffsetX: offX, roiOffsetY: offY };
+    const frameData = ctxData.slice();
+    for (let ry = 0; ry < 256; ry++) {
+      frameData.set(item.draft.data.subarray(ry * 256 * 4, (ry + 1) * 256 * 4), ((offY + ry) * ctxW + offX) * 4);
+    }
+    const maskRgba = new Uint8Array(ctxW * ctxH * 4);
+    for (let ry = 0; ry < request.rgbCrop.height; ry++) for (let rx = 0; rx < request.rgbCrop.width; rx++) {
+      const a = request.alpha[ry * request.rgbCrop.width + rx]!;
+      if (!a) continue;
+      const p = (offY + request.rgbCrop.roi.y + ry) * ctxW + (offX + request.rgbCrop.roi.x + rx);
+      maskRgba.fill(a, p * 4, p * 4 + 4);
+    }
+    const plan = selectGeminiFullFramePlan(ctxW, ctxH, maskRgba, request.prompt, '1K', 'auto', false, frameData, true)!;
+    expect(plan.focus).not.toBeNull();
+    const carrierBase = prepareGeminiFullFrame(cropGeminiFocusWindow(frameData, plan.focus!), plan.mapping);
+    const warpCarrier = (dxTarget: number, dyTarget: number, scale: number, angleDeg = 0): Buffer => {
+      const cw = plan.canvas.width, ch = plan.canvas.height;
+      const out = new Uint8Array(cw * ch * 4);
+      const cx = (cw - 1) / 2, cy = (ch - 1) / 2;
+      const rad = (angleDeg * Math.PI) / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        const rx = (x - cx) / scale, ry = (y - cy) / scale;
+        const gx = cx + rx * cos - ry * sin - dxTarget * plan.mapping.scaleX;
+        const gy = cy + rx * sin + ry * cos - dyTarget * plan.mapping.scaleY;
+        const kx = Math.max(0, Math.min(cw - 1, gx)), ky = Math.max(0, Math.min(ch - 1, gy));
+        const x0 = Math.floor(kx), x1 = Math.min(cw - 1, x0 + 1), fx = kx - x0;
+        const y0 = Math.floor(ky), y1 = Math.min(ch - 1, y0 + 1), fy = ky - y0;
+        const a = (y0 * cw + x0) * 4, b = (y0 * cw + x1) * 4, c = (y1 * cw + x0) * 4, d = (y1 * cw + x1) * 4;
+        const dst = (y * cw + x) * 4;
+        for (let chIdx = 0; chIdx < 3; chIdx++) {
+          out[dst + chIdx] = Math.round(
+            carrierBase[a + chIdx]! * (1 - fx) * (1 - fy) + carrierBase[b + chIdx]! * fx * (1 - fy)
+            + carrierBase[c + chIdx]! * (1 - fx) * fy + carrierBase[d + chIdx]! * fx * fy,
+          );
+        }
+        out[dst + 3] = 255;
+      }
+      return jpeg.encode({ width: cw, height: ch, data: out }, 88).data;
+    };
+    const usage = {
+      total_input_tokens: 2200, total_output_tokens: 1120, total_thought_tokens: 0, total_tokens: 3320,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 2000 }, { modality: 'text', tokens: 200 }],
+      output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+    };
+
+    let currentJpeg = warpCarrier(3.5, 2.5, 1.015, 0);
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') {
+        return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        status: 'completed',
+        model: MODEL,
+        usage,
+        steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: currentJpeg.toString('base64') }] }],
+      }), { status: 200 });
+    });
+    const service = createGeminiFullFrameImageService({ apiKey: SECRET_KEY, maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher });
+    const signal = new AbortController().signal;
+    const serviceStatus = await service.status(signal);
+    const ledger = createLiveSpendLedger(DEFAULT_LIVE_SPEND_CAP_MICROS);
+
+    // Shifted + slightly scaled carrier registers cleanly with zero outside-mask changes.
+    const registered = await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal, item.draft, contextFrame);
+    expect(registered.entry.status).toBe('ok');
+    expect(registered.entry.measurements?.outsideFeatherMaxDelta).toBe(0);
+    expect(Math.abs((registered.entry.measurements?.registrationShiftX ?? 0) - 3.5)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((registered.entry.measurements?.registrationShiftY ?? 0) - 2.5)).toBeLessThanOrEqual(0.5);
+
+    // Rotated carrier (2.5 deg) must still be rejected as misaligned-candidate.
+    currentJpeg = warpCarrier(0, 0, 1.0, 2.5);
+    await expect(
+      dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal, item.draft, contextFrame),
+    ).rejects.toMatchObject({ reason: 'misaligned-candidate' });
+    expect(ledger.entries[1]).toMatchObject({ status: 'provider-error', error: { reason: 'misaligned-candidate' } });
+  });
+
+  it('does not auto-retry HTTP 200 empty or invalid response envelopes on cropOnly because HTTP 200 may be billed', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    const ctxW = 768, ctxH = 768;
+    const ctxData = new Uint8Array(ctxW * ctxH * 4).fill(160);
+    for (let i = 3; i < ctxData.length; i += 4) ctxData[i] = 255;
+    const contextFrame: DevelopmentContextFrame = { width: ctxW, height: ctxH, data: ctxData, roiOffsetX: 256, roiOffsetY: 256 };
+
+    for (const [body, expectedDiagnostic] of [
+      [{ status: 'failed', model: MODEL, steps: [] }, 'response-envelope'],
+      [{ status: 'completed', model: MODEL, steps: [] }, 'image-count'],
+    ] as const) {
+      let postCount = 0;
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+        if (init?.method !== 'POST') {
+          return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
+        }
+        postCount++;
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
+      const service = createGeminiFullFrameImageService({ apiKey: SECRET_KEY, maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher });
+      const signal = new AbortController().signal;
+      const serviceStatus = await service.status(signal);
+      const ledger = createLiveSpendLedger(DEFAULT_LIVE_SPEND_CAP_MICROS);
+
+      await expect(
+        dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal, item.draft, contextFrame),
+      ).rejects.toMatchObject({
+        kind: 'invalid',
+        dispatch: 'sent',
+        diagnostic: { reason: expectedDiagnostic },
+      });
+      expect(postCount).toBe(1);
+      expect(ledger.entries).toHaveLength(1);
+      expect(ledger.entries[0]).toMatchObject({
+        status: 'provider-error',
+        dispatch: 'sent',
+        error: { kind: 'invalid', diagnostic: { reason: expectedDiagnostic } },
+      });
+      const diag = diagnoseSurgicalRejection(item, null, ledger.entries[0]!);
+      expect(diag.diagnosis).toMatchObject({ stage: 'provider', reason: expectedDiagnostic });
+      expect(JSON.stringify(ledger)).not.toContain(SECRET_KEY);
+    }
+  });
 });

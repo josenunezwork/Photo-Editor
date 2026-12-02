@@ -28,6 +28,8 @@ export interface GeneralImageFailureHelpOptions {
   readonly canRetryExpired: boolean;
   readonly canTryOnDevice: boolean;
   readonly lostWorkerConnection?: boolean;
+  /** The request ran without an image service, so nothing could draw new lettering, logos or objects. */
+  readonly withoutImageService?: boolean;
 }
 
 export function generalImageSpendingStopped(view: GeneralImageTaskView): boolean {
@@ -47,17 +49,20 @@ function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandid
   if (view.notice?.kind === 'worker-changed') return RECOVERY_COPY.guidance.workerChanged;
   if (view.notice?.kind === 'worker-unavailable') return RECOVERY_COPY.guidance.workerUnavailable;
   if (view.phase === 'expired') return RESULT_COPY.timeExpired;
-  if (view.phase === 'unsupported') return unsupportedSentence(view);
+  if (view.phase === 'unsupported') return unsupportedSentence(view, false);
   return generalImageFailureCause(view)
     ?? (selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : RECOVERY_COPY.safeError);
 }
 
-function unsupportedSentence(view: GeneralImageTaskView): string {
+function unsupportedSentence(view: GeneralImageTaskView, withoutImageService: boolean): string {
   if (view.terminalReason === 'planner-unsupported'
     && (view.summary === PERSPECTIVE_STRAIGHTEN_COPY.scope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unavailable
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge)) return view.summary;
-  return view.terminalReason === 'glass-pane-limit' ? GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes : RESULT_COPY.unsupported;
+  if (view.terminalReason === 'glass-pane-limit') return GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes;
+  // The planner's own reason is model text and stays in Details; the closed fact that no image service ran
+  // explains the most common refusal (new lettering, a logo, a new object) and what the person can do next.
+  return view.terminalReason === 'planner-unsupported' && withoutImageService ? RESULT_COPY.unsupportedWithoutImageService : RESULT_COPY.unsupported;
 }
 
 /**
@@ -108,7 +113,7 @@ export function generalImageFailureHelp(
     : view.phase === 'expired'
       ? RESULT_COPY.timeExpired
       : view.phase === 'unsupported'
-        ? unsupportedSentence(view)
+        ? unsupportedSentence(view, options.withoutImageService === true)
         : generalImageFailureCause(view)
           ?? (options.selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
 
