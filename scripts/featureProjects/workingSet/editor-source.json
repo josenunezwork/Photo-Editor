@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "64b370f8fed626d4ffff4288cc90faedf2042402",
-  "editorRevision": "64b370f8fed626d4ffff4288cc90faedf2042402",
+  "qualifiedBase": "0f131dff92f6c4fed7a61e7305f5d2ed0f94f940",
+  "editorRevision": "0f131dff92f6c4fed7a61e7305f5d2ed0f94f940",
   "files": [
     {
       "path": "index.html",
@@ -10666,8 +10666,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskPhotoDraft.tsx",
-      "sha256": "f373c0bb313e93277de41c3a0d7378eac52f44ca382cd06a6322521f84fbd6b5",
-      "bytes": 12017
+      "sha256": "3c3449430c4b586fb32cf05be006d2c8b59530ce9705b6ec7d6785d50c5952f0",
+      "bytes": 19289
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSelectedAreaAction.tsx",
@@ -10796,8 +10796,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "986f6fea2f3bec08115975e60af6681b0d10b82889098cbbe1640a0d61704110",
-      "bytes": 31808
+      "sha256": "772ce3830f75b0d02fb57a24c3951aad4a5217911c96e27f0b957feda31314a4",
+      "bytes": 32042
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -11421,8 +11421,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx",
-      "sha256": "fa4ffb876438278aba587903ada4b6f23c3fcc55849e72075594d1d542c13e48",
-      "bytes": 41336
+      "sha256": "dc76f432b116da5b186de0f99f935585f4a69c867ca0fcb3d700b8d441f30a4d",
+      "bytes": 56717
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx",
@@ -11536,8 +11536,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageSendCard.tsx",
-      "sha256": "8afe5843ee318eb01e5ac7d38e23b7cf6c459b720ee579185db34338c6d9d694",
-      "bytes": 36198
+      "sha256": "50d098bf9432b61d83cf5d4a4c1c716f0d4c79f5bc0f289f20d93e1dbc1b19c5",
+      "bytes": 37355
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageSetup.tsx",
@@ -11556,8 +11556,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "b346c53a9f4cd3d037b4a352c91f016e7b01b720a79934842ed7b2e706888ed3",
-      "bytes": 178248
+      "sha256": "1f224612b23a9ef9f3f89753c8d5cfd60337655fc788fb4d0d170d9155dea559",
+      "bytes": 188576
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
@@ -11841,8 +11841,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts",
-      "sha256": "60173e01c1ed4dafa95494c8366d45cc728856cec680b5d786690f73b09d39ac",
-      "bytes": 8347
+      "sha256": "74d0873155190b1a22db58df76043e0ca71942625d796fef4a90fa8620b8cc2a",
+      "bytes": 9129
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts",
@@ -12006,8 +12006,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts",
-      "sha256": "8e66309ef191b57ef89b441b7b7a64cf22b7fc383ec0fd4b39447720b80c0f86",
-      "bytes": 5521
+      "sha256": "36d0c640157baacf588939cfd17c179f245f1b0e5b7de75a4cbd2ee4a0dda92b",
+      "bytes": 6644
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts",
