@@ -982,6 +982,9 @@ export async function runDamageRepairRehearsal(options: Readonly<{
   cropsDir?: string;
 }>) {
   const started = performance.now();
+  if (forbidden.test(options.bankDirectory) || (options.cropsDir && forbidden.test(options.cropsDir))) {
+    throw new Error('Repair replay accepts development paths only.');
+  }
   const bankDirectory = await developmentPath(options.bankDirectory);
   const resolvedCropsDir = options.cropsDir ? await resolveCropsDir(options.cropsDir) : null;
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
