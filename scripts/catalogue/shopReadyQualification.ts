@@ -106,7 +106,7 @@ export function evaluateShopReadyQualification(input: QualificationInput) {
     && REQUIRED_WHOLE_SIBLING_POSITIVE_IDS.every(id => siblingById.has(id));
   const siblingPasses = REQUIRED_WHOLE_SIBLING_POSITIVE_IDS.filter(id => {
     const row = siblingById.get(id);
-    return row?.audit.reached >= 1 && !row.audit.unavailable && row.audit.shopReady === true;
+    return Boolean(row && row.audit.reached >= 1 && !row.audit.unavailable && row.audit.shopReady === true);
   }).length;
   const wholeSiblingPositives = {
     passed: siblingsComplete && siblingPasses === REQUIRED_WHOLE_SIBLING_POSITIVE_IDS.length,
