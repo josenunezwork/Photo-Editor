@@ -3406,7 +3406,7 @@ it('retains a safe draft with an unresolved surgical finding and skips unscoped 
   try {
     const outcome = await runLayerProgramFlow({
       programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, goal: 'Remove the printed mark.',
-      atlas, workingSource: source, scene: { ...baseScene, parts: [], generativeEditAvailable: false },
+      atlas, workingSource: source, scene: { ...baseScene, parts: [], generativeEditAvailable: undefined },
       sharePreviews: false, imageServicesAllowed: false, runSource, groundQuery: okGroundQuery, propose,
       review: async () => ({ state: 'clean', doubts: [] }), pace: 'until-complete', steerEpoch: 0,
       isSteerEpochCurrent: () => true, signal: new AbortController().signal, onDraftArrived: arrived,
