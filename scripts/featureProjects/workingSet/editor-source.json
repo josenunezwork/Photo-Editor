@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d4c5959c96ed8e7b178153fa04dba74ece843f53",
-  "editorRevision": "d4c5959c96ed8e7b178153fa04dba74ece843f53",
+  "qualifiedBase": "8f4b77a1b2937c531fc60c46e7fc9c32a9e100b6",
+  "editorRevision": "8f4b77a1b2937c531fc60c46e7fc9c32a9e100b6",
   "files": [
     {
       "path": "index.html",
@@ -1496,8 +1496,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiFrameMapping.ts",
-      "sha256": "351b7032d7bfb634a9cd7d82634df119e198e6773816f532d9b2e7e2e4dae65d",
-      "bytes": 50941
+      "sha256": "f375e9da3e0a02149fa4590e20d139a0d0ec9643bda47659042be994dd37b7ef",
+      "bytes": 62605
     },
     {
       "path": "scripts/generalImageWorker/geminiImageContext.ts",
