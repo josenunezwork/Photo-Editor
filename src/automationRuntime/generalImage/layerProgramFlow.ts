@@ -2159,7 +2159,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const evidence = pendingPaidRepair;
           const candidate = evidence.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
           const { roi } = evidence;
-          const paidPatch = removalPrecedesAssetLayer(activeProgram, evidence.section, evidence.layer.id)
+          const precedesAsset = removalPrecedesAssetLayer(activeProgram, evidence.section, evidence.layer.id);
+          const paidPatch = precedesAsset
             ? execution.retainedPatches.find(item => item.layerId === evidence.layer.id)?.patch
             : undefined;
           const paid = paidPatch && paidPatch.width === roi.width && paidPatch.height === roi.height
@@ -2170,6 +2171,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const comparison = measured.fastFailed || escapedScope
             ? { winner: 'local' as const, rankCalls: 0 }
             : await paidPatchWins({ ...evidence, paid, layerId: evidence.layer.id,
+              taskKind: precedesAsset ? 'clean-plate' : 'remove',
               intent: goal, rank: input.rankLayerCandidates!, signal });
           reviewCalls += comparison.rankCalls;
           const halted = checkLive(program);
