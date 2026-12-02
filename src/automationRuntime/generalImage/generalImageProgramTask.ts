@@ -1,3 +1,4 @@
+import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { coverReviewChanges, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -9,6 +10,7 @@ import { hasMeasuredMarkCollar } from '@/lib/automation/generalImage/markCollarR
 import {
   createLayerRenderCache,
   executeLayerProgram,
+  LayerSourceRefusedError,
   resolveGenerativeProgramRegion,
   type LayerProgramExecutionResult,
 } from '@/lib/automation/generalImage/layerProgramRunner';
@@ -139,6 +141,7 @@ import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
+import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Task ports and scene preparation — Capture the source, ground its parts, and retrieve a remembered program.
@@ -184,6 +187,7 @@ export interface GeneralImageProgramSession {
   partLuminanceByRole: Readonly<Partial<Record<RoleName, number>>>;
   backdropRgb: Rgb | null;
   cache: LayerRenderCache;
+  paidPatchCache?: PaidPatchCache;
   scene: LayerProgramWireScene;
   atlas: PartAtlas;
   sceneModel: SceneModel | null;
@@ -861,6 +865,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     }
 
     const activeSession = session;
+    const paidPatchCache = activeSession.paidPatchCache ??= createPaidPatchCache();
+    const paidPatchRecipient = JSON.stringify(status.imageService);
     if (Boolean(activeSession.scene.toneReference) !== Boolean(toneReference)) {
       const { toneReference: _previousReference, ...scene } = activeSession.scene;
       activeSession.scene = Object.freeze(toneReference ? { ...scene, toneReference: true as const } : scene);
@@ -946,9 +952,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         generativeRegionRequiresGrant(originalAlpha)
         || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
       );
-      if (wholePhotoRequested && (cropOnly || ports.clickScope.currentWholePhotoScope() === null)) {
-        throw new WholePhotoScopeRequiredError();
+      if (wholePhotoRequested && cropOnly) {
+        throw new SourceUnavailableError('source:generative', 'The paid patch needs a smaller, checked region.');
       }
+      if (wholePhotoRequested && ports.clickScope.currentWholePhotoScope() === null) throw new WholePhotoScopeRequiredError();
       const scopeTransform = frame?.transform ?? (userMask ? {
         source: { width: source.width, height: source.height },
         output: { width: source.width, height: source.height },
@@ -1747,24 +1754,44 @@ export function createGeneralImageProgramTask<RequestToken>(
       const steerAbort = new AbortController();
       const retainedGoals = selectedDraft ? selectedDraft.recolorGoals : activeSession.recolorGoals;
       const recolorGoal = (id: string) => retainedGoals?.get(id) ?? captured.goal;
-      const execution = await executeLayerProgram({
-        program: steered,
-        atlas: activeSession.atlas,
-        cache: activeSession.cache,
-        target: 'preview',
-        goal: captured.goal,
-        recolorGoal,
-        workingSource: workingRaster,
-        resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
-        runSource: runSourceFn,
-        readToneReference,
-        userPermissionMask,
-        writePermissionMask,
-        retainedReframe,
-        upscaleReframe,
-        signal: steerAbort.signal,
-        isSteerEpochCurrent: ep => !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart && activeSession.steerEpoch === ep,
-      });
+      const steerIsCurrent = () => !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart
+        && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
+      const localSteerSource: typeof runSourceFn = Object.assign(
+        (...args: Parameters<typeof runSourceFn>) => {
+          const [source, crop, alpha, ring] = args;
+          if (!('generative' in source)) return runSourceFn(...args);
+          if (!paidMarkSourceScope(source) || !paidPatchCache.isAccepted(source)) {
+            throw new SourceUnavailableError('source:generative', 'The generated draft is no longer cached.');
+          }
+          return paidPatchCache.run({ sourceSha256, recipient: paidPatchRecipient, source, crop, alpha, ring, isCurrent: steerIsCurrent });
+        },
+        { cacheKey: runSourceFn.cacheKey },
+      );
+      let execution: LayerProgramExecutionResult;
+      try {
+        execution = await executeLayerProgram({
+          program: steered,
+          atlas: activeSession.atlas,
+          cache: activeSession.cache,
+          target: 'preview',
+          goal: captured.goal,
+          recolorGoal,
+          workingSource: workingRaster,
+          resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
+          runSource: localSteerSource,
+          readToneReference,
+          userPermissionMask,
+          writePermissionMask,
+          retainedReframe,
+          upscaleReframe,
+          signal: steerAbort.signal,
+          isSteerEpochCurrent: ep => ep === steerEpochAtStart && steerIsCurrent(),
+        });
+      } catch (error) {
+        if (!(error instanceof LayerSourceRefusedError) || error.sourceKind !== 'source:generative') throw error;
+        if (steerIsCurrent()) activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+        return false;
+      }
       if (ports.disposed() || execution.aborted || ports.lifecycle.epoch !== lifecycleEpochAtStart
         || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured || ports.view().selectedCandidateId !== selected?.id) {
         return false;
@@ -1944,6 +1971,15 @@ export function createGeneralImageProgramTask<RequestToken>(
         prewarm: activeSession.prewarm,
         imageServicesAllowed: canUseImageService(),
         initialGenerativeAdmission: canDispatchInitialGenerative,
+        paidPatchCache,
+        paidPatchRecipient,
+        checkPaidPatchPeople: async () => {
+          if (!activeSession.sceneModel) return false;
+          if (activeSession.sceneModel.tierState.peopleChecked) return true;
+          const grounded = await activeSession.sceneModel.groundPartQuery('__paid-patch-people__', { kind: 'auto-people' }, signal)
+            .catch(() => null);
+          return grounded?.status === 'resolved';
+        },
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
