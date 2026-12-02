@@ -300,6 +300,39 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     expect(lumaAt(1)).toBeGreaterThan(lumaAt(3) + 4);
   });
 
+  it('preserves highlight chromaticity when a ratio recolour targets a lighter finish than sourceFinishRgb24', () => {
+    const node = mapCreativeAssignmentTreatmentV1({
+      kind: 'recolor', redByte: 190, greenByte: 140, blueByte: 90,
+      referenceLumaPermille: 300, amountPermille: 1000, sourceFinishRgb24: 0x106086,
+    }, 'recolour')!;
+    expect(node.params.highlight).toBe('#ffbd7b');
+    const highlight = tritone(node.params, [140 / 255, 195 / 255, 220 / 255]).map(v => Math.round(v * 255)) as Rgb;
+    // Must stay warm tan (R > G > B with strong chroma), not bleached toward neutral #ffffff.
+    expect(highlight[0] - highlight[2]).toBeGreaterThan(95);
+    expect(highlight[0]).toBeGreaterThan(highlight[1]);
+    expect(highlight[1]).toBeGreaterThan(highlight[2]);
+  });
+
+  it('keeps bracketed ratio swatches below sourceFinish linear luminance so highlight never overflows', () => {
+    const tan: Rgb = [160, 157, 118], shifted: Rgb = [212, 139, 139];
+    const blocked = build((x, y) => ((Math.floor(x / 8) + Math.floor(y / 8)) % 2 ? tan : shifted));
+    // #945420 has max linear channel 0.296, just below the blocked finish linear luma (~0.31).
+    const request = readSubjectRecolor('recolour the tan cap #945420')!;
+    const prepared = prepareSubjectRecolor(request, blocked.sample, blocked.subject, signal, true)!;
+    expect(prepared.operation.kind).toBe('recolor');
+    if (prepared.operation.kind !== 'recolor' || prepared.operation.sourceFinishRgb24 === undefined) {
+      throw new Error('Expected ratio recolour');
+    }
+    const rgb = prepared.operation.sourceFinishRgb24;
+    const linearRef = luma709([toLinear((rgb >> 16) / 255), toLinear(((rgb >> 8) & 255) / 255), toLinear((rgb & 255) / 255)]);
+    const maxSwatch = Math.max(
+      toLinear(prepared.operation.redByte / 255),
+      toLinear(prepared.operation.greenByte / 255),
+      toLinear(prepared.operation.blueByte / 255),
+    );
+    expect(maxSwatch).toBeLessThan(linearRef);
+  });
+
   it('recolours a nearly white tip with paint on opposing diagonals', () => {
     const tipX = 32, tipY = 24;
     const built = build((x, y) => x === tipX && y >= tipY - 2 && y <= tipY

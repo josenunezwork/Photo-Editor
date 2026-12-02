@@ -166,7 +166,12 @@ const byte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
 const lumaAt = (data: FinishSample['data'], p: number) => srgbLuma709(data[p]!, data[p + 1]!, data[p + 2]!);
 const linearRgb = ([r, g, b]: Rgb): Rgb => [SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!];
 
-/** JPEG chroma drift repeats on an 8 px grid without a matching luminance edge. */
+/**
+ * Detects extreme equal-luma chroma steps aligned to both 8 px axes. Ordinary real JPEG photographs
+ * do not trigger this gate (their 4:2:0 upsampled chroma stays below threshold, and the default
+ * luma-based tritone already ignores chroma drift); keep this gate strict so real photos stay on
+ * the default path.
+ */
 function hasBlockedFinish({ width, data }: FinishSample, mask: Uint8Array, bounds: FinishBounds): boolean {
   if (bounds.right - bounds.left < 24 || bounds.bottom - bounds.top < 24) return false;
   for (const transpose of [false, true]) {
@@ -248,7 +253,8 @@ function bracketSwatch(target: Rgb, reference: Rgb, luma: number): Rgb {
   const [r, g, blue] = reference;
   const correction = luma - srgbLuma709(r, g, blue);
   const corrected = linearRgb([byte(r + correction), byte(g + correction), byte(blue + correction)]);
-  const ratio = linearLuma709(...corrected) / linearLuma709(...linearRgb(reference));
+  const linearReference = linearLuma709(...linearRgb(reference));
+  const ratio = linearLuma709(...corrected) / linearReference;
   let bestScore = Number.POSITIVE_INFINITY;
   let best = target;
   for (const [dL, dC] of bracketDiamond(0.035, 0.025)) {
@@ -256,6 +262,8 @@ function bracketSwatch(target: Rgb, reference: Rgb, luma: number): Rgb {
     const rgb = oklabToLinearRgb({ l: l + dL, a: a * scale, b: b * scale });
     if (rgb.some(channel => channel < -1e-6 || channel > 1 + 1e-6)) continue;
     const candidate: Rgb = [encodeLinear(rgb[0]), encodeLinear(rgb[1]), encodeLinear(rgb[2])];
+    // Never nudge a channel at or above the diffuse reference luminance, which would force highlight scaling.
+    if (Math.max(...linearRgb(candidate)) >= linearReference) continue;
     const observed: Rgb = [encodeLinear(rgb[0] * ratio), encodeLinear(rgb[1] * ratio), encodeLinear(rgb[2] * ratio)];
     const score = deltaE2000Srgb8(...observed, ...target);
     if (score < bestScore) {
