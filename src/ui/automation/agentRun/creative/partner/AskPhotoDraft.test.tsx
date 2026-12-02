@@ -201,6 +201,35 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(barKeep().disabled).toBe(false);
   });
 
+  it('Escape closes an open 1:1 loupe and leaves the draft on the photo', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onInput = vi.fn();
+    const image = { beforeUrl: 'data:image/png;base64,AA==', afterUrl: 'data:image/png;base64,BB==', width: 192, height: 192 };
+    const captureSpotlight = vi.fn(async () => image);
+    render(<AskExperience {...props(checked, { onInput, photo: ports({ captureSpotlight }) })} />);
+    const toggle = within(bar()!).getByRole('button', { name: ASK_COPY.seamLoupe });
+    const open = async () => {
+      fireEvent.click(toggle);
+      await waitFor(() => expect(within(bar()!).getByRole('img', { name: ASK_COPY.seamLoupeAfter })).toBeTruthy());
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    };
+    // Focus stays on the 1:1 button after a click, then on whatever Ask control the person reaches next.
+    for (const target of [() => toggle, barKeep, () => bar()!]) {
+      await open();
+      fireEvent.keyDown(target(), { key: 'Escape' });
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(onInput).not.toHaveBeenCalled();
+    }
+    // A held key ends at the loupe: its repeats never reach Discard.
+    await open();
+    fireEvent.keyDown(toggle, { key: 'Escape' });
+    fireEvent.keyDown(toggle, { key: 'Escape', repeat: true });
+    expect(onInput).not.toHaveBeenCalled();
+    // With the loupe closed, Escape is Discard again.
+    fireEvent.keyDown(bar()!, { key: 'Escape' });
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'dismiss-preview' });
+  });
+
   it('stands only beside the canvas, only with a draft, and never while the engine owns the panel', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const rendered = render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
@@ -365,6 +394,14 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   fireEvent.click(loupeBtn);
   await waitFor(() => expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter })).toBeTruthy());
   const loupe = workspace.querySelector<HTMLElement>('[data-ask-seam-loupe="true"]')!;
+  // The open loupe stacks above the version pill: both stack in the bar's own context, with no context between.
+  const zIndex = (element: Element) => Number(/(?:^|\s)z-\[(\d+)\]/.exec(element.className)?.[1]);
+  expect(zIndex(loupe)).toBeGreaterThan(zIndex(meta));
+  const section = bar()!;
+  expect(meta.parentElement).toBe(section);
+  for (let element = loupe.parentElement; element && element !== section; element = element.parentElement) {
+    expect(element.className).not.toMatch(/(?:^|\s)-?(?:z-|transform|translate-|isolate|opacity-|blur|filter|contain-)/);
+  }
   fireEvent.click(within(loupe).getByRole('button', { name: ASK_COPY.seamLoupeBeforeTab }));
   expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeBefore }).getAttribute('src')).toBe(image.beforeUrl);
   fireEvent.keyDown(loupe, { key: 'ArrowRight' });

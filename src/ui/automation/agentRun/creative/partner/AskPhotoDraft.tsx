@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
@@ -60,10 +60,26 @@ interface AskSpotlightPort {
   readonly capture: (frameId: string, signal: AbortSignal) => Promise<AskSpotlightImage | null>;
 }
 
-function AskSeamLoupe({ spotlight, holding }: { spotlight: AskSpotlightPort; holding: boolean }) {
+/** Ask closes the open loupe with Escape before Escape can mean Discard. */
+export interface AskSeamLoupeHandle {
+  /** Closes the loupe; false when it was not open. */
+  readonly close: () => boolean;
+}
+
+function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlightPort; holding: boolean; handleRef?: Ref<AskSeamLoupeHandle> }) {
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  useImperativeHandle(handleRef, () => ({
+    close: () => {
+      if (!openRef.current) return false;
+      openRef.current = false;
+      setOpen(false);
+      return true;
+    },
+  }), []);
   const [view, setView] = useState<'before' | 'after'>('after');
   const [result, setResult] = useState<AskSpotlightImage | null | undefined>(undefined);
   const { frameId, capture } = spotlight;
@@ -86,6 +102,13 @@ function AskSeamLoupe({ spotlight, holding }: { spotlight: AskSpotlightPort; hol
       onClick={() => {
         if (!open && result === null) setResult(undefined);
         setOpen(!open);
+      }}
+      onKeyDown={event => {
+        // A click leaves focus here, so Escape from the button belongs to the open loupe, never to Discard.
+        if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
       }}>{ASK_COPY.seamLoupeShort}</button>
     <div id={id} hidden={!open} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
       className="absolute left-3 top-full z-[12] mt-2 grid max-w-[calc(100vw-2rem)] gap-1.5 rounded-md border border-border bg-panel-raised p-2 shadow-xl"
@@ -157,6 +180,8 @@ export interface AskDraftBarProps {
   readonly onKeepInteractionChange?: (interacting: boolean) => void;
   /** The bar itself, where Esc from an empty Ask box lands so the review keys reach it. */
   readonly barRef?: Ref<HTMLElement>;
+  /** The open 1:1 loupe, which Esc closes before it can discard the draft. */
+  readonly seamLoupeRef?: Ref<AskSeamLoupeHandle>;
 }
 
 /**
@@ -164,7 +189,7 @@ export interface AskDraftBarProps {
  * not part of the photo: it sits at a fixed place in the canvas area, below the canvas's own preview chip and clear of
  * the view bar, the bell, Jobs and the Next strip (all at the bottom). Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
   const displayName = stripDraftBarTrailingPeriod(name);
   const host = useCanvasArea();
   const showRulers = useEditorStore(state => Boolean(state.document && state.showRulers));
@@ -248,7 +273,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
       {spotlight ? <div className="col-start-2 row-span-2 row-start-1">
-        <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} />
+        <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} />
       </div> : null}
       <p id={statusId} className={statusKind === 'draft' && !keep.pending ? 'w-fit rounded border border-ask bg-ask-muted px-1 text-[11px] text-primary' : 'truncate text-[11px] text-secondary'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
