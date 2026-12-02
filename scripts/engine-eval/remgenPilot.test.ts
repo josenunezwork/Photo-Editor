@@ -186,10 +186,12 @@ describe('remgenPilot', () => {
       sourcePngBase64: '', maskPngBase64: '', imageSize: '1K', quality: 'low',
     })) as {
       input: { type: string; text?: string }[];
-      generation_config: { thinking_level: 'medium' };
+      generation_config: { thinking_level: 'minimal' };
     };
     const requestText = request.input.filter(part => part.type === 'text').map(part => part.text).join('');
-    expect(request.generation_config.thinking_level).toBe('medium');
+    expect(request.input.map(part => part.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+    expect(request.input[0]?.text).toBe(prompt);
+    expect(request.generation_config.thinking_level).toBe('minimal');
     expect(quoteMicros).toBe(geminiRegionalLowCostBound(
       model, carrierWidth, carrierHeight, Buffer.byteLength(requestText, 'utf8'), request.generation_config.thinking_level,
     ));

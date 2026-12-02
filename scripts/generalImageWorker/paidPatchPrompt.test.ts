@@ -59,20 +59,36 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
             const context = withReference
               ? [{ type: 'text', text: 'Read-only reference.' }, { type: 'image', mime_type: 'image/png', data: 'REF=' }]
               : [];
-            const input = geminiEditInput({ width, height, focused: true, sourcePngBase64: 'SRC=', maskPngBase64: 'MASK', context, prompt });
+            const input = geminiEditInput({ width, height, focused: true, sourcePngBase64: 'SRC=', maskPngBase64: 'MASK', context, prompt, patchKind: kind });
             const raw = JSON.stringify({ input });
-            expect(input.map(part => part.type)).toEqual(withReference
-              ? ['text', 'image', 'text', 'image', 'text', 'image', 'text']
-              : ['text', 'image', 'text', 'image', 'text']);
-            expect(input[0]!.text).toMatch(/^Image 1: source photograph crop/u);
-            expect(input[1]!.data).toBe('SRC=');
-            expect(input[2]!.text).toMatch(/^Image 2: edit mask/u);
-            expect(input[3]!.data).toBe('MASK');
-            if (withReference) {
-              expect(input[4]!.text).toBe('Image 3: Read-only reference.');
-              expect(input[5]!.data).toBe('REF=');
+            const isRemoval = kind === 'remove' || kind === 'clean-plate';
+            if (isRemoval) {
+              expect(input.map(part => part.type)).toEqual(withReference
+                ? ['text', 'text', 'image', 'text', 'image', 'text', 'image']
+                : ['text', 'text', 'image', 'text', 'image']);
+              expect(input[0]!.text).toBe(prompt);
+              expect(input[1]!.text).toMatch(/^Image 1: source photograph crop/u);
+              expect(input[2]!.data).toBe('SRC=');
+              expect(input[3]!.text).toMatch(/^Image 2: edit mask/u);
+              expect(input[4]!.data).toBe('MASK');
+              if (withReference) {
+                expect(input[5]!.text).toBe('Image 3: Read-only reference.');
+                expect(input[6]!.data).toBe('REF=');
+              }
+            } else {
+              expect(input.map(part => part.type)).toEqual(withReference
+                ? ['text', 'image', 'text', 'image', 'text', 'image', 'text']
+                : ['text', 'image', 'text', 'image', 'text']);
+              expect(input[0]!.text).toMatch(/^Image 1: source photograph crop/u);
+              expect(input[1]!.data).toBe('SRC=');
+              expect(input[2]!.text).toMatch(/^Image 2: edit mask/u);
+              expect(input[3]!.data).toBe('MASK');
+              if (withReference) {
+                expect(input[4]!.text).toBe('Image 3: Read-only reference.');
+                expect(input[5]!.data).toBe('REF=');
+              }
+              expect(input.at(-1)!.text).toBe(prompt);
             }
-            expect(input.at(-1)!.text).toBe(prompt);
             expect(raw.match(/Edit Image 1 in place to return the/gu)).toHaveLength(1);
             expect(raw.match(/\d+x\d+/gu)).toEqual([`${width}x${height}`, `${width}x${height}`]);
             expect(raw).not.toMatch(/broken-rail-or-silhouette|erased-or-duplicated-hardware|knockout-shadow-cloud|layer-paste-harmonize|mark-replace|surface-graphic-add/u);
