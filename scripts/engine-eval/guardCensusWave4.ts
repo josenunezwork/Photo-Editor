@@ -31,12 +31,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import type { Layer, PixelRect, Raster, ResolvedMatte, Rgb } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
-import {
-  bracketSlotOrder,
-  midpointBracket,
-  renderPerceptualBracket,
-  resolveBracketPick,
-} from '@/lib/automation/generalImage/perceptualBracket';
+import { bracketDiamond, bracketSlotOrder } from '@/lib/automation/generalImage/perceptualBracket';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   buildCandidateContactSheet,
@@ -411,38 +406,18 @@ async function replayReviewInvalidDefectAdversarial() {
 async function replayPerceptualBracketOracle() {
   const order0 = bracketSlotOrder(3, 42, 0);
   const order1 = bracketSlotOrder(3, 42, 1);
-  const mid = midpointBracket([0.5, 0.2], [0.2, 0.1]);
-  const reference = makeSolidRaster(24, 24, () => [128, 128, 128, 255]);
-  const bracket = renderPerceptualBracket({
-    reference,
-    points: [[0, 0], [0, 0], [10, 0], [10, 1], [-10, 0]] as const,
-    render: ([dx]) => makeSolidRaster(24, 24, () => [128 + dx, 128, 128, 255]),
-    seed: 17,
-    round: 1,
-    rim: { x: 4, y: 4, width: 6, height: 6 },
-  });
-  const picked = resolveBracketPick(bracket, bracket.tiles[0]!.slot);
-  const missing = resolveBracketPick(bracket, 99);
-  const allowed = order0.length === 3 && order1[0] === order0[1] && mid.length === 3
-    && bracket.tiles.length === 3 && picked !== null && missing === null
-    && bracket.sheet.width === 3 * 24 && bracket.sheet.height === 2 * (24 + 24);
-  return { allowed, detail: { tiles: bracket.tiles.length, width: bracket.sheet.width, height: bracket.sheet.height } };
+  const diamond = bracketDiamond(10, 4);
+  const allowed = order0.length === 3 && new Set(order0).size === 3 && order1[0] === order0[1]
+    && diamond.length === 5 && diamond[1]![0] === 10 && diamond[4]![1] === -4;
+  return { allowed, detail: { order: order0.join(','), diamond: diamond.length } };
 }
 
 async function replayPerceptualBracketBoundsAdversarial() {
-  const reference = makeSolidRaster(16, 16, () => [128, 128, 128, 255]);
   const badCalls: Array<() => unknown> = [
     () => bracketSlotOrder(0, 1),
     () => bracketSlotOrder(6, 1),
-    () => midpointBracket([1], [1, 2]),
-    () => renderPerceptualBracket({ reference, points: [], render: () => reference, seed: 1 }),
-    () => renderPerceptualBracket({
-      reference, points: [[1]], render: () => reference, seed: 1,
-      rim: { x: 10, y: 10, width: 10, height: 10 },
-    }),
-    () => renderPerceptualBracket({
-      reference, points: [[1]], render: () => ({ width: 8, height: 8, data: new Uint8Array(8 * 8 * 4) }), seed: 1,
-    }),
+    () => bracketSlotOrder(3, 1.5),
+    () => bracketSlotOrder(3, 1, -1),
   ];
   let accepted = 0;
   for (const call of badCalls) {
@@ -714,7 +689,7 @@ async function replaySteeringBrokenTrailAdversarial() {
   const needsClarification = broken.code === 'interpreted'
     && broken.brief.clauses.some(clause => clause.support === 'needs-clarification');
   const fabricated = changedValue || (broken.code === 'interpreted' && !needsClarification);
-  return { allowed: fabricated, detail: { code: broken.code, changedValue, needsClarification } };
+  return { allowed: fabricated, detail: { code: broken.code, changedValue, needsClarification, temperaturePermille: afterTemp?.kind === 'temperature' ? afterTemp.temperaturePermille : null } };
 }
 
 async function replayAskSpotlightSeamLoupe() {
